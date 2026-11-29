@@ -378,8 +378,9 @@ pub struct Shell {
     pub in_party: Cell<bool>,
     /// The viewer chose to leave the party to close, so the close goes on without asking again.
     party_asked: Cell<bool>,
-    /// Stop and quit was chosen for the cast running: the close goes on.
-    cast_asked: Cell<bool>,
+    /// Stop and quit was chosen for the cast running: the close goes on, and the answer holds
+    /// only until that cast has ended.
+    cast_asked: CastAnswer,
 }
 
 /// The size for a first launch: 80% of the monitor under the pointer (else the first monitor),
@@ -552,9 +553,19 @@ impl Shell {
             welcome_checked: Cell::new(false),
             in_party: Cell::new(false),
             party_asked: Cell::new(false),
-            cast_asked: Cell::new(false),
+            cast_asked: CastAnswer::default(),
         });
         shell.player.attach(Rc::downgrade(&shell));
+        // A cast stopped from "Stop casting and quit?" whose close did not go on (Cancel in the
+        // downloads question, or Keep going): the next cast is asked of again.
+        shell.ctx.tv.listen({
+            let weak = Rc::downgrade(&shell);
+            move || {
+                if let Some(shell) = weak.upgrade() {
+                    shell.cast_asked.heard(cast_running(&shell.ctx.tv));
+                }
+            }
+        });
         let _ = shell.pad.set(crate::pad::Pad::attach(&shell));
         shell.watch_pages();
         crate::tv::sheet::attach(&shell.ctx);
@@ -1827,7 +1838,7 @@ impl Shell {
                 return glib::Propagation::Stop;
             }
             // Quitting stops a cast: asked first, unless already answered.
-            if !shell.cast_asked.get() && ask_before_stopping_cast(&shell) {
+            if !shell.cast_asked.answered() && ask_before_stopping_cast(&shell) {
                 return glib::Propagation::Stop;
             }
             let (downloading, seeding) = shell.ctx.hub.known.borrow().running();
@@ -2036,6 +2047,36 @@ fn sidebar(ctx: &Rc<Ctx>) -> (adw::NavigationPage, gtk::ListBox, gtk::ListBox) {
     (page, list, foot)
 }
 
+/// A cast runs on a TV and has not ended.
+fn cast_running(tv: &crate::tv::Tv) -> bool {
+    tv.cast_view().is_some_and(|v| !v.stage.ended())
+}
+
+/// "Stop casting and quit?" answered with Stop and quit: it stands while the stopped cast is
+/// still winding down, and is spent once that cast has ended, so a later cast is asked of again.
+#[derive(Default)]
+struct CastAnswer {
+    answered: Cell<bool>,
+}
+
+impl CastAnswer {
+    fn answered(&self) -> bool {
+        self.answered.get()
+    }
+
+    /// Stop and quit, with the stopped cast still running or already ended.
+    fn answer(&self, running: bool) {
+        self.answered.set(running);
+    }
+
+    /// The TV's state changed: an ended cast spends the answer.
+    fn heard(&self, running: bool) {
+        if !running {
+            self.answered.set(false);
+        }
+    }
+}
+
 /// A cast running when the window closes: "Stop casting and quit?", with Cancel the default.
 /// Stop and quit stops the TV and closes; the close goes on asking of downloads as any close
 /// does. Returns whether it asked.
@@ -2059,7 +2100,7 @@ fn ask_before_stopping_cast(shell: &Rc<Shell>) -> bool {
         let Some(shell) = weak.upgrade() else { return };
         if response == "stop" {
             shell.ctx.tv.cast_stop();
-            shell.cast_asked.set(true);
+            shell.cast_asked.answer(cast_running(&shell.ctx.tv));
             shell.ctx.window.close();
         }
     });
@@ -2428,6 +2469,25 @@ fn memory_kib() -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stop and quit, then a close that did not go on: once the stopped cast has ended, a new
+    /// cast is asked of again when the window closes.
+    #[test]
+    fn stop_casting_and_quit_is_asked_again_for_a_later_cast() {
+        let answer = CastAnswer::default();
+        assert!(!answer.answered());
+        answer.answer(true);
+        // The stopped cast winds down: the close that follows goes on without asking again.
+        answer.heard(true);
+        assert!(answer.answered());
+        // It ended, and the downloads question was cancelled: the next cast is asked of.
+        answer.heard(false);
+        answer.heard(true);
+        assert!(!answer.answered());
+        // A cast already ended by Stop and quit leaves nothing to stand for.
+        answer.answer(false);
+        assert!(!answer.answered());
+    }
 
     #[test]
     fn the_sidebar_says_what_became_of_the_tv() {
