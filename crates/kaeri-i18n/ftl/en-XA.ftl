@@ -567,6 +567,12 @@ notice-keep-next-full = [Ñöţ éñöüĝĥ ƒŕéé šþàçé ţö ķééþ �
 # Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on.
 room-look-unreachable = [Çöüļðñ'ţ ŕéàçĥ ţĥîš ŕööɱ'š ŕéļàýš. Åšķ ƒöŕ à ñéŵ îñṽîţé.~~~~~~~~~~~~~~~~~]
 
+# Why a join ended: a new invite replaced the one used.
+room-look-replaced = [Ţĥîš îñṽîţé ŵàš ŕéþļàçéð ƀý à ñéŵ öñé. Åšķ ŵĥöéṽéŕ šéñţ îţ ƒöŕ à ñéŵ îñṽîţé.~~~~~~~~~~~~~~~~~~~~~~~]
+
+# Why a join ended: no one in the room answered.
+room-look-no-answer = [Ñö öñé îñ ţĥîš ŕööɱ àñšŵéŕéð. Ţĥé îñṽîţé ɱàý ĥàṽé ƀééñ ŕéþļàçéð: àšķ ŵĥöéṽéŕ šéñţ îţ ƒöŕ à ñéŵ öñé.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+
 # Why a look into a room found nothing: the pasted text is no room's invite.
 room-look-not-an-invite = [Ţĥàţ îšñ'ţ à ŕööɱ'š îñṽîţé.~~~~~~~~~]
 

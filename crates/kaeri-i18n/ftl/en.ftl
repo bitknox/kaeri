@@ -567,6 +567,12 @@ notice-keep-next-full = Not enough free space to keep the next episodes download
 # Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on.
 room-look-unreachable = Couldn't reach this room's relays. Ask for a new invite.
 
+# Why a join ended: a new invite replaced the one used.
+room-look-replaced = This invite was replaced by a new one. Ask whoever sent it for a new invite.
+
+# Why a join ended: no one in the room answered.
+room-look-no-answer = No one in this room answered. The invite may have been replaced: ask whoever sent it for a new one.
+
 # Why a look into a room found nothing: the pasted text is no room's invite.
 room-look-not-an-invite = That isn't a room's invite.
 

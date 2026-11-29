@@ -66,8 +66,10 @@ sealed to each session key, inside one event on the old tag, and everyone moves.
 nobody has used; it can't shut out someone already in the room. That is what Move to a new room
 is for (below). There is no kick. The old tag and key are still heard for 2 minutes, for what
 members said before they moved, but they admit no one: only a member present is heard on them,
-never a Hello or a sync ask or answer. Someone who joins by the old link hears no answer, and
-after 45 s alone the join ends with "Couldn't reach this room's relays. Ask for a new invite."
+never a Hello or a sync ask or answer. Someone who joins by the old link hears no answer: the
+join ends at once when it hears the rekey that replaced its key ("This invite was replaced by a
+new one. Ask whoever sent it for a new invite."), and otherwise once no one has answered for 20 s
+("No one in this room answered…"), rather than sitting in an empty room.
 
 ## Events
 

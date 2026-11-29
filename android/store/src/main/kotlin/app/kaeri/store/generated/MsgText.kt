@@ -174,6 +174,8 @@ fun Msg.text(context: Context): String =
         is Msg.NoticeEpisodesQueuedExistingStopped -> Strings.noticeEpisodesQueuedExistingStopped(context, this.count.toInt(), this.existing.text(context), this.reason.text(context))
         is Msg.NoticeKeepNextFull -> Strings.noticeKeepNextFull(context)
         is Msg.RoomLookUnreachable -> Strings.roomLookUnreachable(context)
+        is Msg.RoomLookReplaced -> Strings.roomLookReplaced(context)
+        is Msg.RoomLookNoAnswer -> Strings.roomLookNoAnswer(context)
         is Msg.RoomLookNotAnInvite -> Strings.roomLookNotAnInvite(context)
         is Msg.RoomLookNotKept -> Strings.roomLookNotKept(context)
         is Msg.RoomLookOldInvite -> Strings.roomLookOldInvite(context)

@@ -546,6 +546,12 @@ public static partial class T
     /// <summary>Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on.</summary>
     public static string RoomLookUnreachable => Get("RoomLookUnreachable");
 
+    /// <summary>Why a join ended: a new invite replaced the one used.</summary>
+    public static string RoomLookReplaced => Get("RoomLookReplaced");
+
+    /// <summary>Why a join ended: no one in the room answered.</summary>
+    public static string RoomLookNoAnswer => Get("RoomLookNoAnswer");
+
     /// <summary>Why a look into a room found nothing: the pasted text is no room's invite.</summary>
     public static string RoomLookNotAnInvite => Get("RoomLookNotAnInvite");
 
@@ -13528,6 +13534,8 @@ public static partial class T
         ["NoticeEpisodesQueuedExistingStopped_other"] = "Queued {count} episodes, then it stopped. {existing} {reason}",
         ["NoticeKeepNextFull"] = "Not enough free space to keep the next episodes downloaded. Free up some space to download more.",
         ["RoomLookUnreachable"] = "Couldn't reach this room's relays. Ask for a new invite.",
+        ["RoomLookReplaced"] = "This invite was replaced by a new one. Ask whoever sent it for a new invite.",
+        ["RoomLookNoAnswer"] = "No one in this room answered. The invite may have been replaced: ask whoever sent it for a new one.",
         ["RoomLookNotAnInvite"] = "That isn't a room's invite.",
         ["RoomLookNotKept"] = "That room isn't kept any more.",
         ["RoomLookOldInvite"] = "This invite is from an older version of Kaeri. Ask for a new one.",
