@@ -747,7 +747,12 @@ async fn clear_and_start_in(
         Ok(target) => target,
         Err(Ended::Cancelled) => {
             leave_nothing(services, &folder, None);
-            return say_status(services, tx);
+            // Ended with a problem, so the restore dialog stops saying the old data is being
+            // deleted: nothing was. A newer sign-in to the same service carries on instead.
+            if services.syncing.cloud.under_way(&folder.kind) {
+                return say_status(services, tx);
+            }
+            return fail(services, tx, SyncProblem::SignInDenied { service: folder.kind });
         }
         Err(Ended::Problem(p)) => {
             leave_nothing(services, &folder, Some(&p));

@@ -4095,6 +4095,34 @@ mod tests {
             rig.watch.until(ended(google())).await;
         }
 
+        /// A start over whose sign-in is cancelled ends with a problem every app ends its start
+        /// over on, not with the sign-in's end alone, which an app reads as the late end of the
+        /// sign-in that found the group and waits on.
+        #[tokio::test]
+        async fn a_start_over_whose_sign_in_is_cancelled_ends_with_a_problem() {
+            let mut rig = rig(CloudClient::Android, false, true).await;
+            rig.engine.send(Command::SyncGroup(SyncCommand::ClearFolderAndStart {
+                device_name: "Phone".into(),
+                folder: folder(google()),
+            }));
+            rig.watch
+                .until(|e| {
+                    matches!(
+                        e,
+                        Event::SyncSignIn { step: Some(SyncSignInStep::Sheet { .. }), .. }
+                    )
+                })
+                .await;
+            rig.engine.send(Command::CancelSyncSignIn);
+            let seen = rig.watch.until(ended(google())).await;
+            assert_eq!(problems(&seen), [SyncProblem::SignInDenied { service: google() }]);
+            assert!(
+                !steps(&seen).contains(&SyncSignInStep::Clearing),
+                "nothing was deleted: {seen:?}"
+            );
+            assert!(!has_token(&rig, "cloud-google"));
+        }
+
         /// Enter new key and Start over, as the restore dialog sends them: the folder's kind
         /// alone. The engine takes the folder it just tried and found holding a group, else the
         /// folder this device syncs through, with its address, user and kept sign-in.
