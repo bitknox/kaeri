@@ -14,7 +14,7 @@ import org.robolectric.RuntimeEnvironment
 class PlayingRowTest {
     private val context = RuntimeEnvironment.getApplication()
 
-    private fun row(durationSecs: UInt?) = EpisodeRow(
+    private fun row(durationSecs: ULong?) = EpisodeRow(
         number = "7", title = "Episode title 7", thumbnail = null, description = null, // i18n-skip
         durationSecs = durationSecs, watched = 0.0, completed = false, kind = null, skippable = false,
         airsAt = null, synopsisPending = false, spoilerAhead = false,

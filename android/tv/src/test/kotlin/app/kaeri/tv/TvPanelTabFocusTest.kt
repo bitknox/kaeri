@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
@@ -88,7 +89,7 @@ class TvPanelTabFocusTest {
         compose.mainClock.autoAdvance = false
         compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
         compose.mainClock.advanceTimeBy(100)
-        compose.onNodeWithTag("tv-panel-tab-sources").assertIsFocusedNode()
+        compose.onNodeWithTag("tv-panel-tab-sources").assertIsFocused()
         compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
         compose.mainClock.advanceTimeBy(1_000)
         compose.mainClock.autoAdvance = true
@@ -97,7 +98,4 @@ class TvPanelTabFocusTest {
         // Focus is on a row of Sources, still in the panel.
         compose.onNode(isFocused() and hasAnyAncestor(hasTestTag("tv-panel-sources"))).assertExists()
     }
-
-    private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertIsFocusedNode() =
-        assert(isFocused())
 }
