@@ -43,6 +43,9 @@ pub struct Player {
     pub picture: crate::playback::PictureState,
     /// Stats for nerds is open in this window: it stays open as the next episode loads.
     pub stats: bool,
+    /// A watch party left the player faster or slower than normal: the player keeps its speed
+    /// into the next file, and past the party.
+    pub room_speed: bool,
 }
 
 impl Player {
@@ -55,6 +58,7 @@ impl Player {
             tracks_for: None,
             picture: Default::default(),
             stats: false,
+            room_speed: false,
         }
     }
 }
