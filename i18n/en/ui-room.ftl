@@ -907,6 +907,20 @@ room-error-nobody-answered = Nobody answered in this room
 # Line under it.
 room-error-nobody-answered-line = If someone made a new invite, the old one stopped working. Ask them for the new link.
 
+# Title of a join's failure when the invite used was replaced by a new one: in the alert, and
+# bold in the place, with room-error-replaced-line under it.
+# @max 40
+room-error-replaced-title = This invite was replaced
+
+# Line under room-error-replaced-title: what to do.
+room-error-replaced-line = Ask whoever sent it for a new invite.
+
+# Title of a join's failure when no one in the room answered (the relays did): in the alert, and
+# bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that
+# one is room-error-unreachable-title.
+# @max 40
+room-error-no-answer-title = No one answered
+
 # Notice when the room already has 10 people and you can't join.
 room-error-full = This room is full
 
