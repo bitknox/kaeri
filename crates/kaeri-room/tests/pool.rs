@@ -491,6 +491,26 @@ async fn a_rekey_moves_everyone_present_to_the_new_tag() {
 }
 
 #[tokio::test]
+async fn what_is_heard_on_the_retired_key_is_said_apart() {
+    // Session F9: an old invite's joiner was let in on the retired key. The pool says which key
+    // opened an event, so the room can take a member's late word and admit no one. Ren, not yet
+    // moved, says Hello only after Ada's rekey: its proof names the room id before it, which
+    // must still bind (it didn't, and everything Ren said after was dropped as unbound).
+    let relays = start(1).await;
+    let mut ada = Member::new(SECRET, &relays).await;
+    let mut ren = Member::new(SECRET, &relays).await;
+    ada.link.out.send(Out::Rekey([6; 16])).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    ren.hello();
+    ren.say(Message::Chat { id: "c5".into(), text: "still old".into() });
+    let heard = ada
+        .next(|h| matches!(h, Heard::Retired(b) | Heard::Body(b) if matches!(&b.m, Message::Chat { text, .. } if text == "still old")))
+        .await
+        .expect("heard on the retired key");
+    assert!(matches!(heard, Heard::Retired(_)), "{heard:?}");
+}
+
+#[tokio::test]
 async fn the_clock_moves_only_when_two_relays_agree() {
     let relays = start(3).await;
     relays[0].date(-90, None);

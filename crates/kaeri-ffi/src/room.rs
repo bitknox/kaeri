@@ -340,6 +340,16 @@ mod fake {
             self.run(|f| f.member_reacts(&name, self::reaction(reaction), at));
         }
 
+        /// `name` says `message` on the room's retired key, as just after a rekey.
+        pub fn member_says_on_retired_key(&self, name: String, message: String) {
+            self.run(|f| f.member_says_on_retired_key(&name, &message));
+        }
+
+        /// Someone joins by the room's old invite, on its retired key.
+        pub fn newcomer_on_retired_key(&self, name: String) {
+            self.run(|f| f.newcomer_on_retired_key(&name));
+        }
+
         pub fn member_leaves(&self, name: String) {
             self.run(|f| f.member_leaves(&name));
         }

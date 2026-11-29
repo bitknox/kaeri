@@ -219,6 +219,13 @@ impl Bus {
         self.deliver(body);
     }
 
+    /// Hand `body` to every device as heard on the room's retired key, and to no member.
+    fn to_devices_retired(&self, body: &Body) {
+        for device in self.lock().devices.values() {
+            let _ = device.tx.send(Heard::Retired(Box::new(body.clone())));
+        }
+    }
+
     /// Hand `body` to every device (its sender's echo included) and every scripted member, and
     /// whatever the members answer after it.
     fn deliver(&self, body: Body) {
@@ -720,6 +727,47 @@ impl FakeRoom {
     pub fn member_reacts(&self, name: &str, reaction: Reaction, at: f64) {
         let id = format!("r{}", NEXT.fetch_add(1, Ordering::Relaxed));
         self.act(name, |_, _| Some(Message::React { id, reaction, at }));
+    }
+
+    /// `name` says `text` on the room's retired key: a member still on it just after a rekey.
+    pub fn member_says_on_retired_key(&self, name: &str, text: &str) {
+        let now = self.now();
+        let id = format!("c{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let body = {
+            let mut state = self.bus.lock();
+            let Some(member) = state.members.get_mut(name) else { return };
+            member.body(Message::Chat { id, text: text.to_owned() }, now)
+        };
+        self.bus.to_devices_retired(&body);
+    }
+
+    /// Someone with the old invite of a room whose key was retired joins by it: its Hello and
+    /// sync ask reach the devices on the retired key, and no member here answers.
+    pub fn newcomer_on_retired_key(&self, name: &str) {
+        let now = self.now();
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let session = crate::keys::Session::new().pubkey();
+        let body = |ctr: u64, m: Message| Body {
+            v: VERSION,
+            from: session.clone(),
+            mid: format!("{:016x}", crate::mix(name, &n.to_string())),
+            ctr,
+            t: now,
+            st: Status::default(),
+            m,
+        };
+        let hello = Message::Hello {
+            name: name.to_owned(),
+            app: "0.6".into(),
+            caps: vec![],
+            idpk: String::new(),
+            idsig: String::new(),
+        };
+        self.bus.to_devices_retired(&body(
+            1,
+            Message::SyncReq { nonce: "old".into(), peek: false },
+        ));
+        self.bus.to_devices_retired(&body(2, hello));
     }
 
     pub fn member_leaves(&self, name: &str) {

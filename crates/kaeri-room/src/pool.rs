@@ -674,11 +674,17 @@ impl Pool {
 
     fn take(&mut self, event: &Event) {
         let now = self.corrected();
-        let keys: Vec<&RoomKeys> = std::iter::once(&self.keys)
-            .chain(self.old.as_ref().filter(|(_, until)| now < *until).map(|(k, _)| k))
-            .collect();
-        let mut body = match envelope::open(&keys, event, now) {
-            Ok(body) => body,
+        // The current key first; the retired one after a rekey only bridges what members said
+        // before they switched, and is said apart so it admits no one (see `Heard::Retired`).
+        let old = self.old.as_ref().filter(|(_, until)| now < *until).map(|(k, _)| k);
+        let opened = match (envelope::open(&[&self.keys], event, now), old) {
+            (Err(envelope::Dropped::Seal), Some(old)) => {
+                envelope::open(&[old], event, now).map(|body| (body, true))
+            }
+            (opened, _) => opened.map(|body| (body, false)),
+        };
+        let (mut body, retired) = match opened {
+            Ok(opened) => opened,
             Err(why) => {
                 tracing::debug!(?why, me = %self.session.pk8(), id = %event.id.to_hex(), "room: event dropped");
                 if crate::session_log() {
@@ -699,7 +705,11 @@ impl Pool {
             }
             return;
         }
-        self.say(Heard::Body(Box::new(body)));
+        if retired {
+            self.say(Heard::Retired(Box::new(body)));
+        } else {
+            self.say(Heard::Body(Box::new(body)));
+        }
     }
 
     fn on_tick(&mut self) {

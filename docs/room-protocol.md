@@ -64,7 +64,10 @@ receiver's corrected clock.
 **New invite** (anyone can press it) rotates the secret. The new one goes to every member present,
 sealed to each session key, inside one event on the old tag, and everyone moves. It stops links
 nobody has used; it can't shut out someone already in the room. That is what Move to a new room
-is for (below). There is no kick.
+is for (below). There is no kick. The old tag and key are still heard for 2 minutes, for what
+members said before they moved, but they admit no one: only a member present is heard on them,
+never a Hello or a sync ask or answer. Someone who joins by the old link hears no answer, and
+after 45 s alone the join ends with "Couldn't reach this room's relays. Ask for a new invite."
 
 ## Events
 

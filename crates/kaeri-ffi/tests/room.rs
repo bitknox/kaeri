@@ -1130,6 +1130,42 @@ fn play_next_now_from_a_queued_up_next_plays_exactly_that_episode() {
     engine.shutdown();
 }
 
+/// Session F9: after a new invite, someone joined by the old one. Their sync ask on the
+/// retired key let them in here ("Kai joined", the room paused for Kai loading), answered on a
+/// key they can't read, and left a ghost. The retired key admits no one; a member still on it
+/// is still heard.
+#[test]
+fn the_retired_key_admits_no_one_but_still_carries_the_members() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |v, m, _| v.playing && m.iter().any(|m| m.name == "Ren"));
+    room.newcomer_on_retired_key("Kai".into());
+    room.member_says_on_retired_key("Ren".into(), "still on the old key".into());
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| {
+            matches!(e, Event::RoomChat(c) if c.lines.iter().any(|l| format!("{l:?}").contains("still on the old key")))
+        })
+    });
+    // Past anything Kai's ask could have started.
+    thread::sleep(Duration::from_millis(1_500));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, members, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(c) if c.lines.iter().any(|l| format!("{l:?}").contains("marker"))))
+    });
+    assert!(!members.iter().any(|m| m.name == "Kai"), "{members:?}");
+    assert!(view.playing && view.waiting.is_empty(), "{view:?}");
+    let said = |e: &Event| format!("{e:?}").contains("Kai");
+    assert!(
+        !read.iter().chain(&later).any(|e| matches!(e, Event::RoomMessage(_)) && said(e)),
+        "{read:?} {later:?}"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);

@@ -240,6 +240,10 @@ fn session_log() -> bool {
     kaeri_room::session_log()
 }
 
+/// A joiner who has heard no one else this long since joining leaves, saying the room can't
+/// be reached: past the 40 s after which a silent member reads Reconnecting.
+const ALONE_AFTER_JOIN_MS: i64 = 45_000;
+
 /// A paused room resuming moves a player held further than this from its place, seconds.
 const RESUME_ALIGN_SECONDS: f64 = 0.25;
 
@@ -744,6 +748,11 @@ struct Task {
     joined: bool,
     /// When to say Hello again after a new key.
     rehello_at: Option<i64>,
+    /// Joined by a link and heard no one else since then: when. An invite replaced by a new
+    /// one (its key retired) or a room everyone left answers nothing; past
+    /// [`ALONE_AFTER_JOIN_MS`] the join says the room can't be reached, rather than playing on
+    /// alone in a room of one.
+    alone_since: Option<i64>,
     /// The room's episode and the next, for the engine's plays.
     episodes: Episodes,
     /// What recent rooms last kept of this room: its id, episode, title and who was there.
@@ -1278,6 +1287,21 @@ impl Task {
         self.cue_play();
     }
 
+    /// Nobody but this device has ever been heard in this room.
+    fn alone(&self) -> bool {
+        self.room.members().iter().all(|m| m.mid == self.me)
+    }
+
+    /// Joined by a link and still alone past [`ALONE_AFTER_JOIN_MS`] (see `alone_since`).
+    fn alone_too_long(&mut self) -> bool {
+        let Some(since) = self.alone_since else { return false };
+        if !self.alone() {
+            self.alone_since = None;
+            return false;
+        }
+        self.now() - since >= ALONE_AFTER_JOIN_MS
+    }
+
     fn tick(&mut self) {
         let now = self.now();
         self.room.settle(now);
@@ -1328,6 +1352,31 @@ impl Task {
 
     fn on_heard(&mut self, heard: Heard) {
         match heard {
+            Heard::Retired(body) => {
+                // The retired key admits no one: only a member present here, still on it, and
+                // nothing that joins or syncs.
+                let now = self.now();
+                let present = self
+                    .room
+                    .present(now)
+                    .iter()
+                    .any(|m| m.mid == body.mid && m.mid != self.me);
+                let joins = matches!(
+                    body.m,
+                    Message::Hello { .. } | Message::SyncReq { .. } | Message::SyncAns { .. }
+                );
+                if present && !joins {
+                    self.on_heard(Heard::Body(body));
+                } else if session_log() {
+                    tracing::info!(
+                        target: kaeri_room::SESSION,
+                        "dropped {} from={} t={} why=retired key",
+                        message_kind(&body.m),
+                        self.name_of(&body.mid),
+                        body.t,
+                    );
+                }
+            }
             Heard::Body(body) => {
                 if body.mid == self.me {
                     if session_log() {
@@ -2284,6 +2333,7 @@ impl Task {
 
     /// Find the room: ask, and wait for the answer or be the room. `true` when it's over.
     async fn begin(&mut self, start: Start) -> bool {
+        self.alone_since = None;
         let nonce = random_hex(8);
         if !matches!(start, Start::Join { .. }) {
             return self.first(start);
@@ -2309,6 +2359,8 @@ impl Task {
             }
         }
         let Start::Join { anyway } = start else { unreachable!() };
+        let now = self.now();
+        self.alone_since = self.alone().then_some(now);
         if !anyway && self.room.count() > kaeri_model::room::ROOM_CAP as usize {
             self.say(Event::RoomLeft { why: RoomLeftWhy::Full });
             return true;
@@ -2597,6 +2649,7 @@ async fn run(
         moved: None,
         joined: false,
         rehello_at: None,
+        alone_since: None,
         episodes,
         remembered: None,
     };
@@ -2676,6 +2729,11 @@ async fn run(
                 }
             },
             _ = tick.tick() => {
+                if task.alone_too_long() {
+                    task.send(Message::Leave);
+                    task.say(Event::RoomLeft { why: RoomLeftWhy::Unreachable });
+                    return;
+                }
                 task.take_infos();
                 task.tick();
             }
