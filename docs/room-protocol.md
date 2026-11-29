@@ -69,7 +69,8 @@ members said before they moved, but they admit no one: only a member present is 
 never a Hello or a sync ask or answer. Someone who joins by the old link hears no answer: the
 join ends at once when it hears the rekey that replaced its key ("This invite was replaced by a
 new one. Ask whoever sent it for a new invite."), and otherwise once no one has answered for 20 s
-("No one in this room answered…"), rather than sitting in an empty room.
+("No one in this room answered…"). Until then it is not seated: it asks again every 5 s. Picking
+up a recent room no one else is in is the room, never ended for it.
 
 ## Events
 
@@ -150,7 +151,14 @@ chat says "Ada already paused". A seq more than 1000 ahead is dropped.
 
 ### Position
 
-The room's position is the playhead's anchor moved on by the time the room has played. Drift
+The room's position is the playhead's anchor moved on by the time the room has played. A write
+heard late (a phone back from the background, a relay holding events, a joiner's sync answers)
+counts from when it was written: each device keeps, per member, the least delay of that member's
+last eight events (now − `t`, which is the delivery plus the two clocks' difference), and a body's
+lateness is its own delay less that, so clocks a second or a minute apart cancel. A write or an
+answer's place is anchored at its hearing less its lateness; of several answers the newest
+counts; a lateness over 60 s (or more than 2 s early) ages nothing and moves no answer's place.
+Heartbeats more than 15 s late are dropped by the same measure. Drift
 correction then brings its player along: more than 0.5 s off, behind or ahead, the player runs at
 1.05× or 0.95× until it is within 0.1 s, each change held at most as long as the gap takes to close
 and followed by 3 s at normal speed before the next; more than 5 s off, it seeks to the room. A 2 s
@@ -207,7 +215,9 @@ who is there before Join the room, and a recent room shows the same before Rejoi
 ### Up next and Skip opening
 
 Both belong to the room; personal auto-next and auto-skip are off in one. Each device sets `ue`
-when its own Up next point arrives. When everyone taking part has, any device writes the count:
+when its own Up next point arrives: its file's end, or its player's own Play now. Picking the next
+episode from Episodes, in the app or the player, puts it on for everyone at once, as any other
+pick does. When everyone taking part has reached the point, any device writes the count:
 10 s from the room's position, the same everywhere. A viewer whose file ends sooner sees "Waiting
 for Ren to finish", with Play next now. Cancel and moving on share one order, so whichever was
 pressed first wins. Skip opening is a seek with its own cause, to the presser's own skip data:

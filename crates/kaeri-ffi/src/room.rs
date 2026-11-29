@@ -264,6 +264,11 @@ mod fake {
             self.run(|f| f.member_starts(&name, ep(&episode), next, play));
         }
 
+        /// `name` started Up next's count at the same moment as the room's last write, and wins.
+        pub fn member_ties_up_next(&self, name: String) {
+            self.run(|f| f.member_ties_up_next(&name));
+        }
+
         /// `name` pressed play (or pause) at the same moment as the room's last write, and wins.
         pub fn member_ties(&self, name: String, play: bool) {
             self.run(|f| f.member_ties(&name, play));
@@ -410,6 +415,37 @@ mod fake {
 
         pub fn relay_refuses(&self, index: u32, reason: String) {
             self.run(|f| f.relay_refuses(index as usize, &reason));
+        }
+
+        /// The members' sync answers reach the device `ms` after they were written.
+        pub fn answers_late(&self, ms: i64) {
+            self.run(|f| f.answers_late(ms));
+        }
+
+        /// Where `name`'s room is now, by its own view.
+        pub fn member_room_position(&self, name: String) -> Option<f64> {
+            self.run(|f| f.member_room_position(&name))
+        }
+
+        /// The members' clocks run `ms` from the device's.
+        pub fn members_clock(&self, ms: i64) {
+            self.run(|f| f.members_clock(ms));
+        }
+
+        /// `name` reads Reconnecting here at once, but keeps talking.
+        pub fn member_seems_gone(&self, name: String) {
+            self.run(|f| f.member_seems_gone(&name));
+        }
+
+        /// The invite was replaced a moment before the device joins by it: it hears the
+        /// rekeyer's Hello and then the rekey that leaves it out.
+        pub fn invite_replaced_just_now(&self, on: bool) {
+            self.run(|f| f.invite_replaced_just_now(on));
+        }
+
+        /// The relays replay a Hello `name` wrote `secs` ago, before the device came.
+        pub fn replay_old_hello(&self, name: String, secs: f64) {
+            self.run(|f| f.replay_old_hello(&name, secs));
         }
 
         /// The invite devices come by was replaced by a new one: no one answers a joiner by

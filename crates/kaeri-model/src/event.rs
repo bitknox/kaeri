@@ -326,6 +326,11 @@ pub enum Event {
     PlayerPlayEpisode {
         episode: String,
         title: Option<String>,
+        /// Up Next's "play now", which a hosted player also sends when its countdown runs out:
+        /// the player rolling on by itself rather than a pick. In a watch party it is this
+        /// device's Up next point, where a pick puts the episode on for everyone.
+        #[cfg_attr(feature = "ffi", uniffi(default))]
+        up_next: bool,
     },
     /// The playback just staged found nothing to play, and the one it was to replace keeps
     /// playing: Now Playing goes back to that one.
