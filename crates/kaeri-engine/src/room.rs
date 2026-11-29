@@ -223,11 +223,41 @@ fn relays(engine: &EngineState, tx: &Outbox) {
     }));
 }
 
+/// A testing build's rooms on the built-in relays and spares a release has, with a line in the
+/// log for each sync step ([`session_log`]): the Fixtures apps' cross-device session on the
+/// public relays turns it on at launch. Off in every other testing run; a release build has
+/// no such switch.
+#[cfg(feature = "testing")]
+static PUBLIC_RELAYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Turn on [`PUBLIC_RELAYS`] for the rest of the process. Testing builds only.
+#[cfg(feature = "testing")]
+pub fn testing_public_relays() {
+    PUBLIC_RELAYS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the room writes its sync steps to the log: the cross-device session only.
+fn session_log() -> bool {
+    #[cfg(feature = "testing")]
+    return PUBLIC_RELAYS.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(feature = "testing"))]
+    false
+}
+
+/// How often the session's log says where the player is, between its corrections.
+const SESSION_LOG_EVERY_MS: i64 = 2_000;
+
+/// A message's name for the session's log, without what it carries (a chat line's text).
+fn message_kind(m: &Message) -> String {
+    let said = format!("{m:?}");
+    said.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default().to_owned()
+}
+
 /// A built-in relay list as Settings shows it. Testing builds (the apps' Fixtures, shots) show
-/// made-up hosts, never real ones.
+/// made-up hosts, never real ones, unless the cross-device session asked for the real ones.
 fn shown(list: &[&str; 3]) -> Vec<String> {
     #[cfg(feature = "testing")]
-    {
+    if !session_log() {
         let base = if list == &SPARE_RELAYS { 4 } else { 1 };
         (base..base + 3).map(|n| format!("wss://relay-{n}.example")).collect()
     }
@@ -675,6 +705,8 @@ struct Task {
     pause: PlayerPause,
     /// This player kept with the room's position.
     drift: kaeri_room::drift::Drift,
+    /// When the session's log last said where this player was ([`session_log`]).
+    session_logged: i64,
     /// Since when this player has been held waiting for data mid-episode.
     stall_since: Option<i64>,
     /// None of this device's sources has the room's episode: closing the empty player or the
@@ -769,6 +801,15 @@ impl Task {
 
     fn send(&mut self, m: Message) {
         let body = self.body(m);
+        if session_log() {
+            tracing::info!(
+                target: "kaeri_room::session",
+                "send {} t={} st={:?}",
+                message_kind(&body.m),
+                body.t,
+                body.st.s,
+            );
+        }
         let _ = self.link.out.send(Out::Body(body));
     }
 
@@ -1277,6 +1318,17 @@ impl Task {
                     return;
                 }
                 let now = self.now();
+                if session_log() {
+                    tracing::info!(
+                        target: "kaeri_room::session",
+                        "heard {} from={} t={} late_ms={} st={:?}",
+                        message_kind(&body.m),
+                        self.name_of(&body.mid),
+                        body.t,
+                        now - body.t,
+                        body.st.s,
+                    );
+                }
                 let mover = matches!(body.m, Message::Leave).then(|| body.mid.clone());
                 for happening in self.room.receive(*body, now) {
                     self.on_happening(happening);
@@ -1700,7 +1752,19 @@ impl Task {
             return;
         }
         let room = self.room.position(now).map(|p| (p, self.room.playing()));
-        for act in self.drift.sample(position, paused, speed, now, room) {
+        let acts = self.drift.sample(position, paused, speed, now, room);
+        if session_log()
+            && (!acts.is_empty() || now - self.session_logged >= SESSION_LOG_EVERY_MS)
+        {
+            self.session_logged = now;
+            tracing::info!(
+                target: "kaeri_room::session",
+                "sync at={now} pos={position:.3} room={} playing={} paused={paused} speed={speed} acts={acts:?}",
+                room.map_or_else(|| "-".to_owned(), |(p, _)| format!("{p:.3}")),
+                self.room.playing(),
+            );
+        }
+        for act in acts {
             match act {
                 kaeri_room::drift::Act::ViewerSeek(to) => self.write(
                     |h| {
@@ -2432,6 +2496,7 @@ async fn run(
         last_sent: now,
         pause: PlayerPause::default(),
         drift: kaeri_room::drift::Drift::default(),
+        session_logged: 0,
         stall_since: None,
         no_source: false,
         player_paused: None,
