@@ -160,6 +160,7 @@ public final class TVRemoteModel {
     public func offer(_ request: TVPlayRequest) {
         guard available else { return }
         problem = nil
+        cast.problem = nil
         self.request = request
         if let connected, card?.phase == .connected {
             play(on: connected)
@@ -173,6 +174,7 @@ public final class TVRemoteModel {
         guard available else { return }
         request = nil
         problem = nil
+        cast.problem = nil
         sheet = .picker
     }
 
@@ -243,12 +245,14 @@ public final class TVRemoteModel {
     /// the player here, when it was asked from there, closes.
     public func choose(cast row: FfiCastRow) {
         if cast.link != nil {
-            // The session holds the TV: the request moves there, and this sheet goes.
+            // The session holds the TV: the request moves there, and this sheet goes. A TV that
+            // can't be reached keeps both, and the picker says why.
             if connected != nil { disconnect() }
             let request = request
+            cast.connect(row, play: request)
+            guard cast.problem == nil else { return }
             self.request = nil
             sheet = nil
-            cast.connect(row, play: request)
             if request?.fromPlayer == true { handedOff?() }
             return
         }
@@ -268,6 +272,7 @@ public final class TVRemoteModel {
         guard available else { return }
         request = cast.carried
         problem = nil
+        cast.problem = nil
         sheet = .picker
     }
 

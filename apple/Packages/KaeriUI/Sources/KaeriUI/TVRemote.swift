@@ -1058,6 +1058,9 @@ struct PhoneTVPicker: View {
                     }
                 } header: {
                     PhoneSectionHeader(L.castChromecast)
+                } footer: {
+                    // A row picked that couldn't connect: the player stays, and this says why.
+                    if let problem = tv.cast.problem { TVProblemLine(text: problem, touch: true) }
                 }
             }
             Section {

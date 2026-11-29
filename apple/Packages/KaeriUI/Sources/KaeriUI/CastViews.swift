@@ -190,8 +190,12 @@ struct MacCastGroup: View {
                 }
                 .transition(.opacity)
             }
+            // A row picked that couldn't connect: the player stays, and this says why.
+            if let problem = cast.problem {
+                TVProblemLine(text: problem, touch: false).padding(.leading, 4)
+            }
         }
-        .padding(.top, cast.rows.isEmpty ? 0 : 14)
+        .padding(.top, cast.rows.isEmpty && cast.problem == nil ? 0 : 14)
         .animation(.standard, value: cast.rows)
     }
 }

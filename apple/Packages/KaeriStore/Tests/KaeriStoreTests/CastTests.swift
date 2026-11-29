@@ -623,6 +623,58 @@ extension CastTests {
     }
 }
 
+extension CastTests {
+    /// Play on TV from the player, to a Chromecast that can't be reached: the player stays, the
+    /// picker stays up with the request and says why, and a pick that connects hands off.
+    @Test func playOnTvFromThePlayerToATvThatWontConnectKeepsThePlayerAndSaysWhy() {
+        let tv = TVRemoteModel()
+        let link = RefusingLink()
+        tv.cast.link = link
+        var handedOff = 0
+        tv.handedOff = { handedOff += 1 }
+        tv.request = TVPlayRequest(id: 900_001, title: "Lanterns", episode: "3", from: 312, fromPlayer: true)
+        tv.sheet = .picker
+
+        tv.choose(cast: row("living", "Living room"))
+        #expect(handedOff == 0, "the player stays open on the episode")
+        #expect(tv.sheet == .picker)
+        #expect(tv.request?.episode == "3", "kept for the next pick")
+        #expect(tv.cast.problem == RefusingLink.Refused().errorDescription)
+
+        link.refuses = false
+        tv.choose(cast: row("kitchen", "Kitchen"))
+        #expect(handedOff == 1)
+        #expect(tv.sheet == nil)
+        #expect(tv.request == nil)
+        #expect(tv.cast.problem == nil)
+        #expect(link.connects.last?.from?.position == 312)
+    }
+}
+
+/// A link whose connect throws, as one to a TV that left the network between the listing and
+/// the tap does.
+private final class RefusingLink: CastSessionLink, @unchecked Sendable {
+    struct Refused: LocalizedError {
+        var errorDescription: String? { "Living room isn't on this network any more." }
+    }
+
+    var refuses = true
+    var connects: [(key: String, from: FfiCastFrom?)] = []
+
+    func state() -> FfiCastSessionView { CastTests.view(.idle) }
+    func next() async -> FfiCastSessionView? { nil }
+    func connect(key: String, from: FfiCastFrom?) throws {
+        if refuses { throw Refused() }
+        connects.append((key, from))
+    }
+    func disconnect() {}
+    func playHere() -> FfiCastFrom? { nil }
+    func command(_ command: FfiTvCommand) {}
+    func card() -> (any FfiCastSessionProtocol)? { nil }
+    func away(_ away: Bool) {}
+    func played(_ request: TVPlayRequest) {}
+}
+
 /// A held session another device started, whose card the engine reads from the TV.
 private final class JoinedLink: CastSessionLink, @unchecked Sendable {
     let session: FixtureCastSession
