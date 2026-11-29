@@ -171,6 +171,8 @@ public static class MsgText
         Msg.NoticeEpisodesQueuedExistingStopped x => T.NoticeEpisodesQueuedExistingStopped(x.Count, x.Existing.Text(), x.Reason.Text()),
         Msg.NoticeKeepNextFull => T.NoticeKeepNextFull,
         Msg.RoomLookUnreachable => T.RoomLookUnreachable,
+        Msg.RoomLookReplaced => T.RoomLookReplaced,
+        Msg.RoomLookNoAnswer => T.RoomLookNoAnswer,
         Msg.RoomLookNotAnInvite => T.RoomLookNotAnInvite,
         Msg.RoomLookNotKept => T.RoomLookNotKept,
         Msg.RoomLookOldInvite => T.RoomLookOldInvite,

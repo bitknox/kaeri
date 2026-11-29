@@ -717,6 +717,14 @@ object Strings {
     fun roomLookUnreachable(context: Context): String =
         context.getString(R.string.room_look_unreachable)
 
+    /** Why a join ended: a new invite replaced the one used. */
+    fun roomLookReplaced(context: Context): String =
+        context.getString(R.string.room_look_replaced)
+
+    /** Why a join ended: no one in the room answered. */
+    fun roomLookNoAnswer(context: Context): String =
+        context.getString(R.string.room_look_no_answer)
+
     /** Why a look into a room found nothing: the pasted text is no room's invite. */
     fun roomLookNotAnInvite(context: Context): String =
         context.getString(R.string.room_look_not_an_invite)

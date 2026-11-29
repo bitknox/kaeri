@@ -724,6 +724,12 @@ public enum L {
     /// Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on.
     public static var roomLookUnreachable: String { string("room-look-unreachable", fallback: "Couldn't reach this room's relays. Ask for a new invite.") }
 
+    /// Why a join ended: a new invite replaced the one used.
+    public static var roomLookReplaced: String { string("room-look-replaced", fallback: "This invite was replaced by a new one. Ask whoever sent it for a new invite.") }
+
+    /// Why a join ended: no one in the room answered.
+    public static var roomLookNoAnswer: String { string("room-look-no-answer", fallback: "No one in this room answered. The invite may have been replaced: ask whoever sent it for a new one.") }
+
     /// Why a look into a room found nothing: the pasted text is no room's invite.
     public static var roomLookNotAnInvite: String { string("room-look-not-an-invite", fallback: "That isn't a room's invite.") }
 
