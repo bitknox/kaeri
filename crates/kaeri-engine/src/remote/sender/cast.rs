@@ -395,12 +395,16 @@ impl TvSender {
         // where it paused and plays on; a new one loads the episode at that second.
         let Some(device) = hub.device(&left.device) else { return };
         let Away { device: id, from, paused } = left;
-        hub.connect_then(device, move |player, joined| {
-            let holds = matches!(
-                player.current().state,
-                CastState::Playing | CastState::Paused | CastState::Buffering
-            );
-            if joined && holds {
+        // What the session holds once connected decides: a receiver joined that still holds the
+        // episode plays on; anything else has the episode cast again.
+        let go_on = move |joined: Option<&Arc<kaeri_cast::CastPlayer>>| {
+            let holds = joined.is_some_and(|player| {
+                matches!(
+                    player.current().state,
+                    CastState::Playing | CastState::Paused | CastState::Buffering
+                )
+            });
+            if let Some(player) = joined.filter(|_| holds) {
                 if paused {
                     let player = Arc::clone(player);
                     tokio::spawn(async move {
@@ -419,7 +423,20 @@ impl TvSender {
                     position: Some(from.position).filter(|p| *p >= CARRY_FROM),
                 });
             }
-        });
+        };
+        // The browse found the TV and is joining the receiver left running there: a connect now
+        // would be dropped for it, so what that join holds once it is through decides, as for
+        // `carry_on_from_the_tv`.
+        if hub.session_device().is_some_and(|held| held.id == device.id) {
+            let waiting = Arc::clone(&hub);
+            hub.spawn(async move {
+                waiting.connecting(JOINING).await;
+                let player = waiting.held(&device.id);
+                go_on(player.as_ref());
+            });
+            return;
+        }
+        hub.connect_then(device, move |player, joined| go_on(joined.then_some(player)));
     }
 
     /// The cast session as the apps draw it.

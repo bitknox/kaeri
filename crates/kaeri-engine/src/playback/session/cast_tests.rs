@@ -1071,6 +1071,42 @@ async fn back_after_the_session_ended_away_the_receiver_is_joined_and_plays_on()
     assert!(rig.hub.disconnect());
 }
 
+/// Back after the session ended away, while the TV's browse is already joining the receiver
+/// left running there: the join finds the receiver closed meanwhile, so the episode is cast again
+/// from where it paused, not dropped with nothing said.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn back_while_the_browse_rejoins_a_closed_receiver_the_episode_is_cast_again() {
+    let (rig, playing) = playing_on_a_tv_that_plays_on().await;
+    let (sender, mut sent) = sender_on(&rig);
+    sender.cast_away(true);
+    session_until(&rig.hub, |v| v.item.as_ref().is_some_and(|i| i.paused)).await;
+    // Away long enough that the connection dies, and the receiver closes on its own after it.
+    rig.receiver.drop_connection();
+    session_until(&rig.hub, |v| v.state == SessionState::Error).await;
+    playing.await.unwrap();
+    rig.receiver.stop_app();
+    left_until(&rig.hub, Some("tv-1")).await;
+    sent();
+
+    // The browse finds the TV first and starts joining it; the app is back while it does.
+    rig.hub.rejoin(&rig.device());
+    assert_eq!(rig.hub.session().state, SessionState::Connecting, "the join is under way");
+    sender.cast_away(false);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let cast = loop {
+        let commands = sent();
+        if let Some(cast) = commands.into_iter().find_map(|c| match c {
+            Command::CastTo { episode, position, .. } => Some((episode, position)),
+            _ => None,
+        }) {
+            break cast;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "the episode is never cast again");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(cast.0, "1");
+}
+
 /// The `count`th message of `kind` the receiver heard, once it has.
 async fn heard_until(receiver: &FakeReceiver, kind: &str, count: usize) -> serde_json::Value {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
