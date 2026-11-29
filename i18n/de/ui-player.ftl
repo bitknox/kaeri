@@ -208,3 +208,5 @@ player-subs-bg-shadow = Schatten
 player-subs-bg-box = Box
 player-subs-more = Mehr in den Einstellungen…
 player-sheet-episodes-loading = Die Episodenliste ist unterwegs.
+player-enter-full-screen = Vollbild aktivieren
+player-exit-full-screen = Vollbild beenden

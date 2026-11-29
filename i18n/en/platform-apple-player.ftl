@@ -124,12 +124,6 @@ player-mute = Mute
 # Button in the player's controls and VoiceOver label: turns the sound back on.
 player-unmute = Unmute
 
-# Button in the player's controls and VoiceOver label: enters full screen.
-player-enter-full-screen = Enter full screen
-
-# Button in the player's controls and VoiceOver label: leaves full screen.
-player-exit-full-screen = Exit full screen
-
 # Button of the Mac open panel that picks a subtitle or audio file for the player.
 player-load-prompt = Load
 
