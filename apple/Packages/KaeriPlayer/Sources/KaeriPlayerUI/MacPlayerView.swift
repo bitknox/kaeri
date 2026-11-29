@@ -75,7 +75,10 @@ public struct MacPlayerView: View {
         (model.controlsVisible || panel != nil || overBar) && !model.stillWatching && model.failure == nil
             // In a room with no source the room's panel is up and the controls come with the
             // pointer: their Episodes and Sources button chooses one.
-            && (!curtain || model.roomNeedsSource) && !leavingFullScreen && !model.returning && !sidePanel
+            && (!curtain || model.roomNeedsSource) && !leavingFullScreen
+            // The room's other panels (before play, an invite) cover the controls, as they did
+            // when they were drawn over them.
+            && (store.room.videoPanel == nil || model.roomNeedsSource) && !model.returning && !sidePanel
     }
 
     /// Whether the pointer may hide over the video (PlayerPointer).

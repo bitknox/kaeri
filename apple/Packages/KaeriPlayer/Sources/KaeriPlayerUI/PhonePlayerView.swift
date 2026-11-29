@@ -87,6 +87,9 @@ public struct PhonePlayerView: View {
             // In a room with no source the room's panel is up and the controls come with a tap:
             // their Episodes and Sources button chooses one.
             && (!curtain || model.roomNeedsSource) && !episodesPanel
+            // The room's other panels (before play, an invite) cover the controls, as they did
+            // when they were drawn over them.
+            && (store.room.videoPanel == nil || model.roomNeedsSource)
     }
     /// Up from the playback staged to its first frame, and a roll-on's starting screen its 0.6 s.
     /// A switch to another release holds the old picture instead (`PlayerModel.holding`).
