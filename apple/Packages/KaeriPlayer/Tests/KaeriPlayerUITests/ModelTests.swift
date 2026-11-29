@@ -143,6 +143,33 @@ struct ReportTests {
         #expect(rig.reports.last! == (1, .display(width: 3024, height: 1964, scale: 2, refreshHz: 120, edrHeadroom: 4, compute: true)))
     }
 
+    @Test func theSameDisplayIsToldOnceAndAHeadroomRampOnlyByTenths() async throws {
+        let rig = Rig()
+        try await rig.opened()
+        let screen = DisplayInfo(width: 3024, height: 1964, scale: 2, refreshRate: 120, edrHeadroom: 1.2, edrPotential: 16)
+        rig.model.surfaceDisplay(screen)
+        await rig.handedOver()
+        let told = rig.mpv.state.withLock { $0.displays.count }
+        // A ramp's small steps, as macOS posts them many a second: nothing new to tell.
+        for step in 1...20 {
+            var ramp = screen
+            ramp.edrHeadroom = 1.2 - Double(step) * 0.004
+            rig.model.surfaceDisplay(ramp)
+        }
+        rig.model.surfaceDisplay(screen)
+        await rig.handedOver()
+        #expect(rig.mpv.state.withLock { $0.displays.count } == told)
+        // A tenth more headroom, or another rate, is told.
+        var brighter = screen
+        brighter.edrHeadroom = 1.3
+        rig.model.surfaceDisplay(brighter)
+        var slower = brighter
+        slower.refreshRate = 60
+        rig.model.surfaceDisplay(slower)
+        await rig.handedOver()
+        #expect(rig.mpv.state.withLock { $0.displays }.suffix(2) == [brighter, slower])
+    }
+
     @Test func theFirstReportsSayWhatTheDeviceRunsOn() async throws {
         let rig = Rig()
         try await rig.opened()

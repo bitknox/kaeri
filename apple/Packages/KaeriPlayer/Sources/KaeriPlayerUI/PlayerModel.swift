@@ -1013,6 +1013,7 @@ public final class PlayerModel {
         marks = [:]
         if let backend { shutDown(backend) }
         backend = nil
+        toldDisplay = nil
         preview.close()
         closedThrough = [playback, current, opened, loads.last?.playback].compactMap { $0 }.max()
         opened = nil
@@ -1366,9 +1367,13 @@ public final class PlayerModel {
 
     // MARK: The surface
 
-    /// The screen the surface is on.
+    /// The screen last told to mpv and the engine, for this mpv.
+    private var toldDisplay: DisplayInfo?
+
+    /// The screen the surface is on, when it differs from the one last told.
     public func surfaceDisplay(_ display: DisplayInfo) {
-        guard backend != nil else { return }
+        guard backend != nil, display.differs(from: toldDisplay) else { return }
+        toldDisplay = display
         let size = layer.map { "\(Int($0.drawableSize.width))×\(Int($0.drawableSize.height))" } ?? "none"
         Self.note(.info, "display \(display.width)×\(display.height) at \(display.scale)×, \(Int(display.refreshRate)) Hz, EDR \(display.edrPotential); surface \(size)")
         enqueue(.display(display))
