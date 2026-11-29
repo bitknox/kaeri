@@ -151,7 +151,14 @@ chat says "Ada already paused". A seq more than 1000 ahead is dropped.
 
 ### Position
 
-The room's position is the playhead's anchor moved on by the time the room has played. Drift
+The room's position is the playhead's anchor moved on by the time the room has played. A write
+heard late (a phone back from the background, a relay holding events, a joiner's sync answers)
+counts from when it was written: each device keeps, per member, the least delay of that member's
+last eight events (now − `t`, which is the delivery plus the two clocks' difference), and a body's
+lateness is its own delay less that, so clocks a second or a minute apart cancel. A write or an
+answer's place is anchored at its hearing less its lateness; of several answers the newest
+counts; a lateness over 60 s (or more than 2 s early) ages nothing and moves no answer's place.
+Heartbeats more than 15 s late are dropped by the same measure. Drift
 correction then brings its player along: more than 0.5 s off, behind or ahead, the player runs at
 1.05× or 0.95× until it is within 0.1 s, each change held at most as long as the gap takes to close
 and followed by 3 s at normal speed before the next; more than 5 s off, it seeks to the room. A 2 s

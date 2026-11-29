@@ -184,12 +184,14 @@ fn starting_counts_three_once_everyone_is_ready() {
 #[test]
 fn the_room_waits_for_ren_and_carry_on_comes_at_twenty_seconds() {
     let (_root, engine) = staged(FfiRoomScene::WaitCap);
-    // The members list comes in its own event: wait for both to say Ren is waited for.
+    // The members list comes in its own event: wait for both to say Ren is waited for. Mika's
+    // seek and her own word of being ready there are two events: a view between them (under
+    // load) waits for her too, so wait for the room settled on Ren alone.
     let (view, members, _) = until(&engine, |v, m, _| {
-        v.can_carry_on && m.iter().any(|m| m.name == "Ren" && m.waited)
+        v.can_carry_on && v.waiting.len() == 1 && m.iter().any(|m| m.name == "Ren" && m.waited)
     });
     assert!(!view.playing);
-    assert_eq!(view.waiting.len(), 1);
+    assert_eq!(view.waiting.len(), 1, "{:?}", view.waiting);
     assert_eq!(view.waiting[0].name, "Ren");
     assert!(members.iter().find(|m| m.name == "Ren").unwrap().waited);
     engine.send(Command::Room(RoomCommand::CarryOn));
@@ -1285,8 +1287,11 @@ fn seat_a_player(
         r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
     });
     play_like_the_app(engine, &read);
+    // The player's episode list too: its own Up next (PlayNext) is nothing until it has the
+    // next episode, which comes just after the title's table.
     let (view, members, read) = until_from(engine, (Some(view), members), |_, _, r| {
         r.iter().any(|e| loads(e).is_some())
+            && r.iter().any(|e| matches!(e, Event::Episodes { .. }))
     });
     let playback = read.iter().find_map(loads).unwrap();
     let property = |name: &str, json: String| {
@@ -1743,6 +1748,12 @@ fn a_rejoin_with_the_player_up_says_ready_in_its_hello() {
         .unwrap();
     engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
     before_the_room(&engine, |e| matches!(e, Event::RoomJoined(_)));
+    // The fake relay hears the rejoin's Hello a moment after the engine says it joined; till
+    // then its last Hello is the first join's, from before the player was up.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while room.last_hello_ready() != Some(true) && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+    }
     assert_eq!(room.last_hello_ready(), Some(true));
     std::mem::forget(room);
     engine.shutdown();
@@ -1963,6 +1974,26 @@ fn up_next_started_on_two_devices_at_once_is_said_once() {
     let said = lines(&read);
     let up_next = said.iter().filter(|k| matches!(k, RoomMessageKind::UpNext { .. })).count();
     assert_eq!(up_next, 1, "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F25: a joiner whose relays were still coming up heard the room's answers 8 to 28 s
+/// after they were written, anchored them where it heard them, and ran 9 s behind everyone.
+#[test]
+fn a_joiner_hearing_old_answers_is_placed_where_the_room_is() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.answers_late(20_000);
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, _, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    let now_ms =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+            as i64;
+    let here = view.position.unwrap() + (now_ms - view.position_at_ms) as f64 / 1000.0;
+    let there = room.member_room_position("Mika".into()).unwrap();
+    assert!((here - there).abs() < 0.5, "this room at {here}, Mika's at {there}");
     std::mem::forget(room);
     engine.shutdown();
 }
