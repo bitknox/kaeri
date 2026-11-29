@@ -767,9 +767,15 @@ class CastModel(
         send(FfiTvCommand.Mute(!muted))
     }
 
+    /**
+     * The TV's volume out of 100, as every slider shows it and steps from: the held TV's level
+     * while a TV is held, which it has with nothing playing too, else what the card says.
+     */
+    fun volume(): Double? = volumeOf(_session.value, _shown.value)
+
     /** Move a TV's volume level to [level] out of 100, in the steps the engine sends. */
     fun setVolume(level: Double) {
-        val volume = _shown.value?.cast?.card?.now?.volume ?: return
+        val volume = volume() ?: return
         val step = level - volume
         if (step != 0.0) send(FfiTvCommand.Volume(step))
     }
@@ -895,6 +901,10 @@ class CastModel(
             if (session.state != CastSessionState.Idle || live) return null
             return leftOn?.let { left -> rows.firstOrNull { it.key == left }?.name }
         }
+
+        /** [volume] from a session and a card, for a screen that holds both as state. */
+        fun volumeOf(session: CastSession, shown: CastShown?): Double? =
+            session.level?.takeIf { session.held }?.let { it * 100 } ?: shown?.cast?.card?.now?.volume
 
         /** The volume keys' step, out of the TV's 100. */
         const val VOLUME_STEP = 5.0

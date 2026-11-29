@@ -380,7 +380,10 @@ class CastModelTest {
         override suspend fun next(): CastSession? = views.receive()?.also { view = it }
         override fun connect(key: String, from: CastFrom?) {}
         override fun disconnect() {}
-        override fun command(command: FfiTvCommand) {}
+        val sent = mutableListOf<FfiTvCommand>()
+        override fun command(command: FfiTvCommand) {
+            sent += command
+        }
         override fun play(request: TvPlayRequest) {}
         override val queues = false
         override fun playNext(id: AnilistId, episode: String) = false
@@ -700,4 +703,30 @@ class CastModelTest {
         advanceUntilIdle()
         assertEquals("8", ended.await().episode)
     }
+
+    @Test
+    fun the_held_tvs_volume_moves_with_nothing_playing_and_steps_from_the_level_shown() = runTest {
+        val link = ScriptedLink(card(loading = false, volume = 70.0))
+        val cast = model(link)
+        val sessions = ScriptedSessions(link)
+        cast.sessions = sessions
+        sessions.views.trySend(view(CastSessionState.Connected))
+        runCurrent()
+        assertTrue(cast.held)
+        assertNull("nothing playing yet: no card", cast.shown.value)
+        // The dialog shows the session's 40; the slider let go at 60 moves it by 20.
+        assertEquals(40.0, cast.volume()!!, 0.001)
+        cast.setVolume(60.0)
+        assertEquals(listOf(FfiTvCommand.Volume(20.0)), sessions.sent)
+
+        // Playing, the card may say another level: the step still comes from the one shown.
+        assertTrue(cast.playOnTv(request))
+        sessions.views.trySend(view(CastSessionState.Playing))
+        runCurrent()
+        sessions.sent.clear()
+        assertEquals(40.0, cast.volume()!!, 0.001)
+        cast.setVolume(50.0)
+        assertEquals(listOf(FfiTvCommand.Volume(10.0)), sessions.sent)
+    }
 }
+

@@ -209,7 +209,7 @@ private fun CastConnectedDialog(cast: CastModel) {
             if (linked != null) {
                 CastVolumeRow(cast, linked.level, linked.canMute, linked.cast.muted == true, linkedNow?.volume, enabled = !linked.quiet)
             } else {
-                CastVolumeRow(cast, session.levelControl, session.canMute, session.muted == true, session.level?.let { it * 100 } ?: shown?.cast?.card?.now?.volume, enabled = session.held)
+                CastVolumeRow(cast, session.levelControl, session.canMute, session.muted == true, CastModel.volumeOf(session, shown), enabled = session.held)
             }
         }
     }

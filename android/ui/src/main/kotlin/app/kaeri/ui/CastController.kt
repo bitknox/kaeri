@@ -1,4 +1,4 @@
-// The cast controller: the mini over the navigation bar while a TV plays, and the full controller
+CastVolumeRow(cast, shown.level, shown.canMute, shown.cast.muted == true || session.muted == true, CastModel.volumeOf(session, shown), enabled = usable)// The cast controller: the mini over the navigation bar while a TV plays, and the full controller
 // it grows into. One surface morphs between them on the standard spring (SharedTransitionLayout),
 // and a back swipe seeks it back into the mini. The engine's card says what both read
 // (CastModel); nothing here keeps a state of its own beyond a dragged seek held until the
