@@ -435,8 +435,10 @@ sealed class RoomColumn : Grid
             chat.Children.Clear();
             chatLastId = 0;
             failedLine = null;
+            failedText = null;
         }
         var fresh = chatLastId > 0;
+        var added = false;
         foreach (var line in lines)
         {
             if (line.Id <= chatLastId)
@@ -449,12 +451,22 @@ sealed class RoomColumn : Grid
                 Motion.FadeTo(block, 1, Motion.FadeInTime);
             }
             chatLastId = line.Id;
+            added = true;
         }
-        // A line no relay echoed: Couldn't send, with Try again, last.
-        if (failedLine is { } old)
+        // A line no relay echoed: Couldn't send, with Try again, last. Built once per failed
+        // text and kept, so focus on Try again (and a press across the 1 s tick) stays; it moves
+        // to the end only when new lines come.
+        var failed = conversation?.Failed;
+        if (failedLine is { } old && (failed != failedText || added))
+        {
             chat.Children.Remove(old);
-        failedLine = null;
-        if (conversation?.Failed is { } failed)
+            if (failed == failedText)
+                chat.Children.Add(old);
+            else
+                failedLine = null;
+        }
+        failedText = failed;
+        if (failed is not null && failedLine is null)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             row.Children.Add(new TextBlock { Text = RoomWords.NotSent, FontSize = 13, Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"], VerticalAlignment = VerticalAlignment.Center });
@@ -468,6 +480,7 @@ sealed class RoomColumn : Grid
 
     ulong chatLastId;
     FrameworkElement? failedLine;
+    string? failedText;
 
     static FrameworkElement ChatLine(Kaeri.Engine.Model.RoomChatLine line)
     {
