@@ -623,6 +623,14 @@ public sealed partial class MainWindow
                     tv.SessionSeekTo(duration - 26);
                 castLayer?.Expand();
                 break;
+            case "cast-play-here":
+                // The TV at 10:00, then Play here: the player here opens on the TV's second.
+                await Task.Delay(800);
+                tv.SessionSeekTo(600);
+                await Task.Delay(2500);
+                if (tv.CastPlayHere() is { } here)
+                    PlayHere(here);
+                break;
             default:
                 castLayer?.Expand();
                 break;
