@@ -23,7 +23,7 @@ use gtk::glib;
 use kaeri_model::{
     command::Command,
     event::Event,
-    room::{RoomCommand, RoomGlimpse, RoomLeftWhy, RoomMember, RoomMoveOffer},
+    room::{RoomChatRefusal, RoomCommand, RoomGlimpse, RoomLeftWhy, RoomMember, RoomMoveOffer},
 };
 
 pub mod banner;
@@ -336,6 +336,10 @@ impl Room {
             Event::RoomChat(conversation) => {
                 self.show_conversation(&model::ConvLine::from_engine(conversation));
             }
+            Event::RoomChatRefused(RoomChatRefusal::Wait { seconds }) => {
+                self.column.chat_refused(*seconds);
+            }
+            Event::RoomChatState(state) => self.column.chat_wait(state.wait_seconds),
             Event::RoomGlimpse(glimpse) => {
                 let mut held = self.glimpse.borrow_mut();
                 // Only the look this device waits on shows: a slow answer for another invite,
