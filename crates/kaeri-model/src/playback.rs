@@ -610,6 +610,15 @@ pub struct SwitchTo {
 /// [`SourceSwitch::Landed`] or [`SourceSwitch::Failed`], and crossfades from it then. A switch
 /// that fails before anything loads says `Failed` with the episode still playing under it.
 ///
+/// Not every switch hears its `Landed` or `Failed`, so a front end also lets go of a held switch
+/// (its picture, its playhead, its spinner and its lock) when:
+/// - a new playback starts while the switch is under way (the next episode, another episode, a
+///   play from elsewhere), or the player closes: the replaced playback says nothing more, so an
+///   `Event::PlayerSwitch` whose `playback` is not the playback on screen is dropped;
+/// - a newer `Finding` comes, whatever it goes to: a pick of a version, a release or a stream
+///   over one still being found. The engine answers only the switch asked for last; the one
+///   before it ends there and hears nothing more.
+///
 /// `Landed` is also said alone, with no `Finding` or `Loading` before it, when the engine itself
 /// moves the episode to a stream of another source: a stream that showed no video, broke off
 /// or stalled. Whatever names the source playing follows the last `Landed`.
