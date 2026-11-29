@@ -75,8 +75,14 @@ struct RoomChatWaitTests {
         let (room, _) = joined()
         room.apply(state(wait: 1))
         #expect(room.sendWaitsUntil != nil)
-        try? await Task.sleep(for: .milliseconds(1300))
+        // The wait's end runs on the main actor, which the suite's other tests keep busy under
+        // load: a fixed sleep a little past the second raced it. Polled to a far deadline instead.
+        let start = ContinuousClock.now
+        while room.sendWaitsUntil != nil, ContinuousClock.now - start < .seconds(10) {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         #expect(room.sendWaitsUntil == nil, "Send turns amber again without another event")
+        #expect(ContinuousClock.now - start >= .milliseconds(900), "not before its second")
     }
 
     @Test func leavingEndsTheWait() {
