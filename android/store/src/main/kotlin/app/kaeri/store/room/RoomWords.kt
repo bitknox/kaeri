@@ -332,8 +332,10 @@ object RoomWords {
         val up = view.relays.count { it.healthy }
         val you = members.firstOrNull { it.you }
         if (view.connection is RoomConnection.Reconnecting) return RoomLine(c.RECONNECTING_TITLE, c.RECONNECTING_DETAIL)
-        if (waits.any { it.you }) {
+        waits.firstOrNull { it.you }?.let { yours ->
             val others = members.filter { !it.you && it.state != MemberState.LEFT }.map { it.name }
+            // Alone in the room nobody waits on you: the second line is why it waits.
+            if (others.isEmpty()) return RoomLine(c.PAUSED_FOR_YOU, c.reasonFor(yours.reason, s))
             return RoomLine(c.PAUSED_FOR_YOU, c.othersWaiting(c.names(others), others.size, s))
         }
         if (view.beforePlay) {
