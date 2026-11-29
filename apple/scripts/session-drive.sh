@@ -22,6 +22,9 @@
 #                            place; prints in=yes|no and the Join field
 #   move | say-key           Invite ▸ Move to a new room…; C (Say Something…)
 #   close-player             the player's chevron in a room: the player closes, the room stays
+#   turn sideways|upright    (iPhone) the screen turned, as the room's full screen buttons ask
+#   panel sources|episodes   the player's Episodes and Sources panel, open on that tab
+#   place-rejoin             Rejoin on the first recent room; asked=yes when it asks to leave first
 #   popover invite|details|relays|none    a column popover; column on|off  the bar's room button
 #   upscaling off|natural|sharp   the player's upscaling (launch turns it off on the Simulators)
 #   size [WxH]               (Mac) the window's content size, 1000x640 unless given
@@ -193,6 +196,9 @@ case "$verb" in
   size) [[ "$client" == mac ]] || fail "size is for the Mac window"; ask size "${1:-1000x640}" ;;
   window) [[ "$client" == mac ]] || fail "window is for the Mac"; ask window ;;
   play | pause | dont-wait | carry-on | next | new-invite | leave | pos | status | move | say-key | close-player) ask "$verb" ;;
+  turn) ask turn "${1:-sideways}" ;;
+  panel) ask panel "${1:-sources}" ;;
+  place-rejoin) ASK_WAIT="${ASK_WAIT:-10}" ask place-rejoin ;;
   place-join) [[ -n "${1:-}" ]] || fail "place-join needs a link"; ask place-join "$1" ;;
   open-invite) [[ -n "${1:-}" ]] || fail "open-invite needs a link"; ask open-invite "$1" ;;
   answer-leave) ASK_WAIT="${ASK_WAIT:-35}" ask answer-leave ;;
