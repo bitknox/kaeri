@@ -171,6 +171,9 @@ public final class RoomModel {
     /// What a Join or a Rejoin is waiting on: a failure is about it.
     private var joining: String?
     private var rejoining: String?
+    /// The invite this room was joined by: a join no one answered ends after RoomJoined, and
+    /// says why where a failed join does.
+    private var joinedBy: String?
     /// A recent room looked into from Watch together: its glimpse isn't an invitation.
     private var lookingIn: String?
     /// The invite looked into: only its glimpse or failure is answered.
@@ -694,6 +697,7 @@ public final class RoomModel {
             invitation = nil
             peeked = nil
             leftToQuit = false
+            if let joining { joinedBy = joining }
             joining = nil
             rejoining = nil
             joinFailed = nil
@@ -791,13 +795,14 @@ public final class RoomModel {
         let failed = RoomJoinFailure(why)
         if let rejoining, failed != nil {
             quiet.insert(rejoining)
-        } else if let joining, let failed {
-            joinFailed = joining
+        } else if let link = joining ?? joinedBy, let failed {
+            joinFailed = link
             joinFailure = failed
-            joinText = joining
+            joinText = link
         }
         joining = nil
         rejoining = nil
+        joinedBy = nil
         view = nil
         members = []
         lines = []

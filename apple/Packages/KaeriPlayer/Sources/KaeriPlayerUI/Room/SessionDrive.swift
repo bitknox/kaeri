@@ -76,6 +76,16 @@ public final class SessionDrive {
 
     static func now() -> Int64 { Int64((Date.now.timeIntervalSince1970 * 1000).rounded()) }
 
+    /// A failed join as one line: the engine's own words for a failure it explains.
+    static func words(_ failure: RoomJoinFailure) -> String {
+        switch failure {
+        case .unreachable: "unreachable"
+        case .full: "full"
+        case .oldInvite: "old invite"
+        case .failed(let reason): "\"\(reason)\""
+        }
+    }
+
     private func waited(_ seconds: Double, _ condition: () -> Bool) async -> Bool {
         let deadline = Date.now.addingTimeInterval(seconds)
         while !condition() {
@@ -116,13 +126,19 @@ public final class SessionDrive {
             let parts = rest.split(separator: " ", maxSplits: 1).map(String.init)
             guard let link = parts.first, !link.isEmpty else { return fail("no invite") }
             let name = parts.count > 1 ? parts[1] : nil
+            // As an opened link: the room's place comes up, where a join that fails says why.
+            room.placeShown = true
             room.open(invite: link)
             guard await waited(18, { room.invitation != nil || room.joinFailed != nil }) else {
                 return fail("the invite showed nothing in 18 s")
             }
-            if room.joinFailed != nil { return fail("the invite failed: \(String(describing: room.joinFailure))") }
+            if let failure = room.joinFailure { return fail("the invite failed: \(Self.words(failure))") }
             room.accept(name: name)
-            guard await waited(15, { room.inRoom }) else { return fail("not in the room 15 s after Join") }
+            // A join no one answers ends by itself, with why, within 20 s.
+            guard await waited(25, { room.inRoom || room.joinFailure != nil }) else {
+                return fail("not in the room 25 s after Join")
+            }
+            if let failure = room.joinFailure { return fail("the join failed: \(Self.words(failure))") }
             return ok(room.view?.link ?? "")
         case "play":
             guard room.inRoom else { return fail("not in a room") }
