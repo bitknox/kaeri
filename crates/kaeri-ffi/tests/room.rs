@@ -140,12 +140,14 @@ fn starting_counts_three_once_everyone_is_ready() {
 #[test]
 fn the_room_waits_for_ren_and_carry_on_comes_at_twenty_seconds() {
     let (_root, engine) = staged(FfiRoomScene::WaitCap);
-    // The members list comes in its own event: wait for both to say Ren is waited for.
+    // The members list comes in its own event: wait for both to say Ren is waited for. Mika's
+    // seek and her own word of being ready there are two events: a view between them (under
+    // load) waits for her too, so wait for the room settled on Ren alone.
     let (view, members, _) = until(&engine, |v, m, _| {
-        v.can_carry_on && m.iter().any(|m| m.name == "Ren" && m.waited)
+        v.can_carry_on && v.waiting.len() == 1 && m.iter().any(|m| m.name == "Ren" && m.waited)
     });
     assert!(!view.playing);
-    assert_eq!(view.waiting.len(), 1);
+    assert_eq!(view.waiting.len(), 1, "{:?}", view.waiting);
     assert_eq!(view.waiting[0].name, "Ren");
     assert!(members.iter().find(|m| m.name == "Ren").unwrap().waited);
     engine.send(Command::Room(RoomCommand::CarryOn));
@@ -733,7 +735,7 @@ fn a_paused_room_resumes_from_its_own_place_on_every_seat() {
         v.playing
             && r.iter().any(|e| {
                 matches!(e, Event::PlayerOps { ops, .. }
-                    if ops.iter().any(|op| matches!(op, PlayerOp::Set { property, .. } if property == "pause")))
+                    if ops.iter().any(|op| matches!(op, PlayerOp::Set { property, value: kaeri_model::hosted::MpvValue::Flag(false) } if property == "pause")))
             })
     });
     let seek = read.iter().find_map(|e| match e {
