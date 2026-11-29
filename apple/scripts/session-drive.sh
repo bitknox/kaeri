@@ -9,6 +9,7 @@
 #   launch [--join <link>] [--sound]   a fresh Fixtures home, -KaeriRoomLive 1, the session
 #                            media; every player muted inside the app unless --sound
 #   start [name]             (the starter) open episode 7 and start a room; prints the invite
+#   start-closed [name]      the same from the title, before the player opens
 #   join <link> [name]       open the invite and Join (name defaults to the client: Mac, iPhone, iPad)
 #   play | pause | seek <s> | dont-wait | carry-on | chat <text> | next | new-invite | leave
 #   pos | status             the player's position (and whether a picture is up), the room as the app holds it
@@ -168,6 +169,7 @@ case "$verb" in
     if [[ -n "$join" ]]; then verb=join; ask join "$join" "$name"; fi
     ;;
   start) ask start "${1:-Ada}" ;;
+  start-closed) ask start-closed "${1:-Ada}" ;;
   join)
     [[ -n "${1:-}" ]] || fail "join needs an invite link"
     ask join "$1" "${2:-$name}"
