@@ -9726,6 +9726,12 @@ player-sources-found-line =
        *[other] [{ $count } šöüŕçéš ĥàṽé îţ. Çĥööšé ţĥé öñé ţö þļàý.~~~~~~~~~~~~~~]
     }
 
+# Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.
+player-enter-full-screen = [Éñţéŕ ƒüļļ šçŕééñ~~~~~~]
+
+# Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.
+player-exit-full-screen = [Éẋîţ ƒüļļ šçŕééñ~~~~~]
+
 # The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.
 private-mode = [Þŕîṽàţé ɱöðé~~~~]
 
@@ -12491,6 +12497,9 @@ room-recent-row-alone = [Éþîšöðé { $episode } · { $when }~~~~~~]
 # Button on a recent room that joins it again.
 room-rejoin = [Ŕéĵöîñ~~]
 
+# Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button.
+room-joining = [Ĵöîñîñĝ…~~~]
+
 # Title of the alert when none of an invite's relays answers, and the bold start of the line in the place.
 room-error-unreachable-title = [Çöüļðñ'ţ ŕéàçĥ ţĥîš ŕööɱ'š ŕéļàýš~~~~~~~~~~]
 
@@ -12508,6 +12517,15 @@ room-error-nobody-answered = [Ñöƀöðý àñšŵéŕéð îñ ţĥîš ŕöö
 
 # Line under it.
 room-error-nobody-answered-line = [Îƒ šöɱéöñé ɱàðé à ñéŵ îñṽîţé, ţĥé öļð öñé šţöþþéð ŵöŕķîñĝ. Åšķ ţĥéɱ ƒöŕ ţĥé ñéŵ ļîñķ.~~~~~~~~~~~~~~~~~~~~~~~~~~]
+
+# Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it.
+room-error-replaced-title = [Ţĥîš îñṽîţé ŵàš ŕéþļàçéð~~~~~~~~]
+
+# Line under room-error-replaced-title: what to do.
+room-error-replaced-line = [Åšķ ŵĥöéṽéŕ šéñţ îţ ƒöŕ à ñéŵ îñṽîţé.~~~~~~~~~~~~]
+
+# Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title.
+room-error-no-answer-title = [Ñö öñé àñšŵéŕéð~~~~~]
 
 # Notice when the room already has 10 people and you can't join.
 room-error-full = [Ţĥîš ŕööɱ îš ƒüļļ~~~~~~]

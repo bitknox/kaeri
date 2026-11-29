@@ -2554,6 +2554,8 @@
     <string name="player_subs_bg_box">Riquadro</string>
     <string name="player_subs_more">Altro in Impostazioni…</string>
     <string name="player_sheet_episodes_loading">L\'elenco degli episodi sta arrivando.</string>
+    <string name="player_enter_full_screen">Entra in schermo intero</string>
+    <string name="player_exit_full_screen">Esci da schermo intero</string>
     <string name="private_mode">Modalità privata</string>
     <string name="private_mode_detail">Niente di ciò che guardi o leggi viene salvato o sincronizzato finché non la disattivi o chiudi Kaeri.</string>
     <string name="private_mode_limits">Le tue fonti e le watch party vedono comunque cosa apri.</string>

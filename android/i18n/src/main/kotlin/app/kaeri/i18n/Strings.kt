@@ -9678,6 +9678,14 @@ object Strings {
     fun playerSourcesFoundLine(context: Context, count: Int): String =
         context.resources.getQuantityString(R.plurals.player_sources_found_line, count, count)
 
+    /** Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room. */
+    fun playerEnterFullScreen(context: Context): String =
+        context.getString(R.string.player_enter_full_screen)
+
+    /** Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright. */
+    fun playerExitFullScreen(context: Context): String =
+        context.getString(R.string.player_exit_full_screen)
+
     /** The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu. */
     fun privateMode(context: Context): String =
         context.getString(R.string.private_mode)
@@ -13120,6 +13128,10 @@ object Strings {
     fun roomRejoin(context: Context): String =
         context.getString(R.string.room_rejoin)
 
+    /** Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button. */
+    fun roomJoining(context: Context): String =
+        context.getString(R.string.room_joining)
+
     /** Title of the alert when none of an invite's relays answers, and the bold start of the line in the place. */
     fun roomErrorUnreachableTitle(context: Context): String =
         context.getString(R.string.room_error_unreachable_title)
@@ -13143,6 +13155,18 @@ object Strings {
     /** Line under it. */
     fun roomErrorNobodyAnsweredLine(context: Context): String =
         context.getString(R.string.room_error_nobody_answered_line)
+
+    /** Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it. */
+    fun roomErrorReplacedTitle(context: Context): String =
+        context.getString(R.string.room_error_replaced_title)
+
+    /** Line under room-error-replaced-title: what to do. */
+    fun roomErrorReplacedLine(context: Context): String =
+        context.getString(R.string.room_error_replaced_line)
+
+    /** Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title. */
+    fun roomErrorNoAnswerTitle(context: Context): String =
+        context.getString(R.string.room_error_no_answer_title)
 
     /** Notice when the room already has 10 people and you can't join. */
     fun roomErrorFull(context: Context): String =
