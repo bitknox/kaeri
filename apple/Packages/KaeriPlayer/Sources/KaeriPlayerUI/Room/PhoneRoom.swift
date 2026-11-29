@@ -379,19 +379,6 @@ struct PhoneRoomVideoPanel: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            case .choosing:
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(RoomCopy.chooseSourceFor(room.view?.episodeNumber ?? "")).font(.system(size: 15, weight: .semibold))
-                    RoomSourceList(room: room, rowHeight: 44, nameSize: 15)
-                        .padding(.top, 8)
-                    Button(RoomCopy.playInTheRoom) { room.playChosen() }
-                        .buttonStyle(RoomButtonStyle(kind: .primary, height: 44, size: 15, padding: 18))
-                        .disabled(room.chosen == nil)
-                        .padding(.top, 8)
-                }
-                .padding(.leading, 56)
-                .padding(.trailing, 16)
-                .padding(.top, 12)
             case .noSource:
                 VStack(alignment: .leading, spacing: 0) {
                     Text(RoomCopy.noneHas(room.view?.episodeNumber ?? "")).font(.system(size: 17, weight: .semibold))
