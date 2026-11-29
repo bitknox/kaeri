@@ -126,6 +126,8 @@ struct BusState {
     relays: Vec<RelayState>,
     /// The room the last move went to, for a scripted member to go along.
     moved_to: Option<Arc<Bus>>,
+    /// The status each Hello from a device carried, in order.
+    hellos: Vec<Status>,
 }
 
 struct Bus {
@@ -207,6 +209,9 @@ impl Bus {
                 device.mid = Some(body.mid.clone());
                 device.session = Some(body.from.clone());
             }
+            if matches!(body.m, Message::Hello { .. }) {
+                state.hellos.push(body.st.clone());
+            }
             if state.swallow_chat && matches!(body.m, Message::Chat { .. }) {
                 return;
             }
@@ -217,6 +222,13 @@ impl Bus {
             }
         }
         self.deliver(body);
+    }
+
+    /// Hand `body` to every device as heard on the room's retired key, and to no member.
+    fn to_devices_retired(&self, body: &Body) {
+        for device in self.lock().devices.values() {
+            let _ = device.tx.send(Heard::Retired(Box::new(body.clone())));
+        }
     }
 
     /// Hand `body` to every device (its sender's echo included) and every scripted member, and
@@ -495,6 +507,21 @@ impl FakeRoom {
         });
     }
 
+    /// `name` pressed play (or pause) at the same moment as the room's last write: its write
+    /// has the same seq and an earlier time, so it wins the tie everywhere.
+    pub fn member_ties(&self, name: &str, play: bool) {
+        self.act(name, |m, now| {
+            let mut head = m.room.playhead()?.clone();
+            head.play = play;
+            head.cause = if play { Cause::Play } else { Cause::Pause };
+            head.by = m.mid.clone();
+            head.pk = m.session.clone();
+            head.t -= 1;
+            m.room.apply(head.clone(), now);
+            Some(Message::Playhead(head))
+        });
+    }
+
     pub fn member_plays(&self, name: &str) {
         self.write(name, |h| {
             h.play = true;
@@ -536,6 +563,24 @@ impl FakeRoom {
                     h.play = true;
                     h.cause = Cause::CarryOn;
                     h.carry.extend(waited);
+                },
+                None,
+            )?;
+            Some(Message::Playhead(head))
+        });
+    }
+
+    /// `name` carried on without someone this device never met (one who left before it came):
+    /// as a joiner hears a carry-on from the room's recent history.
+    pub fn member_carries_on_without_a_stranger(&self, name: &str) {
+        self.act(name, |m, now| {
+            let head = m.room.write(
+                now,
+                now,
+                |h| {
+                    h.play = true;
+                    h.cause = Cause::CarryOn;
+                    h.carry.push("5a5a5a5a5a5a5a5a".into());
                 },
                 None,
             )?;
@@ -704,6 +749,20 @@ impl FakeRoom {
         }
     }
 
+    /// A heartbeat from `name` written `secs` ago reaches the devices only now, as a socket's
+    /// own retries deliver one after a network gap.
+    pub fn member_late_heartbeat(&self, name: &str, secs: f64) {
+        let now = self.now();
+        let body = {
+            let mut state = self.bus.lock();
+            let Some(member) = state.members.get_mut(name) else { return };
+            member.body(Message::Heartbeat, now - (secs * 1000.0) as i64)
+        };
+        for device in self.bus.lock().devices.values() {
+            let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
+        }
+    }
+
     /// `name` comes back after a drop.
     pub fn member_returns(&self, name: &str) {
         if let Some(m) = self.bus.lock().members.get_mut(name) {
@@ -720,6 +779,47 @@ impl FakeRoom {
     pub fn member_reacts(&self, name: &str, reaction: Reaction, at: f64) {
         let id = format!("r{}", NEXT.fetch_add(1, Ordering::Relaxed));
         self.act(name, |_, _| Some(Message::React { id, reaction, at }));
+    }
+
+    /// `name` says `text` on the room's retired key: a member still on it just after a rekey.
+    pub fn member_says_on_retired_key(&self, name: &str, text: &str) {
+        let now = self.now();
+        let id = format!("c{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let body = {
+            let mut state = self.bus.lock();
+            let Some(member) = state.members.get_mut(name) else { return };
+            member.body(Message::Chat { id, text: text.to_owned() }, now)
+        };
+        self.bus.to_devices_retired(&body);
+    }
+
+    /// Someone with the old invite of a room whose key was retired joins by it: its Hello and
+    /// sync ask reach the devices on the retired key, and no member here answers.
+    pub fn newcomer_on_retired_key(&self, name: &str) {
+        let now = self.now();
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let session = crate::keys::Session::new().pubkey();
+        let body = |ctr: u64, m: Message| Body {
+            v: VERSION,
+            from: session.clone(),
+            mid: format!("{:016x}", crate::mix(name, &n.to_string())),
+            ctr,
+            t: now,
+            st: Status::default(),
+            m,
+        };
+        let hello = Message::Hello {
+            name: name.to_owned(),
+            app: "0.6".into(),
+            caps: vec![],
+            idpk: String::new(),
+            idsig: String::new(),
+        };
+        self.bus.to_devices_retired(&body(
+            1,
+            Message::SyncReq { nonce: "old".into(), peek: false },
+        ));
+        self.bus.to_devices_retired(&body(2, hello));
     }
 
     pub fn member_leaves(&self, name: &str) {
@@ -908,6 +1008,11 @@ impl FakeRoom {
     /// The room takes chat and sends it to no one: a send is never echoed.
     pub fn swallow_chat(&self, swallow: bool) {
         self.bus.lock().swallow_chat = swallow;
+    }
+
+    /// The status the device's last Hello carried.
+    pub fn last_hello(&self) -> Option<Status> {
+        self.bus.lock().hellos.last().cloned()
     }
 
     /// The device's member id, once it said Hello.

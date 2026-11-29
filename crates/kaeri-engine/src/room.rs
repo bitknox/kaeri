@@ -59,8 +59,10 @@ enum Control {
     Command(RoomCommand),
     /// The sources check for the room's episode found nothing here.
     NoSource,
-    /// This device's own Up next point came: its player asked for the room's next episode.
-    UpNextPoint,
+    /// This device's own Up next point came: its player asked for the room's next episode,
+    /// this one. Taken only while it is still the room's next: by the time the room hears it,
+    /// the room may already be on it (Play next now, or the room's own Up next).
+    UpNextPoint(Ep),
     /// The app went to the background or came back.
     Phase(kaeri_model::command::AppState),
     /// The network path changed: open the sockets again.
@@ -227,22 +229,23 @@ fn relays(engine: &EngineState, tx: &Outbox) {
 /// log for each sync step ([`session_log`]): the Fixtures apps' cross-device session on the
 /// public relays turns it on at launch. Off in every other testing run; a release build has
 /// no such switch.
-#[cfg(feature = "testing")]
-static PUBLIC_RELAYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Turn on [`PUBLIC_RELAYS`] for the rest of the process. Testing builds only.
+/// The switch is [`kaeri_room::session_log`]'s, so the relay pool logs what it drops too.
 #[cfg(feature = "testing")]
 pub fn testing_public_relays() {
-    PUBLIC_RELAYS.store(true, std::sync::atomic::Ordering::Relaxed);
+    kaeri_room::testing_session_log();
 }
 
 /// Whether the room writes its sync steps to the log: the cross-device session only.
 fn session_log() -> bool {
-    #[cfg(feature = "testing")]
-    return PUBLIC_RELAYS.load(std::sync::atomic::Ordering::Relaxed);
-    #[cfg(not(feature = "testing"))]
-    false
+    kaeri_room::session_log()
 }
+
+/// A joiner who has heard no one else this long since joining leaves, saying the room can't
+/// be reached: past the 40 s after which a silent member reads Reconnecting.
+const ALONE_AFTER_JOIN_MS: i64 = 45_000;
+
+/// A paused room resuming moves a player held further than this from its place, seconds.
+const RESUME_ALIGN_SECONDS: f64 = 0.25;
 
 /// How often the session's log says where the player is, between its corrections.
 const SESSION_LOG_EVERY_MS: i64 = 2_000;
@@ -293,7 +296,7 @@ pub fn play_in_room(id: AnilistId, episode: &str, engine: &EngineState) -> bool 
         return false;
     }
     let control = if next.flatten().as_ref() == Some(&ep) {
-        Control::UpNextPoint
+        Control::UpNextPoint(ep)
     } else {
         Control::Command(RoomCommand::ChangeEpisode { id, episode: episode.to_owned() })
     };
@@ -745,6 +748,11 @@ struct Task {
     joined: bool,
     /// When to say Hello again after a new key.
     rehello_at: Option<i64>,
+    /// Joined by a link and heard no one else since then: when. An invite replaced by a new
+    /// one (its key retired) or a room everyone left answers nothing; past
+    /// [`ALONE_AFTER_JOIN_MS`] the join says the room can't be reached, rather than playing on
+    /// alone in a room of one.
+    alone_since: Option<i64>,
     /// The room's episode and the next, for the engine's plays.
     episodes: Episodes,
     /// What recent rooms last kept of this room: its id, episode, title and who was there.
@@ -802,7 +810,7 @@ impl Task {
         let body = self.body(m);
         if session_log() {
             tracing::info!(
-                target: "kaeri_room::session",
+                target: kaeri_room::SESSION,
                 "send {} t={} st={:?}",
                 message_kind(&body.m),
                 body.t,
@@ -854,6 +862,10 @@ impl Task {
 
     /// A playhead won: say it, and move the player.
     fn on_playhead(&mut self, old: Option<Playhead>, new: Playhead) {
+        // What `play_in_room` reads, before the app hears of the new episode and answers it
+        // with a play: a stale pair took the room's new episode for its next (Up next point)
+        // and the room counted on past it.
+        self.publish_episodes();
         // The room's place for this file: a player reporting it later is late, not the viewer.
         if self.status.ep.as_ref() == Some(&new.ep) {
             self.drift.placed(new.pos);
@@ -861,17 +873,52 @@ impl Task {
         let seek_from = self.seek_from.take();
         let by = self.who(&new.by);
         let at = new.pos;
-        let kind = match new.cause {
+        // Two writes at the same seq: the one that lost was said where it was written. A play
+        // pressed here that lost to someone's pause says so; the same change from another
+        // device (each device writes Up next's count and move on, Carry on and play can come
+        // from two at once) says nothing again.
+        let tie = old.as_ref().filter(|o| o.seq == new.seq);
+        let lost_play = tie.is_some_and(|o| {
+            o.by == self.me && o.play && new.by != self.me && new.cause == Cause::Pause
+        });
+        let same_change = tie.is_some_and(|o| {
+            o.ep == new.ep
+                && o.cause == new.cause
+                && o.play == new.play
+                && o.up == new.up
+                && (o.pos - new.pos).abs() <= kaeri_room::drift::LANDED
+        });
+        let kind = if lost_play {
+            Some(RoomMessageKind::AlreadyPaused { by })
+        } else if same_change {
+            None
+        } else {
+            self.playhead_word(old.as_ref(), &new, by, at, seek_from)
+        };
+        if let Some(kind) = kind {
+            self.message(kind);
+        }
+        self.after_playhead(old, new);
+    }
+
+    /// The line a playhead that won says in the chat.
+    fn playhead_word(
+        &self,
+        old: Option<&Playhead>,
+        new: &Playhead,
+        by: String,
+        at: f64,
+        seek_from: Option<f64>,
+    ) -> Option<RoomMessageKind> {
+        match new.cause {
             Cause::Pause => Some(RoomMessageKind::Paused { by, at }),
             // Play before the room ever played starts the count, not a resume.
             Cause::Play if self.room.before_play() => None,
-            Cause::Play => {
-                old.as_ref().filter(|o| !o.play).map(|_| RoomMessageKind::Resumed { by })
-            }
+            Cause::Play => old.filter(|o| !o.play).map(|_| RoomMessageKind::Resumed { by }),
             Cause::Seek => {
                 // From where the room was, not where its last playhead was written; a seek that
                 // moved nothing is not one.
-                let from = seek_from.or(old.as_ref().map(|o| o.pos)).unwrap_or(0.0);
+                let from = seek_from.or(old.map(|o| o.pos)).unwrap_or(0.0);
                 ((new.pos - from).abs() > kaeri_room::drift::LANDED)
                     .then_some(RoomMessageKind::Seeked { by, from, to: new.pos })
             }
@@ -883,24 +930,28 @@ impl Task {
                 Some(RoomMessageKind::EpisodeChanged { by, episode: new.ep.1.clone() })
             }
             Cause::CarryOn => {
-                // Nobody carries on without themselves.
-                let past = new
+                // Nobody carries on without themselves, and only names this device knows are
+                // said: a joiner hearing a carry-on from before it came said "without Someone".
+                // None it knows: no line.
+                let past: Vec<String> = new
                     .carry
                     .iter()
                     .filter(|m| **m != new.by)
+                    .filter(|m| **m == self.me || self.room.member(m).is_some())
                     .map(|m| self.who_in_list(m))
                     .collect();
-                Some(RoomMessageKind::CarriedOn { by, past })
+                (!past.is_empty()).then_some(RoomMessageKind::CarriedOn { by, past })
             }
             Cause::UpNext => {
                 new.next.as_ref().map(|n| RoomMessageKind::UpNext { episode: n.1.clone() })
             }
             Cause::UpNextCancel => Some(RoomMessageKind::UpNextCancelled { by }),
             Cause::Stall => None,
-        };
-        if let Some(kind) = kind {
-            self.message(kind);
         }
+    }
+
+    /// What a playhead that won does here, past its line: waits, the player, the episode.
+    fn after_playhead(&mut self, old: Option<Playhead>, new: Playhead) {
         let new_episode = old.as_ref().is_none_or(|o| o.ep != new.ep);
         let new_wait = old.as_ref().is_none_or(|o| o.wseq != new.wseq);
         let seek_wait = new_wait
@@ -943,6 +994,18 @@ impl Task {
             self.drift.cued_seek(new.pos, now);
             self.cue(SeatCue::Seek { to: new.pos, cue: Some(new.wseq) });
         } else if new.cause == Cause::CarryOn {
+            let now = self.now();
+            self.drift.cued_seek(new.pos, now);
+            self.cue(SeatCue::Seek { to: new.pos, cue: None });
+        } else if !new_episode
+            && new.play
+            && old.as_ref().is_some_and(|o| !o.play)
+            && self.status.ep.as_ref() == Some(&new.ep)
+            && self.status.pos.is_some_and(|p| (p - new.pos).abs() > RESUME_ALIGN_SECONDS)
+        {
+            // A paused room resumes from its own place on every seat, the presser's too: a
+            // player that paused late or stalled holds a place of its own, and playing on from
+            // it would keep it that far off the room for good (nothing corrects under 1.5 s).
             let now = self.now();
             self.drift.cued_seek(new.pos, now);
             self.cue(SeatCue::Seek { to: new.pos, cue: None });
@@ -1221,10 +1284,15 @@ impl Task {
         }
     }
 
-    fn refresh(&mut self) {
-        self.remember();
+    /// The room's episode and its next, for [`play_in_room`] on the engine's side.
+    fn publish_episodes(&self) {
         let now = self.room.playhead().map(|h| (h.ep.clone(), h.next.clone()));
         *self.episodes.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = now;
+    }
+
+    fn refresh(&mut self) {
+        self.remember();
+        self.publish_episodes();
         let at = self.now();
         let place = self.room.playhead().map(|h| {
             (h.ep.clone(), self.room.position(at).unwrap_or(0.0), at, self.room.playing())
@@ -1256,6 +1324,21 @@ impl Task {
             self.told_members = members;
         }
         self.cue_play();
+    }
+
+    /// Nobody but this device has ever been heard in this room.
+    fn alone(&self) -> bool {
+        self.room.members().iter().all(|m| m.mid == self.me)
+    }
+
+    /// Joined by a link and still alone past [`ALONE_AFTER_JOIN_MS`] (see `alone_since`).
+    fn alone_too_long(&mut self) -> bool {
+        let Some(since) = self.alone_since else { return false };
+        if !self.alone() {
+            self.alone_since = None;
+            return false;
+        }
+        self.now() - since >= ALONE_AFTER_JOIN_MS
     }
 
     fn tick(&mut self) {
@@ -1308,8 +1391,43 @@ impl Task {
 
     fn on_heard(&mut self, heard: Heard) {
         match heard {
+            Heard::Retired(body) => {
+                // The retired key admits no one: only a member present here, still on it, and
+                // nothing that joins or syncs.
+                let now = self.now();
+                let present = self
+                    .room
+                    .present(now)
+                    .iter()
+                    .any(|m| m.mid == body.mid && m.mid != self.me);
+                let joins = matches!(
+                    body.m,
+                    Message::Hello { .. } | Message::SyncReq { .. } | Message::SyncAns { .. }
+                );
+                if present && !joins {
+                    self.on_heard(Heard::Body(body));
+                } else if session_log() {
+                    tracing::info!(
+                        target: kaeri_room::SESSION,
+                        "dropped {} from={} t={} why=retired key",
+                        message_kind(&body.m),
+                        self.name_of(&body.mid),
+                        body.t,
+                    );
+                }
+            }
             Heard::Body(body) => {
                 if body.mid == self.me {
+                    if session_log() {
+                        let now = self.now();
+                        tracing::info!(
+                            target: kaeri_room::SESSION,
+                            "echo {} t={} late_ms={}",
+                            message_kind(&body.m),
+                            body.t,
+                            now - body.t,
+                        );
+                    }
                     if let Message::Chat { id, .. } | Message::React { id, .. } = &body.m {
                         self.chat.echoed(id, &self.name.clone());
                         self.say(Event::RoomChat(self.chat.conversation()));
@@ -1319,7 +1437,7 @@ impl Task {
                 let now = self.now();
                 if session_log() {
                     tracing::info!(
-                        target: "kaeri_room::session",
+                        target: kaeri_room::SESSION,
                         "heard {} from={} t={} late_ms={} st={:?}",
                         message_kind(&body.m),
                         self.name_of(&body.mid),
@@ -1328,13 +1446,49 @@ impl Task {
                         body.st.s,
                     );
                 }
+                // A heartbeat a heartbeat late says nothing a later one won't: a socket's own
+                // retries after a network gap delivered them tens of seconds late, all at once.
+                if matches!(body.m, Message::Heartbeat) && now - body.t > HEARTBEAT_MS {
+                    if session_log() {
+                        tracing::info!(
+                            target: kaeri_room::SESSION,
+                            "dropped Heartbeat from={} t={} why=late late_ms={}",
+                            self.name_of(&body.mid),
+                            body.t,
+                            now - body.t,
+                        );
+                    }
+                    return;
+                }
                 let mover = matches!(body.m, Message::Leave).then(|| body.mid.clone());
+                let before = session_log().then(|| self.room.relays().to_vec());
+                let from = session_log().then(|| self.name_of(&body.mid));
+                // A seek heard is said from where the room had played to, not from its last
+                // playhead's place: "jumped from 10:05" for a seek from 10:31, 26 s after the
+                // room resumed at 10:05.
+                if matches!(body.m, Message::Playhead(_)) {
+                    self.seek_from = self.room.position(now);
+                }
                 for happening in self.room.receive(*body, now) {
                     self.on_happening(happening);
+                }
+                self.seek_from = None;
+                if let (Some(before), Some(from)) = (before, from)
+                    && before != self.room.relays()
+                {
+                    tracing::info!(
+                        target: kaeri_room::SESSION,
+                        "relays list by={from} seq={} list={:?}",
+                        self.room.relays_seq(),
+                        self.room.relays(),
+                    );
                 }
                 let _ = mover;
             }
             Heard::Up { relays_up } => {
+                if session_log() {
+                    tracing::info!(target: kaeri_room::SESSION, "relays up={relays_up}");
+                }
                 // Back on a relay after none: say where this device is and ask the room again.
                 // Nothing relies on relays keeping events.
                 let was_down = matches!(self.connection, RoomConnection::Reconnecting { .. });
@@ -1359,6 +1513,31 @@ impl Task {
                     .filter(|(_, r)| r.healthy)
                     .fold(0u8, |bits, (i, _)| bits | (1 << i));
                 let rtt = list.iter().filter_map(|r| r.rtt_ms).min().unwrap_or(0);
+                if session_log()
+                    && (self.relays.len() != list.len()
+                        || self
+                            .relays
+                            .iter()
+                            .zip(&list)
+                            .any(|(was, now)| was.url != now.url || was.healthy != now.healthy))
+                {
+                    let each: Vec<String> = list
+                        .iter()
+                        .map(|r| {
+                            format!(
+                                "{}:{}:{}",
+                                r.url.trim_start_matches("wss://"),
+                                if r.healthy { "ok" } else { "down" },
+                                r.rtt_ms.map_or_else(|| "-".to_owned(), |ms| ms.to_string()),
+                            )
+                        })
+                        .collect();
+                    tracing::info!(
+                        target: kaeri_room::SESSION,
+                        "relays health ok={ok:#010b} each={}",
+                        each.join(","),
+                    );
+                }
                 self.status.ok = ok;
                 self.status.rtt = rtt.min(u32::from(u16::MAX)) as u16;
                 self.relays = list
@@ -1434,13 +1613,7 @@ impl Task {
                     self.message(RoomMessageKind::Left { name });
                 }
             }
-            Happening::Playhead { old, new } => {
-                if new.cause == Cause::Play && old.as_ref().is_some_and(|o| o.seq == new.seq) {
-                    let by = self.who(&new.by);
-                    self.message(RoomMessageKind::AlreadyPaused { by });
-                }
-                self.on_playhead(old.map(|o| *o), *new);
-            }
+            Happening::Playhead { old, new } => self.on_playhead(old.map(|o| *o), *new),
             Happening::Chat { mid, id, text } => {
                 let from = self.name_of(&mid);
                 let muted = self.muted.get(&mid).copied().unwrap_or(false);
@@ -1626,7 +1799,7 @@ impl Task {
                 {
                     self.set_status(|s| s.rejoin = false);
                 }
-                self.follow(position, paused, speed);
+                self.follow(position, paused, speed, seeked, pressed);
                 // The viewer pressed play or pause on the player; a sample from before the
                 // player took the room's last cue is not a press.
                 let sampled = self.pause.sample(paused, self.now());
@@ -1674,6 +1847,12 @@ impl Task {
         let Some(list) = self.room.relay_change(now, &spares) else { return };
         let seq = self.room.relays_seq() + 1;
         tracing::info!(relays = list.len(), "room: the room's relays change");
+        if session_log() {
+            tracing::info!(
+                target: kaeri_room::SESSION,
+                "relays list by=me seq={seq} list={list:?}",
+            );
+        }
         self.room.set_relays(list.clone(), seq);
         self.target.relays = list.clone();
         self.send(Message::Relays { seq, list: list.clone() });
@@ -1742,7 +1921,9 @@ impl Task {
 
     /// Keep the player with the room: the viewer's own seek is the room's, the player is moved
     /// or slowed to stay with it, and Behind is said as it comes and goes.
-    fn follow(&mut self, position: f64, paused: bool, speed: f64) {
+    /// `seeked` and `pressed`: the viewer's own seek or press in this sample, for the session's
+    /// log only.
+    fn follow(&mut self, position: f64, paused: bool, speed: f64, seeked: bool, pressed: bool) {
         let now = self.now();
         let on_room = self.room.playhead().is_some_and(|h| {
             self.status.ep.as_ref() == Some(&h.ep) && self.status.s.player_open()
@@ -1753,12 +1934,15 @@ impl Task {
         let room = self.room.position(now).map(|p| (p, self.room.playing()));
         let acts = self.drift.sample(position, paused, speed, now, room);
         if session_log()
-            && (!acts.is_empty() || now - self.session_logged >= SESSION_LOG_EVERY_MS)
+            && (!acts.is_empty()
+                || seeked
+                || pressed
+                || now - self.session_logged >= SESSION_LOG_EVERY_MS)
         {
             self.session_logged = now;
             tracing::info!(
-                target: "kaeri_room::session",
-                "sync at={now} pos={position:.3} room={} playing={} paused={paused} speed={speed} acts={acts:?}",
+                target: kaeri_room::SESSION,
+                "sync at={now} pos={position:.3} room={} playing={} paused={paused} speed={speed} seeked={seeked} pressed={pressed} acts={acts:?}",
                 room.map_or_else(|| "-".to_owned(), |(p, _)| format!("{p:.3}")),
                 self.room.playing(),
             );
@@ -2203,6 +2387,7 @@ impl Task {
 
     /// Find the room: ask, and wait for the answer or be the room. `true` when it's over.
     async fn begin(&mut self, start: Start) -> bool {
+        self.alone_since = None;
         let nonce = random_hex(8);
         if !matches!(start, Start::Join { .. }) {
             return self.first(start);
@@ -2228,6 +2413,8 @@ impl Task {
             }
         }
         let Start::Join { anyway } = start else { unreachable!() };
+        let now = self.now();
+        self.alone_since = self.alone().then_some(now);
         if !anyway && self.room.count() > kaeri_model::room::ROOM_CAP as usize {
             self.say(Event::RoomLeft { why: RoomLeftWhy::Full });
             return true;
@@ -2238,7 +2425,9 @@ impl Task {
             self.room.rename_me(&free);
             self.message(RoomMessageKind::Renamed { name: free });
         }
-        self.hello();
+        // Hello after this device's status is set for the room: a rejoin with the player
+        // already up says ready in its Hello, not only in a Status that may never arrive (a
+        // Status lost after the Hello left the others waiting for this device "loading").
         if let Some(head) = self.room.playhead().cloned() {
             self.look_up(head.ep.clone());
             if let Some(next) = &head.next {
@@ -2272,6 +2461,7 @@ impl Task {
                 self.set_status(|s| s.rdy = Some(wseq));
             }
         }
+        self.hello();
         false
     }
 
@@ -2516,6 +2706,7 @@ async fn run(
         moved: None,
         joined: false,
         rehello_at: None,
+        alone_since: None,
         episodes,
         remembered: None,
     };
@@ -2573,8 +2764,10 @@ async fn run(
                 Some(Control::Network) => {
                     let _ = task.link.out.send(Out::Refresh);
                 }
-                Some(Control::UpNextPoint) => {
-                    task.set_status(|s| s.ue = true);
+                Some(Control::UpNextPoint(ep)) => {
+                    if task.room.playhead().and_then(|h| h.next.as_ref()) == Some(&ep) {
+                        task.set_status(|s| s.ue = true);
+                    }
                     task.refresh();
                 }
                 Some(Control::NoSource) => {
@@ -2593,6 +2786,11 @@ async fn run(
                 }
             },
             _ = tick.tick() => {
+                if task.alone_too_long() {
+                    task.send(Message::Leave);
+                    task.say(Event::RoomLeft { why: RoomLeftWhy::Unreachable });
+                    return;
+                }
                 task.take_infos();
                 task.tick();
             }

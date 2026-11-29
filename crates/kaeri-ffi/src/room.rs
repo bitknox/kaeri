@@ -264,6 +264,11 @@ mod fake {
             self.run(|f| f.member_starts(&name, ep(&episode), next, play));
         }
 
+        /// `name` pressed play (or pause) at the same moment as the room's last write, and wins.
+        pub fn member_ties(&self, name: String, play: bool) {
+            self.run(|f| f.member_ties(&name, play));
+        }
+
         pub fn member_pauses(&self, name: String) {
             self.run(|f| f.member_pauses(&name));
         }
@@ -328,6 +333,16 @@ mod fake {
             self.run(|f| f.member_drops(&name));
         }
 
+        /// A heartbeat from `name` written `secs` ago arrives only now.
+        pub fn member_late_heartbeat(&self, name: String, secs: f64) {
+            self.run(|f| f.member_late_heartbeat(&name, secs));
+        }
+
+        /// `name` carried on without someone this device never met.
+        pub fn member_carries_on_without_a_stranger(&self, name: String) {
+            self.run(|f| f.member_carries_on_without_a_stranger(&name));
+        }
+
         pub fn member_returns(&self, name: String) {
             self.run(|f| f.member_returns(&name));
         }
@@ -338,6 +353,16 @@ mod fake {
 
         pub fn member_reacts(&self, name: String, reaction: Reaction, at: f64) {
             self.run(|f| f.member_reacts(&name, self::reaction(reaction), at));
+        }
+
+        /// `name` says `message` on the room's retired key, as just after a rekey.
+        pub fn member_says_on_retired_key(&self, name: String, message: String) {
+            self.run(|f| f.member_says_on_retired_key(&name, &message));
+        }
+
+        /// Someone joins by the room's old invite, on its retired key.
+        pub fn newcomer_on_retired_key(&self, name: String) {
+            self.run(|f| f.newcomer_on_retired_key(&name));
         }
 
         pub fn member_leaves(&self, name: String) {
@@ -385,6 +410,12 @@ mod fake {
 
         pub fn relay_refuses(&self, index: u32, reason: String) {
             self.run(|f| f.relay_refuses(index as usize, &reason));
+        }
+
+        /// Whether the device's last Hello said it was ready for the room's wait (`None`: no
+        /// Hello yet).
+        pub fn last_hello_ready(&self) -> Option<bool> {
+            self.run(|f| f.last_hello().map(|st| st.rdy.is_some()))
         }
 
         /// The room takes chat and sends it to no one: a send is never echoed.
@@ -468,24 +499,26 @@ mod fake {
                 S::Invited | S::InvitedFull | S::Unreachable => {}
                 S::Watching => {}
                 S::Paused => self.run(|f| f.member_pauses("Mika")),
+                // The loader isn't ready when the seek lands: a wait is decided at its write,
+                // and a room that played past it waits for no one's later status.
                 S::WaitLoading | S::WaitCap | S::CarriedOn => {
-                    self.run(|f| f.member_seeks("Mika", super::scene::SEEK_TO));
                     let secs = match scene {
                         S::WaitLoading => 6.0,
                         S::WaitCap => 20.0,
                         _ => 24.0,
                     };
-                    self.pause(200);
                     self.run(|f| f.member_loads("Ren", secs));
+                    self.pause(200);
+                    self.run(|f| f.member_seeks("Mika", super::scene::SEEK_TO));
                     if scene == S::CarriedOn {
                         self.pause(200);
                         self.run(|f| f.member_carries_on("Mika"));
                     }
                 }
                 S::YouLoading => {
-                    self.run(|f| f.member_seeks("Mika", super::scene::SEEK_TO));
-                    self.pause(200);
                     self.run(|f| f.hold_you(StateCode::Loading, 6.0, None, None));
+                    self.pause(200);
+                    self.run(|f| f.member_seeks("Mika", super::scene::SEEK_TO));
                 }
                 S::Buffering | S::BufferingSix => self.run(|f| f.member_stalls("Ren", 3.0)),
                 S::Choosing => self.run(|f| f.member_chooses_source("Ren")),
