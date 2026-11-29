@@ -304,6 +304,10 @@ class PlayerModel(
     var sourceChoices by mutableStateOf<List<SourceCandidate>?>(null)
         private set
 
+    /** The engine could not ask any source for them: why, in place of the releases. */
+    var sourceChoicesFailed by mutableStateOf<app.kaeri.engine.model.Msg?>(null)
+        private set
+
     /** With no release listed, what each source said, by the name it goes by. */
     var sourceMisses by mutableStateOf<List<app.kaeri.engine.model.MissedListing>>(emptyList())
         private set
@@ -527,6 +531,7 @@ class PlayerModel(
                 failedMsg = null
                 choosingSource = false
                 sourceChoices = null
+                sourceChoicesFailed = null
                 verdictPending = false
                 // A play staged anew, as the episode started again in the other version is when
                 // nothing played yet: no switch of it is on its way.
@@ -582,16 +587,25 @@ class PlayerModel(
                 }
             }
             // No source was asked: why, in place of the rows, and the loading ends.
-            is Event.SourcesFailed -> panelReleases?.let {
-                if (it.id == event.id && it.episode == event.episode) {
-                    panelReleases = it.copy(failed = event.why)
-                    clock = now()
+            is Event.SourcesFailed -> {
+                panelReleases?.let {
+                    if (it.id == event.id && it.episode == event.episode) {
+                        panelReleases = it.copy(failed = event.why)
+                        clock = now()
+                    }
+                }
+                // Choose source waits for releases that will never come: the wait ends with why.
+                if (choosingSource && sourceChoices == null && event.id == (staged?.id ?: failure?.id) && event.episode == startingEpisode) {
+                    sourceChoices = emptyList()
+                    sourceMisses = emptyList()
+                    sourceChoicesFailed = event.why
                 }
             }
             is Event.Sources -> {
                 panelReleases?.let { if (it.id == event.id && it.episode == event.episode) panelReleases = it.copy(candidates = event.candidates) }
                 if (choosingSource) {
                     sourceChoices = event.candidates
+                    sourceChoicesFailed = null
                     sourceMisses = event.missed
                 }
             }
@@ -1066,6 +1080,7 @@ class PlayerModel(
         failedMsg = null
         choosingSource = false
         sourceChoices = null
+        sourceChoicesFailed = null
         verdictPending = false
         fullScreen = false
         staged = null
@@ -1889,6 +1904,7 @@ class PlayerModel(
         val episode = startingEpisode ?: return
         choosingSource = true
         sourceChoices = null
+        sourceChoicesFailed = null
         send(Command.LoadSources(id, episode))
     }
 
@@ -1899,6 +1915,7 @@ class PlayerModel(
         val episode = startingEpisode ?: return
         choosingSource = false
         sourceChoices = null
+        sourceChoicesFailed = null
         failure = null
         // A new start: its trail and clock begin again, as on the other platforms.
         progress = null
@@ -1940,6 +1957,7 @@ class PlayerModel(
     fun cancelChoosingSource() {
         choosingSource = false
         sourceChoices = null
+        sourceChoicesFailed = null
     }
 
     // The viewer's actions

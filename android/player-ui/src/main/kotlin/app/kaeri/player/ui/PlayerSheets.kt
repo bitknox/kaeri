@@ -5,6 +5,7 @@
 
 package app.kaeri.player.ui
 
+import app.kaeri.store.text
 import java.text.NumberFormat
 import androidx.annotation.StringRes
 import app.kaeri.i18n.R
@@ -427,6 +428,8 @@ private fun LazyListScope.sources(model: PlayerModel, onDismiss: () -> Unit) {
     val choices = model.sourceChoices
     when {
         choices == null -> item(key = "finding") { Note(stringResource(R.string.player_sheet_finding)) }
+        // No source could be asked: why, in place of the releases.
+        model.sourceChoicesFailed != null -> item(key = "failed") { Note(model.sourceChoicesFailed!!.text(LocalContext.current)) }
         // What each source said, by the name it goes by: one that failed or was held back is not one
         // without the episode, and the line over them claims only what the ones that answered said.
         choices.isEmpty() && model.sourceMisses.isNotEmpty() -> {

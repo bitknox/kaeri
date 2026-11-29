@@ -46,11 +46,13 @@ fun releaseLine(context: Context, candidate: SourceCandidate): String? = listOfN
  * the line saying so holds the focus, so the D-pad stays in the panel.
  */
 @Composable
-fun ReleaseList(choices: List<SourceCandidate>?, onPick: (SourceCandidate) -> Unit, modifier: Modifier = Modifier) {
+fun ReleaseList(choices: List<SourceCandidate>?, onPick: (SourceCandidate) -> Unit, modifier: Modifier = Modifier, failed: String? = null) {
     val first = remember { FocusRequester() }
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         when {
             choices == null -> item(key = "finding") { ReleaseNote(stringResource(R.string.source_picker_finding), Modifier.focusRequester(first)) }
+            // No source could be asked: why, in place of the releases.
+            failed != null -> item(key = "failed") { ReleaseNote(failed, Modifier.focusRequester(first)) }
             choices.isEmpty() -> item(key = "none") { ReleaseNote(stringResource(R.string.source_picker_empty), Modifier.focusRequester(first)) }
             else -> itemsIndexed(choices, key = { _, it -> "${it.providerId}/${it.id}" }) { index, candidate ->
                 TvListRow(
@@ -77,7 +79,7 @@ private fun ReleaseNote(text: String, modifier: Modifier) {
 
 /** The player's Choose source: the releases in their own panel, which Back closes. */
 @Composable
-fun ReleasesPanel(choices: List<SourceCandidate>?, onPick: (SourceCandidate) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun ReleasesPanel(choices: List<SourceCandidate>?, onPick: (SourceCandidate) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, failed: String? = null) {
     BackHandler(onBack = onClose)
     Column(
         modifier
@@ -88,6 +90,6 @@ fun ReleasesPanel(choices: List<SourceCandidate>?, onPick: (SourceCandidate) -> 
             .padding(start = 16.dp, end = PANEL_END, top = 27.dp, bottom = 27.dp),
     ) {
         Text(stringResource(R.string.player_choose_source), style = MaterialTheme.typography.headlineSmall, color = ObiSilk.Silk, modifier = Modifier.padding(start = 16.dp, bottom = 12.dp).semantics { heading() })
-        ReleaseList(choices, onPick)
+        ReleaseList(choices, onPick, failed = failed)
     }
 }

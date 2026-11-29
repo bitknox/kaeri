@@ -118,6 +118,7 @@ import app.kaeri.player.SeekSegment
 import app.kaeri.player.Track
 import app.kaeri.store.AirTime
 import app.kaeri.store.AppClock
+import app.kaeri.store.text
 import app.kaeri.tv.ui.AmberButton
 import app.kaeri.tv.ui.ArtImage
 import app.kaeri.player.SkipWords
@@ -544,7 +545,7 @@ fun TvPlayerScreen(
             }
         }
         if (model.choosingSource) {
-            ReleasesPanel(model.sourceChoices, onPick = model::play, onClose = model::cancelChoosingSource, modifier = Modifier.align(Alignment.CenterEnd))
+            ReleasesPanel(model.sourceChoices, onPick = model::play, onClose = model::cancelChoosingSource, modifier = Modifier.align(Alignment.CenterEnd), failed = model.sourceChoicesFailed?.text(LocalContext.current))
         }
         model.marking?.let { view -> MarkPanel(model, view, Modifier.align(Alignment.CenterEnd)) }
         // What was done to the skip times, once, at the top.

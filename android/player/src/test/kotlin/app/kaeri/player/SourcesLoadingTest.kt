@@ -212,4 +212,28 @@ class SourcesLoadingTest {
             noneListsText(context, listOf(missed), "7"),
         )
     }
+
+    @Test
+    fun chooseSourceAfterAFailedStartEndsItsWaitWhenNoSourceCanBeAsked() = runTest {
+        val rig = Rig(this)
+        rig.model.apply(Event.PlaybackStaged(900_001u, "Hoshikuzu no Tabibito", "7", null, 1.0)) // i18n-skip
+        rig.model.apply(Event.PlaybackEnded(false, app.kaeri.engine.model.Ending.Failed, false))
+        assertTrue("couldn't play episode 7", rig.model.failure != null)
+        rig.model.chooseSource()
+        assertTrue(rig.model.choosingSource)
+        assertNull("finding", rig.model.sourceChoices)
+        rig.model.apply(Event.SourcesFailed(900_001u, "8", app.kaeri.engine.model.Msg.StartLookingUpTitle))
+        assertNull("another episode's end is left alone", rig.model.sourceChoices)
+        rig.model.apply(Event.SourcesFailed(900_001u, "7", app.kaeri.engine.model.Msg.StartLookingUpTitle))
+        assertEquals("the wait ends", emptyList<SourceCandidate>(), rig.model.sourceChoices)
+        assertEquals(app.kaeri.engine.model.Msg.StartLookingUpTitle, rig.model.sourceChoicesFailed)
+
+        // Asked again, it waits afresh, and releases that come replace the reason.
+        rig.model.chooseSource()
+        assertNull(rig.model.sourceChoices)
+        assertNull(rig.model.sourceChoicesFailed)
+        rig.model.apply(Event.Sources(900_001u, "7", listOf(release("fixture", 1)), emptyList()))
+        assertEquals(1, rig.model.sourceChoices?.size)
+        assertNull(rig.model.sourceChoicesFailed)
+    }
 }
