@@ -1366,6 +1366,13 @@ impl Actor {
             prefetch(*id, episode.clone(), &self.state, &self.services);
             return Vec::new();
         }
+        // In a room an episode's end never rolls on here: the seat told the room this device
+        // reached its Up next point, and the room's Up next moves everyone together.
+        #[cfg(feature = "room")]
+        if matches!(event, Event::PlaybackEnded { .. }) && crate::room::is_going(&self.state) {
+            self.services.prefetch.clear();
+            return Vec::new();
+        }
         // As the show that ended has it: a show can skip filler, or not, for itself.
         let effective = self.state.config.effective();
         let skip_filler = match &finished {
@@ -1390,6 +1397,16 @@ impl Actor {
             }
             return said;
         };
+        // In a room the player's own Up next (its countdown's Play now) or an episode picked
+        // in it goes where a play from the app goes: the room's next is this device's Up next
+        // point, any other episode the room's (see `room::play_in_room`). Only the room's own
+        // episode, restarted, plays here.
+        #[cfg(feature = "room")]
+        if matches!(event, Event::PlayerPlayEpisode { .. })
+            && crate::room::play_in_room(follow.id, &follow.episode, &self.state)
+        {
+            return said;
+        }
         said.extend(self.roll_on(follow, event));
         said
     }
