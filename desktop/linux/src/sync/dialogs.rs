@@ -2635,10 +2635,11 @@ mod tests {
             ] {
                 r.end.emit_clicked();
                 assert!(r.joining.get());
-                assert!(!r.error.is_visible(), "a new try clears the line before it");
+                assert!(!r.error.get_visible(), "a new try clears the line before it");
                 ctx.hub.take(vec![Event::SyncProblem(problem.clone())]);
                 pump(50);
-                assert!(r.error.is_visible(), "{problem:?} is said");
+                // Its own flag: the test window is never shown, so `is_visible` is false throughout.
+                assert!(r.error.get_visible(), "{problem:?} is said");
                 assert_eq!(r.error.label(), line, "{problem:?}");
                 assert!(!r.joining.get());
                 assert_eq!(r.stage.get(), Over::Enter);

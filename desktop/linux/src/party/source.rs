@@ -415,12 +415,13 @@ fn detail(candidate: &SourceCandidate) -> String {
 mod tests {
     use super::*;
 
-    /// Labels under `widget` that read `text`.
+    /// Labels under `widget` that read `text`, shown as far as `widget`. Each widget's own flag:
+    /// the test window is never shown, so `is_visible` is false throughout.
     fn says(widget: &gtk::Widget, text: &str) -> bool {
-        if widget
-            .downcast_ref::<gtk::Label>()
-            .is_some_and(|l| l.is_visible() && l.label() == text)
-        {
+        if !widget.get_visible() {
+            return false;
+        }
+        if widget.downcast_ref::<gtk::Label>().is_some_and(|l| l.label() == text) {
             return true;
         }
         let mut child = widget.first_child();
