@@ -96,6 +96,9 @@ public struct MacPlayerView: View {
         store.room.active && store.room.shown && !model.returning
     }
 
+    /// The column is where it can be seen: shown, and not folded away in settled full screen.
+    private var columnOnScreen: Bool { columnShown && !settledFull }
+
     public var body: some View {
         HStack(spacing: 0) {
             playerArea
@@ -107,6 +110,8 @@ public struct MacPlayerView: View {
                     .frame(width: settledFull ? 0 : RoomColumn.width, alignment: .leading)
                     .clipped()
                     .animation(reduceMotion ? .fadeIn : .standard, value: settledFull)
+                    // Folded in full screen it is out of sight, and out of VoiceOver's reach.
+                    .accessibilityHidden(settledFull)
                     .transition(.identity)
             }
         }
@@ -114,6 +119,11 @@ public struct MacPlayerView: View {
         .background(Color(rgb: 0x0B0D18))
         .ignoresSafeArea()
         .onChange(of: columnShown) { _, shown in roomColumn(shown) }
+        // A popover goes with the column: Invite and Details close, having nothing to lose; Edit
+        // relays keeps its edits for when the column comes back.
+        .onChange(of: columnOnScreen) { _, on in
+            if !on, store.room.popoverClosesOutside { store.room.popover = nil }
+        }
         .onChange(of: store.room.changedAt) { freshenStrip() }
         .onChange(of: store.room.chatOff, initial: true) { _, off in model.roomChatOff = off }
         .animation(.fadeIn, value: store.room.leaving)
@@ -415,8 +425,11 @@ public struct MacPlayerView: View {
     /// Say something: the room's column opens with its field focused.
     private func sayHello() {
         guard store.room.inRoom, !store.room.chatOff else { return }
+        // In full screen the column is folded away: full screen ends first, as the bar's room
+        // button does, so the field that takes the keys is one that can be seen.
+        if settledFull { model.fullScreen = false }
         store.room.shown = true
-        store.room.chatAsked += 1
+        store.room.chatWanted = true
     }
 
     // MARK: Chrome
@@ -781,7 +794,9 @@ public struct MacPlayerView: View {
         let option = press.modifiers.contains(.option)
         if model.skipMark != nil || model.skipTimesOpen, let result = markKey(press, shift: shift) { return result }
         let room = store.room
-        if room.holdsKeys {
+        // A popover out of sight (Edit relays, with the column hidden) holds nothing: only what can
+        // be seen keeps the keys.
+        if room.holdsKeys, room.leaving != nil || room.moving || columnOnScreen {
             // A question or popover over the player has the keys: Esc closes it, Return is its
             // own button's, and nothing plays, seeks or skips behind it.
             guard press.key == .escape else { return .ignored }

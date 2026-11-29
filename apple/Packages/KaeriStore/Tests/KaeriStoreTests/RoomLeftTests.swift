@@ -73,6 +73,101 @@ struct RoomLeftTests {
         #expect(room.joinFailed == nil)
     }
 
+    @Test(arguments: [false, true])
+    func aJoinFromARoomLeavesItAndStillSaysWhyItFailed(failureFirst: Bool) {
+        // Asked Leave the room? first, Join leaves the room even for a link that's no room's
+        // (the engine refuses those without leaving). The old room's Left and the failure come in
+        // either order, and the failure still shows under Join a room.
+        let link = "not a room's link"
+        let room = RoomModel()
+        var sent: [Command] = []
+        room.send = { sent.append($0) }
+        room.apply(.roomJoined(view()))
+        room.joinText = link
+        room.join()
+        #expect(sent == [.room(.leave), .room(.lobby(invite: link, name: nil, pick: nil, anyway: false))])
+        let failed = Event.roomLeft(why: .failed(reason: .roomLookNotAnInvite))
+        if failureFirst {
+            room.apply(failed)
+            room.apply(.roomLeft(why: .left))
+        } else {
+            room.apply(.roomLeft(why: .left))
+            room.apply(failed)
+        }
+        #expect(!room.inRoom)
+        #expect(room.joinFailed == link)
+        #expect(room.joinFailure == .failed(Msg.roomLookNotAnInvite.text))
+    }
+
+    @Test func aRejoinFromARoomThatNobodyAnswersSaysSo() {
+        let room = RoomModel()
+        var sent: [Command] = []
+        room.send = { sent.append($0) }
+        room.apply(.roomRecent([RoomRecent(roomId: "room-2", id: 1, title: "Room two", episode: "3", names: ["Ren"], lastAt: 0, coverUrl: nil)]))
+        room.apply(.roomJoined(view()))
+        let recent = try! #require(room.recent.first)
+        room.rejoin(recent)
+        #expect(sent == [.room(.leave), .room(.rejoin(roomId: "room-2"))])
+        room.apply(.roomLeft(why: .left))
+        room.apply(.roomLeft(why: .unreachable))
+        #expect(room.recent.first?.quiet == true, "the row says Nobody answered")
+    }
+
+    @Test func joinFromWatchTogetherAsksBeforeLeavingARoom() {
+        let link = "kaeri://room#invite.example"
+        let room = RoomModel()
+        var sent: [Command] = []
+        room.send = { sent.append($0) }
+        room.joinText = link
+        // Out of a room Join goes at once.
+        room.leavingFirst(.join)
+        #expect(room.afterLeaving == nil)
+        #expect(sent.count == 1)
+        sent = []
+        room.apply(.roomJoined(view()))
+        room.joinText = link
+        room.leavingFirst(.join)
+        #expect(room.afterLeaving == .join)
+        #expect(sent.isEmpty, "nothing is left before the answer")
+        room.leaveAndGo()
+        #expect(room.afterLeaving == nil)
+        #expect(sent == [.room(.leave), .room(.lobby(invite: link, name: nil, pick: nil, anyway: false))])
+    }
+
+    @Test func cancelledTheRoomStays() {
+        let room = RoomModel()
+        var sent: [Command] = []
+        room.send = { sent.append($0) }
+        room.apply(.roomJoined(view()))
+        room.joinText = "kaeri://room#invite.example"
+        room.leavingFirst(.join)
+        room.afterLeaving = nil
+        #expect(room.inRoom)
+        #expect(sent.isEmpty)
+    }
+
+    @Test func anInviteOpenedInARoomWaitsInJoinARoom() {
+        let link = "kaeri://room#invite.example"
+        let room = RoomModel()
+        var sent: [Command] = []
+        room.send = { sent.append($0) }
+        room.apply(.roomJoined(view()))
+        room.open(invite: link)
+        #expect(room.joinText == link)
+        #expect(room.inRoom, "nothing is left until Join is asked")
+        #expect(sent.isEmpty, "no look into it while in a room")
+    }
+
+    @Test func leavingWithNoAttemptLeavesNoneBehind() {
+        let room = RoomModel()
+        room.apply(.roomJoined(view()))
+        room.apply(.roomLeft(why: .left))
+        // A stray failure after a plain Leave is nobody's.
+        room.apply(.roomLeft(why: .unreachable))
+        #expect(room.joinFailed == nil)
+        #expect(room.joinFailure == nil)
+    }
+
     @Test func aNewRoomAsksBeforeQuittingAgain() {
         let room = RoomModel()
         room.apply(.roomJoined(view()))

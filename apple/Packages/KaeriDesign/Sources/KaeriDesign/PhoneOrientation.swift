@@ -71,6 +71,15 @@ extension PhoneOrientation {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
     }
 
+    /// The room's full screen button, upright on a phone: the player turns to landscape, which
+    /// is how full screen works under the rotation lock (native-ux, iPhone).
+    public static func turnSideways() {
+        guard now.player, now.room, UIDevice.current.userInterfaceIdiom == .phone,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+        else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
+    }
+
     /// The reader opened or closed.
     public static func reader(_ open: Bool) {
         change { $0.reader = open }

@@ -161,7 +161,11 @@ struct RoomColumn: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .focused($fieldFocus)
-                .onChange(of: room.chatAsked) { fieldFocus = true }
+                .onChange(of: room.chatWanted, initial: true) { _, wanted in
+                    guard wanted else { return }
+                    room.chatWanted = false
+                    fieldFocus = true
+                }
                 .onSubmit { room.say() }
                 RoomSendWait(room: room)
             }

@@ -67,6 +67,12 @@ public enum RoomLeaveAsk: Equatable, Sendable {
     case quit
 }
 
+/// A Join or Rejoin pressed in Watch together while in a room: it waits on Leave the room?.
+public enum RoomAfterLeaving: Equatable, Sendable {
+    case join
+    case rejoin(RecentRoom)
+}
+
 /// Which of the column's popovers is open.
 public enum RoomPopover: Equatable, Sendable {
     case invite
@@ -143,6 +149,8 @@ public final class RoomModel {
     public var staged = false
     public var popover: RoomPopover?
     public var leaving: RoomLeaveAsk?
+    /// Watch together's Join or Rejoin, asked Leave the room? first.
+    public var afterLeaving: RoomAfterLeaving?
     public var moving = false
     /// Who Move to a new room takes, by member id.
     public var moveTicks: Set<String> = []
@@ -156,8 +164,9 @@ public final class RoomModel {
     /// back in the field.
     public private(set) var sending: String?
     @ObservationIgnored private var sendWaitEnds: Task<Void, Never>?
-    /// Say something (the menus, or C): the column's field takes the keyboard (Mac and iPad).
-    public var chatAsked = 0
+    /// Say something (the menus, or C): the room's field takes the keyboard once it is on screen.
+    /// The field that takes it clears it, so a column that appears with the ask still gets it.
+    public var chatWanted = false
     /// Sideways on iPhone: the chat field is open over the video.
     public var writing = false
     /// The Join field on the place.
@@ -543,18 +552,49 @@ public final class RoomModel {
     /// ⌘Q in a room kept with the player closed: nothing of the room is on screen to ask in.
     public var asksInAlertBeforeQuitting: Bool { inRoom && !playerShown && !leftToQuit }
 
+    /// Join or Rejoin from Watch together: in a room, Leave the room? is asked first.
+    public func leavingFirst(_ then: RoomAfterLeaving) {
+        guard inRoom else { return go(then) }
+        afterLeaving = then
+    }
+
+    /// Leave, answered to Leave the room? before a Join or Rejoin: the room is left, and the
+    /// other tried.
+    public func leaveAndGo() {
+        guard let then = afterLeaving else { return }
+        afterLeaving = nil
+        go(then)
+    }
+
+    private func go(_ then: RoomAfterLeaving) {
+        switch then {
+        case .join: join()
+        case .rejoin(let recent): rejoin(recent)
+        }
+    }
+
     /// Join, on Watch together's page: the pasted link.
     public func join() {
         let link = joinText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !link.isEmpty else { return }
         joinFailed = nil
         joinFailure = nil
+        // Asked first (Leave the room?): the room is left even when the link turns out to be
+        // no room's, so the engine and the screen agree.
+        if inRoom { act(.leave) }
         joining = link
         act(.lobby(invite: link, name: nil, pick: nil, anyway: false))
     }
 
     /// An invite link opened from outside the app: the room shows behind its banner first.
     public func open(invite link: String) {
+        // In a room, the link waits in Join a room's field, where Join asks to leave first.
+        if inRoom {
+            joinText = link
+            joinFailed = nil
+            joinFailure = nil
+            return
+        }
         peeked = link
         joinFailed = nil
         joinFailure = nil
@@ -663,6 +703,8 @@ public final class RoomModel {
         quiet.remove(room.roomId)
         rejoining = room.roomId
         recent = rows()
+        // Asked first, as Join is: the room this device is in is left before the other is tried.
+        if inRoom { act(.leave) }
         act(.rejoin(roomId: room.roomId))
     }
 
@@ -793,6 +835,10 @@ public final class RoomModel {
 
     private func left(_ why: RoomLeftWhy) {
         let failed = RoomJoinFailure(why)
+        // The room left for a Join or Rejoin from it: the attempt goes on, and its failure still
+        // has a place to show.
+        var attempt: (String?, String?) = (nil, nil)
+        if view != nil, case .left = why { attempt = (joining, rejoining) }
         if let rejoining, failed != nil {
             quiet.insert(rejoining)
         } else if let link = joining ?? joinedBy, let failed {
@@ -800,8 +846,8 @@ public final class RoomModel {
             joinFailure = failed
             joinText = link
         }
-        joining = nil
-        rejoining = nil
+        joining = attempt.0
+        rejoining = attempt.1
         joinedBy = nil
         view = nil
         members = []
@@ -810,6 +856,7 @@ public final class RoomModel {
         offer = nil
         popover = nil
         leaving = nil
+        afterLeaving = nil
         moving = false
         writing = false
         // Nothing of this room carries into the next: its opening, its invitation, the sources
