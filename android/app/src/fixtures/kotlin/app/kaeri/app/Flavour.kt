@@ -64,6 +64,9 @@
 //   room      the room on the testing engine's fake room (FfiRoomScene, as before-play, watching,
 //             wait-loading, up-next, move-offer, ...): scenes with a player open the room's episode;
 //             roomat=<ms> plays the episode alone first and joins the room that long after
+//   roomlive  true: rooms on the release's public relays and spares, with each sync step in the
+//             engine's log (kaeri_room::session), for the cross-device session; no fake room, the
+//             Fixtures library kept. Pair it with media=<path> so every episode streams one file.
 
 package app.kaeri.app
 
@@ -169,6 +172,9 @@ internal object Flavour {
     fun playerSend(command: app.kaeri.engine.model.Command, send: (app.kaeri.engine.model.Command) -> Unit) =
         app.kaeri.player.PanelDemo.send(command, send)
 
+    /** The launch's `roomlive` switch: rooms on the public relays, and no fake room. */
+    private var roomLive = false
+
     fun launch(context: Context, intent: Intent): EngineLaunch {
         launched?.let { return it }
         appContext = context.applicationContext
@@ -188,6 +194,12 @@ internal object Flavour {
             android.system.Os.setenv("KAERI_FIXTURES_CATALOGUE", "1", true)
         }
         intent.getStringExtra("media")?.let { fixtureMedia = it }
+        // roomlive: the session's switch, before the engine starts. An `--ez` true or a string "true"/"1".
+        roomLive = intent.getBooleanExtra("roomlive", false) || intent.getStringExtra("roomlive") in setOf("true", "1")
+        if (roomLive) {
+            app.kaeri.engine.ffi.testingRoomPublicRelays()
+            Log.i(KaeriApp.TAG, "KAERI_ROOMLIVE on: public relays")
+        }
         chapterWait = intent.getStringExtra("chapterwait")?.toLongOrNull()?.coerceAtLeast(0) ?: 0L
         openWait = intent.getStringExtra("openwait")?.toLongOrNull()?.coerceAtLeast(0) ?: 0L
         FixtureCasts.scene = CastScene.named(intent.getStringExtra("cast"))
@@ -317,7 +329,8 @@ internal object Flavour {
     suspend fun reachedTv(intent: Intent, store: AppStore): Boolean {
         if (!StartReplay.held()) return false
         if (!reachedReading(intent, store)) return false
-        FixtureRoom.named(intent.getStringExtra("room"))?.let { scene ->
+        // A live session's room is the real one: no fake room beside it.
+        FixtureRoom.named(intent.getStringExtra("room"))?.takeUnless { roomLive }?.let { scene ->
             val app = appContext as? KaeriApp ?: return false
             return FixtureRoom.stage(scene, store, { app.player.isPresented && app.player.hasPicture }, intent.getStringExtra("roomat")?.toLongOrNull())
         }
