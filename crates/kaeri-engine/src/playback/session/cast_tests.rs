@@ -455,6 +455,37 @@ async fn a_session_left_running_is_joined_again_once_its_tv_is_found() {
     assert_eq!(again.left_on(), None);
 }
 
+/// A session held on one TV and another TV picked: the card is for the new TV from then, and the
+/// first TV's player, quitting, never writes its statuses there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_replaced_tvs_player_never_writes_the_new_tvs_card() {
+    let rig = Rig::new(true).await;
+    rig.hub.connect(rig.device());
+    session_until(&rig.hub, |v| v.state == SessionState::Connected).await;
+    let first = rig.hub.held(&rig.device().id).expect("the first TV is held");
+    assert!(rig.hub.view().status.is_some(), "the first TV's card reads its player");
+
+    // Another TV, which takes the connection and says nothing yet.
+    let quiet = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let other = CastDevice {
+        id: "tv-2".into(),
+        name: "Bedroom".into(),
+        address: quiet.local_addr().unwrap(),
+        ..rig.device()
+    };
+    rig.hub.connect(other);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while first.is_alive() {
+        assert!(tokio::time::Instant::now() < deadline, "the first TV is let go");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let view = rig.hub.view();
+    assert_eq!(view.device.map(|d| d.id), Some("tv-2".into()));
+    assert!(view.status.is_none(), "nothing of the first TV's player there: {:?}", view.status);
+    drop(quiet);
+}
+
 /// The record of the cast left running, as the engine keeps it on disk.
 fn record(rig: &Rig) -> Option<serde_json::Value> {
     let bytes = std::fs::read(rig.dir.path().join("cast-session.json")).ok()?;
@@ -1069,6 +1100,42 @@ async fn back_after_the_session_ended_away_the_receiver_is_joined_and_plays_on()
         "the episode isn't cast again"
     );
     assert!(rig.hub.disconnect());
+}
+
+/// Back after the session ended away, while the TV's browse is already joining the receiver
+/// left running there: the join finds the receiver closed meanwhile, so the episode is cast again
+/// from where it paused, not dropped with nothing said.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn back_while_the_browse_rejoins_a_closed_receiver_the_episode_is_cast_again() {
+    let (rig, playing) = playing_on_a_tv_that_plays_on().await;
+    let (sender, mut sent) = sender_on(&rig);
+    sender.cast_away(true);
+    session_until(&rig.hub, |v| v.item.as_ref().is_some_and(|i| i.paused)).await;
+    // Away long enough that the connection dies, and the receiver closes on its own after it.
+    rig.receiver.drop_connection();
+    session_until(&rig.hub, |v| v.state == SessionState::Error).await;
+    playing.await.unwrap();
+    rig.receiver.stop_app();
+    left_until(&rig.hub, Some("tv-1")).await;
+    sent();
+
+    // The browse finds the TV first and starts joining it; the app is back while it does.
+    rig.hub.rejoin(&rig.device());
+    assert_eq!(rig.hub.session().state, SessionState::Connecting, "the join is under way");
+    sender.cast_away(false);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let cast = loop {
+        let commands = sent();
+        if let Some(cast) = commands.into_iter().find_map(|c| match c {
+            Command::CastTo { episode, position, .. } => Some((episode, position)),
+            _ => None,
+        }) {
+            break cast;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "the episode is never cast again");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(cast.0, "1");
 }
 
 /// The `count`th message of `kind` the receiver heard, once it has.

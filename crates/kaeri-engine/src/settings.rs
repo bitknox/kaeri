@@ -116,7 +116,7 @@ pub fn set_setting(
         let on = engine.config.effective().meta.following;
         services.meta.show_following(on);
         if !on {
-            for said in engine.followed.hide() {
+            for said in engine.followed.hide(&engine.cache) {
                 let _ = tx.send(said);
             }
         }

@@ -262,6 +262,27 @@ async fn a_place_held_in_memory_opens_the_chapter_from_inside_the_reader() {
     assert_eq!((start.page, start.strip), (Some(7), Some(StripPos { image: 7, offset: 0.5 })));
 }
 
+/// A place a private read held in memory gives way to a read written down once private mode is
+/// off: that read is the newer, so Continue and the series page go from it, not from the place
+/// held since.
+#[tokio::test(start_paused = true)]
+async fn a_read_written_after_private_mode_replaces_the_place_held_in_memory() {
+    let mut h = twelve_pages("paged");
+    h.services.privacy.set(true);
+    let mut held = ReadEvent::new(WORK, "1", 1);
+    held.page = Some(3);
+    h.services.privacy.keep_read(held);
+    h.services.privacy.set(false);
+    h.open(OpenAt::Start).await;
+    h.shown(11, TurnHow::Turn).await;
+    h.until(|e| match e {
+        ReaderEvent::ChapterRead { chapter, .. } if chapter.as_str() == "1" => Some(()),
+        _ => None,
+    })
+    .await;
+    assert!(h.services.privacy.read_kept(WORK).is_none(), "the older place held in memory goes");
+}
+
 /// In a strip the Moved notice counts images, as every other line there does.
 #[tokio::test(start_paused = true)]
 async fn another_devices_place_in_a_strip_is_an_image() {
