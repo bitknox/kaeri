@@ -27,6 +27,10 @@ public struct PhonePlayerView: View {
     @State private var stripTask: Task<Void, Never>?
     /// Held upright in a room: the room's own chevron folds it, so the header's is hidden.
     @State private var roomUpright = false
+    /// The status bar's height where it stays over the player: an iPad keeps it, as the room's
+    /// column is beside the video, while a phone sideways has none. The top of the controls
+    /// starts under it.
+    @State private var statusInset: CGFloat = 0
     @GestureState private var drag: CGFloat = 0
     @GestureState private var held = false
     @State private var heldSpeed: Double?
@@ -142,6 +146,7 @@ public struct PhonePlayerView: View {
             .animation(reduceMotion ? .fadeIn : .standard, value: upright)
             .animation(reduceMotion ? .fadeIn : .standard, value: beside)
             .statusBarHidden(!upright)
+            .onChange(of: upright ? 0 : outer.safeAreaInsets.top, initial: true) { _, inset in statusInset = inset }
             .onChange(of: upright, initial: true) { _, on in roomUpright = on }
             // Leave the room?, over the whole player: drawn here, as an alert's presentation
             // takes the player's cover down with it.
@@ -183,7 +188,7 @@ public struct PhonePlayerView: View {
         if room.inRoom, !upright, sideways || !room.shown {
             let shown = stripShown
             RoomStrip(room: room, disc: 26, touch: true)
-                .padding(.top, visible ? 76 : 14)
+                .padding(.top, (visible ? 76 : 14) + statusInset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .opacity(shown ? 1 : 0)
                 .animation(shown ? .fadeIn : .fadeOut, value: shown)
@@ -323,7 +328,7 @@ public struct PhonePlayerView: View {
                     .padding(metrics.cornerInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 ResumeNoteView(model: model, metrics: metrics)
-                    .padding(.top, 72)
+                    .padding(.top, 72 + statusInset)
                     .padding(.leading, 56)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .animation(.standard, value: model.resume)
@@ -507,7 +512,7 @@ public struct PhonePlayerView: View {
         }
         .frame(height: 44)
         .padding(.horizontal, foldsHeader ? 16 : 56)
-        .padding(.top, 16)
+        .padding(.top, 16 + statusInset)
     }
 
     /// In a room or out of one: marking is off, and the player's Skip opening skips for the
@@ -778,9 +783,9 @@ public struct PhonePlayerView: View {
                 EdgeInsets(top: picture.maxY + 16, leading: 16, bottom: 32, trailing: 16)
             } else if short {
                 // The subtitles' two lines from 18 pt above the bottom, lifted with the controls.
-                EdgeInsets(top: visible ? 72 : 16, leading: 0, bottom: 90 + (visible ? metrics.subtitleLift : 0), trailing: 56)
+                EdgeInsets(top: (visible ? 72 : 16) + statusInset, leading: 0, bottom: 90 + (visible ? metrics.subtitleLift : 0), trailing: 56)
             } else {
-                EdgeInsets(top: 72, leading: 0, bottom: 84, trailing: 56)
+                EdgeInsets(top: 72 + statusInset, leading: 0, bottom: 84, trailing: 56)
             }
         return StatsPanel(
             model: model, metrics: metrics, width: upright ? size.width - 32 : StatsPanel.width, compact: short && !upright
