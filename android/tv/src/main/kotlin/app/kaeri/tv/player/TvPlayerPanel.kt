@@ -138,7 +138,9 @@ private const val TAB_SCALE = 1.05f
 internal fun TvPlayerPanel(model: PlayerModel, modifier: Modifier) {
     val context = LocalContext.current
     val tabs = remember { PanelTab.entries.associateWith { FocusRequester() } }
-    val entry = remember { FocusRequester() }
+    // Each tab's own first row: both tabs are drawn while they crossfade, and Down from a tab must
+    // land in the tab coming in, never in the one fading out, whose rows go with it.
+    val entries = remember { PanelTab.entries.associateWith { FocusRequester() } }
     Column(
         modifier
             .width(panelWidth())
@@ -155,7 +157,7 @@ internal fun TvPlayerPanel(model: PlayerModel, modifier: Modifier) {
                     if (tab == PanelTab.Episodes) Strings.playerEpisodes(context) else Strings.playerSources(context),
                     selected = model.panelTab == tab,
                     onFocus = { model.panelTab = tab },
-                    onDown = { entry.tryFocus() },
+                    onDown = { entries.getValue(model.panelTab).tryFocus() },
                     modifier = Modifier.focusRequester(requester).testTag("tv-panel-tab-${tab.name.lowercase()}"), // i18n-skip
                 )
             }
@@ -164,8 +166,8 @@ internal fun TvPlayerPanel(model: PlayerModel, modifier: Modifier) {
         val toTabs = { tabs[model.panelTab]?.tryFocus() ?: false }
         Crossfade(model.panelTab, animationSpec = if (reduced) snap() else tween(300), label = "panel-tab") { tab -> // i18n-skip
             when (tab) {
-                PanelTab.Episodes -> TvPanelEpisodes(model, entry, toTabs)
-                PanelTab.Sources -> TvPanelSources(model, entry, toTabs)
+                PanelTab.Episodes -> TvPanelEpisodes(model, entries.getValue(PanelTab.Episodes), toTabs)
+                PanelTab.Sources -> TvPanelSources(model, entries.getValue(PanelTab.Sources), toTabs)
             }
         }
     }
@@ -173,7 +175,7 @@ internal fun TvPlayerPanel(model: PlayerModel, modifier: Modifier) {
     LaunchedEffect(Unit) {
         repeat(8) {
             androidx.compose.runtime.withFrameNanos { }
-            if (entry.tryFocus()) return@LaunchedEffect
+            if (entries.getValue(model.panelTab).tryFocus()) return@LaunchedEffect
         }
         tabs[model.panelTab]?.tryFocus()
     }
