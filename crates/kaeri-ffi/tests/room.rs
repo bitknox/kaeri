@@ -1748,6 +1748,12 @@ fn a_rejoin_with_the_player_up_says_ready_in_its_hello() {
         .unwrap();
     engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
     before_the_room(&engine, |e| matches!(e, Event::RoomJoined(_)));
+    // The fake relay hears the rejoin's Hello a moment after the engine says it joined; till
+    // then its last Hello is the first join's, from before the player was up.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while room.last_hello_ready() != Some(true) && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+    }
     assert_eq!(room.last_hello_ready(), Some(true));
     std::mem::forget(room);
     engine.shutdown();
