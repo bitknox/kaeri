@@ -82,6 +82,8 @@ pub struct Column {
     conv: gtk::Box,
     conv_scroll: gtk::ScrolledWindow,
     entry: gtk::Entry,
+    /// Send's wait: "Wait 3 s" at the field's end (three lines in five seconds at most).
+    send_wait: Rc<SendWait>,
     /// The chat field: away with Hide chat in rooms.
     field: gtk::Box,
     pub invite: gtk::MenuButton,
@@ -204,20 +206,37 @@ impl Column {
         field.add_css_class("linked");
         field.set_margin_top(12);
         field.set_margin_bottom(14);
+        let wait = gtk::Label::new(None);
+        wait.add_css_class("dim-label");
+        wait.add_css_class("numeric");
+        wait.set_margin_start(8);
+        wait.set_margin_end(8);
+        wait.set_visible(false);
         field.append(&entry);
+        field.append(&wait);
         field.append(&send_button);
-        entry.connect_changed({
-            let send_button = send_button.clone();
-            move |e| send_button.set_sensitive(!e.text().trim().is_empty())
+        let send_wait = Rc::new(SendWait {
+            entry: entry.clone(),
+            button: send_button.clone(),
+            label: wait.clone(),
+            left: Cell::new(0),
+            sent: RefCell::default(),
+            tick: RefCell::default(),
         });
+        entry.connect_changed({
+            let send_wait = Rc::clone(&send_wait);
+            move |_| send_wait.redraw()
+        });
+        // While Send waits, Return and Send keep the line in the field, as it was typed.
         let submit = {
             let send = Rc::clone(&send);
-            let entry = entry.clone();
+            let send_wait = Rc::clone(&send_wait);
             move || {
-                let text = entry.text().trim().to_owned();
-                if !text.is_empty() {
+                let text = send_wait.entry.text().trim().to_owned();
+                if !text.is_empty() && send_wait.left.get() == 0 {
+                    send_wait.sent.replace(Some(text.clone()));
                     send(Act::Say(text));
-                    entry.set_text("");
+                    send_wait.entry.set_text("");
                 }
             }
         };
@@ -256,6 +275,7 @@ impl Column {
             conv,
             conv_scroll,
             entry,
+            send_wait,
             field,
             invite,
             details,
@@ -265,6 +285,26 @@ impl Column {
             shown: RefCell::default(),
             conv_shown: RefCell::default(),
         })
+    }
+
+    /// The engine refused the line just sent (three lines in five seconds at most): it goes
+    /// back in the field, unless something new was typed there, and Send waits `seconds`.
+    pub fn chat_refused(&self, seconds: u32) {
+        let w = &self.send_wait;
+        if let Some(line) = w.sent.take()
+            && w.entry.text().is_empty()
+        {
+            w.entry.set_text(&line);
+            w.entry.set_position(-1);
+        }
+        w.wait(seconds);
+    }
+
+    /// How long Send waits now, as the engine counts it. A refusal comes before this, so the
+    /// line sent last went.
+    pub fn chat_wait(&self, seconds: u32) {
+        self.send_wait.sent.replace(None);
+        self.send_wait.wait(seconds);
     }
 
     /// The session driver: `text` typed in the chat field and sent with Return, when the field
@@ -277,6 +317,19 @@ impl Column {
         self.entry.set_text(text);
         self.entry.emit_activate();
         true
+    }
+
+    /// The session driver: Send pressed on what the field holds.
+    #[cfg(feature = "fixtures")]
+    pub fn send_kept(&self) {
+        self.send_wait.button.emit_clicked();
+    }
+
+    /// The session driver: what the field holds and how long Send waits, so a kept line is
+    /// never typed over.
+    #[cfg(feature = "fixtures")]
+    pub fn field(&self) -> (String, u32) {
+        (self.entry.text().to_string(), self.send_wait.left.get())
     }
 
     pub fn on_act(&self, f: impl Fn(Act) + 'static) {
@@ -533,4 +586,163 @@ fn new_row() -> Row {
     row.set_activatable(false);
     row.set_child(Some(&b));
     Row { row, face, name, word, trail }
+}
+
+/// Send's wait: the seconds left at the field's end, counted down here between the engine's
+/// own counts, with Send off until they run out.
+struct SendWait {
+    entry: gtk::Entry,
+    button: gtk::Button,
+    label: gtk::Label,
+    left: Cell<u32>,
+    /// The line sent last, until the engine takes or refuses it.
+    sent: RefCell<Option<String>>,
+    tick: RefCell<Option<glib::SourceId>>,
+}
+
+impl SendWait {
+    fn wait(self: &Rc<Self>, seconds: u32) {
+        if let Some(tick) = self.tick.take() {
+            tick.remove();
+        }
+        let started = seconds > 0 && self.left.get() == 0;
+        self.left.set(seconds);
+        if started {
+            self.entry.announce(
+                &kaeri_i18n::t::party_chat_wait_spoken(i64::from(seconds)),
+                gtk::AccessibleAnnouncementPriority::Medium,
+            );
+        }
+        if seconds > 0 {
+            let me = Rc::downgrade(self);
+            let tick = glib::timeout_add_seconds_local(1, move || {
+                let Some(me) = me.upgrade() else { return glib::ControlFlow::Break };
+                let left = me.left.get().saturating_sub(1);
+                me.left.set(left);
+                me.redraw();
+                if left == 0 {
+                    me.tick.replace(None);
+                    glib::ControlFlow::Break
+                } else {
+                    glib::ControlFlow::Continue
+                }
+            });
+            self.tick.replace(Some(tick));
+        }
+        self.redraw();
+    }
+
+    fn redraw(&self) {
+        let left = self.left.get();
+        self.label.set_visible(left > 0);
+        if left > 0 {
+            self.label.set_label(&kaeri_i18n::t::party_chat_wait(i64::from(left)));
+        }
+        self.button.set_sensitive(left == 0 && !self.entry.text().trim().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use gtk::prelude::*;
+    use kaeri_model::{
+        event::Event,
+        room::{RoomChatRefusal, RoomChatState},
+    };
+
+    use super::Act;
+    use crate::{gtk_test::run, room::Room};
+
+    /// A room in a window of its own, with what its chat field sends.
+    fn room() -> (Rc<Room>, Rc<RefCell<Vec<String>>>, gtk::Window) {
+        let room =
+            Room::new(&gtk::Box::new(gtk::Orientation::Vertical, 0), &gtk::Overlay::new());
+        let window = gtk::Window::new();
+        window.set_child(Some(&room.widget));
+        let said: Rc<RefCell<Vec<String>>> = Rc::default();
+        room.on_act({
+            let said = Rc::clone(&said);
+            move |a| {
+                if let Act::Say(text) = a {
+                    said.borrow_mut().push(text);
+                }
+            }
+        });
+        (room, said, window)
+    }
+
+    fn type_and_send(room: &Room, text: &str) {
+        room.column.entry.set_text(text);
+        room.column.entry.emit_activate();
+    }
+
+    fn wait_state(seconds: u32) -> Event {
+        Event::RoomChatState(RoomChatState {
+            max_length: 500,
+            muted: Vec::new(),
+            wait_seconds: seconds,
+            react_wait_seconds: 0,
+            hidden: false,
+        })
+    }
+
+    #[test]
+    fn a_refused_line_stays_in_the_field_with_the_wait() {
+        run(|| {
+            let (room, said, _window) = room();
+            type_and_send(&room, "fourth line");
+            assert_eq!(*said.borrow(), ["fourth line"]);
+            room.heard(&Event::RoomChatRefused(RoomChatRefusal::Wait { seconds: 3 }));
+            let column = &room.column;
+            assert_eq!(column.entry.text(), "fourth line", "the refused line is kept");
+            assert!(
+                column.send_wait.label.property::<bool>("visible"),
+                "Send waits, and says so"
+            );
+            assert_eq!(column.send_wait.label.label(), kaeri_i18n::t::party_chat_wait(3));
+            assert!(!column.send_wait.button.is_sensitive(), "Send is off while it waits");
+            // Return while it waits keeps the line and sends nothing.
+            column.entry.emit_activate();
+            assert_eq!(said.borrow().len(), 1);
+            assert_eq!(column.entry.text(), "fourth line");
+        });
+    }
+
+    #[test]
+    fn a_line_typed_while_send_waits_is_kept_and_not_sent() {
+        run(|| {
+            let (room, said, _window) = room();
+            room.heard(&wait_state(4));
+            type_and_send(&room, "too soon");
+            assert!(said.borrow().is_empty(), "nothing goes while Send waits");
+            assert_eq!(room.column.entry.text(), "too soon");
+            assert_eq!(room.column.send_wait.label.label(), kaeri_i18n::t::party_chat_wait(4));
+            room.heard(&wait_state(0));
+            assert!(
+                !room.column.send_wait.label.property::<bool>("visible"),
+                "the wait is over"
+            );
+            assert!(room.column.send_wait.button.is_sensitive());
+            room.column.entry.emit_activate();
+            assert_eq!(*said.borrow(), ["too soon"]);
+            assert_eq!(room.column.entry.text(), "", "a line that went clears the field");
+        });
+    }
+
+    #[test]
+    fn a_line_that_went_is_not_put_back_by_a_later_wait() {
+        run(|| {
+            let (room, said, _window) = room();
+            type_and_send(&room, "third line");
+            room.heard(&wait_state(5));
+            assert_eq!(*said.borrow(), ["third line"]);
+            assert_eq!(
+                room.column.entry.text(),
+                "",
+                "the third line went: the field stays clear"
+            );
+        });
+    }
 }

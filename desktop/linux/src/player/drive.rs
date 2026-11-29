@@ -131,9 +131,37 @@ async fn run(shell: &Rc<Shell>, verb: &str, arg: &str) -> Result<String, String>
             if p.room.chat_hidden() {
                 return Err("chat is hidden in rooms".into()); // i18n-skip
             }
+            // A line kept in the field after a refusal is the person's: never typed over.
+            let (kept, wait) = p.room.column.field();
+            if !kept.is_empty() {
+                return Err(format!("Send waits {wait} s, the field keeps {kept:?}")); // i18n-skip
+            }
             if !p.room.column.say(arg) {
                 p.room.toggle.set_active(true);
                 until(2, || p.room.column.say(arg)).await;
+            }
+            // The engine takes the line or refuses it at once; a refused one comes back.
+            glib::timeout_future(Duration::from_millis(300)).await;
+            let (kept, wait) = p.room.column.field();
+            if !kept.is_empty() {
+                return Err(format!("not sent: Send waits {wait} s, the line is kept")); // i18n-skip
+            }
+            Ok(if wait > 0 { format!("sent; Send waits {wait} s") } else { String::new() }) // i18n-skip
+        }
+        // Send pressed on the line the field keeps, as a person does once the wait is over.
+        "send" => {
+            let (kept, wait) = p.room.column.field();
+            if kept.is_empty() {
+                return Err("the field is empty".into()); // i18n-skip
+            }
+            if wait > 0 {
+                return Err(format!("Send waits {wait} s")); // i18n-skip
+            }
+            p.room.column.send_kept();
+            glib::timeout_future(Duration::from_millis(300)).await;
+            let (kept, wait) = p.room.column.field();
+            if !kept.is_empty() {
+                return Err(format!("not sent: Send waits {wait} s, the line is kept")); // i18n-skip
             }
             Ok(String::new())
         }
