@@ -25,6 +25,9 @@
 #   turn sideways|upright    (iPhone) the screen turned, as the room's full screen buttons ask
 #   panel sources|episodes   the player's Episodes and Sources panel, open on that tab
 #   place-rejoin             Rejoin on the first recent room; asked=yes when it asks to leave first
+#   controls [off]           the player's controls held up, or let go
+#   place-fill <link>        Watch together with the link in Join a room's field, not pressed
+#   type <text>              text inserted where the keys go now; prints the room's draft
 #   popover invite|details|relays|none    a column popover; column on|off  the bar's room button
 #   upscaling off|natural|sharp   the player's upscaling (launch turns it off on the Simulators)
 #   size [WxH]               (Mac) the window's content size, 1000x640 unless given
@@ -198,8 +201,11 @@ case "$verb" in
   play | pause | dont-wait | carry-on | next | new-invite | leave | pos | status | move | say-key | close-player) ask "$verb" ;;
   turn) ask turn "${1:-sideways}" ;;
   panel) ask panel "${1:-sources}" ;;
+  controls) ask controls "${1:-on}" ;;
   place-rejoin) ASK_WAIT="${ASK_WAIT:-10}" ask place-rejoin ;;
   place-join) [[ -n "${1:-}" ]] || fail "place-join needs a link"; ask place-join "$1" ;;
+  place-fill) [[ -n "${1:-}" ]] || fail "place-fill needs a link"; ask place-fill "$1" ;;
+  type) [[ -n "${1:-}" ]] || fail "type needs text"; ask type "$1" ;;
   open-invite) [[ -n "${1:-}" ]] || fail "open-invite needs a link"; ask open-invite "$1" ;;
   answer-leave) ASK_WAIT="${ASK_WAIT:-35}" ask answer-leave ;;
   popover) ask popover "${1:-none}" ;;
