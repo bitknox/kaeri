@@ -1,5 +1,5 @@
-// Settings, Playback, Picture and sound: Picture in picture when leaving the app, as the Hayase
-// holes board draws it. A switch while Android lets Kaeri open the floating window; while the
+// Settings, Playback, Picture and sound: Picture in picture when leaving the app, as the holes
+// board draws it. A switch while Android lets Kaeri open the floating window; while the
 // system's per-app permission is off, "Off in Android settings" and Open settings in its place,
 // read again on every return to the app, before the first frame. Coming back with it on crosses
 // the words and the button to the switch in place, on reveal, while the row settles on standard.

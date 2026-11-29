@@ -1,4 +1,4 @@
-// The Netflix-style episode row on a phone's title page (the synopsis board, section 3): a still,
+// The tall episode row on a phone's title page (the synopsis board, section 3): a still,
 // title and facts, with up to three lines of synopsis under them, and a faint rule ending each row
 // (the phone episodes board, direction A), so every episode reads as one unit. While a row's text
 // may still come it keeps the tall room, so nothing jumps; once its details are known it fits them:

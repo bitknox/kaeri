@@ -3,7 +3,7 @@
 // enters the window by itself on the way home (auto-enter); on Android 11 the activity enters it
 // as the person leaves (PictureInPictureOnLeave), with the same parameters. Settings' Picture in
 // picture when leaving the app turns both off. While the player would show a Skip button, the
-// first action is that skip (the Hayase holes board, Skip while the episode floats).
+// first action is that skip (the holes board, Skip while the episode floats).
 
 package app.kaeri.player.ui
 

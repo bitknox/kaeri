@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The rules of the Netflix-style episode row: which rows are tall, how tall, what spoiler
+ * The rules of the tall episode row: which rows are tall, how tall, what spoiler
  * protection hides, and how a long series splits. The ranges and the text outlook are the
  * engine's, called as the app calls them.
  */

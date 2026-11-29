@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Settings, Playback, Picture and sound's Picture in picture row as the Hayase holes board draws
+ * Settings, Playback, Picture and sound's Picture in picture row as the holes board draws
  * it: the switch on and off, the system's permission off with Open settings, and the crossfade
  * back to the switch halfway through. Captured to android/.shots/roborazzi/.
  */
