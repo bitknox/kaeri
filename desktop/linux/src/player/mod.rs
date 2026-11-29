@@ -3793,9 +3793,17 @@ impl PlayerView {
         match state {
             SourceSwitch::Finding { to } => {
                 tracing::info!(provider = %to.provider_id, "switch: finding");
+                // A Finding for another kind of target ends the switch before it, which the
+                // engine lets go unsaid: a pick from a menu ends the panel's wait too.
                 match to.translation {
-                    Some(version) => self.ui.side.versioning(version, Phase::Finding),
-                    None => self.ui.side.switching(SwitchTarget::from(to), Phase::Finding),
+                    Some(version) => {
+                        self.ui.side.end_switch();
+                        self.ui.side.versioning(version, Phase::Finding);
+                    }
+                    None => {
+                        self.ui.side.end_version();
+                        self.ui.side.switching(SwitchTarget::from(to), Phase::Finding);
+                    }
                 }
             }
             SourceSwitch::Loading { to, at } => {
@@ -4542,6 +4550,42 @@ mod tests {
             assert_eq!(held(&view), (None, false));
             view.engine_event(&loading(second));
             assert_eq!(held(&view), (None, false));
+        });
+    }
+
+    /// A pick from a menu reaches the panel as the engine's Finding for it: that ends the
+    /// panel's wait for a switch of the other kind, which the engine lets go unsaid.
+    #[test]
+    fn a_finding_for_another_kind_of_switch_ends_the_wait_before_it() {
+        use kaeri_model::playback::{SourceSwitch, SwitchTo};
+        crate::gtk_test::run(|| {
+            let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+            let dir = tempfile::tempdir().expect("a scratch directory");
+            let ctx = Ctx::for_tests(runtime.handle(), dir.path());
+            let options =
+                PlayerOptions { audio_output: Some("null".into()), ..PlayerOptions::default() };
+            let view = PlayerView::new(&ctx, &options);
+            let playback = PlaybackId::new(1);
+            view.engine_event(&Event::PlayerUi { playback, ui: PlayerUi::SkipCleared });
+            let finding = |translation, stream: Option<&str>| Event::PlayerSwitch {
+                playback,
+                state: SourceSwitch::Finding {
+                    to: SwitchTo {
+                        provider_id: if translation.is_some() { "" } else { "example" }.into(),
+                        name: if translation.is_some() { "" } else { "Example" }.into(),
+                        release: None,
+                        stream: stream.map(Into::into),
+                        translation,
+                    },
+                },
+            };
+            // Dubbed from the panel, then a stream from the Sources menu.
+            assert!(view.ui.side.version_asked(Translation::Dub));
+            view.engine_event(&finding(None, Some("s1")));
+            assert_eq!(view.ui.side.waits(), (true, false));
+            // Subtitled from the menu while that stream is found.
+            view.engine_event(&finding(Some(Translation::Sub), None));
+            assert_eq!(view.ui.side.waits(), (false, true));
         });
     }
 

@@ -694,10 +694,26 @@ impl SidePanel {
 
     // Switches
 
-    /// A switch was asked for from the panel.
+    /// A switch was asked for from the panel. A switch to the other version still on its way
+    /// is let go: the engine answers only the switch asked for last.
     pub fn asked(&self, target: SwitchTarget, candidate: Option<SourceCandidate>) {
+        self.end_version();
         self.switch.replace(Some(PanelSwitch::asked(target, candidate, Instant::now())));
         self.show_switch();
+    }
+
+    /// Another release or stream was picked, here or in a menu: the switch to the other
+    /// version, on its way or failed, is over, its spinner and its lock with it.
+    pub fn end_version(&self) {
+        self.version_done();
+    }
+
+    /// The other version was picked, here or in a menu: a release or stream switch on its way,
+    /// or its failure, is over.
+    pub fn end_switch(&self) {
+        if self.switch.take().is_some() {
+            self.show_switch();
+        }
     }
 
     /// The engine says how a switch goes.
@@ -742,6 +758,7 @@ impl SidePanel {
         if self.version.borrow().as_ref().is_some_and(|v| v.failed().is_none()) {
             return false;
         }
+        self.end_switch();
         self.version.replace(Some(VersionSwitch::asked(to, Instant::now())));
         self.show_switch();
         true
@@ -2687,6 +2704,14 @@ fn airs_words(at: i64, now: i64) -> String {
 }
 
 #[cfg(test)]
+impl SidePanel {
+    /// Whether a release or stream switch, and a version switch, are on their way or failed.
+    pub fn waits(&self) -> (bool, bool) {
+        (self.switch.borrow().is_some(), self.version.borrow().is_some())
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::gtk_test::run;
@@ -2772,6 +2797,29 @@ mod tests {
         });
         panel.set_playhead(Playhead { position: 724.0, duration: Some(1420.0) });
         (panel, window, acts)
+    }
+
+    /// The engine answers only the switch asked for last: a release picked while the other
+    /// version is on its way ends that wait and its lock, and the other way round.
+    #[test]
+    fn a_new_pick_ends_the_switch_still_on_its_way() {
+        run(|| {
+            let (panel, window, _acts) = panel_in_window();
+            panel.open(PanelTab::Sources);
+            let r2 = release("r2", "example");
+            let target = SwitchTarget::release(&r2);
+            // Dubbed is on its way, then a release is picked.
+            assert!(panel.version_asked(Translation::Dub));
+            panel.versioning(Translation::Dub, Phase::Finding);
+            assert!(!panel.version_asked(Translation::Sub), "one version at a time");
+            panel.asked(target.clone(), Some(r2.clone()));
+            assert!(panel.version.borrow().is_none(), "the version's wait is over");
+            // The release is on its way, then the other version is picked: the row lets go.
+            panel.switching(target.clone(), Phase::Finding);
+            assert!(panel.version_asked(Translation::Dub), "the lock went with it");
+            assert!(panel.switch.borrow().is_none(), "the release's wait is over");
+            window.close();
+        });
     }
 
     #[test]
