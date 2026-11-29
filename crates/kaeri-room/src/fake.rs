@@ -571,6 +571,22 @@ impl FakeRoom {
         });
     }
 
+    /// `name` started Up next's count at the same moment as the room's last write, a quarter
+    /// second on in its own place: the same change, tied, winning.
+    pub fn member_ties_up_next(&self, name: &str) {
+        self.act(name, |m, now| {
+            let mut head = m.room.playhead()?.clone();
+            let crate::wire::Up::Counting { from_pos } = head.up else { return None };
+            head.up = crate::wire::Up::Counting { from_pos: from_pos + 0.26 };
+            head.cause = Cause::UpNext;
+            head.by = m.mid.clone();
+            head.pk = m.session.clone();
+            head.t -= 1;
+            m.room.apply(head.clone(), now);
+            Some(Message::Playhead(head))
+        });
+    }
+
     pub fn member_plays(&self, name: &str) {
         self.write(name, |h| {
             h.play = true;

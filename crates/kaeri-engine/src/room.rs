@@ -607,6 +607,17 @@ fn episode_of(ep: &Ep) -> RoomEpisode {
     RoomEpisode { id: AnilistId::new(ep.0), episode: ep.1.clone() }
 }
 
+/// Two Up next states the same, a count's place within a landing of each other: two devices
+/// starting the count at once differ by a tick.
+fn same_up(a: &Up, b: &Up) -> bool {
+    match (a, b) {
+        (Up::Counting { from_pos: x }, Up::Counting { from_pos: y }) => {
+            (x - y).abs() <= kaeri_room::drift::LANDED
+        }
+        _ => a == b,
+    }
+}
+
 /// The episode after `ep`, by number.
 fn next_of(ep: &Ep) -> Option<Ep> {
     let n: u32 = ep.1.trim().parse().ok()?;
@@ -905,7 +916,7 @@ impl Task {
             o.ep == new.ep
                 && o.cause == new.cause
                 && o.play == new.play
-                && o.up == new.up
+                && same_up(&o.up, &new.up)
                 && (o.pos - new.pos).abs() <= kaeri_room::drift::LANDED
         });
         let kind = if lost_play {

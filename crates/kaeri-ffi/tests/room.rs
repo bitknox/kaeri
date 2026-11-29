@@ -1806,6 +1806,36 @@ fn heartbeats_from_a_member_whose_clock_differs_still_count() {
     engine.shutdown();
 }
 
+/// Neon 7: two devices starting Up next's count at once differ in their place by a tick, and
+/// the tie's "same change" compared the count's place exactly: "Up next" said twice.
+#[test]
+fn up_next_started_on_two_devices_at_once_is_said_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.room_episode.is_some());
+    let id = view.room_episode.clone().unwrap().id;
+    engine.send(Command::Play { id, episode: "10".into(), from_start: false });
+    room.member_reaches_up_next("Mika".into());
+    room.member_reaches_up_next("Ren".into());
+    let (view, members, mut read) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.up_next.as_ref().is_some_and(|u| u.ends_at_ms.is_some())
+    });
+    room.member_ties_up_next("Mika".into());
+    thread::sleep(Duration::from_millis(600));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    read.extend(later);
+    let said = lines(&read);
+    let up_next = said.iter().filter(|k| matches!(k, RoomMessageKind::UpNext { .. })).count();
+    assert_eq!(up_next, 1, "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);

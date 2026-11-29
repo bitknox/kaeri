@@ -264,6 +264,11 @@ mod fake {
             self.run(|f| f.member_starts(&name, ep(&episode), next, play));
         }
 
+        /// `name` started Up next's count at the same moment as the room's last write, and wins.
+        pub fn member_ties_up_next(&self, name: String) {
+            self.run(|f| f.member_ties_up_next(&name));
+        }
+
         /// `name` pressed play (or pause) at the same moment as the room's last write, and wins.
         pub fn member_ties(&self, name: String, play: bool) {
             self.run(|f| f.member_ties(&name, play));
