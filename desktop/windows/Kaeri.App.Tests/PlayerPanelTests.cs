@@ -302,6 +302,63 @@ public class PlayerPanelTests
     }
 
     [Fact]
+    public void AReleasePickedOverAVersionOnItsWayLetsTheVersionGo()
+    {
+        var panel = new PanelState { Open = true };
+        panel.Playing(7, "5");
+        panel.AskReleases();
+        var picked = Release("tidewater", "b");
+        panel.Listed(7, "5", [Release("harbor", "a"), picked]);
+        Assert.True(panel.PickedVersion(Translation.Dub, Translation.Sub, 0));
+        panel.Switched(new SourceSwitch.Finding(new SwitchTo("", "", null, null, Translation.Dub)), 50);
+        // The release is picked before the dub is found: the engine drops the dub's answer.
+        panel.Picked(SwitchTarget.Of(picked), 100, picked);
+        Assert.Null(panel.Version);
+        Assert.IsType<PanelPhase.Asked>(panel.Switch?.Phase);
+        // Subtitled and Dubbed take a tap again.
+        Assert.True(panel.PickedVersion(Translation.Dub, Translation.Sub, 200));
+    }
+
+    [Fact]
+    public void AVersionPickedOverAReleaseOnItsWayLetsTheReleaseGo()
+    {
+        var panel = new PanelState { Open = true };
+        panel.Playing(7, "5");
+        panel.AskReleases();
+        var picked = Release("tidewater", "b");
+        panel.Listed(7, "5", [Release("harbor", "a"), picked]);
+        panel.Picked(SwitchTarget.Of(picked), 0, picked);
+        panel.Switched(new SourceSwitch.Finding(new SwitchTo("tidewater", "Tidewater", "b", null)), 50);
+        Assert.True(panel.PickedVersion(Translation.Dub, Translation.Sub, 100));
+        Assert.Null(panel.Switch);
+        Assert.IsType<PanelPhase.Asked>(panel.Version?.Phase);
+    }
+
+    [Fact]
+    public void ASwitchHeardForAnotherTargetEndsTheOneBefore()
+    {
+        // Picked elsewhere (a remote): the engine's Finding for the new target is all that is heard.
+        var panel = new PanelState { Open = true };
+        panel.Playing(7, "5");
+        panel.PickedVersion(Translation.Dub, Translation.Sub, 0);
+        panel.Switched(new SourceSwitch.Finding(new SwitchTo("tidewater", "Tidewater", "b", null)), 100);
+        Assert.Null(panel.Version);
+        Assert.IsType<PanelPhase.Finding>(panel.Switch?.Phase);
+        panel.Switched(new SourceSwitch.Finding(new SwitchTo("", "", null, null, Translation.Dub)), 200);
+        Assert.Null(panel.Switch);
+        Assert.IsType<PanelPhase.Finding>(panel.Version?.Phase);
+
+        // A failure stays until the next pick, as before.
+        var failing = new PanelState { Open = true };
+        failing.Playing(7, "5");
+        failing.PickedVersion(Translation.Dub, Translation.Sub, 0);
+        var dub = new SwitchTo("harbor", "Harbor Mirror", null, null, Translation.Dub);
+        failing.Switched(new SourceSwitch.Failed(dub, 40, new Msg.PlayerPanelDubFailed("5"), null), 100);
+        failing.Switched(new SourceSwitch.Finding(new SwitchTo("tidewater", "Tidewater", "b", null)), 200);
+        Assert.NotNull(failing.Version?.Failed);
+    }
+
+    [Fact]
     public void TheOtherVersionWaitsInSilenceThenSpinsThenCounts()
     {
         var version = new VersionSwitch(Translation.Dub, new PanelPhase.Finding(), 0);

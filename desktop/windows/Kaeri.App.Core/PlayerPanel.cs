@@ -477,6 +477,8 @@ public sealed class PanelState
             return false;
         }
         Version = new VersionSwitch(to, new PanelPhase.Asked(), now);
+        // The engine follows only the switch asked for last: a release or stream on its way is let go.
+        Switch = null;
         return true;
     }
 
@@ -570,9 +572,15 @@ public sealed class PanelState
         return true;
     }
 
-    /// <summary>A release or stream picked: the row says so from now.</summary>
-    public void Picked(SwitchTarget target, long now, SourceCandidate? candidate = null) =>
+    /// <summary>
+    /// A release or stream picked: the row says so from now. The engine follows only the switch
+    /// asked for last, so the other version on its way is let go, and can be picked again.
+    /// </summary>
+    public void Picked(SwitchTarget target, long now, SourceCandidate? candidate = null)
+    {
         Switch = new PanelSwitch(target, new PanelPhase.Asked(), now, candidate);
+        Version = null;
+    }
 
     /// <summary>
     /// What the engine's word on a switch asks of the player. <c>ReleaseAndRelist</c> lands the
@@ -640,13 +648,19 @@ public sealed class PanelState
     /// </summary>
     void Track(SwitchTo to, PanelPhase phase, long now)
     {
+        // A switch heard for one kind of target ends a pending one of the other: the engine answers
+        // only the switch asked for last and lets the older one go without a word.
         if (to.Translation is { } version)
         {
             // The other version: one picked elsewhere (a remote) is tracked from now.
             Version = Version is { } pending && pending.To == version ? pending with { Phase = phase } : new VersionSwitch(version, phase, now);
+            if (Switch is { Failed: null })
+                Switch = null;
             return;
         }
         var target = SwitchTarget.Of(to);
         Switch = Switch is { } known && known.On(target) ? known with { Phase = phase } : new PanelSwitch(target, phase, now);
+        if (Version is { Failed: null })
+            Version = null;
     }
 }
