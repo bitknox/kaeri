@@ -106,8 +106,11 @@ class TvPlayerScreenTest {
     }
 
     /** The player open and playing, its chrome up; in [room] when one is given. */
-    private fun playing(room: RoomView? = null) {
-        val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
+    private fun playing(
+        room: RoomView? = null,
+        store: AppStore = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes),
+        video: @androidx.compose.runtime.Composable (androidx.compose.ui.Modifier) -> Unit = { modifier -> Box(modifier) },
+    ) {
         compose.runOnUiThread {
             room?.let { store.room.show(it, listOf(RoomMember("tv", "Living room", true, MemberState.WATCHING))) }
             model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
@@ -116,7 +119,7 @@ class TvPlayerScreenTest {
         compose.setContent {
             TvTheme {
                 CompositionLocalProvider(LocalAppStore provides store, LocalRoomClock provides RoomClock({ 0L }, ticks = false)) {
-                    TvPlayerScreen(model, video = { modifier -> Box(modifier) })
+                    TvPlayerScreen(model, video = video)
                 }
             }
         }
@@ -222,5 +225,30 @@ class TvPlayerScreenTest {
         compose.runOnUiThread { model.apply(Event.PlayerUi(1u, PlayerUi.Skip(SkipKind.OPENING, 220.0))) }
         compose.waitForIdle()
         compose.onAllNodes(hasText("Skip opening") and hasClickAction()).assertCountEquals(0)
+    }
+
+    @Test
+    fun joiningAndLeavingARoomKeepsOnePictureSurface() {
+        // The picture's view is made once: a room joined while it plays, then left, moves it.
+        var made = 0
+        val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
+        playing(store = store, video = { modifier ->
+            androidx.compose.ui.viewinterop.AndroidView(factory = { made++; android.view.View(it) }, modifier = modifier)
+        })
+        assertEquals(1, made)
+        val view = RoomView(
+            roomId = "room-1",
+            name = "Mika's room",
+            episode = RoomEpisode(900_001u, "7"),
+            position = 0.0,
+            positionAtMs = 0,
+            connection = RoomConnection.Connected,
+            link = "https://kaeri.app/r#v1.room-1",
+        )
+        compose.runOnUiThread { store.room.show(view, listOf(RoomMember("tv", "Living room", true, MemberState.WATCHING))) }
+        compose.waitForIdle()
+        compose.runOnUiThread { store.room.apply(Event.RoomLeft(app.kaeri.engine.model.RoomLeftWhy.Left)) }
+        compose.waitForIdle()
+        assertEquals(1, made)
     }
 }
