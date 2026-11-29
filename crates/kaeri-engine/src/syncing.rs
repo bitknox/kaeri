@@ -161,6 +161,10 @@ pub struct SyncHub {
     /// How many devices hold history in the folder the last set-up found holding another
     /// group: [`SyncStatus::restore_devices`].
     restore_devices: std::sync::atomic::AtomicU32,
+    /// The folder the last set-up found holding another group, as it was tried, sign-in and
+    /// all: what the restore dialog's Enter new key and Start over mean when they name only its
+    /// kind. In memory only; let go once a folder is taken.
+    tried: Mutex<Option<SyncFolderSpec>>,
 }
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -343,6 +347,36 @@ pub(crate) fn saved_folder_in(store: &kaeri_store::Store) -> Option<SyncFolderSp
         user: saved.user,
         password: None,
     })
+}
+
+/// `spec` with what it leaves out of its folder filled in: a restore dialog's Enter new key and
+/// Start over send a folder, a WebDAV or a Nextcloud by its kind alone. The folder the last
+/// set-up found holding another group comes first, then the folder this device syncs through,
+/// when either is of the same kind: its address, its user, and its kept sign-in, which
+/// [`target_for`] reads when no password is given. A cloud drive signs in by its kind and needs
+/// nothing more.
+fn filled(services: &Ctx, mut spec: SyncFolderSpec) -> SyncFolderSpec {
+    let addressed = matches!(
+        spec.kind,
+        SyncFolderKind::Directory | SyncFolderKind::WebDav | SyncFolderKind::Nextcloud
+    );
+    if !addressed || spec.address.as_deref().is_some_and(|a| !a.trim().is_empty()) {
+        return spec;
+    }
+    let tried = locked(&services.syncing.tried).clone();
+    let Some(known) =
+        tried.into_iter().chain(saved_folder(services)).find(|known| known.kind == spec.kind)
+    else {
+        return spec;
+    };
+    spec.address = known.address;
+    if spec.user.is_none() {
+        spec.user = known.user;
+    }
+    if spec.password.is_none() {
+        spec.password = known.password;
+    }
+    spec
 }
 
 fn label_of(spec: &SyncFolderSpec) -> String {
@@ -669,6 +703,9 @@ async fn set_up(
             pass(services, tx).await;
         }
         Err(p) => {
+            if p == SyncProblem::GroupExists {
+                *locked(&services.syncing.tried) = Some(folder.clone());
+            }
             leave_nothing(services, &folder, Some(&p));
             fail(services, tx, p);
         }
@@ -705,6 +742,7 @@ async fn clear_and_start_in(
     if cloud::on_tv(services) {
         return fail(services, tx, SyncProblem::Other("a TV does not start sync over".into()));
     }
+    folder = filled(services, folder);
     let target = match target_for(services, Some(tx), &mut folder).await {
         Ok(target) => target,
         Err(Ended::Cancelled) => {
@@ -943,6 +981,7 @@ pub(crate) fn take_folder(services: &Ctx, folder: &SyncFolderSpec, road: FolderR
     services.syncing.set_road(None);
     let _ = services.store.sync_meta_clear(ROAD_META);
     services.syncing.restore_devices.store(0, Ordering::Relaxed);
+    *locked(&services.syncing.tried) = None;
     let _ = services.store.sync_meta_remove(REPLACED_DEVICES);
     save_folder(services, folder);
     keep_ring(services, &road.keyring());
@@ -989,6 +1028,7 @@ async fn join_in(
         Ok(key) => key,
         Err(e) => return fail(services, tx, problem(&e)),
     };
+    folder = filled(services, folder);
     let target = match target_for(services, Some(tx), &mut folder).await {
         Ok(target) => target,
         Err(Ended::Cancelled) => return say_status(services, tx),
