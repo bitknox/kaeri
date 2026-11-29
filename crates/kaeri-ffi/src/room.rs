@@ -412,6 +412,12 @@ mod fake {
             self.run(|f| f.relay_refuses(index as usize, &reason));
         }
 
+        /// The invite devices come by was replaced by a new one: no one answers a joiner by
+        /// it, and it hears the rekey that replaced it.
+        pub fn invite_replaced(&self, replaced: bool) {
+            self.run(|f| f.invite_replaced(replaced));
+        }
+
         /// Whether the device's last Hello said it was ready for the room's wait (`None`: no
         /// Hello yet).
         pub fn last_hello_ready(&self) -> Option<bool> {

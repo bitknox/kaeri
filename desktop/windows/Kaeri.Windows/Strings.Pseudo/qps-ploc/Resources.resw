@@ -779,6 +779,14 @@
     <value>[Çöüļðñ'ţ ŕéàçĥ ţĥîš ŕööɱ'š ŕéļàýš. Åšķ ƒöŕ à ñéŵ îñṽîţé.~~~~~~~~~~~~~~~~~]</value>
     <comment>Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on.</comment>
   </data>
+  <data name="RoomLookReplaced" xml:space="preserve">
+    <value>[Ţĥîš îñṽîţé ŵàš ŕéþļàçéð ƀý à ñéŵ öñé. Åšķ ŵĥöéṽéŕ šéñţ îţ ƒöŕ à ñéŵ îñṽîţé.~~~~~~~~~~~~~~~~~~~~~~~]</value>
+    <comment>Why a join ended: a new invite replaced the one used.</comment>
+  </data>
+  <data name="RoomLookNoAnswer" xml:space="preserve">
+    <value>[Ñö öñé îñ ţĥîš ŕööɱ àñšŵéŕéð. Ţĥé îñṽîţé ɱàý ĥàṽé ƀééñ ŕéþļàçéð: àšķ ŵĥöéṽéŕ šéñţ îţ ƒöŕ à ñéŵ öñé.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]</value>
+    <comment>Why a join ended: no one in the room answered.</comment>
+  </data>
   <data name="RoomLookNotAnInvite" xml:space="preserve">
     <value>[Ţĥàţ îšñ'ţ à ŕööɱ'š îñṽîţé.~~~~~~~~~]</value>
     <comment>Why a look into a room found nothing: the pasted text is no room's invite.</comment>

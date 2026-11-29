@@ -711,6 +711,14 @@ impl Pool {
         if body.from != self.session.pubkey()
             && let Err(why) = self.gate.admit(&mut body, now)
         {
+            // A rekey on this device's key from a member it never met: the key it came by was
+            // replaced, and it wasn't given the new one.
+            if why == envelope::Dropped::Unbound
+                && !retired
+                && matches!(body.m, Message::Rekey { .. })
+            {
+                self.say(Heard::KeyReplaced);
+            }
             tracing::debug!(?why, me = %self.session.pk8(), id = %event.id.to_hex(), "room: event dropped");
             if crate::session_log() {
                 let kind = format!("{:?}", body.m);

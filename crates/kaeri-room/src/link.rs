@@ -29,6 +29,9 @@ pub enum Heard {
     /// only from a member present here, and never a Hello or a sync ask or answer (an old
     /// invite's joiner would be let in, answered on a key it can't read, and waited for).
     Retired(Box<Body>),
+    /// Someone this device never met moved the room to a new key, not given to this device: a
+    /// joiner by an old invite hears the rekey that replaced it.
+    KeyReplaced,
     /// How many relays are up, after any change.
     Up { relays_up: u32 },
     /// Each relay's health, after any change.
