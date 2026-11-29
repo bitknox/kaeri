@@ -286,6 +286,11 @@ public final class SessionDrive {
             #else
             return fail("turn is for the iPhone")
             #endif
+        case "controls":
+            // The player's controls held up (`off` lets them hide again), as Fixtures pins them.
+            guard player.isPresented else { return fail("no player") }
+            player.pinnedControls = rest != "off"
+            return ok()
         case "panel":
             // sources or episodes: the player's Episodes and Sources panel on that tab.
             guard player.isPresented else { return fail("no player") }
@@ -303,6 +308,25 @@ public final class SessionDrive {
             guard let recent = room.recent.first else { return fail("no recent room") }
             room.leavingFirst(.rejoin(recent))
             return ok("asked=\(room.afterLeaving != nil ? "yes" : "no") \(recent.roomId)")
+        case "place-fill":
+            // Watch together with `rest` in Join a room's field, not pressed.
+            room.placeShown = true
+            room.joinText = rest
+            return ok()
+        case "type":
+            // `rest` typed where the keys go now, as a key press would insert it: the room's
+            // draft says whether that was the room's field.
+            #if os(macOS)
+            let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible }
+            guard let editor = window?.firstResponder as? NSTextView else {
+                return fail("no text field has the keys (\(window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"))")
+            }
+            editor.insertText(rest, replacementRange: editor.selectedRange())
+            #else
+            UIApplication.shared.sendAction(#selector(UIKeyInput.insertText(_:)), to: nil, from: rest as NSString, for: nil)
+            #endif
+            try? await Task.sleep(for: .milliseconds(200))
+            return ok("draft=\(room.draft)")
         case "say-key":
             // C, or Playback ▸ Say Something…
             guard room.inRoom else { return fail("not in a room") }
