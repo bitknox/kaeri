@@ -80,6 +80,15 @@ extension PhoneOrientation {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
     }
 
+    /// The room's exit full screen button, sideways on a phone: the player turns back upright,
+    /// to the room under the video, which is how full screen ends under the rotation lock.
+    public static func turnUpright() {
+        guard now.player, now.room, UIDevice.current.userInterfaceIdiom == .phone,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+        else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
+    }
+
     /// The reader opened or closed.
     public static func reader(_ open: Bool) {
         change { $0.reader = open }
