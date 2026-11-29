@@ -85,6 +85,8 @@ public final class SessionDrive {
         case .unreachable: "unreachable"
         case .full: "full"
         case .oldInvite: "old invite"
+        case .replaced: "replaced"
+        case .noAnswer: "no answer"
         case .failed(let reason): "\"\(reason)\""
         }
     }

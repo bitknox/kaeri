@@ -127,6 +127,10 @@ public enum RoomJoinFailure: Equatable, Sendable {
     case unreachable
     case full
     case oldInvite
+    /// A new invite replaced the one used.
+    case replaced
+    /// The relays answered and no one in the room did: not a network failure.
+    case noAnswer
     case failed(String)
 }
 
@@ -138,6 +142,8 @@ extension RoomJoinFailure {
         case .unreachable: self = .unreachable
         case .full: self = .full
         case .oldInvite: self = .oldInvite
+        case .failed(.roomLookReplaced): self = .replaced
+        case .failed(.roomLookNoAnswer): self = .noAnswer
         case .failed(let reason): self = .failed(reason.text)
         }
     }
