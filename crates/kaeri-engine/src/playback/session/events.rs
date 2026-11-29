@@ -50,8 +50,9 @@ const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// A seek or a pause the player makes this soon after the room cued one is the room's.
 const CUED_FOR_MS: u64 = 10_000;
-/// A player is still opening until its first room cue has had this long: its own start seeks
-/// (to where it was told to open, or late) are never the viewer's.
+/// A player is still opening until its first room cue has had this long, or, with no cue yet,
+/// until it has played this long since its first frame: its own start seeks (to where it was
+/// told to open, or late) are never the viewer's.
 const OPENING_FOR_MS: u64 = 3_000;
 /// A seek this soon after a place within [`END_SECONDS`] of the file's end is its loop or restart.
 const LOOPED_WITHIN_MS: u64 = 2_000;
@@ -209,6 +210,9 @@ impl Run<'_> {
         // When the room's first cue reached this player: before then, and just after, it is
         // still opening.
         let mut first_cue: Option<tokio::time::Instant> = None;
+        // When the player showed its first frame: a seated player the room never had to cue
+        // (opened at the room's place) is done opening this long after it.
+        let mut first_frame: Option<tokio::time::Instant> = None;
         // The room came to a player already playing (Watch together from the player): it has no
         // opening left to wait out.
         let mut seated_playing = false;
@@ -583,6 +587,18 @@ impl Run<'_> {
                                         _ => {}
                                     }
                                 }
+                                // The viewer's own seek, said by the app's controls: the room's,
+                                // whatever the player then says or leaves out. A cued seek the
+                                // player never said `seeking` for would otherwise take it for the
+                                // room's own for 10 s (`CUED_FOR_MS`), and the room would pull
+                                // the player back.
+                                if loaded
+                                    && seat.is_some()
+                                    && matches!(command, PlayerCommand::Seek(_) | PlayerCommand::SeekTo(_))
+                                {
+                                    viewer_seeked = true;
+                                    cued_seek = None;
+                                }
                                 if let Some(command) =
                                     aimed(command, loaded, position, tracker.duration())
                                 {
@@ -719,9 +735,12 @@ impl Run<'_> {
                         let cued = cued_seek.take().is_some_and(|(_, at)| {
                             at.elapsed() < Duration::from_millis(CUED_FOR_MS)
                         });
+                        // Opening ends with the first cue's window, or, when the room never
+                        // had to cue this player, its first frame's.
+                        let opening_from = first_cue.or(first_frame);
                         let opened = ever_played
                             && (seated_playing
-                                || first_cue.is_some_and(|at| {
+                                || opening_from.is_some_and(|at| {
                                     at.elapsed() >= Duration::from_millis(OPENING_FOR_MS)
                                 }));
                         let looped = near_end.is_some_and(|at| {
@@ -858,6 +877,7 @@ impl Run<'_> {
                     }
                     if !ever_played {
                         ever_played = true;
+                        first_frame = Some(tokio::time::Instant::now());
                         // A switch lands with this frame, or one that failed is back on what
                         // played before.
                         if let Some(switching) = self.switching.take() {

@@ -64,7 +64,10 @@ receiver's corrected clock.
 **New invite** (anyone can press it) rotates the secret. The new one goes to every member present,
 sealed to each session key, inside one event on the old tag, and everyone moves. It stops links
 nobody has used; it can't shut out someone already in the room. That is what Move to a new room
-is for (below). There is no kick.
+is for (below). There is no kick. The old tag and key are still heard for 2 minutes, for what
+members said before they moved, but they admit no one: only a member present is heard on them,
+never a Hello or a sync ask or answer. Someone who joins by the old link hears no answer, and
+after 45 s alone the join ends with "Couldn't reach this room's relays. Ask for a new invite."
 
 ## Events
 
@@ -145,11 +148,12 @@ chat says "Ada already paused". A seq more than 1000 ahead is dropped.
 
 ### Position
 
-The room's position is the playhead's anchor moved on by the time the room has played. A device
-that started late moves its start back to match a peer's `pe`, by up to 15 s. Each device also
-takes the median of the Watching members' positions and moves to it when it is more than 1 s off
-on two statuses running. Drift correction then brings its player along: rewind past 4 s ahead,
-fast-forward past 5 s behind, 0.95× past 1.5 s ahead, with a 2 s settle after a change.
+The room's position is the playhead's anchor moved on by the time the room has played. Drift
+correction then brings its player along: more than 0.5 s off, behind or ahead, the player runs at
+1.05× or 0.95× until it is within 0.1 s, each change held at most as long as the gap takes to close
+and followed by 3 s at normal speed before the next; more than 5 s off, it seeks to the room. A 2 s
+settle follows any seek. A paused room that plays again moves every player more than 0.25 s from
+its place there first, the presser's too.
 
 ### Waits
 
@@ -165,6 +169,9 @@ the room plays ⇔ its intent is play ∧ nobody is waited for
 ```
 
 - A peer that hasn't heard the write yet is still waited for.
+- A wait ends once the room plays. Until the next write that starts a wait, nobody is waited for
+  again: a status alone (a rejoiner not ready yet, a Status that never arrived) never pauses the
+  room, since the other devices couldn't know and would play on.
 - At an episode's start every device opens it paused and sends `rdy` at its first frame; when the
   last does, everyone plays. Nobody sends play.
 - Before the room has played an episode, it shows the episode with Play for everyone; people read
@@ -203,9 +210,13 @@ pressed first wins. Skip opening is a seek with its own cause, to the presser's 
 
 ### Reconnecting and the background
 
-Each relay reconnects on its own after 1, 2, 4, 8 and then every 15 s. Back on any relay the
-device subscribes again, sends its status and always asks for a sync answer. Sockets are opened
-afresh when the app comes to the foreground and on any network change.
+Each relay reconnects on its own after 1, 2, 3 and then 5 s for about a minute, then every 15 s.
+A socket is lost when an event sent on it has no `OK` or a ping no pong within 8 s: a network
+gone without a word (packets dropped) is noticed in seconds, not left to TCP's own retries. Back
+on any relay the device subscribes again, sends its status and always asks for a sync answer;
+heartbeats, statuses and sync asks that weren't answered on the lost socket aren't sent again,
+and a heartbeat heard more than 15 s after it was written is dropped. Sockets are opened afresh
+when the app comes to the foreground and on any network change.
 
 Pauses the system makes (a call, going to the background) never reach the room. A phone going to
 the background sends a last status that says Player closed, and the app ends its background task
