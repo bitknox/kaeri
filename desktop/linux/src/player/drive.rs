@@ -156,7 +156,8 @@ async fn run(shell: &Rc<Shell>, verb: &str, arg: &str) -> Result<String, String>
                 return Err("no New invite in the invite popover".into()); // i18n-skip
             };
             b.emit_clicked();
-            let changed = until(20, || p.room.link().is_some() && p.room.link() != before).await;
+            let changed =
+                until(20, || p.room.link().is_some() && p.room.link() != before).await;
             p.room.column.invite.popdown();
             if !changed {
                 return Err("the invite did not change in 20 s".into()); // i18n-skip
@@ -196,7 +197,7 @@ async fn run(shell: &Rc<Shell>, verb: &str, arg: &str) -> Result<String, String>
         }
         "pos" => Ok(position(p)),
         "link" => p.room.link().ok_or_else(|| "not in a room".into()), // i18n-skip
-        _ => Err("this verb is the script's, or unknown".into()), // i18n-skip
+        _ => Err("this verb is the script's, or unknown".into()),      // i18n-skip
     }
 }
 
@@ -222,12 +223,17 @@ fn near(p: &super::PlayerView, secs: f64) -> bool {
 
 /// What a drag on the seek bar does when it lets go at `secs`.
 fn seek(p: &super::PlayerView, secs: f64) {
-    let _ = p.ui.timeline.emit_by_name::<bool>("change-value", &[&gtk::ScrollType::Jump, &secs]);
+    let _ =
+        p.ui.timeline.emit_by_name::<bool>("change-value", &[&gtk::ScrollType::Jump, &secs]);
 }
 
 /// The room's button labelled one of `labels`, on the status line or in the column, opening the
 /// column when only it has the button.
-async fn press(p: &super::PlayerView, root: &gtk::Widget, labels: &[String]) -> Result<(), String> {
+async fn press(
+    p: &super::PlayerView,
+    root: &gtk::Widget,
+    labels: &[String],
+) -> Result<(), String> {
     if button(root, labels).is_none() {
         p.room.toggle.set_active(true);
         until(2, || button(root, labels).is_some()).await;
@@ -249,11 +255,13 @@ fn in_dialog(root: &gtk::Widget, labels: &[String]) -> Option<gtk::Button> {
 
 fn buttons(root: &gtk::Widget, labels: &[String]) -> impl Iterator<Item = gtk::Button> {
     let labels = labels.to_vec();
-    widgets(root).into_iter().filter_map(|w| w.downcast::<gtk::Button>().ok()).filter(move |b| {
-        b.is_mapped()
-            && b.is_sensitive()
-            && b.label().is_some_and(|l| labels.iter().any(|want| *want == l.as_str()))
-    })
+    widgets(root).into_iter().filter_map(|w| w.downcast::<gtk::Button>().ok()).filter(
+        move |b| {
+            b.is_mapped()
+                && b.is_sensitive()
+                && b.label().is_some_and(|l| labels.iter().any(|want| *want == l.as_str()))
+        },
+    )
 }
 
 fn widgets(root: &gtk::Widget) -> Vec<gtk::Widget> {
