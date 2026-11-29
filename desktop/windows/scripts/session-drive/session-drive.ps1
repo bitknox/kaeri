@@ -1,0 +1,154 @@
+# session-drive for Windows: the cross-device room session's driver, run on the PC (the host).
+# The app runs in the Windows test VM. Each verb is a guest job (sdrive.cmd in the build), and
+# the app's own driver pipe answers it (MainWindow.Drive.cs). Prints one line:
+# OK <verb> <epoch ms> [detail] or FAIL <verb> <reason>. The epoch is the guest's clock at the
+# press (`clock` gives the guest's offset from the PC).
+#
+#   session-drive.cmd vm-up | vm-status | vm-down          the VM session (boot 2-6 min)
+#   session-drive.cmd launch [--join <invite>]              the Fixtures app, fresh home, --room-live
+#   session-drive.cmd start | join <invite> | play | pause | seek <secs> | dont-wait
+#   session-drive.cmd chat <text> | next | new-invite | leave | pos | state
+#   session-drive.cmd shot [name] | log | clock | quit | background <secs> | foreground
+#   session-drive.cmd net-off | net-on                      the VM's network adapter only (QMP set_link)
+#
+# Never the PC's own network. vm-up refuses while an emulator holds the PC's gui lock or the
+# VM lock is held by someone else, and runs through K:\slot\vm-session.ps1 (never vm.ps1).
+param([Parameter(Position = 0)][string]$Verb = '', [Parameter(Position = 1, ValueFromRemainingArguments)][string[]]$Rest = @())
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$Home_ = 'K:\agents\room-session\windows'
+$App = 'K:\agents\room-session\app'
+$Agent = 'http://127.0.0.1:8137'
+$QmpPort = 4445
+$State = Join-Path $Home_ 'vm-out.txt'
+New-Item -ItemType Directory -Force $Home_ | Out-Null
+function Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+function Say([string]$line) { Write-Output $line; Add-Content -Path (Join-Path $Home_ 'drive.log') -Value ("{0} {1} {2} -> {3}" -f (Now), $Verb, ($Rest -join ' '), $line) }
+
+function Get-Http([string]$path, [string]$method = 'GET', [string]$body = $null, [string]$outFile = $null, [int]$sec = 10) {
+  $p = @{ Uri = "$Agent$path"; Method = $method; UseBasicParsing = $true; TimeoutSec = $sec }
+  if ($body) { $p.Body = $body; $p.ContentType = 'application/json' }
+  if ($outFile) { $p.OutFile = $outFile }
+  try { $r = Invoke-WebRequest @p; if ($outFile) { return 200 }; return [pscustomobject]@{ Code = [int]$r.StatusCode; Text = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) } }
+  catch { if ($outFile) { return 0 }; return [pscustomobject]@{ Code = 0; Text = $_.Exception.Message } }
+}
+
+function Session-Out { if (Test-Path $State) { (Get-Content $State -TotalCount 1).Trim() } else { $null } }
+function Build-Tag {
+  $out = Session-Out
+  if (-not $out -or -not (Test-Path "$out\session.txt")) { return $null }
+  $m = Select-String -Path "$out\session.txt" -Pattern 'build (build-[0-9A-F]+) in the guest' | Select-Object -Last 1
+  if ($m) { return $m.Matches[0].Groups[1].Value } else { return $null }
+}
+
+# One QMP command; returns the reply line.
+function Qmp([string]$json) {
+  $c = New-Object Net.Sockets.TcpClient
+  try {
+    $c.Connect('127.0.0.1', $QmpPort)
+    $c.ReceiveTimeout = 10000
+    $s = $c.GetStream(); $r = New-Object IO.StreamReader($s); $w = New-Object IO.StreamWriter($s); $w.AutoFlush = $true
+    $null = $r.ReadLine()
+    $w.WriteLine('{"execute":"qmp_capabilities"}'); $null = $r.ReadLine()
+    $w.WriteLine($json)
+    while ($true) { $l = $r.ReadLine(); if ($null -eq $l -or $l -match '"(return|error)"') { return $l } }
+  } finally { $c.Close() }
+}
+
+# A verb as a guest job: sdrive.cmd <out> <verb> b64:<rest>, then its reply and files.
+function Guest([string]$verb, [string]$text, [string[]]$fetch = @(), [int]$sec = 60) {
+  $tag = Build-Tag
+  if (-not $tag) { return "FAIL $verb the VM session has no build in the guest yet (vm-status)" }
+  $job = 'sd-{0}-{1}' -f (Now), ($verb -replace '[^A-Za-z0-9-]', '')
+  $gout = "C:\kaeri\out\$job"
+  $a = "$gout $verb"
+  if ($text) { $a += ' b64:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text)) }
+  $spec = @{ build = $tag; exe = 'sdrive.cmd'; name = 'sd'; args = $a; at = '0'; wait = $sec } | ConvertTo-Json -Compress
+  $r = Get-Http "/jobs/$job" 'POST' $spec -sec 30
+  if ($r.Code -ne 202) { return "FAIL $verb the guest agent didn't take the job: $($r.Code) $($r.Text)" }
+  $deadline = (Get-Date).AddSeconds($sec + 15)
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 250
+    $st = Get-Http "/jobs/$job"
+    if ($st.Code -ne 200) { continue }
+    $j = $st.Text | ConvertFrom-Json
+    if (@($j.files) -contains 'reply.txt') {
+      $reply = (Get-Http "/jobs/$job/reply.txt").Text.Trim([char]0xFEFF, "`r", "`n", ' ')
+      $script:GuestFiles = @($j.files | Where-Object { $_ -notin @('reply.txt', 'run.log', 'run.err') })
+      $script:GuestJob = $job
+      return $reply
+    }
+    if ($j.state -eq 'done') {
+      $log = (Get-Http "/jobs/$job/run.log").Text -replace '\s+', ' '
+      return "FAIL $verb the guest job ended without a reply: $log"
+    }
+  }
+  return "FAIL $verb no reply from the guest within $($sec + 15) s"
+}
+
+function Fetch([string]$file, [string]$to) {
+  New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+  if ((Get-Http "/jobs/$script:GuestJob/$file" -outFile $to -sec 120) -ne 200) { return $false }
+  return $true
+}
+
+$text = ($Rest -join ' ').Trim()
+try {
+  switch ($Verb) {
+    'vm-up' {
+      $vm = (& powershell -NoProfile -ExecutionPolicy Bypass -File K:\slot\lock.ps1 probe vm 2>&1 | Out-String).Trim()
+      $gui = (& powershell -NoProfile -ExecutionPolicy Bypass -File K:\slot\lock.ps1 probe gui 2>&1 | Out-String).Trim()
+      if ($gui -notmatch '^free') { Say "FAIL vm-up the PC's gui lock is held ($gui): the emulators (or another VM) run; no VM boot beside them"; break }
+      if ($vm -notmatch '^free') { Say "FAIL vm-up the PC's vm lock is held ($vm)"; break }
+      if (-not (Test-Path "$App\Kaeri.exe") -or -not (Test-Path "$App\sdrive.cmd") -or -not (Test-Path "$App\session.mp4")) { Say "FAIL vm-up the staged build in $App is incomplete"; break }
+      $out = Join-Path $Home_ ('vm-' + (Get-Date -Format 'MMdd-HHmmss'))
+      New-Item -ItemType Directory -Force $out | Out-Null
+      $jobs = Join-Path $out 'jobs.txt'
+      # One job, hold: keeps the VM up until vm-down (4 h at most); every verb is a job beside it.
+      Set-Content -Path $jobs -Value 'hold|sdrive.cmd|C:\kaeri\out\hold hold|0|14400|'
+      Set-Content -Path $State -Value $out
+      Start-Process -WindowStyle Hidden -FilePath powershell.exe -RedirectStandardOutput "$out\vm-session.out" -RedirectStandardError "$out\vm-session.err" -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'K:\slot\vm-session.ps1', '-Build', $App, '-Jobs', $jobs, '-Out', "$out\jobs",
+        '-MaxMin', '250', '-Timeout', '14700', '-WaitMin', '20') | Out-Null
+      Say "OK vm-up $(Now) starting: boot and upload take 3-8 min; vm-status says when the build is in the guest ($out)"
+    }
+    'vm-status' {
+      $out = Session-Out
+      $alive = Get-Http '/alive' -sec 5
+      $tag = Build-Tag
+      $last = if ($out -and (Test-Path "$out\vm-session.out")) { ((Get-Content "$out\vm-session.out" -Tail 1) -replace '\s+', ' ') } else { '-' }
+      if ($alive.Code -eq 200 -and $tag) { Say "OK vm-status $(Now) ready build=$tag" }
+      else { Say "FAIL vm-status not ready: agent=$(if ($alive.Code -eq 200) { 'up' } else { 'down' }) build=$(if ($tag) { $tag } else { '-' }) last: $last" }
+    }
+    'vm-down' {
+      $r = Guest 'unhold' ''
+      Say ($r -replace '^OK unhold', 'OK vm-down')
+    }
+    'net-off' { $l = Qmp '{"execute":"set_link","arguments":{"name":"n0","up":false}}'; if ($l -match '"return"') { Say "OK net-off $(Now) the VM's adapter is down (the guest's jobs wait until net-on)" } else { Say "FAIL net-off $l" } }
+    'net-on' { $l = Qmp '{"execute":"set_link","arguments":{"name":"n0","up":true}}'; if ($l -match '"return"') { Say "OK net-on $(Now)" } else { Say "FAIL net-on $l" } }
+    'clock' {
+      $t0 = Now; $r = Guest 'clock' ''; $t1 = Now
+      if ($r -match '^OK clock (\d+)') { $g = [int64]$Matches[1]; Say ("OK clock {0} guest_minus_pc_ms~{1} (job round trip {2} ms)" -f $g, ($g - [int64](($t0 + $t1) / 2)), ($t1 - $t0)) } else { Say $r }
+    }
+    'shot' {
+      $r = Guest 'shot' $text
+      if ($r -match '^OK shot (\d+) (\S+)$') {
+        $to = Join-Path $Home_ "shots\$($Matches[2])"
+        if (Fetch $Matches[2] $to) { Say "OK shot $($Matches[1]) $to" } else { Say "FAIL shot taken in the guest but not fetched" }
+      } else { Say $r }
+    }
+    'log' {
+      $r = Guest 'log' ''
+      if ($r -like 'OK log *') {
+        $dir = Join-Path $Home_ ('logs\' + (Get-Date -Format 'MMdd-HHmmss'))
+        foreach ($f in $script:GuestFiles) { $null = Fetch $f (Join-Path $dir $f) }
+        Say "OK log $(($r -split ' ')[2]) $dir"
+      } else { Say $r }
+    }
+    { $_ -in 'launch', 'start', 'join' } { Say (Guest $Verb $text -sec 100) }
+    '' { Say 'FAIL - usage: session-drive.cmd <verb> [args] (see the head of session-drive.ps1)' }
+    default { Say (Guest $Verb $text) }
+  }
+} catch {
+  Say "FAIL $Verb $($_.Exception.Message -replace '\s+', ' ')"
+}

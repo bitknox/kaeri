@@ -244,6 +244,16 @@ sealed class RoomColumn : Grid
         entry.Text = text;
         entry.SelectionStart = text.Length;
     }
+
+    /// <summary>The session driver's chat: typed into the field and sent as Enter sends it. False when the field can't send now.</summary>
+    internal bool DriveSay(string text)
+    {
+        if (!entry.IsEnabled || (chatState?.WaitSeconds ?? 0) > 0)
+            return false;
+        entry.Text = text;
+        Send();
+        return entry.Text.Length == 0;
+    }
 #endif
 
     public void Show(RoomScene scene, RoomConversation? conversation, RoomChatState? state, bool chatHidden)

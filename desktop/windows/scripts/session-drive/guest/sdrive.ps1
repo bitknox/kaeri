@@ -1,0 +1,148 @@
+# The Windows test VM's side of session-drive (the cross-device room session). The host's
+# session-drive.ps1 runs it as a guest job (sdrive.cmd, from the build folder):
+#
+#   sdrive.cmd <out dir> <verb> [args...]
+#
+# and reads <out dir>\reply.txt, one line: OK <verb> <epoch ms> [detail] or FAIL <verb> <reason>.
+# Verbs done here: launch [--join <invite>], shot [name], log, clock, quit, hold, unhold. Every
+# other verb goes to the running app's pipe (kaeri-session-drive, MainWindow.Drive.cs).
+# Only the Fixtures build in this folder is started, on a fresh Fixtures home each launch.
+param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Verb,
+  [Parameter(ValueFromRemainingArguments)][string[]]$Rest = @())
+$ErrorActionPreference = 'Stop'
+$here = $PSScriptRoot
+$exe = Join-Path $here 'Kaeri.exe'
+$media = Join-Path $here 'session.mp4'
+$stop = 'C:\kaeri\session-hold.stop'
+New-Item -ItemType Directory -Force $Out | Out-Null
+# The host sends what follows the verb as one b64:<base64 of UTF-8> token: invites hold & and #,
+# which cmd.exe would take apart.
+$text = ''
+if ($Rest.Count -gt 0 -and $Rest[0] -like 'b64:*') {
+  $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Rest[0].Substring(4)))
+} elseif ($Rest.Count -gt 0) { $text = $Rest -join ' ' }
+$Rest = @($text -split ' ' | Where-Object { $_ })
+function Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+function Reply([string]$line) {
+  # Written under another name, then renamed, so the host never reads half a line.
+  Set-Content -Encoding utf8 -Path (Join-Path $Out 'reply.tmp') -Value $line
+  Move-Item -Force (Join-Path $Out 'reply.tmp') (Join-Path $Out 'reply.txt')
+  Write-Output $line
+}
+
+# One line to the app's pipe and its answer; $null when the app isn't listening.
+function Ask([string]$line, [int]$connectMs = 3000, [int]$answerMs = 30000) {
+  $c = New-Object IO.Pipes.NamedPipeClientStream('.', 'kaeri-session-drive', [IO.Pipes.PipeDirection]::InOut)
+  try {
+    $c.Connect($connectMs)
+    $enc = New-Object Text.UTF8Encoding $false
+    $bytes = $enc.GetBytes($line + "`n")
+    $c.Write($bytes, 0, $bytes.Length); $c.Flush()
+    $r = New-Object IO.StreamReader($c, $enc)
+    $task = $r.ReadLineAsync()
+    if (-not $task.Wait($answerMs)) { return "FAIL $(($line -split ' ')[0]) the app didn't answer within $([int]($answerMs / 1000)) s" }
+    return $task.Result
+  } catch [TimeoutException] {
+    return $null
+  } finally { $c.Dispose() }
+}
+
+function Kaeri-Procs { @(Get-Process -Name Kaeri -ErrorAction SilentlyContinue) }
+
+try {
+  switch ($Verb) {
+    'launch' {
+      $join = $null
+      for ($i = 0; $i -lt $Rest.Count; $i++) { if ($Rest[$i] -eq '--join' -and $i + 1 -lt $Rest.Count) { $join = $Rest[$i + 1] } }
+      if (-not (Test-Path $exe)) { Reply "FAIL launch no $exe"; break }
+      if (-not (Test-Path $media)) { Reply "FAIL launch no $media"; break }
+      Kaeri-Procs | Stop-Process -Force
+      Start-Sleep -Milliseconds 500
+      # A fresh Fixtures home every launch (the app makes one under %TEMP% for any --scene).
+      $p = Start-Process -FilePath $exe -WorkingDirectory $here -PassThru `
+        -ArgumentList @('--scene=watching', "--media=`"$media`"", '--room-live')
+      $at = Now
+      $deadline = (Get-Date).AddSeconds(90)
+      $answer = $null
+      while ((Get-Date) -lt $deadline) {
+        $p.Refresh(); if ($p.HasExited) { break }
+        $answer = Ask 'ping' 1000 5000
+        if ($answer) { break }
+        Start-Sleep -Milliseconds 300
+      }
+      if (-not $answer) {
+        if ($p.HasExited) { Reply "FAIL launch the app exited with $($p.ExitCode)" } else { Reply "FAIL launch the app's driver pipe didn't open within 90 s (pid $($p.Id))" }
+        break
+      }
+      $up = [int]((Now) - $at)
+      if ($join) {
+        $j = Ask "join $join" 3000 30000
+        if ($j -notlike 'OK *') { Reply "FAIL launch up in $up ms, then: $j"; break }
+        Reply "OK launch $at pid=$($p.Id) up_ms=$up $($j -replace '^OK join \d+ ?', 'joined ')"
+      } else {
+        Reply "OK launch $at pid=$($p.Id) up_ms=$up"
+      }
+    }
+    'shot' {
+      $name = if ($Rest.Count -gt 0 -and $Rest[0] -match '^[A-Za-z0-9._-]+$') { $Rest[0] } else { 'shot-' + (Get-Date -Format 'HHmmss') }
+      $p = Kaeri-Procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+      if (-not $p) { Reply "FAIL shot the app has no window"; break }
+      Add-Type -AssemblyName System.Drawing
+      Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class SdWin {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT rect, int size);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+'@
+      [SdWin]::SetProcessDPIAware() | Out-Null
+      $r = New-Object SdWin+RECT
+      [SdWin]::DwmGetWindowAttribute($p.MainWindowHandle, 9, [ref]$r, 16) | Out-Null
+      $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+      if ($w -le 0 -or $h -le 0) { Reply "FAIL shot the window is minimised"; break }
+      $at = Now
+      # The screen's pixels where the window is: the video (mpv's own surface) included, which
+      # PrintWindow leaves out.
+      $bmp = New-Object Drawing.Bitmap $w, $h
+      $g = [Drawing.Graphics]::FromImage($bmp)
+      $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object Drawing.Size $w, $h))
+      $g.Dispose()
+      $bmp.Save((Join-Path $Out "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+      Reply "OK shot $at $name.png"
+    }
+    'log' {
+      $a = Ask 'log'
+      if (-not $a) { Reply 'FAIL log the app is not running'; break }
+      if ($a -notlike 'OK *') { Reply $a; break }
+      $dir = ($a -split ' ', 4)[3]
+      $files = @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue)
+      foreach ($f in $files) {
+        # Copied while the app writes: shared reads.
+        $src = [IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite')
+        $dst = [IO.File]::Create((Join-Path $Out ($f.Name -replace '[^A-Za-z0-9._-]', '_')))
+        $src.CopyTo($dst); $dst.Close(); $src.Close()
+      }
+      Reply "OK log $(Now) $(@($files | ForEach-Object { $_.Name -replace '[^A-Za-z0-9._-]', '_' }) -join ',')"
+    }
+    'clock' { Reply "OK clock $(Now)" }
+    'quit' { $n = (Kaeri-Procs).Count; Kaeri-Procs | Stop-Process -Force; Reply "OK quit $(Now) stopped=$n" }
+    # The session's first job: keeps the VM up until unhold (or 4 hours).
+    'hold' {
+      Remove-Item -Force $stop -ErrorAction SilentlyContinue
+      $end = (Get-Date).AddHours(4)
+      while (-not (Test-Path $stop) -and (Get-Date) -lt $end) { Start-Sleep -Seconds 2 }
+      Kaeri-Procs | Stop-Process -Force
+      Reply "OK hold $(Now) released"
+    }
+    'unhold' { Set-Content $stop 'stop'; Reply "OK unhold $(Now)" }
+    default {
+      $line = if ($text) { "$Verb $text" } else { $Verb }
+      $a = Ask $line
+      if (-not $a) { Reply "FAIL $Verb the app is not running (no driver pipe)" } else { Reply $a }
+    }
+  }
+} catch {
+  Reply "FAIL $Verb $($_.Exception.Message -replace '\s+', ' ')"
+}
