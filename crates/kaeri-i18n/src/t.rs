@@ -890,6 +890,16 @@ pub fn room_look_unreachable() -> String {
     text("room-look-unreachable", &[])
 }
 
+/// Why a join ended: a new invite replaced the one used.
+pub fn room_look_replaced() -> String {
+    text("room-look-replaced", &[])
+}
+
+/// Why a join ended: no one in the room answered.
+pub fn room_look_no_answer() -> String {
+    text("room-look-no-answer", &[])
+}
+
 /// Why a look into a room found nothing: the pasted text is no room's invite.
 pub fn room_look_not_an_invite() -> String {
     text("room-look-not-an-invite", &[])

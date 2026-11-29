@@ -167,6 +167,8 @@ extension Msg {
         case .noticeEpisodesQueuedExistingStopped(let count, let existing, let reason): L.noticeEpisodesQueuedExistingStopped(count: Int(count), existing: existing.text, reason: reason.text)
         case .noticeKeepNextFull: L.noticeKeepNextFull
         case .roomLookUnreachable: L.roomLookUnreachable
+        case .roomLookReplaced: L.roomLookReplaced
+        case .roomLookNoAnswer: L.roomLookNoAnswer
         case .roomLookNotAnInvite: L.roomLookNotAnInvite
         case .roomLookNotKept: L.roomLookNotKept
         case .roomLookOldInvite: L.roomLookOldInvite
