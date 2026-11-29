@@ -4094,6 +4094,227 @@ mod tests {
             rig.engine.send(Command::CancelSyncSignIn);
             rig.watch.until(ended(google())).await;
         }
+
+        /// A start over whose sign-in is cancelled ends with a problem every app ends its start
+        /// over on, not with the sign-in's end alone, which an app reads as the late end of the
+        /// sign-in that found the group and waits on.
+        #[tokio::test]
+        async fn a_start_over_whose_sign_in_is_cancelled_ends_with_a_problem() {
+            let mut rig = rig(CloudClient::Android, false, true).await;
+            rig.engine.send(Command::SyncGroup(SyncCommand::ClearFolderAndStart {
+                device_name: "Phone".into(),
+                folder: folder(google()),
+            }));
+            rig.watch
+                .until(|e| {
+                    matches!(
+                        e,
+                        Event::SyncSignIn { step: Some(SyncSignInStep::Sheet { .. }), .. }
+                    )
+                })
+                .await;
+            rig.engine.send(Command::CancelSyncSignIn);
+            let seen = rig.watch.until(ended(google())).await;
+            assert_eq!(problems(&seen), [SyncProblem::SignInDenied { service: google() }]);
+            assert!(
+                !steps(&seen).contains(&SyncSignInStep::Clearing),
+                "nothing was deleted: {seen:?}"
+            );
+            assert!(!has_token(&rig, "cloud-google"));
+        }
+
+        /// Enter new key and Start over, as the restore dialog sends them: the folder's kind
+        /// alone. The engine takes the folder it just tried and found holding a group, else the
+        /// folder this device syncs through, with its address, user and kept sign-in.
+        mod restore_dialog {
+            use kaeri_sync::webdav::FakeDav;
+
+            use super::*;
+
+            /// A folder of one kind, and the spec a person first gives for it.
+            enum Shared {
+                Folder(tempfile::TempDir),
+                WebDav(FakeDav),
+                Nextcloud(FakeDav),
+            }
+
+            impl Shared {
+                async fn of(kind: SyncFolderKind) -> Self {
+                    match kind {
+                        SyncFolderKind::Directory => Self::Folder(tempfile::tempdir().unwrap()),
+                        SyncFolderKind::WebDav => {
+                            let dav = FakeDav::start().await;
+                            dav.require_credentials("kim", "dav-password");
+                            Self::WebDav(dav)
+                        }
+                        SyncFolderKind::Nextcloud => {
+                            let dav = FakeDav::start().await;
+                            // Approved at once, by every device that signs in.
+                            dav.approve_login("kim", "app-password");
+                            Self::Nextcloud(dav)
+                        }
+                        other => unreachable!("{other:?}"),
+                    }
+                }
+
+                fn kind(&self) -> SyncFolderKind {
+                    match self {
+                        Self::Folder(_) => SyncFolderKind::Directory,
+                        Self::WebDav(_) => SyncFolderKind::WebDav,
+                        Self::Nextcloud(_) => SyncFolderKind::Nextcloud,
+                    }
+                }
+
+                /// What the person types when adding the folder.
+                fn given(&self) -> SyncFolderSpec {
+                    let (address, user, password) = match self {
+                        Self::Folder(dir) => (dir.path().display().to_string(), None, None),
+                        Self::WebDav(dav) => (
+                            dav.url(),
+                            Some("kim".to_owned()),
+                            Some(Secret("dav-password".into())),
+                        ),
+                        // A Nextcloud folder signs in through the server's login page.
+                        Self::Nextcloud(dav) => (dav.url(), None, None),
+                    };
+                    SyncFolderSpec { kind: self.kind(), address: Some(address), user, password }
+                }
+
+                /// What the restore dialog sends.
+                fn bare(&self) -> SyncFolderSpec {
+                    folder(self.kind())
+                }
+            }
+
+            struct Device {
+                engine: Engine,
+                watch: Watch,
+                _dir: tempfile::TempDir,
+            }
+
+            impl Device {
+                async fn start() -> Self {
+                    let dir = tempfile::tempdir().unwrap();
+                    let host = Arc::new(Browsing {
+                        kept: Arc::new(Kept::default()),
+                        opened: Arc::default(),
+                        browses: true,
+                        platform: None,
+                    });
+                    let (engine, mut events) = engine_with(dir.path(), host, |_| {}).await;
+                    events.launch().await;
+                    Self { engine, watch: Watch { events, held: Vec::new() }, _dir: dir }
+                }
+
+                fn start_sync(&self, folder: SyncFolderSpec) {
+                    self.engine.send(Command::StartSync { device_name: "Kim".into(), folder });
+                }
+
+                fn join(&self, folder: SyncFolderSpec, recovery: &str) {
+                    self.engine.send(Command::JoinSync {
+                        device_name: "Kim".into(),
+                        folder,
+                        recovery_key: Secret(recovery.into()),
+                    });
+                }
+
+                fn start_over(&self, folder: SyncFolderSpec) {
+                    self.engine.send(Command::SyncGroup(SyncCommand::ClearFolderAndStart {
+                        device_name: "Kim".into(),
+                        folder,
+                    }));
+                }
+
+                /// The next problem said.
+                async fn problem(&mut self) -> SyncProblem {
+                    let seen = self.watch.until(|e| matches!(e, Event::SyncProblem(_))).await;
+                    problems(&seen).pop().unwrap()
+                }
+
+                /// The new recovery key a set-up says, then its first pass through the folder.
+                async fn new_key(&mut self) -> String {
+                    let seen = self
+                        .watch
+                        .until(|e| matches!(e, Event::SyncRecoveryKey(_) | Event::SyncProblem(_)))
+                        .await;
+                    let key = seen.iter().find_map(|e| match e {
+                        Event::SyncRecoveryKey(key) => Some(key.clone()),
+                        _ => None,
+                    });
+                    let key = key.unwrap_or_else(|| panic!("no key: {:?}", problems(&seen)));
+                    self.synced().await;
+                    key
+                }
+
+                /// A pass through the folder that worked, with no problem said before it.
+                async fn synced(&mut self) {
+                    let seen = self
+                        .watch
+                        .until(|e| {
+                            matches!(e, Event::SyncProblem(_))
+                                || matches!(e, Event::SyncStatus(s)
+                                    if s.last_synced.is_some()
+                                        && s.problem.is_none()
+                                        && !s.syncing
+                                        && s.folder.is_some())
+                        })
+                        .await;
+                    assert!(problems(&seen).is_empty(), "{:?}", problems(&seen));
+                }
+            }
+
+            async fn through(kind: SyncFolderKind) {
+                let shared = Shared::of(kind).await;
+                // The desk sets the folder's group up.
+                let mut desk = Device::start().await;
+                desk.start_sync(shared.given());
+                let first = desk.new_key().await;
+
+                // The phone adds the same folder and finds the group: Enter new key.
+                let mut phone = Device::start().await;
+                phone.start_sync(shared.given());
+                assert_eq!(phone.problem().await, SyncProblem::GroupExists);
+                phone.join(shared.bare(), &first);
+                phone.synced().await;
+
+                // Another device adds it, finds the group too, and starts over.
+                let mut laptop = Device::start().await;
+                laptop.start_sync(shared.given());
+                assert_eq!(laptop.problem().await, SyncProblem::GroupExists);
+                laptop.start_over(shared.bare());
+                let second = laptop.new_key().await;
+                assert_ne!(first, second);
+
+                // The phone's group was started over: it joins the new one through the folder it
+                // syncs through.
+                phone.engine.send(Command::SyncFolderNow);
+                assert_eq!(phone.problem().await, SyncProblem::GroupReplaced);
+                phone.join(shared.bare(), &second);
+                phone.synced().await;
+
+                // So does the desk, starting over in its own folder.
+                desk.engine.send(Command::SyncFolderNow);
+                assert_eq!(desk.problem().await, SyncProblem::GroupReplaced);
+                desk.start_over(shared.bare());
+                let third = desk.new_key().await;
+                assert_ne!(second, third);
+            }
+
+            #[tokio::test]
+            async fn through_a_folder_on_this_device() {
+                through(SyncFolderKind::Directory).await;
+            }
+
+            #[tokio::test]
+            async fn through_webdav() {
+                through(SyncFolderKind::WebDav).await;
+            }
+
+            #[tokio::test]
+            async fn through_nextcloud() {
+                through(SyncFolderKind::Nextcloud).await;
+            }
+        }
     }
 
     /// Chapter downloads through the commands the apps send, on a fake book source.
