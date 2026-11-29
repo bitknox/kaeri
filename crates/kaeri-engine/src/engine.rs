@@ -4248,8 +4248,9 @@ mod tests {
                     key
                 }
 
-                /// A pass through the folder that worked, with no problem said before it.
-                async fn synced(&mut self) {
+                /// A pass through the folder that worked, with no problem said before it: what
+                /// was said up to it.
+                async fn synced(&mut self) -> Vec<Event> {
                     let seen = self
                         .watch
                         .until(|e| {
@@ -4262,6 +4263,7 @@ mod tests {
                         })
                         .await;
                     assert!(problems(&seen).is_empty(), "{:?}", problems(&seen));
+                    seen
                 }
             }
 
@@ -4294,12 +4296,27 @@ mod tests {
                 phone.join(shared.bare(), &second);
                 phone.synced().await;
 
-                // So does the desk, starting over in its own folder.
+                // The desk starts over in its own folder instead. It still holds the recovery key
+                // it made, so the group it sets up again keeps that key and says no new one.
                 desk.engine.send(Command::SyncFolderNow);
                 assert_eq!(desk.problem().await, SyncProblem::GroupReplaced);
                 desk.start_over(shared.bare());
-                let third = desk.new_key().await;
-                assert_ne!(second, third);
+                let mut seen = desk
+                    .watch
+                    .until(|e| {
+                        matches!(e, Event::SyncProblem(_))
+                            || matches!(
+                                e,
+                                Event::SyncSignIn { step: Some(SyncSignInStep::Finishing), .. }
+                            )
+                    })
+                    .await;
+                assert!(problems(&seen).is_empty(), "{:?}", problems(&seen));
+                seen.extend(desk.synced().await);
+                assert!(
+                    !seen.iter().any(|e| matches!(e, Event::SyncRecoveryKey(_))),
+                    "the desk's own key is kept"
+                );
             }
 
             #[tokio::test]
