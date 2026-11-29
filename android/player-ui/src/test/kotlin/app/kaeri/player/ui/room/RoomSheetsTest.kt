@@ -54,8 +54,9 @@ class RoomSheetsTest {
     fun everyoneCountsAndListsOnlyWhoIsInTheRoom() {
         compose.setContent { EveryoneContent(view(), people, now) }
         compose.onNodeWithText("Episode 9 · 2 in the room").assertIsDisplayed()
-        compose.onNodeWithText("Mika").assertIsDisplayed()
-        compose.onNodeWithText("Ren").assertDoesNotExist()
+        // Each row speaks as one label, so its name is looked up in the unmerged tree.
+        compose.onNodeWithText("Mika", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Ren", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
