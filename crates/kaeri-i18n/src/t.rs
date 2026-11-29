@@ -15497,6 +15497,16 @@ pub fn player_sources_found_line(count: i64) -> String {
     text("player-sources-found-line", &[("count", Arg::Int(count))])
 }
 
+/// Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.
+pub fn player_enter_full_screen() -> String {
+    text("player-enter-full-screen", &[])
+}
+
+/// Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.
+pub fn player_exit_full_screen() -> String {
+    text("player-exit-full-screen", &[])
+}
+
 /// The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.
 pub fn private_mode() -> String {
     text("private-mode", &[])
@@ -19778,6 +19788,11 @@ pub fn room_recent_row_alone(episode: &str, when: &str) -> String {
 /// Button on a recent room that joins it again.
 pub fn room_rejoin() -> String {
     text("room-rejoin", &[])
+}
+
+/// Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button.
+pub fn room_joining() -> String {
+    text("room-joining", &[])
 }
 
 /// Title of the alert when none of an invite's relays answers, and the bold start of the line in the place.

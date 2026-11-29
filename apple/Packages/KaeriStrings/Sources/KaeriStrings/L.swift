@@ -2775,12 +2775,6 @@ public enum L {
     /// Button in the player's controls and VoiceOver label: turns the sound back on.
     public static var playerUnmute: String { string("player-unmute", fallback: "Unmute") }
 
-    /// Button in the player's controls and VoiceOver label: enters full screen.
-    public static var playerEnterFullScreen: String { string("player-enter-full-screen", fallback: "Enter full screen") }
-
-    /// Button in the player's controls and VoiceOver label: leaves full screen.
-    public static var playerExitFullScreen: String { string("player-exit-full-screen", fallback: "Exit full screen") }
-
     /// Button of the Mac open panel that picks a subtitle or audio file for the player.
     public static var playerLoadPrompt: String { string("player-load-prompt", fallback: "Load") }
 
@@ -8791,6 +8785,12 @@ public enum L {
         Self.format("player-sources-found-line", fallback: "%1$lld sources have it. Choose the one to play.", count)
     }
 
+    /// Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.
+    public static var playerEnterFullScreen: String { string("player-enter-full-screen", fallback: "Enter full screen") }
+
+    /// Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.
+    public static var playerExitFullScreen: String { string("player-exit-full-screen", fallback: "Exit full screen") }
+
     /// The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.
     public static var privateMode: String { string("private-mode", fallback: "Private mode") }
 
@@ -11931,6 +11931,9 @@ public enum L {
 
     /// Button on a recent room that joins it again.
     public static var roomRejoin: String { string("room-rejoin", fallback: "Rejoin") }
+
+    /// Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button.
+    public static var roomJoining: String { string("room-joining", fallback: "Joining…") }
 
     /// Title of the alert when none of an invite's relays answers, and the bold start of the line in the place.
     public static var roomErrorUnreachableTitle: String { string("room-error-unreachable-title", fallback: "Couldn't reach this room's relays") }

@@ -8666,6 +8666,14 @@
     <value>{count} sources have it. Choose the one to play.</value>
     <comment>Line above the list of sources that have the episode, in the Choose a source dialog outside a room (the player, casting).</comment>
   </data>
+  <data name="PlayerEnterFullScreen" xml:space="preserve">
+    <value>Enter full screen</value>
+    <comment>Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.</comment>
+  </data>
+  <data name="PlayerExitFullScreen" xml:space="preserve">
+    <value>Exit full screen</value>
+    <comment>Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.</comment>
+  </data>
   <data name="PrivateMode" xml:space="preserve">
     <value>Private mode</value>
     <comment>The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.</comment>
@@ -12299,6 +12307,10 @@
   <data name="RoomRejoin" xml:space="preserve">
     <value>Rejoin</value>
     <comment>Button on a recent room that joins it again.</comment>
+  </data>
+  <data name="RoomJoining" xml:space="preserve">
+    <value>Joining…</value>
+    <comment>Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button.</comment>
   </data>
   <data name="RoomErrorUnreachableTitle" xml:space="preserve">
     <value>Couldn't reach this room's relays</value>

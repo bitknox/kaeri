@@ -9726,6 +9726,12 @@ player-sources-found-line =
        *[other] { $count } sources have it. Choose the one to play.
     }
 
+# Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.
+player-enter-full-screen = Enter full screen
+
+# Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.
+player-exit-full-screen = Exit full screen
+
 # The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.
 private-mode = Private mode
 
@@ -12502,6 +12508,9 @@ room-recent-row-alone = Episode { $episode } · { $when }
 
 # Button on a recent room that joins it again.
 room-rejoin = Rejoin
+
+# Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button.
+room-joining = Joining…
 
 # Title of the alert when none of an invite's relays answers, and the bold start of the line in the place.
 room-error-unreachable-title = Couldn't reach this room's relays
