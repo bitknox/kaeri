@@ -38,6 +38,26 @@ enum RoomVideoPanel: Equatable {
     case noSource
 }
 
+extension PlayerModel {
+    /// The room's no-source state, so the Episodes and Sources panel chooses for the room.
+    func followSources(of room: RoomModel) {
+        let needs = room.needsSource
+        roomNeedsSource = needs
+        if let view = room.view, let id = view.episodeId {
+            roomEpisode = (id: id, episode: view.episodeNumber)
+        } else {
+            roomEpisode = nil
+        }
+        guard needs else {
+            roomChoosing = nil
+            roomPlays = nil
+            return
+        }
+        roomChoosing = { [weak room] (open: Bool) in room?.choosingSource(open) }
+        roomPlays = { [weak room] (candidate: SourceCandidate) in room?.playSource(candidate) }
+    }
+}
+
 extension RoomModel {
     /// The panel over the video, when one covers it.
     var videoPanel: RoomVideoPanel? {
@@ -53,6 +73,9 @@ extension RoomModel {
     }
 
     var episodeId: AnilistId? { invitation?.id ?? view?.episodeId }
+
+    /// What the player follows of the room's no-source state, as one value to watch.
+    var sourceKey: String { "\(needsSource) \(view?.episodeId.map { "\($0)" } ?? "") \(view?.episodeNumber ?? "")" }
 
     /// Play for everyone, before play: nobody waited for and no start counting down.
     var offersPlay: Bool { view?.waiting.isEmpty == true && view?.startsAtMs == nil }

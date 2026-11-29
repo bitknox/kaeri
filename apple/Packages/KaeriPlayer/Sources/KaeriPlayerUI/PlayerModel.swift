@@ -232,6 +232,15 @@ public final class PlayerModel {
     public var roomChatOff = false
     /// In a room the opening's skip is the room's: it skips for everyone and the chat says who.
     @ObservationIgnored public var skipsWithRoom: (@MainActor (Double) -> Void)?
+    /// In a room with no source for this device (the room's panel says so over the video): the
+    /// Episodes and Sources panel's Sources tab chooses one for the room. The app sets it, the
+    /// room's episode and the room's two calls from the room's state.
+    public var roomNeedsSource = false
+    public var roomEpisode: (id: AnilistId, episode: String)?
+    /// The Sources tab is open (true) or closed without a pick (false), for the room to say so.
+    @ObservationIgnored public var roomChoosing: (@MainActor (Bool) -> Void)?
+    /// A release picked there plays in the room, at the room's place.
+    @ObservationIgnored public var roomPlays: (@MainActor (SourceCandidate) -> Void)?
     /// The room draws its own Skip opening (the Mac's, over the room's column edge).
     public var roomDrawsSkip = false
     /// Where the room's Skip opening goes, while in one and the opening's offer stands.
@@ -2331,6 +2340,7 @@ extension Track {
 extension PlayerModel {
     /// The episode playing, as the panel lists its releases for.
     var panelEpisode: (id: AnilistId, episode: String)? {
+        if roomNeedsSource, let roomEpisode { return roomEpisode }
         guard let staged else { return nil }
         return (staged.id, staged.episode)
     }
@@ -2351,6 +2361,12 @@ extension PlayerModel {
     /// episode plays on, and says how it goes on `PlayerSwitch`.
     public func switchTo(_ candidate: SourceCandidate) {
         input()
+        if roomNeedsSource, let plays = roomPlays {
+            // Nothing plays to switch from: the room plays it at its place.
+            Self.note(.info, "playing a release of \(candidate.providerId) in the room")
+            plays(candidate)
+            return
+        }
         guard let (id, episode) = panelEpisode else { return }
         let name = candidate.providerName.isEmpty ? candidate.providerId : candidate.providerName
         Self.note(.info, "switching episode \(episode) to a release of \(candidate.providerId)")

@@ -699,6 +699,23 @@ public final class RoomModel {
         send(.playSource(id: id, episode: view.episodeNumber, providerId: choice.providerId, sourceId: choice.id))
     }
 
+    /// The player's Episodes and Sources panel, opened (true) or closed (false) with no source
+    /// playing in the room: the others see this device choosing a source meanwhile.
+    public func choosingSource(_ open: Bool) {
+        act(.choosingSource(open: open))
+    }
+
+    /// A release picked in the player's Sources tab, with no source playing in the room: it
+    /// plays at the room's place.
+    public func playSource(_ candidate: SourceCandidate) {
+        guard let view, let id = view.episodeId else { return }
+        asked = nil
+        send(.playSource(id: id, episode: view.episodeNumber, providerId: candidate.providerId, sourceId: candidate.id))
+    }
+
+    /// No source plays for this device in the room: it found none, or is choosing one.
+    public var needsSource: Bool { inRoom && (you?.state == .noSource || you?.state == .choosing) }
+
     /// Not now, from choosing a source: back to before.
     public func stopChoosing() {
         asked = nil

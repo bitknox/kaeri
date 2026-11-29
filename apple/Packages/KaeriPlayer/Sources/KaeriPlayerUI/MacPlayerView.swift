@@ -73,7 +73,9 @@ public struct MacPlayerView: View {
 
     private var visible: Bool {
         (model.controlsVisible || panel != nil || overBar) && !model.stillWatching && model.failure == nil
-            && !curtain && !leavingFullScreen && !model.returning && !sidePanel
+            // In a room with no source the room's panel is up and the controls come with the
+            // pointer: their Episodes and Sources button chooses one.
+            && (!curtain || model.roomNeedsSource) && !leavingFullScreen && !model.returning && !sidePanel
     }
 
     /// Whether the pointer may hide over the video (PlayerPointer).
@@ -126,6 +128,9 @@ public struct MacPlayerView: View {
         }
         .onChange(of: store.room.changedAt) { freshenStrip() }
         .onChange(of: store.room.chatOff, initial: true) { _, off in model.roomChatOff = off }
+        .onChange(of: store.room.sourceKey, initial: true) { model.followSources(of: store.room) }
+        // A source picked for the room starts: the panel gives way to the starting screen.
+        .onChange(of: model.roomNeedsSource) { _, needs in if !needs, sidePanel { closeSidePanel() } }
         .animation(.fadeIn, value: store.room.leaving)
         .animation(.fadeIn, value: store.room.moving)
         .animation(.fadeIn, value: store.room.videoPanel)
@@ -144,14 +149,6 @@ public struct MacPlayerView: View {
     @ViewBuilder
     private var roomVideoLayer: some View {
         let room = store.room
-        if let panel = room.videoPanel {
-            RoomMacVideoPanel(room: room, panel: panel)
-                .transition(.opacity)
-                .overlay(alignment: .topLeading) {
-                    // The window's own buttons sit on the banner, as on the player's top bar.
-                    Color.clear.frame(height: 52)
-                }
-        }
         if room.popoverClosesOutside {
             // A click on the video, or on the room's panel over it, closes Invite or Details, as
             // one outside any card does. Edit relays keeps its edits until Done or Esc.
@@ -216,6 +213,16 @@ public struct MacPlayerView: View {
                 .animation(curtain ? .easeIn(duration: 0.25) : .fadeIn, value: curtain)
                 .allowsHitTesting(curtain)
             BufferingLine(model: model, reduceMotion: reduceMotion)
+            // The room's panel, under the controls: with no source their Episodes and Sources
+            // button chooses one for the room.
+            if let panel = store.room.videoPanel {
+                RoomMacVideoPanel(room: store.room, panel: panel)
+                    .transition(.opacity)
+                    .overlay(alignment: .topLeading) {
+                        // The window's own buttons sit on the banner, as on the player's top bar.
+                        Color.clear.frame(height: 52)
+                    }
+            }
             chrome
                 .opacity(visible ? 1 : 0)
                 .animation(visible ? .fadeIn : .fadeOut, value: visible)
@@ -455,8 +462,11 @@ public struct MacPlayerView: View {
                 header
                     .padding(.top, topInset)
                 Spacer(minLength: 0)
-                controlRow
-                    .onHover { overBar = $0 }
+                // Nothing plays to seek in, with no source in the room.
+                if !model.roomNeedsSource {
+                    controlRow
+                        .onHover { overBar = $0 }
+                }
             }
         }
     }
@@ -622,7 +632,8 @@ public struct MacPlayerView: View {
 
     /// The Episodes and Sources panel opens on Episodes.
     private func openSidePanel() {
-        sideTab = .episodes
+        // With no source in the room, the panel is where one is chosen.
+        sideTab = model.roomNeedsSource ? .sources : .episodes
         sidePanel = true
         model.poke()
     }
