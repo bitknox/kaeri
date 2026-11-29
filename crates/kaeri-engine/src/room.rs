@@ -1463,9 +1463,16 @@ impl Task {
                 let mover = matches!(body.m, Message::Leave).then(|| body.mid.clone());
                 let before = session_log().then(|| self.room.relays().to_vec());
                 let from = session_log().then(|| self.name_of(&body.mid));
+                // A seek heard is said from where the room had played to, not from its last
+                // playhead's place: "jumped from 10:05" for a seek from 10:31, 26 s after the
+                // room resumed at 10:05.
+                if matches!(body.m, Message::Playhead(_)) {
+                    self.seek_from = self.room.position(now);
+                }
                 for happening in self.room.receive(*body, now) {
                     self.on_happening(happening);
                 }
+                self.seek_from = None;
                 if let (Some(before), Some(from)) = (before, from)
                     && before != self.room.relays()
                 {

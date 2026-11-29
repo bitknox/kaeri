@@ -1378,6 +1378,42 @@ fn a_carry_on_without_someone_never_met_says_no_someone() {
     engine.shutdown();
 }
 
+/// Session F12: "Ada jumped from 10:05 to 11:40" on a viewer when Ada seeked from 10:31: the
+/// room had resumed at 10:05 and played on. A seek heard is said from the room's running place.
+#[test]
+fn a_seek_heard_is_said_from_where_the_room_had_played_to() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    // Resumed a while ago: the room's last playhead is a pause and a play, then it played on.
+    engine.send(Command::Room(RoomCommand::Play { play: false }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    engine.send(Command::Room(RoomCommand::Play { play: true }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    let resumed_at = view.position.unwrap();
+    thread::sleep(Duration::from_secs(4));
+    room.member_seeks("Mika".into(), resumed_at + 300.0);
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::Seeked { .. })))
+    });
+    let from = lines(&read)
+        .into_iter()
+        .find_map(|k| match k {
+            RoomMessageKind::Seeked { from, .. } => Some(from),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        (from - (resumed_at + 4.0)).abs() < 1.0,
+        "said from {from}, the room was at about {} (resumed at {resumed_at})",
+        resumed_at + 4.0
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);
