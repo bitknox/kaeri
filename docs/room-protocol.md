@@ -150,14 +150,12 @@ chat says "Ada already paused". A seq more than 1000 ahead is dropped.
 
 ### Position
 
-The room's position is the playhead's anchor moved on by the time the room has played. A device
-that started late moves its start back to match a peer's `pe`, by up to 15 s. Each device also
-takes the median of the Watching members' positions and moves to it when it is more than 1 s off
-on two statuses running. Drift correction then brings its player along: rewind past 4 s ahead,
-fast-forward past 5 s behind, and inside those a gentle band: more than 0.5 s off, behind or
-ahead, the player runs at 1.05× or 0.95× until it is within 0.1 s, starting again only past
-0.5 s. A 2 s settle follows any seek. A paused room that plays again moves every player more than
-0.25 s from its place there first, the presser's too.
+The room's position is the playhead's anchor moved on by the time the room has played. Drift
+correction then brings its player along: more than 0.5 s off, behind or ahead, the player runs at
+1.05× or 0.95× until it is within 0.1 s, each change held at most as long as the gap takes to close
+and followed by 3 s at normal speed before the next; more than 5 s off, it seeks to the room. A 2 s
+settle follows any seek. A paused room that plays again moves every player more than 0.25 s from
+its place there first, the presser's too.
 
 ### Waits
 
@@ -173,6 +171,9 @@ the room plays ⇔ its intent is play ∧ nobody is waited for
 ```
 
 - A peer that hasn't heard the write yet is still waited for.
+- A wait ends once the room plays. Until the next write that starts a wait, nobody is waited for
+  again: a status alone (a rejoiner not ready yet, a Status that never arrived) never pauses the
+  room, since the other devices couldn't know and would play on.
 - At an episode's start every device opens it paused and sends `rdy` at its first frame; when the
   last does, everyone plays. Nobody sends play.
 - Before the room has played an episode, it shows the episode with Play for everyone; people read

@@ -10,7 +10,7 @@ use std::{
 
 use kaeri_ffi::{FfiDirs, FfiEngine, FfiHost, FfiRoomScene, FfiStart, parse_room_target};
 use kaeri_model::{
-    command::Command,
+    command::{Command, PlayerCommand},
     event::Event,
     hosted::{MpvValue, PlayerOp, PlayerReport},
     room::{
@@ -679,8 +679,9 @@ fn a_player_reporting_the_rooms_places_late_or_stale_never_seeks() {
         let seeks: Vec<_> = read
             .iter()
             .chain(&later)
+            // Mika's seek is the scene's own, staged once Ren is loading.
             .filter(|e| {
-                matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::Seeked { .. }))
+                matches!(e, Event::RoomMessage(m) if matches!(&m.kind, RoomMessageKind::Seeked { by, .. } if by != "Mika"))
             })
             .collect();
         assert!(seeks.is_empty(), "{scene:?}: {seeks:?}");
@@ -749,6 +750,40 @@ fn a_paused_room_resumes_from_its_own_place_on_every_seat() {
 
 /// Session F1 (Johan's band): a player a second or two off the room is nudged, 5 % faster
 /// behind or slower ahead, never moved. Converging is in `kaeri_room::drift`'s tests.
+/// A scripted player that follows the engine's seeks: where it is, and whether a seek came once
+/// it had gone off the room.
+#[derive(Default)]
+struct Follow {
+    /// The last seek it took and when.
+    at: Option<(f64, std::time::Instant)>,
+    /// When it was first seated, by the open's own cue.
+    seated: Option<std::time::Instant>,
+    moved_when_off: bool,
+    /// Events already looked at.
+    read: usize,
+}
+
+impl Follow {
+    /// Seated this long, it goes off the room.
+    const SEATED_FOR: Duration = Duration::from_secs(3);
+
+    fn off(&self) -> bool {
+        self.seated.is_some_and(|at| at.elapsed() >= Self::SEATED_FOR)
+    }
+
+    fn seek(&mut self, to: f64) {
+        self.moved_when_off |= self.off();
+        self.seated.get_or_insert_with(std::time::Instant::now);
+        self.at = Some((to, std::time::Instant::now()));
+    }
+
+    /// Where it plays now: from its last seek on, `off` more once it has gone off.
+    fn place(&self, off: f64) -> Option<f64> {
+        let (to, at) = self.at?;
+        Some(to + at.elapsed().as_secs_f64() + if self.off() { off } else { 0.0 })
+    }
+}
+
 #[test]
 fn a_player_a_second_or_so_off_the_room_is_nudged_not_moved() {
     for (off, rate) in [(-1.5, 1.05), (1.0, 0.95)] {
@@ -771,22 +806,53 @@ fn a_player_a_second_or_so_off_the_room_is_nudged_not_moved() {
         );
         property("duration", "1440.0".into());
         property("pause", "false".into());
-        // At the room's place first (the open's own cue), then off by `off` and playing on.
-        let started = std::time::Instant::now();
-        let base = view.position.unwrap_or(0.0);
-        let room_now = || base + started.elapsed().as_secs_f64();
-        for _ in 0..12 {
-            property("time-pos", format!("{:.2}", room_now()));
-            thread::sleep(Duration::from_millis(250));
-        }
-        for _ in 0..16 {
-            property("time-pos", format!("{:.2}", room_now() + off));
-            thread::sleep(Duration::from_millis(250));
-        }
-        engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
-        let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
-            r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+        // The player follows every seek the engine asks for and plays on from there, as a real
+        // one does: the open's own cues seat it at the room's place. A place read before the
+        // player loaded is stale by however long opening took, seconds on a loaded machine,
+        // and put a player meant to be 1 s ahead inside the band (t1b's 8x load run).
+        // Seated for 3 s, it goes off by `off` and plays on until the nudge comes.
+        let follow = Arc::new(std::sync::Mutex::new(Follow::default()));
+        let ticking = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let ticker = {
+            let (engine, follow, ticking) =
+                (Arc::clone(&engine), Arc::clone(&follow), Arc::clone(&ticking));
+            thread::spawn(move || {
+                while ticking.load(std::sync::atomic::Ordering::Relaxed) {
+                    let place = follow.lock().unwrap().place(off);
+                    if let Some(pos) = place {
+                        let report = PlayerReport::Property {
+                            name: "time-pos".into(),
+                            json: format!("{pos:.2}"),
+                        };
+                        engine.send(Command::PlayerReport { playback, report });
+                    }
+                    thread::sleep(Duration::from_millis(250));
+                }
+            })
+        };
+        let heard = Arc::clone(&follow);
+        let (_, _, later) = until_from(&engine, (Some(view), members), move |_, _, r| {
+            let mut follow = heard.lock().unwrap();
+            for e in &r[follow.read..] {
+                if let Event::PlayerOps { ops, .. } = e {
+                    for op in ops {
+                        if let PlayerOp::Seek { seconds, .. } = op {
+                            follow.seek(*seconds);
+                        }
+                    }
+                }
+            }
+            follow.read = r.len();
+            r.iter().any(|e| match e {
+                Event::PlayerOps { ops, .. } => ops.iter().any(|op| {
+                    matches!(op, PlayerOp::Set { property, value }
+                        if property == "speed" && format!("{value:?}").contains(&rate.to_string()))
+                }),
+                _ => false,
+            })
         });
+        ticking.store(false, std::sync::atomic::Ordering::Relaxed);
+        ticker.join().unwrap();
         let ops: Vec<&PlayerOp> = read
             .iter()
             .chain(&later)
@@ -796,25 +862,10 @@ fn a_player_a_second_or_so_off_the_room_is_nudged_not_moved() {
             })
             .flatten()
             .collect();
-        let speeds: Vec<String> = ops
-            .iter()
-            .filter_map(|op| match op {
-                PlayerOp::Set { property, value } if property == "speed" => {
-                    Some(format!("{value:?}"))
-                }
-                _ => None,
-            })
-            .collect();
-        assert!(speeds.iter().any(|v| v.contains(&rate.to_string())), "{off}: {speeds:?}");
-        // The open's own cues seek to where the room was; nothing seeks after the player is off.
-        let seeks: Vec<f64> = ops
-            .iter()
-            .filter_map(|op| match op {
-                PlayerOp::Seek { seconds, .. } => Some(*seconds),
-                _ => None,
-            })
-            .collect();
-        assert!(seeks.iter().all(|s| (s - base).abs() < 1.0), "{off}: moved: {ops:?}");
+        // Nudged, never moved: no seek once the player went off.
+        let follow = follow.lock().unwrap();
+        assert!(follow.seated.is_some(), "{off}: never seated: {ops:?}");
+        assert!(!follow.moved_when_off, "{off}: moved: {ops:?}");
         engine.shutdown();
     }
 }
@@ -1120,6 +1171,101 @@ fn carry_on_never_carries_on_without_yourself() {
         !read.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::CarriedOn { .. }))),
         "{read:?}"
     );
+    engine.shutdown();
+}
+
+/// Session F24 (run D): the player's own Up next, its countdown's Play now, played the next
+/// episode on this device alone; the room never heard of it, and Play next now then took the
+/// room one past it. It is this device's Up next point, as a play from the app is.
+#[test]
+fn your_players_own_play_next_is_the_rooms_up_next_never_a_play_alone() {
+    let (_root, engine) = staged(FfiRoomScene::Watching);
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    property("time-pos", format!("{:.2}", view.position.unwrap_or(0.0)));
+    let room_episode = view.room_episode.clone().unwrap();
+    assert_eq!(room_episode.episode, "9");
+    // The app's Up next countdown ran out in the player.
+    engine.send(Command::Player(PlayerCommand::PlayNext));
+    let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.up_next.as_ref().is_some_and(|u| !u.waiting_for.is_empty())
+    });
+    let alone = |e: &Event| {
+        matches!(e, Event::PlaybackStaged { episode, .. } if episode != "9")
+            || loads(e).is_some_and(|p| p != playback)
+    };
+    assert!(!read.iter().any(alone), "played on alone: {read:?}");
+    assert_eq!(view.room_episode.as_ref().unwrap().episode, "9", "{view:?}");
+    // Play next now from the room's Up next goes to the room's next, not one past it.
+    engine.send(Command::Room(RoomCommand::PlayNextNow));
+    let (view, _, read) = until_from(&engine, (Some(view), members), |v, _, r| {
+        v.room_episode.as_ref().is_some_and(|e| e.episode != "9")
+            && r.iter().any(|e| matches!(e, Event::RoomStarted { .. }))
+    });
+    assert_eq!(view.room_episode.as_ref().unwrap().episode, "10", "{view:?}");
+    assert!(
+        read.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10")),
+        "{read:?}"
+    );
+    engine.shutdown();
+}
+
+/// Session F24: the end of the file rolls on to nothing here either; the room's Up next waits
+/// for the others.
+#[test]
+fn your_players_end_of_file_is_the_rooms_up_next_never_a_play_alone() {
+    let (_root, engine) = staged(FfiRoomScene::Watching);
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let report =
+        |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    let property = |name: &str, json: String| {
+        report(PlayerReport::Property { name: name.into(), json });
+    };
+    report(PlayerReport::FileLoaded);
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    property("time-pos", format!("{:.2}", view.position.unwrap_or(0.0)));
+    thread::sleep(Duration::from_millis(300));
+    property("time-pos", "1439.50".into());
+    report(PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof });
+    let (view, members, mut read) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.up_next.as_ref().is_some_and(|u| !u.waiting_for.is_empty())
+    });
+    // Anything a roll-on would start has been said by the time the room answers chat.
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    read.extend(later);
+    let alone = |e: &Event| {
+        matches!(e, Event::PlaybackStaged { episode, .. } if episode != "9")
+            || loads(e).is_some_and(|p| p != playback)
+    };
+    assert!(!read.iter().any(alone), "played on alone: {read:?}");
+    assert_eq!(view.room_episode.as_ref().unwrap().episode, "9", "{view:?}");
     engine.shutdown();
 }
 
