@@ -2380,6 +2380,8 @@
     <string name="player_subs_bg_box">ボックス</string>
     <string name="player_subs_more">設定でさらに表示…</string>
     <string name="player_sheet_episodes_loading">エピソード一覧を読み込んでいます。</string>
+    <string name="player_enter_full_screen">フルスクリーンにする</string>
+    <string name="player_exit_full_screen">フルスクリーンを終了</string>
     <string name="private_mode">プライベートモード</string>
     <string name="private_mode_detail">オフにするかKaeriを終了するまで、視聴や閲覧の記録は保存も同期もされません。</string>
     <string name="private_mode_limits">ソースや同時視聴には、開いたものが引き続き見えます。</string>

@@ -5942,6 +5942,12 @@
   <data name="PlayerSheetEpisodesLoading" xml:space="preserve">
     <value>Daftar episode sedang dimuat.</value>
   </data>
+  <data name="PlayerEnterFullScreen" xml:space="preserve">
+    <value>Masuk ke layar penuh</value>
+  </data>
+  <data name="PlayerExitFullScreen" xml:space="preserve">
+    <value>Keluar dari layar penuh</value>
+  </data>
   <data name="PrivateMode" xml:space="preserve">
     <value>Mode pribadi</value>
   </data>
