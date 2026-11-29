@@ -108,6 +108,9 @@ struct Args {
     size: Option<(i32, i32)>,
     hwdec: Option<String>,
     audio_output: Option<String>,
+    /// The player starts muted (mpv `mute=yes`) with its audio output running: the cross-device
+    /// session's apps, heard by nobody, their audio clock and device path still in the test.
+    muted: bool,
     /// `kaeri://` links to open: a tracker's sign-in coming back from the browser.
     links: Vec<String>,
     /// The cross-device room session: the Fixtures scene's rooms on the public relays a release
@@ -147,6 +150,7 @@ fn args() -> Args {
             "--drive" => args.drive = it.next().map(PathBuf::from),
             "--hwdec" => args.hwdec = it.next(),
             "--ao" => args.audio_output = it.next(),
+            "--muted" => args.muted = true,
             link if link.starts_with("kaeri:") => args.links.push(link.to_owned()),
             other => tracing::warn!(arg = other, "an argument this app does not take"),
         }
@@ -250,6 +254,7 @@ fn main() -> glib::ExitCode {
         // mpv's lines at info, for the player log in Report a bug: the layer keeps them while a
         // playback runs, and stderr still shows only mpv's warnings.
         log_level: "info".into(),
+        extra: if args.muted { vec![("mute".into(), "yes".into())] } else { Vec::new() },
         ..PlayerOptions::default()
     };
     crash_signal::set_dir(paths.data_dir.clone());

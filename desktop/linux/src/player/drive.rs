@@ -207,9 +207,12 @@ fn says(paused: bool) -> &'static str {
 fn position(p: &super::PlayerView) -> String {
     let s = p.state.borrow();
     let room = p.room.in_room();
+    // mpv's own mute, as the session starts it (`--muted`): heard by nobody, the audio running.
+    let muted = p.player.as_ref().and_then(|pl| pl.mpv().get("mute")).map(|v| format!("{v:?}"));
+    let muted = muted.as_deref().unwrap_or("-");
     match s.position {
-        Some(at) => format!("pos={at:.3} paused={} room={room}", s.paused), // i18n-skip
-        None => format!("pos=- paused={} room={room}", s.paused), // i18n-skip
+        Some(at) => format!("pos={at:.3} paused={} room={room} mute={muted}", s.paused), // i18n-skip
+        None => format!("pos=- paused={} room={room} mute={muted}", s.paused), // i18n-skip
     }
 }
 
