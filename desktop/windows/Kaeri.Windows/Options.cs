@@ -34,13 +34,14 @@ namespace Kaeri.Windows;
 /// <param name="Send">Testing build: a Send to e-reader dialog in a state for a screenshot: preparing, waiting, failed or ready.</param>
 /// <param name="Feed">Testing build: the feed pane told as on or paused, never switched on.</param>
 /// <param name="Still">Testing build: a still shot at that many seconds (<c>24</c>, <c>0.3</c>) on the engine's still clock. With <c>--show=starting-&lt;state&gt;</c> the made-up start is held at that moment, as a <c>-&lt;seconds&gt;</c> suffix holds it; with any other scene the scene's made-up waits (mock sources, a slow fake AniList) are held there from the start, as <c>KAERI_STILL_AT</c> holds them. Without it everything runs on the wall clock, as recordings need.</param>
+/// <param name="RoomLive">Testing build: <c>--room-live</c>, for the cross-device session. Rooms use the release's public relays (<c>testing_room_public_relays</c>, called before the engine starts). Every episode of the watching scene streams <c>--media</c>. No fake room starts, and the session driver's pipe (<see cref="SessionDrive"/>) opens.</param>
 /// <param name="Opens">The link the app was opened with, a <c>kaeri://</c> link, a magnet link or a torrent file, as the installer's <c>kaeri.exe "%1"</c> hands it over.</param>
 public sealed record Options(
     string? Scene, string? Media, string? Page, uint? Title, string? Query, bool Play,
     string? Pane, int? Width, int? Height, bool KeepControls, bool Downloads, bool AskClose,
     bool Showcase = false, bool Join = false, string? Select = null, string? Show = null,
     bool Welcome = false, bool Offline = false, bool Shortcuts = false, string? Opens = null, string? UpdateFrom = null, string? Language = null, string? Hide = null, string? UpNext = null, bool CrashProbe = false,
-    string? Work = null, string? Read = null, string? Send = null, string? Feed = null, string? Still = null)
+    string? Work = null, string? Read = null, string? Send = null, string? Feed = null, string? Still = null, bool RoomLive = false)
 {
     public bool Fixture => Scene is not null;
 
@@ -56,7 +57,7 @@ public sealed record Options(
         uint? title = null;
         int? width = null, height = null;
         bool play = false, keep = false, downloads = false, askClose = false, showcase = false, join = false;
-        bool welcome = false, offline = false, shortcuts = false, crashProbe = false;
+        bool welcome = false, offline = false, shortcuts = false, crashProbe = false, roomLive = false;
         var opens = Kaeri.App.Link.InArguments(args);
         foreach (var arg in args)
         {
@@ -91,6 +92,7 @@ public sealed record Options(
                 case "--send": send = value; break;
                 case "--feed": feed = value; break;
                 case "--still": still = value; break;
+                case "--room-live": roomLive = true; break;
                 // A change AniList kept refusing until it stopped being sent, which the scene
                 // reads from the environment, for the one-time notice's shots.
                 case "--dropped": Environment.SetEnvironmentVariable("KAERI_FIXTURES_DROPPED", "1"); break;
@@ -103,6 +105,6 @@ public sealed record Options(
                     break;
             }
         }
-        return new(scene, media, page, title, query, play, pane, width, height, keep, downloads, askClose, showcase, join, select, show, welcome, offline, shortcuts, opens, updateFrom, language, hide, upNext, crashProbe, work, read, send, feed, still);
+        return new(scene, media, page, title, query, play, pane, width, height, keep, downloads, askClose, showcase, join, select, show, welcome, offline, shortcuts, opens, updateFrom, language, hide, upNext, crashProbe, work, read, send, feed, still, roomLive);
     }
 }

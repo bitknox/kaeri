@@ -483,8 +483,13 @@ public sealed partial class MainWindow : Window
                 "sync-other-group-offline" => new FfiScene.SyncOtherGroupOffline(),
                 "sync-other-group-refused" => new FfiScene.SyncOtherGroupRefused(),
                 "sync-started-over" => new FfiScene.SyncStartedOver(),
+                // --room-live: every episode streams the session's clip, as on the other platforms.
+                _ when options.RoomLive && options.Media is { } media => new FfiScene.WatchingMedia(media),
                 _ => new FfiScene.Watching(),
             };
+            // --room-live: the room on the release's relays, before the engine starts; never a fake room.
+            if (options.RoomLive)
+                KaeriFfiMethods.TestingRoomPublicRelays();
             // --still on a scene: its made-up waits held at that moment from the start. A made-up
             // start (--show=starting-*) turns the clock on itself, at the start's nought.
             if (options.Still is { } still && options.Show?.StartsWith("starting-", StringComparison.Ordinal) != true
@@ -733,7 +738,9 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(2000);
                 Notice(NoticeKind.Info, new Msg.NoticeSignInNotWaiting("AniList")); // i18n-skip
             });
-        if (options.Show?.StartsWith("room-", StringComparison.Ordinal) == true)
+        if (options.RoomLive)
+            SessionDrive.Start(this, dirs);
+        else if (options.Show?.StartsWith("room-", StringComparison.Ordinal) == true)
             RehearseRoom(options.Show);
         if (options.Show?.StartsWith("tv-", StringComparison.Ordinal) == true)
             RehearseTv(options.Show);
