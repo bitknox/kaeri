@@ -236,11 +236,12 @@ public class SyncTests
         // The end of another sign-in says nothing about this one.
         Assert.True(flow.Take(Step(null)));
         Assert.True(flow.Working);
-        // The engine ends a cancelled start over with a problem: the stop page, with Try again.
-        Assert.True(flow.Take(new Event.SyncProblem(new SyncProblem.Unreachable())));
+        // The engine ends a cancelled start over with SignInDenied: the stop page, with Try again.
+        Assert.True(flow.Take(new Event.SyncProblem(new SyncProblem.SignInDenied(SyncFolderKind.GoogleDrive))));
         Assert.Equal(StartOverStep.Failed, flow.Step);
-        Assert.IsType<SyncProblem.Unreachable>(flow.Failure);
+        Assert.IsType<SyncProblem.SignInDenied>(flow.Failure);
         Assert.False(flow.Working);
+        Assert.Equal(T.CloudErrDenied("Google Drive"), SyncWords.StartOverError(flow.Failure!, SyncFolderKind.GoogleDrive, ""));
         // A later sign-in's steps and key belong to its own dialog.
         Assert.False(flow.Take(Step(new SyncSignInStep.Browser("https://auth.example"))));
         Assert.False(flow.Take(new Event.SyncRecoveryKey("K7QM4XR9TB2HWN6CP3ZD8FLA")));
