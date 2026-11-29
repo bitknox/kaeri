@@ -16,6 +16,13 @@
 #                            room's place: OK join <ms> <link> picture=<ms it took> off=<s>
 #   play | pause | seek <s> | dont-wait | carry-on | chat <text> | next | new-invite | leave
 #   pos | status             the player's position (and whether a picture is up), the room as the app holds it
+#   place-join <link>        Watch together's Join with the link in its field; asked=yes when it
+#                            asks Leave the room? first. answer-leave answers Leave to that question
+#   open-invite <link>       an invite opened from outside (the URL handler's path): the room's
+#                            place; prints in=yes|no and the Join field
+#   move | say-key           Invite ▸ Move to a new room…; C (Say Something…)
+#   close-player             the player's chevron in a room: the player closes, the room stays
+#   popover invite|details|relays|none    a column popover; column on|off  the bar's room button
 #   upscaling off|natural|sharp   the player's upscaling (launch turns it off on the Simulators)
 #   size [WxH]               (Mac) the window's content size, 1000x640 unless given
 #   shot [name]              a capture of the app's window (Mac; its bounds as a region when the
@@ -185,7 +192,12 @@ case "$verb" in
   upscaling) ask upscaling "${1:-off}" ;;
   size) [[ "$client" == mac ]] || fail "size is for the Mac window"; ask size "${1:-1000x640}" ;;
   window) [[ "$client" == mac ]] || fail "window is for the Mac"; ask window ;;
-  play | pause | dont-wait | carry-on | next | new-invite | leave | pos | status) ask "$verb" ;;
+  play | pause | dont-wait | carry-on | next | new-invite | leave | pos | status | move | say-key | close-player) ask "$verb" ;;
+  place-join) [[ -n "${1:-}" ]] || fail "place-join needs a link"; ask place-join "$1" ;;
+  open-invite) [[ -n "${1:-}" ]] || fail "open-invite needs a link"; ask open-invite "$1" ;;
+  answer-leave) ASK_WAIT="${ASK_WAIT:-35}" ask answer-leave ;;
+  popover) ask popover "${1:-none}" ;;
+  column) ask column "${1:-on}" ;;
   seek) [[ -n "${1:-}" ]] || fail "seek needs seconds"; ask seek "$1" ;;
   chat) [[ -n "$*" ]] || fail "chat needs text"; ask chat "$*" ;;
   shot)
