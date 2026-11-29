@@ -4235,7 +4235,9 @@ mod tests {
                 async fn new_key(&mut self) -> String {
                     let seen = self
                         .watch
-                        .until(|e| matches!(e, Event::SyncRecoveryKey(_) | Event::SyncProblem(_)))
+                        .until(|e| {
+                            matches!(e, Event::SyncRecoveryKey(_) | Event::SyncProblem(_))
+                        })
                         .await;
                     let key = seen.iter().find_map(|e| match e {
                         Event::SyncRecoveryKey(key) => Some(key.clone()),

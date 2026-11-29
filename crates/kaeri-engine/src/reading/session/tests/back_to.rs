@@ -280,7 +280,10 @@ async fn a_read_written_after_private_mode_replaces_the_place_held_in_memory() {
         _ => None,
     })
     .await;
-    assert!(h.services.privacy.read_kept(WORK).is_none(), "the older place held in memory goes");
+    assert!(
+        h.services.privacy.read_kept(WORK).is_none(),
+        "the older place held in memory goes"
+    );
 }
 
 /// In a strip the Moved notice counts images, as every other line there does.
