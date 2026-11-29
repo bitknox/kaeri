@@ -897,3 +897,11 @@ player-sources-found-line = { $count ->
     [one] One { -source } has it. Choose it to play.
    *[other] { $count } { -source-pl } have it. Choose the one to play.
 }
+
+# Button in the player's controls, and its screen reader label: enters full screen. On a phone in
+# a room, it turns the player sideways from the upright room.
+player-enter-full-screen = Enter full screen
+
+# Button in the player's controls, and its screen reader label: leaves full screen. On a phone in
+# a room, it turns the player back upright.
+player-exit-full-screen = Exit full screen

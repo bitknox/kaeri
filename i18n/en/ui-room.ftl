@@ -897,6 +897,11 @@ room-recent-row-alone = Episode { $episode } · { $when }
 # @max 16
 room-rejoin = Rejoin
 
+# Label of the Join or Rejoin button while the join it asked for is under way, beside a small
+# spinner, until the room answers. It replaces Join (or Rejoin) in the same button.
+# @max 16
+room-joining = Joining…
+
 ## Errors: joining that fails, the cap and old invites.
 
 # Title of the alert when none of an invite's relays answers, and the bold start of the line in the place.
