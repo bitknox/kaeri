@@ -131,6 +131,9 @@ struct BusState {
     /// The invite devices come by was replaced: no member hears them, and a device's sync ask
     /// meets only the rekey that replaced its key.
     replaced: bool,
+    /// As `replaced`, but the device hears the rekeyer's Hello and then its Rekey (leaving the
+    /// device out), both moments old: a join a moment after the press.
+    replaced_just_now: bool,
 }
 
 struct Bus {
@@ -220,6 +223,33 @@ impl Bus {
                     && let Some(device) = state.devices.get(&id)
                 {
                     let _ = device.tx.send(Heard::KeyReplaced);
+                }
+                return;
+            }
+            if state.replaced_just_now {
+                if matches!(body.m, Message::SyncReq { .. })
+                    && let Some(device) = state.devices.get(&id)
+                {
+                    let now = self.now();
+                    let body = |ctr: u64, t: i64, m: Message| Body {
+                        v: VERSION,
+                        from: "a".repeat(64),
+                        mid: "a1a1a1a1a1a1a1a1".into(),
+                        ctr,
+                        t,
+                        st: Status::default(),
+                        m,
+                    };
+                    let hello = Message::Hello {
+                        name: "Ada".into(),
+                        app: "0.6".into(),
+                        caps: vec![],
+                        idpk: String::new(),
+                        idsig: String::new(),
+                    };
+                    let _ = device.tx.send(Heard::Body(Box::new(body(1, now - 1_000, hello))));
+                    let rekey = Message::Rekey { seq: 1, to: Vec::new() };
+                    let _ = device.tx.send(Heard::Body(Box::new(body(2, now - 500, rekey))));
                 }
                 return;
             }
@@ -1044,6 +1074,11 @@ impl FakeRoom {
         for device in self.bus.lock().devices.values() {
             let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
         }
+    }
+
+    /// The invite was replaced a moment ago: see `BusState::replaced_just_now`.
+    pub fn invite_replaced_just_now(&self, on: bool) {
+        self.bus.lock().replaced_just_now = on;
     }
 
     /// The invite devices come by was replaced by a new one (see `BusState::replaced`).

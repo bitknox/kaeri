@@ -756,9 +756,12 @@ struct Task {
     /// key retired) or a room no one is in answers nothing; past [`NO_ANSWER_AFTER_JOIN_MS`]
     /// the join says so rather than sitting in an empty room.
     unanswered_since: Option<i64>,
-    /// While unanswered, someone this device never met moved the room to a new key: the invite
-    /// it came by was replaced.
+    /// Before the room ever synced this device, someone moved it to a new key not given to this
+    /// device: the invite it came by was replaced.
     replaced: bool,
+    /// The room answered this device's sync ask (or this device is the room): a rekey that
+    /// leaves it out is then a member's absence at the press, not a replaced invite.
+    synced: bool,
     /// While unanswered, what the relays replayed from before this device came, held: taken
     /// (oldest first) once the room answers, dropped if no one does. A replaced invite's room
     /// otherwise listed members who had long left.
@@ -1339,12 +1342,11 @@ impl Task {
     /// Why a join by a link that no one answered ends: the invite was replaced, or no one
     /// answered in time (see `unanswered_since`).
     fn join_failed(&self) -> Option<Msg> {
-        let since = self.unanswered_since?;
         if self.replaced {
-            Some(Msg::RoomLookReplaced)
-        } else {
-            (self.now() - since >= NO_ANSWER_AFTER_JOIN_MS).then_some(Msg::RoomLookNoAnswer)
+            return Some(Msg::RoomLookReplaced);
         }
+        let since = self.unanswered_since?;
+        (self.now() - since >= NO_ANSWER_AFTER_JOIN_MS).then_some(Msg::RoomLookNoAnswer)
     }
 
     /// The room answered: what was replayed from before this device came is taken now.
@@ -1415,7 +1417,7 @@ impl Task {
     fn on_heard(&mut self, heard: Heard) {
         match heard {
             Heard::KeyReplaced => {
-                if self.unanswered_since.is_some() {
+                if !self.synced {
                     self.replaced = true;
                 }
             }
@@ -1738,7 +1740,12 @@ impl Task {
                     .and_then(|text| unbase64url(&text))
                     .and_then(|bytes| <[u8; 16]>::try_from(bytes.as_slice()).ok())
                 else {
-                    // Not sealed to this session: this device was Reconnecting at the press.
+                    // Not sealed to this session: this device was Reconnecting at the press, or,
+                    // never synced by the room, came by the invite this rekey replaced (a join
+                    // a moment after the press hears the rekeyer's Hello, then this).
+                    if !self.synced {
+                        self.replaced = true;
+                    }
                     return;
                 };
                 if self.room.take_epoch(seq, t, &session) {
@@ -2430,6 +2437,7 @@ impl Task {
         self.replaced = false;
         self.unanswered_since = None;
         self.replays.clear();
+        self.synced = !matches!(start, Start::Join { .. });
         let nonce = random_hex(8);
         if !matches!(start, Start::Join { .. }) {
             return self.first(start);
@@ -2468,6 +2476,7 @@ impl Task {
                 heard = self.link.heard.recv() => match heard {
                     Some(Heard::Body(body)) if matches!(&body.m, Message::SyncAns { nonce: n, .. } if *n == nonce) => {
                         self.answered();
+                        self.synced = true;
                         let now = self.now();
                         self.room.receive(*body, now);
                         break;
@@ -2790,6 +2799,7 @@ async fn run(
         rehello_at: None,
         unanswered_since: None,
         replaced: false,
+        synced: false,
         replays: Vec::new(),
         episodes,
         remembered: None,

@@ -1749,6 +1749,38 @@ fn a_rejoin_of_an_empty_recent_room_keeps_the_starter_in_it() {
     engine.shutdown();
 }
 
+/// Neon 4: a join a moment after the new invite was pressed hears the rekeyer's Hello (which
+/// answers the join) and then the rekey that leaves this device out: it was seated for good on
+/// a dead key with a ghost. A rekey not sealed to a device the room never synced is the invite
+/// replaced.
+#[test]
+fn a_join_just_after_a_new_invite_is_told_the_invite_was_replaced() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.invite_replaced_just_now(true);
+    let started = std::time::Instant::now();
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Ada".into())),
+        name: Some("Kai".into()),
+        pick: None,
+        anyway: true,
+    }));
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomLeft { .. }));
+    assert!(
+        read.iter().any(|e| matches!(
+            e,
+            Event::RoomLeft {
+                why: RoomLeftWhy::Failed { reason: kaeri_model::Msg::RoomLookReplaced }
+            }
+        )),
+        "{read:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);
