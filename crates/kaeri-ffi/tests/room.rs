@@ -1945,9 +1945,9 @@ fn up_next_started_on_two_devices_at_once_is_said_once() {
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     assert!(room.stage(FfiRoomScene::Watching));
-    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.room_episode.is_some());
-    let id = view.room_episode.clone().unwrap().id;
-    engine.send(Command::Play { id, episode: "10".into(), from_start: false });
+    // This player rolls on by itself (a pick of 10 would put it on at once: F26).
+    let (view, members, _) = seat_a_player(&engine);
+    engine.send(Command::Player(PlayerCommand::PlayNext));
     room.member_reaches_up_next("Mika".into());
     room.member_reaches_up_next("Ren".into());
     let (view, members, mut read) = until_from(&engine, (Some(view), members), |v, _, _| {
