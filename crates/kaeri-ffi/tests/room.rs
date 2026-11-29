@@ -1355,6 +1355,29 @@ fn a_heartbeat_arriving_long_after_it_was_written_brings_no_one_back() {
     engine.shutdown();
 }
 
+/// Session F11: a joiner's replayed history said "Ada carried on without Someone": the one
+/// carried on without had left before the joiner came. Unknown names aren't said; with none
+/// known, there is no line.
+#[test]
+fn a_carry_on_without_someone_never_met_says_no_someone() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    room.member_carries_on_without_a_stranger("Mika".into());
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let said = lines(&read);
+    assert!(!said.iter().any(|k| matches!(k, RoomMessageKind::CarriedOn { .. })), "{said:?}");
+    assert!(!format!("{read:?}").contains("Someone"), "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);

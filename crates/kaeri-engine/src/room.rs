@@ -930,14 +930,17 @@ impl Task {
                 Some(RoomMessageKind::EpisodeChanged { by, episode: new.ep.1.clone() })
             }
             Cause::CarryOn => {
-                // Nobody carries on without themselves.
-                let past = new
+                // Nobody carries on without themselves, and only names this device knows are
+                // said: a joiner hearing a carry-on from before it came said "without Someone".
+                // None it knows: no line.
+                let past: Vec<String> = new
                     .carry
                     .iter()
                     .filter(|m| **m != new.by)
+                    .filter(|m| **m == self.me || self.room.member(m).is_some())
                     .map(|m| self.who_in_list(m))
                     .collect();
-                Some(RoomMessageKind::CarriedOn { by, past })
+                (!past.is_empty()).then_some(RoomMessageKind::CarriedOn { by, past })
             }
             Cause::UpNext => {
                 new.next.as_ref().map(|n| RoomMessageKind::UpNext { episode: n.1.clone() })

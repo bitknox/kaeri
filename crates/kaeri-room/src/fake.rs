@@ -565,6 +565,24 @@ impl FakeRoom {
         });
     }
 
+    /// `name` carried on without someone this device never met (one who left before it came):
+    /// as a joiner hears a carry-on from the room's recent history.
+    pub fn member_carries_on_without_a_stranger(&self, name: &str) {
+        self.act(name, |m, now| {
+            let head = m.room.write(
+                now,
+                now,
+                |h| {
+                    h.play = true;
+                    h.cause = Cause::CarryOn;
+                    h.carry.push("5a5a5a5a5a5a5a5a".into());
+                },
+                None,
+            )?;
+            Some(Message::Playhead(head))
+        });
+    }
+
     /// The room's episode changes to `ep`.
     pub fn member_changes_episode(&self, name: &str, ep: Ep, next: Option<Ep>) {
         self.act(name, |m, now| {

@@ -338,6 +338,11 @@ mod fake {
             self.run(|f| f.member_late_heartbeat(&name, secs));
         }
 
+        /// `name` carried on without someone this device never met.
+        pub fn member_carries_on_without_a_stranger(&self, name: String) {
+            self.run(|f| f.member_carries_on_without_a_stranger(&name));
+        }
+
         pub fn member_returns(&self, name: String) {
             self.run(|f| f.member_returns(&name));
         }
