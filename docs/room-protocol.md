@@ -169,6 +169,9 @@ the room plays ⇔ its intent is play ∧ nobody is waited for
 ```
 
 - A peer that hasn't heard the write yet is still waited for.
+- A wait ends once the room plays. Until the next write that starts a wait, nobody is waited for
+  again: a status alone (a rejoiner not ready yet, a Status that never arrived) never pauses the
+  room, since the other devices couldn't know and would play on.
 - At an episode's start every device opens it paused and sends `rdy` at its first frame; when the
   last does, everyone plays. Nobody sends play.
 - Before the room has played an episode, it shows the episode with Play for everyone; people read
