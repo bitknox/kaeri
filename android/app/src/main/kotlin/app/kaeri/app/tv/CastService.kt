@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 import app.kaeri.app.KaeriApp
 import app.kaeri.app.R
 import app.kaeri.engine.core.AnilistId
+import app.kaeri.engine.ffi.FfiNowCard
 import app.kaeri.engine.ffi.FfiTvCommand
 import app.kaeri.store.CastModel
 import app.kaeri.store.CastStage
@@ -210,21 +211,8 @@ class CastSessionPlayer(
         val casting = Strings.castNotificationLine(context, shown.tvName)
         // Private: "Playing in Kaeri" and the TV it casts to, with no show, episode or art.
         val privately = hides(now.id)
-        val metadata = if (privately) {
-            PrivateNowPlaying.metadata(context, casting)
-        } else {
-            MediaMetadata.Builder()
-                .setTitle(now.title)
-                .setArtist(episode)
-                .setDisplayTitle(now.title)
-                .setSubtitle(episode)
-                .setDescription(casting)
-                .setStation(casting)
-                .setMediaType(MediaMetadata.MEDIA_TYPE_TV_SHOW)
-                .apply { session.item?.image?.let { setArtworkUri(android.net.Uri.parse(it)) } }
-                .build()
-        }
-        val id = if (privately) PrivateNowPlaying.MEDIA_ID else "${now.id}-${now.episode}"
+        val metadata = metadata(context, now, episode, casting, session.item?.image, privately)
+        val id = mediaId(now, privately)
         val duration = now.duration
         val data = MediaItemData.Builder(id)
             .setMediaItem(MediaItem.Builder().setMediaId(id).setMediaMetadata(metadata).build())
@@ -279,14 +267,35 @@ class CastSessionPlayer(
 
     override fun handleRelease(): ListenableFuture<*> = Futures.immediateVoidFuture()
 
-    private companion object {
-        /** Back 10 and forward 10. */
-        const val STEP_MS = 10_000L
+    internal companion object {
+        /** What the system's controls show of [now]: the show, or, [privately], none of it. */
+        fun metadata(context: Context, now: FfiNowCard, episode: String, casting: String, art: String?, privately: Boolean): MediaMetadata =
+            if (privately) {
+                PrivateNowPlaying.metadata(context, casting)
+            } else {
+                MediaMetadata.Builder()
+                    .setTitle(now.title)
+                    .setArtist(episode)
+                    .setDisplayTitle(now.title)
+                    .setSubtitle(episode)
+                    .setDescription(casting)
+                    .setStation(casting)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_TV_SHOW)
+                    .apply { art?.let { setArtworkUri(android.net.Uri.parse(it)) } }
+                    .build()
+            }
 
-        val LEVEL = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(100).build()
+        /** The playing item's id, which names no show while it is private. */
+        fun mediaId(now: FfiNowCard, privately: Boolean): String =
+            if (privately) PrivateNowPlaying.MEDIA_ID else "${now.id}-${now.episode}"
+
+        /** Back 10 and forward 10. */
+        private const val STEP_MS = 10_000L
+
+        private val LEVEL = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(100).build()
 
         /** The TV's own volume is in charge: nothing for the volume keys to move. */
-        val FIXED = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(0).build()
+        private val FIXED = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(0).build()
     }
 }
 

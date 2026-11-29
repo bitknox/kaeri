@@ -162,6 +162,13 @@ class PlayerScreenTest {
         }
         shown()
         assertTrue("the screen lends the model its activity", model.statsAbout().system.isNotEmpty())
+        // A picture came, so the close takes the player down at once (no wait for a verdict).
+        compose.runOnUiThread {
+            val m = mpv!!
+            m.emit(MpvEvent.of(MpvNative.Event.START_FILE))
+            m.emit(MpvEvent.of(MpvNative.Event.PLAYBACK_RESTART))
+        }
+        compose.waitForIdle()
         compose.runOnUiThread { model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Close))) }
         compose.waitForIdle()
         assertFalse(model.isPresented)
