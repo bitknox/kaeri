@@ -15497,6 +15497,16 @@ pub fn player_sources_found_line(count: i64) -> String {
     text("player-sources-found-line", &[("count", Arg::Int(count))])
 }
 
+/// Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.
+pub fn player_enter_full_screen() -> String {
+    text("player-enter-full-screen", &[])
+}
+
+/// Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.
+pub fn player_exit_full_screen() -> String {
+    text("player-exit-full-screen", &[])
+}
+
 /// The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.
 pub fn private_mode() -> String {
     text("private-mode", &[])
@@ -19780,6 +19790,11 @@ pub fn room_rejoin() -> String {
     text("room-rejoin", &[])
 }
 
+/// Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button.
+pub fn room_joining() -> String {
+    text("room-joining", &[])
+}
+
 /// Title of the alert when none of an invite's relays answers, and the bold start of the line in the place.
 pub fn room_error_unreachable_title() -> String {
     text("room-error-unreachable-title", &[])
@@ -19808,6 +19823,21 @@ pub fn room_error_nobody_answered() -> String {
 /// Line under it.
 pub fn room_error_nobody_answered_line() -> String {
     text("room-error-nobody-answered-line", &[])
+}
+
+/// Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it.
+pub fn room_error_replaced_title() -> String {
+    text("room-error-replaced-title", &[])
+}
+
+/// Line under room-error-replaced-title: what to do.
+pub fn room_error_replaced_line() -> String {
+    text("room-error-replaced-line", &[])
+}
+
+/// Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title.
+pub fn room_error_no_answer_title() -> String {
+    text("room-error-no-answer-title", &[])
 }
 
 /// Notice when the room already has 10 people and you can't join.

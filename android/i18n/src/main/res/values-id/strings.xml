@@ -2380,6 +2380,8 @@
     <string name="player_subs_bg_box">Kotak</string>
     <string name="player_subs_more">Selengkapnya di Pengaturan…</string>
     <string name="player_sheet_episodes_loading">Daftar episode sedang dimuat.</string>
+    <string name="player_enter_full_screen">Masuk ke layar penuh</string>
+    <string name="player_exit_full_screen">Keluar dari layar penuh</string>
     <string name="private_mode">Mode pribadi</string>
     <string name="private_mode_detail">Apa pun yang Anda tonton atau baca tidak disimpan atau disinkronkan sampai mode ini dimatikan atau Kaeri ditutup.</string>
     <string name="private_mode_limits">sumber-sumber dan nonton bareng Anda tetap melihat apa yang Anda buka.</string>

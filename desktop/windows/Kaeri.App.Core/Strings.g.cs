@@ -6223,6 +6223,12 @@ public static partial class T
     /// <summary>Line above the list of sources that have the episode, in the Choose a source dialog outside a room (the player, casting).</summary>
     public static string PlayerSourcesFoundLine(long count) => Fill(GetPlural("PlayerSourcesFoundLine", count), ("count", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
+    /// <summary>Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.</summary>
+    public static string PlayerEnterFullScreen => Get("PlayerEnterFullScreen");
+
+    /// <summary>Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.</summary>
+    public static string PlayerExitFullScreen => Get("PlayerExitFullScreen");
+
     /// <summary>The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.</summary>
     public static string PrivateMode => Get("PrivateMode");
 
@@ -8792,6 +8798,9 @@ public static partial class T
     /// <summary>Button on a recent room that joins it again.</summary>
     public static string RoomRejoin => Get("RoomRejoin");
 
+    /// <summary>Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button.</summary>
+    public static string RoomJoining => Get("RoomJoining");
+
     /// <summary>Title of the alert when none of an invite's relays answers, and the bold start of the line in the place.</summary>
     public static string RoomErrorUnreachableTitle => Get("RoomErrorUnreachableTitle");
 
@@ -8809,6 +8818,15 @@ public static partial class T
 
     /// <summary>Line under it.</summary>
     public static string RoomErrorNobodyAnsweredLine => Get("RoomErrorNobodyAnsweredLine");
+
+    /// <summary>Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it.</summary>
+    public static string RoomErrorReplacedTitle => Get("RoomErrorReplacedTitle");
+
+    /// <summary>Line under room-error-replaced-title: what to do.</summary>
+    public static string RoomErrorReplacedLine => Get("RoomErrorReplacedLine");
+
+    /// <summary>Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title.</summary>
+    public static string RoomErrorNoAnswerTitle => Get("RoomErrorNoAnswerTitle");
 
     /// <summary>Notice when the room already has 10 people and you can't join.</summary>
     public static string RoomErrorFull => Get("RoomErrorFull");
@@ -15525,6 +15543,8 @@ public static partial class T
         ["PlayerPanelLess"] = "Less",
         ["PlayerSourcesFoundLine_one"] = "One source has it. Choose it to play.",
         ["PlayerSourcesFoundLine_other"] = "{count} sources have it. Choose the one to play.",
+        ["PlayerEnterFullScreen"] = "Enter full screen",
+        ["PlayerExitFullScreen"] = "Exit full screen",
         ["PrivateMode"] = "Private mode",
         ["PrivateModeDetail"] = "Nothing you watch or read is saved or synced until you turn it off or quit Kaeri.",
         ["PrivateModeLimits"] = "Your sources and watch parties still see what you open.",
@@ -16434,12 +16454,16 @@ public static partial class T
         ["RoomRecentRow"] = "Episode {episode} · with {names} · {when}",
         ["RoomRecentRowAlone"] = "Episode {episode} · {when}",
         ["RoomRejoin"] = "Rejoin",
+        ["RoomJoining"] = "Joining…",
         ["RoomErrorUnreachableTitle"] = "Couldn't reach this room's relays",
         ["RoomErrorAskNewInvite"] = "Ask for a new invite.",
         ["RoomErrorUnreachable"] = "Couldn't reach this room's relays. Ask for a new invite.",
         ["RoomErrorTried"] = "Kaeri tried the link's relays and your spares, {seconds} s each.",
         ["RoomErrorNobodyAnswered"] = "Nobody answered in this room",
         ["RoomErrorNobodyAnsweredLine"] = "If someone made a new invite, the old one stopped working. Ask them for the new link.",
+        ["RoomErrorReplacedTitle"] = "This invite was replaced",
+        ["RoomErrorReplacedLine"] = "Ask whoever sent it for a new invite.",
+        ["RoomErrorNoAnswerTitle"] = "No one answered",
         ["RoomErrorFull"] = "This room is full",
         ["RoomErrorOldInvite"] = "This invite is from an older version of Kaeri. Ask for a new one.",
         ["RoomChatJoined"] = "{name} joined",
