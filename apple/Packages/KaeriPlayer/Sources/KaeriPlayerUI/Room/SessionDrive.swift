@@ -296,8 +296,11 @@ public final class SessionDrive {
             return ok(rest)
         case "place-rejoin":
             // Rejoin on the first recent room, as place-join presses Join.
-            guard let recent = room.recent.first else { return fail("no recent room") }
+            // Watch together's page loads its recent rooms as it opens.
             room.placeShown = true
+            if room.recent.isEmpty { room.loadRecent() }
+            for _ in 0..<50 where room.recent.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let recent = room.recent.first else { return fail("no recent room") }
             room.leavingFirst(.rejoin(recent))
             return ok("asked=\(room.afterLeaving != nil ? "yes" : "no") \(recent.roomId)")
         case "say-key":
