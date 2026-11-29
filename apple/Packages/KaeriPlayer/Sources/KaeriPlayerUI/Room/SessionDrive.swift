@@ -126,6 +126,7 @@ public final class SessionDrive {
             let parts = rest.split(separator: " ", maxSplits: 1).map(String.init)
             guard let link = parts.first, !link.isEmpty else { return fail("no invite") }
             let name = parts.count > 1 ? parts[1] : nil
+            guard !room.inRoom else { return fail("already in a room") }
             // As an opened link: the room's place comes up, where a join that fails says why.
             room.placeShown = true
             room.open(invite: link)
@@ -226,6 +227,69 @@ public final class SessionDrive {
             room.leave()
             guard await waited(10, { !room.inRoom }) else { return fail("still in the room 10 s after Leave") }
             return ok()
+        case "place-join":
+            // Watch together's Join with `rest` in its field, as its button: from a room it asks
+            // Leave the room? first.
+            room.placeShown = true
+            room.joinText = rest
+            room.leavingFirst(.join)
+            return ok(room.afterLeaving == nil ? "asked=no" : "asked=yes")
+        case "answer-leave":
+            // Leave, answered to that question.
+            guard room.afterLeaving != nil else { return fail("nothing asked") }
+            // The room being left still counts as in a room until its Left lands: wait for another.
+            let old = room.view?.roomId
+            room.leaveAndGo()
+            guard await waited(25, { (room.inRoom && room.view?.roomId != old) || room.joinFailure != nil }) else {
+                return fail("no new room and no failure 25 s after Leave")
+            }
+            if let failure = room.joinFailure { return ok("failed: \(Self.words(failure))") }
+            return ok(room.view?.link ?? "")
+        case "close-player":
+            // The player's chevron in a room: the player folds into the bar, the room stays.
+            guard room.inRoom else { return fail("not in a room") }
+            room.keepRoom()
+            guard await waited(8, { !room.playerShown }) else { return fail("the player still up 8 s on") }
+            return ok()
+        case "open-invite":
+            // An invite link opened from outside, as the window's URL handler takes it (the
+            // Fixtures app registers no scheme): the room's place, and the link in the room.
+            guard !rest.isEmpty else { return fail("no invite") }
+            room.open(invite: rest)
+            // A change the place's watcher sees, even when the place was shown before.
+            room.placeShown = false
+            await Task.yield()
+            room.placeShown = true
+            return ok("in=\(room.inRoom ? "yes" : "no") field=\(room.joinText)")
+        case "move":
+            // Invite ▸ Move to a new room…
+            guard room.inRoom else { return fail("not in a room") }
+            room.startMove()
+            return ok()
+        case "say-key":
+            // C, or Playback ▸ Say Something…
+            guard room.inRoom else { return fail("not in a room") }
+            player.requestChat()
+            return ok()
+        case "popover":
+            // invite, details, relays or none: what the column's buttons open.
+            guard room.inRoom else { return fail("not in a room") }
+            switch rest {
+            case "invite": room.popover = .invite
+            case "details": room.popover = .details
+            case "relays": room.popover = .editRelays
+            case "none": room.popover = nil
+            default: return fail("invite, details, relays or none")
+            }
+            return ok(rest)
+        case "column":
+            // on or off: the bar's room button, the column shown or hidden.
+            guard room.active else { return fail("not in a room") }
+            guard rest == "on" || rest == "off" else { return fail("on or off") }
+            room.shown = rest == "on"
+            // The player's watcher of the column's place runs on the next update.
+            try? await Task.sleep(for: .milliseconds(400))
+            return ok("popover=\(room.popover.map { "\($0)" } ?? "none") holdsKeys=\(room.holdsKeys)")
         case "pos":
             guard player.isPresented else { return fail("no player") }
             let state = player.paused ? "paused" : "playing"
