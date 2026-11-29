@@ -113,6 +113,14 @@ pub struct Details {
     relays: gtk::ListBox,
     edit_list: gtk::ListBox,
     edited: Rc<RefCell<Vec<String>>>,
+    /// The room's own list, which Done sends nothing for.
+    saved: Rc<RefCell<Vec<String>>>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    field: gtk::Entry,
+    #[cfg_attr(not(test), allow(dead_code))]
+    add: gtk::Button,
+    #[cfg_attr(not(test), allow(dead_code))]
+    done: gtk::Button,
     /// The relays as last drawn, so a tick of the room's clock doesn't rebuild the rows.
     drawn: RefCell<Vec<(String, bool, Option<u32>)>>,
 }
@@ -158,6 +166,7 @@ impl Details {
         let field = gtk::Entry::builder().placeholder_text("wss://").hexpand(true).build(); // i18n-skip
         field.add_css_class("monospace");
         let add = gtk::Button::with_label(&c::add());
+        add.set_sensitive(false);
         let add_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         add_row.append(&field);
         add_row.append(&add);
@@ -193,26 +202,48 @@ impl Details {
             relays,
             edit_list,
             edited,
+            saved: Rc::default(),
+            field: field.clone(),
+            add: add.clone(),
+            done: done.clone(),
             drawn: RefCell::default(),
         };
-        add.connect_clicked({
+        // Add takes only a relay's address that isn't listed yet, as Settings ▸ Relays does.
+        field.connect_changed({
+            let edited = Rc::clone(&me.edited);
+            let add = add.clone();
+            move |field| {
+                add.set_sensitive(adds(&edited.borrow(), &field.text()).is_some());
+            }
+        });
+        let add_typed = {
             let edited = Rc::clone(&me.edited);
             let list = me.edit_list.clone();
-            move |_| {
-                let url = field.text().trim().to_owned();
-                if url.starts_with("wss://") && url.len() > 6 {
-                    // i18n-skip
-                    edited.borrow_mut().push(url);
+            let field = field.clone();
+            move || {
+                let added = adds(&edited.borrow(), &field.text());
+                if let Some(list_now) = added {
+                    edited.replace(list_now);
                     fill_edit(&list, &edited);
                     field.set_text("");
                 }
             }
+        };
+        let add_typed = Rc::new(add_typed);
+        add.connect_clicked({
+            let add_typed = Rc::clone(&add_typed);
+            move |_| add_typed()
         });
+        field.connect_activate(move |_| add_typed());
+        // An empty list would cut the room off for everyone, and an unchanged one is no edit.
         done.connect_clicked({
             let edited = Rc::clone(&me.edited);
+            let saved = Rc::clone(&me.saved);
             let popover = me.popover.clone();
             move |_| {
-                act(Act::SaveRelays(edited.borrow().clone()));
+                if let Some(relays) = to_save(&edited.borrow(), &saved.borrow()) {
+                    act(Act::SaveRelays(relays));
+                }
                 popover.popdown();
             }
         });
@@ -235,6 +266,7 @@ impl Details {
         }
         // Closed, the editor starts again from the room's list: redrawn only when it differs.
         let urls: Vec<String> = view.relays.iter().map(|r| r.url.clone()).collect();
+        self.saved.replace(urls.clone());
         if !self.popover.is_visible() && *self.edited.borrow() != urls {
             *self.edited.borrow_mut() = urls;
             fill_edit(&self.edit_list, &self.edited);
@@ -282,10 +314,23 @@ impl Details {
     }
 }
 
+/// The edited list with the typed address at its end, for a relay's address not listed yet.
+fn adds(edited: &[String], typed: &str) -> Option<Vec<String>> {
+    crate::pages::relays::with(edited, typed)
+}
+
+/// What Done sends: nothing for an empty list, which would leave the room no relay to be
+/// reached by, or for the room's own list unchanged.
+fn to_save(edited: &[String], saved: &[String]) -> Option<Vec<String>> {
+    (!edited.is_empty() && edited != saved).then(|| edited.to_vec())
+}
+
 fn fill_edit(list: &gtk::ListBox, edited: &Rc<RefCell<Vec<String>>>) {
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
+    // The last relay has no ×: a room needs one to be reached by.
+    let removable = edited.borrow().len() > 1;
     for url in edited.borrow().iter() {
         let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         dot.add_css_class("state-dot");
@@ -300,12 +345,15 @@ fn fill_edit(list: &gtk::ListBox, edited: &Rc<RefCell<Vec<String>>>) {
         remove.add_css_class("circular");
         remove.set_tooltip_text(Some(&c::remove_relay(url)));
         remove.update_property(&[gtk::accessible::Property::Label(&c::remove_relay(url))]);
+        remove.set_visible(removable);
         remove.connect_clicked({
             let edited = Rc::clone(edited);
             let list = list.clone();
             let url = url.clone();
             move |_| {
-                edited.borrow_mut().retain(|u| *u != url);
+                let rest = crate::pages::relays::without(&edited.borrow(), &url, true);
+                let Some(rest) = rest else { return };
+                edited.replace(rest);
                 let list = list.clone();
                 let edited = Rc::clone(&edited);
                 gtk::glib::idle_add_local_once(move || fill_edit(&list, &edited));
@@ -322,5 +370,96 @@ fn fill_edit(list: &gtk::ListBox, edited: &Rc<RefCell<Vec<String>>>) {
         row.set_activatable(false);
         row.set_child(Some(&b));
         list.append(&row);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use gtk::prelude::*;
+
+    use super::{Details, adds, fill_edit, to_save};
+    use crate::{gtk_test::run, room::column::Act};
+
+    const A: &str = "wss://relay-a.example";
+    const B: &str = "wss://relay-b.example";
+
+    fn list(urls: &[&str]) -> Vec<String> {
+        urls.iter().map(|u| (*u).to_owned()).collect()
+    }
+
+    #[test]
+    fn done_sends_nothing_for_an_empty_or_unchanged_list() {
+        assert_eq!(to_save(&[], &list(&[A])), None, "an empty list cuts the room off");
+        assert_eq!(to_save(&list(&[A, B]), &list(&[A, B])), None);
+        assert_eq!(to_save(&list(&[B]), &list(&[A, B])), Some(list(&[B])));
+    }
+
+    #[test]
+    fn add_takes_only_a_relay_s_address_not_listed_yet() {
+        assert_eq!(adds(&list(&[A]), "wss://"), None);
+        assert_eq!(adds(&list(&[A]), "wss://a b"), None, "not an address the engine keeps");
+        assert_eq!(adds(&list(&[A]), "https://relay.example"), None);
+        assert_eq!(adds(&list(&[A]), " WSS://relay-a.example "), None, "already listed");
+        assert_eq!(adds(&list(&[A]), B), Some(list(&[A, B])));
+    }
+
+    /// The × buttons on the editor's rows that are on show.
+    fn removes(list: &gtk::ListBox) -> usize {
+        let mut n = 0;
+        let mut row = list.first_child();
+        while let Some(r) = row {
+            let b = r.first_child().and_then(|b| b.last_child());
+            if b.is_some_and(|b| b.is::<gtk::Button>() && b.property::<bool>("visible")) {
+                n += 1;
+            }
+            row = r.next_sibling();
+        }
+        n
+    }
+
+    #[test]
+    fn the_last_relay_has_no_remove_and_done_keeps_the_room_reachable() {
+        run(|| {
+            let sent: Rc<RefCell<Vec<Vec<String>>>> = Rc::default();
+            let details = Details::new({
+                let sent = Rc::clone(&sent);
+                move |a| {
+                    if let Act::SaveRelays(relays) = a {
+                        sent.borrow_mut().push(relays);
+                    }
+                }
+            });
+            details.saved.replace(list(&[A]));
+            details.edited.replace(list(&[A, B]));
+            fill_edit(&details.edit_list, &details.edited);
+            assert_eq!(removes(&details.edit_list), 2);
+            details.edited.replace(list(&[A]));
+            fill_edit(&details.edit_list, &details.edited);
+            assert_eq!(
+                removes(&details.edit_list),
+                0,
+                "the last relay keeps the room reachable"
+            );
+
+            // Even an empty list reached some other way sends nothing.
+            details.edited.replace(Vec::new());
+            details.done.emit_clicked();
+            assert!(sent.borrow().is_empty());
+
+            // Add stays off for a bad or listed address, and Return adds a good one.
+            details.edited.replace(list(&[A]));
+            details.field.set_text("wss://");
+            assert!(!details.add.is_sensitive());
+            details.field.set_text(A);
+            assert!(!details.add.is_sensitive());
+            details.field.set_text(B);
+            assert!(details.add.is_sensitive());
+            details.field.emit_activate();
+            assert_eq!(*details.edited.borrow(), list(&[A, B]));
+            details.done.emit_clicked();
+            assert_eq!(*sent.borrow(), [list(&[A, B])]);
+        });
     }
 }

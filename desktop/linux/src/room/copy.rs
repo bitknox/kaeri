@@ -373,6 +373,9 @@ pub fn search_titles() -> String {
 }
 
 // The room's Up next card.
+pub fn play_next_now() -> String {
+    t::room_play_next_now()
+}
 pub fn up_next_for_room() -> String {
     t::room_up_next()
 }

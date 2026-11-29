@@ -19,7 +19,7 @@ use crate::{
         copy, dialogs,
         model::RoomView,
         place::{self, Place, PlaceAct, Recent},
-        words::{self, Moves},
+        words,
     },
     widgets,
     window::Ctx,
@@ -42,6 +42,8 @@ struct Page {
     here: RefCell<std::collections::HashMap<String, String>>,
     /// What the place last drew, so a tick of the room's clock doesn't rebuild it.
     shown: RefCell<Option<String>>,
+    /// Your room's card as drawn: its words and faces follow the room's clock in place.
+    card: RefCell<Option<place::RoomCard>>,
 }
 
 pub fn build(ctx: &Rc<Ctx>) -> adw::NavigationPage {
@@ -57,6 +59,7 @@ pub fn build(ctx: &Rc<Ctx>) -> adw::NavigationPage {
         rejoin_failed: RefCell::default(),
         here: RefCell::default(),
         shown: RefCell::default(),
+        card: RefCell::default(),
     });
     page.refresh();
     // The failed invite's hint carries the haze in markup: drawn again when High Contrast
@@ -184,6 +187,12 @@ impl Page {
         let place = Place { room, join_failed: self.failed.borrow().clone(), recent };
         let key = shown_key(&place, now);
         if self.shown.borrow().as_ref() == Some(&key) {
+            // Only the clock moved: the card's words follow it, and the field, focus and menus
+            // stay as they are.
+            if let (Some(card), Some(view)) = (self.card.borrow().as_ref(), place.room.as_ref())
+            {
+                card.show(view, now);
+            }
             return;
         }
         self.shown.replace(Some(key));
@@ -191,11 +200,12 @@ impl Page {
             self.holder.remove(&child);
         }
         let weak = Rc::downgrade(self);
-        let content = place::build(&self.ctx.hub, &place, now, move |act| {
+        let (content, card) = place::build_live(&self.ctx.hub, &place, now, move |act| {
             if let Some(page) = weak.upgrade() {
                 page.act(act);
             }
         });
+        self.card.replace(card);
         content.set_vexpand(true);
         self.holder.append(&content);
     }
@@ -266,15 +276,14 @@ fn looks_into(link: &str) -> Option<String> {
     kaeri_model::room::RoomTarget::parse(link).filter(|t| t.old.is_none()).map(|t| t.link)
 }
 
-/// What the place says: the room's line, its people and the failed invite.
-fn shown_key(place: &Place, now_ms: i64) -> String {
+/// What the place is built of: your room and who is in it, the failed invite and the recent
+/// rooms. The room's line and each person's word move with its clock and are drawn in place,
+/// so a playing room doesn't build the page again each second.
+fn shown_key(place: &Place, _now_ms: i64) -> String {
     let room = place.room.as_ref().map(|view| {
-        let line = words::line(view, &Moves::default(), now_ms);
-        let people: Vec<String> = words::ordered(view)
-            .into_iter()
-            .map(|m| format!("{}={}", m.name, words::face(view, m, now_ms).word)) // i18n-skip
-            .collect();
-        format!("{}|{}|{}|{}", view.title, line.title, line.sub, people.join(",")) // i18n-skip
+        let people: Vec<&str> =
+            words::ordered(view).into_iter().map(|m| m.name.as_str()).collect();
+        format!("{}|{}", view.title, people.join(",")) // i18n-skip
     });
     format!("{room:?}|{:?}|{:?}", place.join_failed, place.recent) // i18n-skip
 }
@@ -313,7 +322,26 @@ fn when(at_s: i64, now_s: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::looks_into;
+    use super::{Place, RoomView, looks_into, shown_key};
+
+    /// A room playing on, as the engine's tick sends it each second.
+    #[test]
+    fn a_playing_room_s_clock_does_not_rebuild_the_place() {
+        let view = RoomView {
+            title: "Made-up Show".into(),
+            episode: "3".into(),
+            playing: true,
+            position: 100.0,
+            position_at_ms: 1_000_000,
+            ..RoomView::default()
+        };
+        let place = Place { room: Some(view), ..Place::default() };
+        assert_eq!(
+            shown_key(&place, 1_000_000),
+            shown_key(&place, 1_001_000),
+            "the field, focus and menus would go every second"
+        );
+    }
 
     #[test]
     fn only_a_room_invite_waits_for_an_answer() {

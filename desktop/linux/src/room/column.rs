@@ -53,6 +53,10 @@ pub enum Act {
     Say(String),
     PlayForEveryone,
     PlayInRoom(usize),
+    /// The room's Up next: Cancel, for everyone.
+    CancelUpNext,
+    /// The room's Up next: Play next now, the room moving on at once.
+    PlayNextNow,
     OpenSources,
     SearchTitles,
     /// The invite shown went without a room to show instead (Not now, or Close on its
@@ -88,6 +92,8 @@ pub struct Column {
     field: gtk::Box,
     pub invite: gtk::MenuButton,
     pub details: gtk::MenuButton,
+    /// Leave in the header: away while an invite shows, which Not now answers.
+    leave: gtk::Button,
     invite_pop: super::popovers::Invite,
     details_pop: super::popovers::Details,
     act: ActCell,
@@ -200,7 +206,7 @@ impl Column {
 
         let entry = gtk::Entry::builder().placeholder_text(c::room_say()).hexpand(true).build();
         entry.update_property(&[gtk::accessible::Property::Label(&c::room_say())]);
-        let send_button = gtk::Button::with_label(&kaeri_i18n::t::party_chat_send());
+        let send_button = gtk::Button::with_label(&kaeri_i18n::t::room_chat_send());
         send_button.set_sensitive(false);
         let field = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         field.add_css_class("linked");
@@ -220,9 +226,12 @@ impl Column {
             button: send_button.clone(),
             label: wait.clone(),
             left: Cell::new(0),
+            max: Cell::new(kaeri_model::room::CHAT_MAX_LENGTH),
+            told_left: Cell::new(false),
             sent: RefCell::default(),
             tick: RefCell::default(),
         });
+        entry.set_max_length(kaeri_model::room::CHAT_MAX_LENGTH as i32);
         entry.connect_changed({
             let send_wait = Rc::clone(&send_wait);
             move |_| send_wait.redraw()
@@ -279,6 +288,7 @@ impl Column {
             field,
             invite,
             details,
+            leave: leave.clone(),
             invite_pop,
             details_pop,
             act,
@@ -305,6 +315,16 @@ impl Column {
     pub fn chat_wait(&self, seconds: u32) {
         self.send_wait.sent.replace(None);
         self.send_wait.wait(seconds);
+    }
+
+    /// The longest line the room takes: the field takes no more, and counts down the last 20.
+    pub fn chat_max_length(&self, max: u32) {
+        let w = &self.send_wait;
+        if max > 0 && w.max.get() != max {
+            w.max.set(max);
+            w.entry.set_max_length(i32::try_from(max).unwrap_or(i32::MAX));
+            w.redraw();
+        }
     }
 
     /// The session driver: `text` typed in the chat field and sent with Return, when the field
@@ -353,6 +373,8 @@ impl Column {
         let joined = view.invited_by.is_none();
         self.entry.set_sensitive(joined);
         self.invite.set_sensitive(joined);
+        // Leave would leave the room under the invite, or nothing: Not now answers an invite.
+        self.leave.set_visible(joined);
     }
 
     fn show_line(self: &Rc<Self>, line: &words::Line) {
@@ -502,43 +524,29 @@ impl Column {
     }
 
     pub fn show_conversation(&self, lines: &[ConvLine]) {
-        if *self.conv_shown.borrow() == lines {
+        let shown = self.conv_shown.borrow().clone();
+        if shown == lines {
             return;
         }
-        while let Some(child) = self.conv.first_child() {
-            self.conv.remove(&child);
-        }
-        for line in lines {
-            let label = gtk::Label::new(None);
-            label.set_xalign(0.0);
-            label.set_wrap(true);
-            label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-            match line {
-                ConvLine::System(text) => {
-                    label.set_label(text);
-                    label.add_css_class("haze");
-                    label.add_css_class("room-sys");
-                    label.add_css_class("numeric");
-                }
-                ConvLine::Said { who, text, you } => {
-                    let who = glib::markup_escape_text(who);
-                    let text = glib::markup_escape_text(text);
-                    label.set_markup(&if *you {
-                        format!(
-                            "<span weight=\"600\" foreground=\"{}\">{who}</span>  {text}", // i18n-skip
-                            crate::style::haze()
-                        )
-                    } else {
-                        format!("<span weight=\"600\">{who}</span>  {text}") // i18n-skip
-                    });
-                    label.add_css_class("room-said");
-                }
+        // Reading back stays where it is; at the end, the view follows the new lines.
+        let adj = self.conv_scroll.vadjustment();
+        let follow = at_end(adj.value(), adj.page_size(), adj.upper());
+        // New lines after the ones shown are added under them; anything else draws again.
+        let from = if lines.starts_with(&shown) {
+            shown.len()
+        } else {
+            while let Some(child) = self.conv.first_child() {
+                self.conv.remove(&child);
             }
-            self.conv.append(&label);
+            0
+        };
+        for line in &lines[from..] {
+            self.conv.append(&conv_label(line));
         }
         self.conv_shown.replace(lines.to_vec());
-        let adj = self.conv_scroll.vadjustment();
-        glib::idle_add_local_once(move || adj.set_value(adj.upper()));
+        if follow {
+            glib::idle_add_local_once(move || adj.set_value(adj.upper()));
+        }
     }
 
     /// For a shot: open the Invite or Details popover, or Details' relay editor.
@@ -588,6 +596,41 @@ fn new_row() -> Row {
     Row { row, face, name, word, trail }
 }
 
+/// Whether a scrolled view shows its end, within a few pixels.
+fn at_end(value: f64, page: f64, upper: f64) -> bool {
+    value + page >= upper - 4.0
+}
+
+/// One line of the conversation.
+fn conv_label(line: &ConvLine) -> gtk::Label {
+    let label = gtk::Label::new(None);
+    label.set_xalign(0.0);
+    label.set_wrap(true);
+    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    match line {
+        ConvLine::System(text) => {
+            label.set_label(text);
+            label.add_css_class("haze");
+            label.add_css_class("room-sys");
+            label.add_css_class("numeric");
+        }
+        ConvLine::Said { who, text, you } => {
+            let who = glib::markup_escape_text(who);
+            let text = glib::markup_escape_text(text);
+            label.set_markup(&if *you {
+                format!(
+                    "<span weight=\"600\" foreground=\"{}\">{who}</span>  {text}", // i18n-skip
+                    crate::style::haze()
+                )
+            } else {
+                format!("<span weight=\"600\">{who}</span>  {text}") // i18n-skip
+            });
+            label.add_css_class("room-said");
+        }
+    }
+    label
+}
+
 /// Send's wait: the seconds left at the field's end, counted down here between the engine's
 /// own counts, with Send off until they run out.
 struct SendWait {
@@ -598,7 +641,14 @@ struct SendWait {
     /// The line sent last, until the engine takes or refuses it.
     sent: RefCell<Option<String>>,
     tick: RefCell<Option<glib::SourceId>>,
+    /// The longest line the room takes.
+    max: Cell<u32>,
+    /// Whether "20 characters left" was spoken for the line being typed.
+    told_left: Cell<bool>,
 }
+
+/// Characters left from which the field counts them.
+const COUNT_FROM: u32 = 20;
 
 impl SendWait {
     fn wait(self: &Rc<Self>, seconds: u32) {
@@ -609,7 +659,7 @@ impl SendWait {
         self.left.set(seconds);
         if started {
             self.entry.announce(
-                &kaeri_i18n::t::party_chat_wait_spoken(i64::from(seconds)),
+                &kaeri_i18n::t::room_chat_wait_spoken(i64::from(seconds)),
                 gtk::AccessibleAnnouncementPriority::Medium,
             );
         }
@@ -632,12 +682,26 @@ impl SendWait {
         self.redraw();
     }
 
+    /// The end of the field: the wait while Send waits, else the characters left once there
+    /// are 20 or fewer.
     fn redraw(&self) {
         let left = self.left.get();
-        self.label.set_visible(left > 0);
+        let typed = u32::try_from(self.entry.text().chars().count()).unwrap_or(u32::MAX);
+        let chars_left = self.max.get().saturating_sub(typed);
+        let counting = chars_left <= COUNT_FROM;
         if left > 0 {
-            self.label.set_label(&kaeri_i18n::t::party_chat_wait(i64::from(left)));
+            self.label.set_label(&kaeri_i18n::t::room_chat_wait(i64::from(left)));
+        } else if counting {
+            self.label.set_label(&chars_left.to_string());
         }
+        self.label.set_visible(left > 0 || counting);
+        if counting && !self.told_left.get() {
+            self.entry.announce(
+                &kaeri_i18n::t::room_chat_characters_left(i64::from(chars_left)),
+                gtk::AccessibleAnnouncementPriority::Medium,
+            );
+        }
+        self.told_left.set(counting);
         self.button.set_sensitive(left == 0 && !self.entry.text().trim().is_empty());
     }
 }
@@ -652,7 +716,7 @@ mod tests {
         room::{RoomChatRefusal, RoomChatState},
     };
 
-    use super::Act;
+    use super::{Act, ConvLine};
     use crate::{gtk_test::run, room::Room};
 
     /// A room in a window of its own, with what its chat field sends.
@@ -701,7 +765,7 @@ mod tests {
                 column.send_wait.label.property::<bool>("visible"),
                 "Send waits, and says so"
             );
-            assert_eq!(column.send_wait.label.label(), kaeri_i18n::t::party_chat_wait(3));
+            assert_eq!(column.send_wait.label.label(), kaeri_i18n::t::room_chat_wait(3));
             assert!(!column.send_wait.button.is_sensitive(), "Send is off while it waits");
             // Return while it waits keeps the line and sends nothing.
             column.entry.emit_activate();
@@ -718,7 +782,7 @@ mod tests {
             type_and_send(&room, "too soon");
             assert!(said.borrow().is_empty(), "nothing goes while Send waits");
             assert_eq!(room.column.entry.text(), "too soon");
-            assert_eq!(room.column.send_wait.label.label(), kaeri_i18n::t::party_chat_wait(4));
+            assert_eq!(room.column.send_wait.label.label(), kaeri_i18n::t::room_chat_wait(4));
             room.heard(&wait_state(0));
             assert!(
                 !room.column.send_wait.label.property::<bool>("visible"),
@@ -728,6 +792,77 @@ mod tests {
             room.column.entry.emit_activate();
             assert_eq!(*said.borrow(), ["too soon"]);
             assert_eq!(room.column.entry.text(), "", "a line that went clears the field");
+        });
+    }
+
+    #[test]
+    fn the_field_takes_the_room_s_longest_line_and_counts_the_last_20() {
+        run(|| {
+            let (room, _, _window) = room();
+            let column = &room.column;
+            assert_eq!(column.entry.max_length(), 500, "the engine would cut a longer paste");
+            column.entry.set_text(&"a".repeat(479));
+            assert!(!column.send_wait.label.property::<bool>("visible"), "21 left: no count");
+            column.entry.set_text(&"a".repeat(485));
+            assert!(column.send_wait.label.property::<bool>("visible"));
+            assert_eq!(column.send_wait.label.label(), "15");
+            column.entry.set_text(&"a".repeat(600));
+            assert_eq!(column.entry.text().chars().count(), 500);
+            assert_eq!(column.send_wait.label.label(), "0");
+        });
+    }
+
+    #[test]
+    fn leave_is_away_while_an_invite_shows() {
+        run(|| {
+            let (room, _, _window) = room();
+            room.heard(&Event::RoomJoined(kaeri_model::room::RoomView {
+                room_id: "r1".into(),
+                ..kaeri_model::room::RoomView::default()
+            }));
+            assert!(room.column.leave.property::<bool>("visible"), "in a room, Leave is there");
+            room.peek("kaeri://room#k");
+            room.heard(&Event::RoomGlimpse(kaeri_model::room::RoomGlimpse {
+                room_id: None,
+                by: None,
+                members: Vec::new(),
+                room_episode: None,
+                playing: false,
+                full: false,
+                invite: Some("kaeri://room#k".into()),
+            }));
+            assert!(
+                !room.column.leave.property::<bool>("visible"),
+                "over the room, Leave would leave the room, not the invite"
+            );
+        });
+    }
+
+    #[test]
+    fn reading_back_is_left_where_it_is() {
+        assert!(super::at_end(400.0, 200.0, 600.0));
+        assert!(super::at_end(397.0, 200.0, 600.0), "a few pixels off is still the end");
+        assert!(!super::at_end(100.0, 200.0, 600.0));
+    }
+
+    #[test]
+    fn new_lines_are_added_under_the_ones_shown() {
+        run(|| {
+            let (room, _, _window) = room();
+            let column = &room.column;
+            let said =
+                |t: &str| ConvLine::Said { who: "Mika".into(), text: t.into(), you: false };
+            column.show_conversation(&[said("one"), said("two")]);
+            let first = column.conv.first_child();
+            column.show_conversation(&[said("one"), said("two"), said("three")]);
+            assert_eq!(column.conv.first_child(), first, "the lines shown stay as they are");
+            let mut n = 0;
+            let mut child = column.conv.first_child();
+            while let Some(c) = child {
+                n += 1;
+                child = c.next_sibling();
+            }
+            assert_eq!(n, 3);
         });
     }
 
