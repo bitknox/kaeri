@@ -688,6 +688,65 @@ fn a_player_reporting_the_rooms_places_late_or_stale_never_seeks() {
     }
 }
 
+/// Session F1: a paused room resumed from each player's own place. Ada's player had stopped
+/// 1.6 s short of the room's pause (a stall), played on from there, and sat that far behind for
+/// the whole run, as nothing corrects under 1.5 s. The resume moves it to the room's place first.
+#[test]
+fn a_paused_room_resumes_from_its_own_place_on_every_seat() {
+    let (_root, engine) = staged(FfiRoomScene::Watching);
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..8 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // The room pauses; this player stops 1.6 s short of the room's place.
+    engine.send(Command::Room(RoomCommand::Play { play: false }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    let paused_at = view.position.expect("a paused room has a place");
+    property("pause", "true".into());
+    property("time-pos", format!("{:.2}", paused_at - 1.6));
+    thread::sleep(Duration::from_millis(600));
+    // Play again, from this seat.
+    engine.send(Command::Room(RoomCommand::Play { play: true }));
+    let (_, _, read) = until_from(&engine, (Some(view), members), |v, _, r| {
+        v.playing
+            && r.iter().any(|e| {
+                matches!(e, Event::PlayerOps { ops, .. }
+                    if ops.iter().any(|op| matches!(op, PlayerOp::Set { property, .. } if property == "pause")))
+            })
+    });
+    let seek = read.iter().find_map(|e| match e {
+        Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
+            PlayerOp::Seek { seconds, absolute: true } => Some(*seconds),
+            _ => None,
+        }),
+        _ => None,
+    });
+    let seek = seek.unwrap_or_else(|| panic!("no seek to the room's place: {read:?}"));
+    assert!((seek - paused_at).abs() < 0.3, "seeked to {seek}, the room paused at {paused_at}");
+    engine.shutdown();
+}
+
 #[test]
 fn your_own_loading_scene_holds_against_your_players_reports() {
     // Apple's ownwait: the app's real player opened and reported Watching, or followed Mika's

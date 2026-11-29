@@ -240,6 +240,9 @@ fn session_log() -> bool {
     kaeri_room::session_log()
 }
 
+/// A paused room resuming moves a player held further than this from its place, seconds.
+const RESUME_ALIGN_SECONDS: f64 = 0.25;
+
 /// How often the session's log says where the player is, between its corrections.
 const SESSION_LOG_EVERY_MS: i64 = 2_000;
 
@@ -943,6 +946,18 @@ impl Task {
             self.drift.cued_seek(new.pos, now);
             self.cue(SeatCue::Seek { to: new.pos, cue: Some(new.wseq) });
         } else if new.cause == Cause::CarryOn {
+            let now = self.now();
+            self.drift.cued_seek(new.pos, now);
+            self.cue(SeatCue::Seek { to: new.pos, cue: None });
+        } else if !new_episode
+            && new.play
+            && old.as_ref().is_some_and(|o| !o.play)
+            && self.status.ep.as_ref() == Some(&new.ep)
+            && self.status.pos.is_some_and(|p| (p - new.pos).abs() > RESUME_ALIGN_SECONDS)
+        {
+            // A paused room resumes from its own place on every seat, the presser's too: a
+            // player that paused late or stalled holds a place of its own, and playing on from
+            // it would keep it that far off the room for good (nothing corrects under 1.5 s).
             let now = self.now();
             self.drift.cued_seek(new.pos, now);
             self.cue(SeatCue::Seek { to: new.pos, cue: None });
