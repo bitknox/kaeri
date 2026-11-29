@@ -213,22 +213,28 @@ public struct PhonePlayerView: View {
     /// Sideways in a room: the chat field over the video's foot.
     private var roomField: some View {
         let room = store.room
+        let waits = room.sendWaitsUntil != nil
         return HStack(spacing: 8) {
-            TextField("", text: Binding(get: { room.draft }, set: { room.draft = $0 }), prompt: Text(RoomCopy.saySomething).foregroundStyle(.haze))
-                .font(.system(size: 16))
-                .focused($roomFieldFocus)
-                .submitLabel(.send)
-                .onSubmit { room.say(); room.writing = false }
-                .padding(.horizontal, 16)
-                .frame(height: 44)
-                .glassEffect(.regular, in: .capsule)
-            Button { room.say(); room.writing = false } label: {
+            HStack(spacing: 6) {
+                TextField("", text: Binding(get: { room.draft }, set: { room.draft = $0 }), prompt: Text(RoomCopy.saySomething).foregroundStyle(.haze))
+                    .font(.system(size: 16))
+                    .focused($roomFieldFocus)
+                    .submitLabel(.send)
+                    // While Send waits the field stays open with its line.
+                    .onSubmit { if room.say() { room.writing = false } }
+                RoomSendWait(room: room, size: 15)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 44)
+            .glassEffect(.regular, in: .capsule)
+            Button { if room.say() { room.writing = false } } label: {
                 Image(systemName: "arrow.up").font(.system(size: 18, weight: .bold))
                     .frame(width: 44, height: 44)
-                    .background(Palette.amber, in: .circle)
-                    .foregroundStyle(Palette.ground)
+                    .background(waits ? Palette.silk.opacity(0.10) : Palette.amber, in: .circle)
+                    .foregroundStyle(waits ? Palette.haze : Palette.ground)
             }
             .buttonStyle(.plain)
+            .disabled(waits)
             .accessibilityLabel(RoomCopy.send)
         }
         .padding(.horizontal, 56)

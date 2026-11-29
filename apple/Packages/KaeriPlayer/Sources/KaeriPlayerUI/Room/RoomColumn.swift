@@ -151,16 +151,20 @@ struct RoomColumn: View {
     // MARK: The field
 
     private var field: some View {
-        HStack(spacing: 8) {
-            TextField(
-                "", text: Binding(get: { room.draft }, set: { room.draft = $0 }),
-                prompt: Text(RoomCopy.saySomething).foregroundStyle(.haze)
-            )
-            .textFieldStyle(.plain)
-            .font(.system(size: 13))
-            .focused($fieldFocus)
-            .onChange(of: room.chatAsked) { fieldFocus = true }
-            .onSubmit { room.say() }
+        let waits = room.sendWaitsUntil != nil
+        return HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                TextField(
+                    "", text: Binding(get: { room.draft }, set: { room.draft = $0 }),
+                    prompt: Text(RoomCopy.saySomething).foregroundStyle(.haze)
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($fieldFocus)
+                .onChange(of: room.chatAsked) { fieldFocus = true }
+                .onSubmit { room.say() }
+                RoomSendWait(room: room)
+            }
             .padding(.horizontal, 14)
             .frame(height: 32)
             .background(Palette.silk.opacity(0.08), in: .capsule)
@@ -170,12 +174,12 @@ struct RoomColumn: View {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 13, weight: .bold))
                     .frame(width: 32, height: 32)
-                    .background(room.draft.isEmpty ? Palette.silk.opacity(0.10) : Palette.amber, in: .circle)
-                    .foregroundStyle(room.draft.isEmpty ? Palette.haze : Palette.ground)
+                    .background(room.draft.isEmpty || waits ? Palette.silk.opacity(0.10) : Palette.amber, in: .circle)
+                    .foregroundStyle(room.draft.isEmpty || waits ? Palette.haze : Palette.ground)
                     .contentShape(.circle)
             }
             .buttonStyle(.plain)
-            .disabled(room.draft.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(room.draft.trimmingCharacters(in: .whitespaces).isEmpty || waits)
             .accessibilityLabel(RoomCopy.send)
         }
         .padding(.bottom, 14)

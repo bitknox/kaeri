@@ -149,6 +149,13 @@ public final class RoomModel {
     /// The phone's room folded into the bar over the tabs.
     public var folded = false
     public var draft = ""
+    /// Send waits until then: three messages in five seconds is the most, and the line stays in
+    /// the field meanwhile. Nil once Send may go again.
+    public private(set) var sendWaitsUntil: Date?
+    /// The line Send gave the engine, until the engine says what became of it: a refusal puts it
+    /// back in the field.
+    public private(set) var sending: String?
+    @ObservationIgnored private var sendWaitEnds: Task<Void, Never>?
     /// Say something (the menus, or C): the column's field takes the keyboard (Mac and iPad).
     public var chatAsked = 0
     /// Sideways on iPhone: the chat field is open over the video.
@@ -422,11 +429,38 @@ public final class RoomModel {
         self.offer = nil
     }
 
-    public func say() {
+    /// Send the field's line: false, and the line kept, when there is nothing to send or Send
+    /// waits.
+    @discardableResult
+    public func say(at now: Date = .now) -> Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, sendWait(at: now) == 0 else { return false }
         draft = ""
+        sending = text
         act(.say(text: text))
+        return true
+    }
+
+    /// Whole seconds before Send may go again, 0 when it may: the field's "Wait 3 s".
+    public func sendWait(at now: Date = .now) -> Int {
+        guard let until = sendWaitsUntil else { return 0 }
+        return max(0, Int(until.timeIntervalSince(now).rounded(.up)))
+    }
+
+    /// The engine counts the wait in whole seconds from now; the field counts it down itself.
+    private func sendWaits(_ seconds: UInt32) {
+        sendWaitEnds?.cancel()
+        guard seconds > 0 else {
+            sendWaitsUntil = nil
+            return
+        }
+        let until = Date.now.addingTimeInterval(TimeInterval(seconds))
+        sendWaitsUntil = until
+        sendWaitEnds = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Double(seconds)))
+            guard !Task.isCancelled, let self, self.sendWaitsUntil == until else { return }
+            self.sendWaitsUntil = nil
+        }
     }
 
     public func react(_ reaction: Reaction) { act(.react(reaction: reaction)) }
@@ -673,6 +707,17 @@ public final class RoomModel {
             marks = conversation.marks
         case .roomChatState(let state):
             chatHidden = state.hidden
+            sendWaits(state.waitSeconds)
+            // Every Say ends with the chat's state: the line went, or its refusal came first.
+            sending = nil
+        case .roomChatRefused(.wait(let seconds)):
+            // Sent before the last wait reached this device: the line goes back in the field,
+            // ahead of anything typed since, and Send waits. A reaction's refusal (its own
+            // two-second gap) leaves Send alone; the state after it says Send's wait.
+            guard let sending else { return }
+            draft = draft.isEmpty ? sending : sending + " " + draft
+            self.sending = nil
+            sendWaits(seconds)
         case .roomLeft(let why):
             // Only the room this device is in, or the one it is joining, is left: a stray
             // leave keeps an invite on screen.
@@ -764,6 +809,8 @@ public final class RoomModel {
         chosen = nil
         asked = nil
         draft = ""
+        sending = nil
+        sendWaits(0)
         chatHidden = false
         recent = rows()
     }
