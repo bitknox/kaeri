@@ -117,7 +117,7 @@ class KaeriApp : Application(), PlayerHost, NewEpisodesHost, WidgetHost {
     override val player: PlayerModel by lazy {
         PlayerModel(
             send = { command -> Flavour.playerSend(command) { store.send(it) } },
-            backend = { MpvBackend(this) },
+            backend = { MpvBackend(this, Flavour.playerOptions()) },
             scope = scope,
             power = { Device.power(this) },
             display = {

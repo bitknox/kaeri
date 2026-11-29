@@ -68,6 +68,8 @@
 //             engine's log (kaeri_room::session), for the cross-device session; no fake room, the
 //             Fixtures library kept. Pair it with media=<path> so every episode streams one file;
 //             roomname=<name> is the name rooms show (Android by default).
+//   mute      true: the player starts muted inside mpv (mute=yes), with its audio output running;
+//             the device's volume is left alone.
 
 package app.kaeri.app
 
@@ -176,6 +178,12 @@ internal object Flavour {
     /** The launch's `roomlive` switch: rooms on the public relays, and no fake room. */
     private var roomLive = false
 
+    /** The launch's `mute` switch: the player starts muted, its audio output still running. */
+    private var playerMuted = false
+
+    /** mpv options on top of the player's own: `mute` only mutes mpv, never the device. */
+    fun playerOptions(): List<Pair<String, String>> = if (playerMuted) listOf("mute" to "yes") else emptyList()
+
     fun launch(context: Context, intent: Intent): EngineLaunch {
         launched?.let { return it }
         appContext = context.applicationContext
@@ -197,6 +205,7 @@ internal object Flavour {
         intent.getStringExtra("media")?.let { fixtureMedia = it }
         // roomlive: the session's switch, before the engine starts. An `--ez` true or a string "true"/"1".
         roomLive = intent.getBooleanExtra("roomlive", false) || intent.getStringExtra("roomlive") in setOf("true", "1")
+        playerMuted = intent.getBooleanExtra("mute", false) || intent.getStringExtra("mute") in setOf("true", "1")
         if (roomLive) {
             app.kaeri.engine.ffi.testingRoomPublicRelays()
             Log.i(KaeriApp.TAG, "KAERI_ROOMLIVE on: public relays")

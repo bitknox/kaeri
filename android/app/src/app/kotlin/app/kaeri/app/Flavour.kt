@@ -70,4 +70,7 @@ internal object Flavour {
     fun playerSend(command: app.kaeri.engine.model.Command, send: (app.kaeri.engine.model.Command) -> Unit) = send(command)
 
     fun readerSend(command: app.kaeri.engine.model.Command, send: (app.kaeri.engine.model.Command) -> Unit) = send(command)
+
+    /** mpv options on top of the player's own: none in the app. */
+    fun playerOptions(): List<Pair<String, String>> = emptyList()
 }
