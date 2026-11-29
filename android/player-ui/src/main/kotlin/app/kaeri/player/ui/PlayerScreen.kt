@@ -500,10 +500,16 @@ fun PlayerScreen(
             Motion.standard(),
             label = "stats-bottom", // i18n-skip
         )
+        // The model outlives the activity: both are let go with the screen, so it keeps no activity alive.
         DisposableEffect(model, context) {
-            model.copyText = { copyToClipboard(context, it) }
-            model.statsAbout = { statsAbout(context) }
-            onDispose {}
+            val copy: (String) -> Unit = { copyToClipboard(context, it) }
+            val about = { statsAbout(context) }
+            model.copyText = copy
+            model.statsAbout = about
+            onDispose {
+                if (model.copyText === copy) model.copyText = PlayerModel.NO_COPY
+                if (model.statsAbout === about) model.statsAbout = PlayerModel.NO_ABOUT
+            }
         }
         if (still.frame == null && !pip) {
             app.kaeri.design.KeptFade(

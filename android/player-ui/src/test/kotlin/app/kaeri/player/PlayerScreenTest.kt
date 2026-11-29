@@ -153,4 +153,21 @@ class PlayerScreenTest {
         assertTrue(model.controlsVisible)
         compose.onNodeWithContentDescription("Episodes").assertIsDisplayed()
     }
+
+    @Test
+    fun aClosedPlayerKeepsNoHoldOnTheActivity() {
+        compose.runOnUiThread {
+            model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
+            model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Open(true, null, null), PlayerOp.Load("/media/episode.mkv", emptyList()))))
+        }
+        shown()
+        assertTrue("the screen lends the model its activity", model.statsAbout().system.isNotEmpty())
+        compose.runOnUiThread { model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Close))) }
+        compose.waitForIdle()
+        assertFalse(model.isPresented)
+        // The model lives as long as the app; what it holds after the screen left must not reach the activity.
+        assertTrue("copy is the model's own again", model.copyText === PlayerModel.NO_COPY)
+        assertTrue("stats' about is the model's own again", model.statsAbout === PlayerModel.NO_ABOUT)
+    }
 }
+

@@ -419,10 +419,10 @@ class PlayerModel(
         private set
 
     /** Puts Copy stats' lines on the clipboard: the system's, set by the screen, or the tests' own. */
-    var copyText: (String) -> Unit = {}
+    var copyText: (String) -> Unit = NO_COPY
 
     /** The app, the system and the device, for Copy stats. */
-    var statsAbout: () -> StatsAbout = { StatsAbout(appVersion = "", system = "", device = "") }
+    var statsAbout: () -> StatsAbout = NO_ABOUT
 
     // The viewer
 
@@ -2364,6 +2364,12 @@ class PlayerModel(
     }
 
     companion object {
+        /** No screen to copy with: Copy stats does nothing. */
+        val NO_COPY: (String) -> Unit = {}
+
+        /** No screen to ask: the app, the system and the device left empty. */
+        val NO_ABOUT: () -> StatsAbout = { StatsAbout(appVersion = "", system = "", device = "") }
+
         /** The demo's title id, `kaeri_core::demo::DEMO_ANILIST_ID`. */
         val DEMO_ANILIST_ID: AnilistId = 4_294_000_001u
 
