@@ -1838,6 +1838,26 @@ fn up_next_started_on_two_devices_at_once_is_said_once() {
     engine.shutdown();
 }
 
+/// Session F25: a joiner whose relays were still coming up heard the room's answers 8 to 28 s
+/// after they were written, anchored them where it heard them, and ran 9 s behind everyone.
+#[test]
+fn a_joiner_hearing_old_answers_is_placed_where_the_room_is() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.answers_late(20_000);
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, _, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    let now_ms =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+            as i64;
+    let here = view.position.unwrap() + (now_ms - view.position_at_ms) as f64 / 1000.0;
+    let there = room.member_room_position("Mika".into()).unwrap();
+    assert!((here - there).abs() < 0.5, "this room at {here}, Mika's at {there}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);

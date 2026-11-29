@@ -417,6 +417,16 @@ mod fake {
             self.run(|f| f.relay_refuses(index as usize, &reason));
         }
 
+        /// The members' sync answers reach the device `ms` after they were written.
+        pub fn answers_late(&self, ms: i64) {
+            self.run(|f| f.answers_late(ms));
+        }
+
+        /// Where `name`'s room is now, by its own view.
+        pub fn member_room_position(&self, name: String) -> Option<f64> {
+            self.run(|f| f.member_room_position(&name))
+        }
+
         /// The members' clocks run `ms` from the device's.
         pub fn members_clock(&self, ms: i64) {
             self.run(|f| f.members_clock(ms));
