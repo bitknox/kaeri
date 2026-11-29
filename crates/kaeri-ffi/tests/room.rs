@@ -1032,6 +1032,45 @@ fn your_player_never_rolls_on_alone_and_the_rooms_up_next_moves_everyone() {
     engine.shutdown();
 }
 
+/// Session F8: Play next now from a queued Up next, and the app answering the room's new
+/// episode with a play at once (as every app does on RoomStarted). That play was read against
+/// the room's episodes from before the move, taken for the new episode's Up next point, and the
+/// room counted on to the episode after it, which every seat then played.
+#[test]
+fn play_next_now_from_a_queued_up_next_plays_exactly_that_episode() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.room_episode.is_some());
+    let id = view.room_episode.clone().unwrap().id;
+    // Up next is queued: this player asked for 10, the others aren't there yet.
+    engine.send(Command::Play { id, episode: "10".into(), from_start: false });
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.up_next.as_ref().is_some_and(|u| !u.waiting_for.is_empty())
+    });
+    // Play next now, and the app's play of the room's new episode straight after.
+    engine.send(Command::Room(RoomCommand::PlayNextNow));
+    engine.send(Command::Play { id, episode: "10".into(), from_start: false });
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.room_episode.as_ref().is_some_and(|e| e.episode == "10")
+    });
+    // Long enough for a count to have started; then a pause, heard after everything before it.
+    thread::sleep(Duration::from_secs(2));
+    engine.send(Command::Room(RoomCommand::Play { play: false }));
+    let (view, _, read) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    assert_eq!(view.room_episode.as_ref().unwrap().episode, "10", "{view:?}");
+    assert!(view.up_next.is_none(), "no Up next on the episode just put on: {view:?}");
+    assert!(
+        !read
+            .iter()
+            .any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "11")),
+        "{read:?}"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);

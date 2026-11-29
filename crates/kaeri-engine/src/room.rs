@@ -59,8 +59,10 @@ enum Control {
     Command(RoomCommand),
     /// The sources check for the room's episode found nothing here.
     NoSource,
-    /// This device's own Up next point came: its player asked for the room's next episode.
-    UpNextPoint,
+    /// This device's own Up next point came: its player asked for the room's next episode,
+    /// this one. Taken only while it is still the room's next: by the time the room hears it,
+    /// the room may already be on it (Play next now, or the room's own Up next).
+    UpNextPoint(Ep),
     /// The app went to the background or came back.
     Phase(kaeri_model::command::AppState),
     /// The network path changed: open the sockets again.
@@ -287,7 +289,7 @@ pub fn play_in_room(id: AnilistId, episode: &str, engine: &EngineState) -> bool 
         return false;
     }
     let control = if next.flatten().as_ref() == Some(&ep) {
-        Control::UpNextPoint
+        Control::UpNextPoint(ep)
     } else {
         Control::Command(RoomCommand::ChangeEpisode { id, episode: episode.to_owned() })
     };
@@ -848,6 +850,10 @@ impl Task {
 
     /// A playhead won: say it, and move the player.
     fn on_playhead(&mut self, old: Option<Playhead>, new: Playhead) {
+        // What `play_in_room` reads, before the app hears of the new episode and answers it
+        // with a play: a stale pair took the room's new episode for its next (Up next point)
+        // and the room counted on past it.
+        self.publish_episodes();
         // The room's place for this file: a player reporting it later is late, not the viewer.
         if self.status.ep.as_ref() == Some(&new.ep) {
             self.drift.placed(new.pos);
@@ -1215,10 +1221,15 @@ impl Task {
         }
     }
 
-    fn refresh(&mut self) {
-        self.remember();
+    /// The room's episode and its next, for [`play_in_room`] on the engine's side.
+    fn publish_episodes(&self) {
         let now = self.room.playhead().map(|h| (h.ep.clone(), h.next.clone()));
         *self.episodes.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = now;
+    }
+
+    fn refresh(&mut self) {
+        self.remember();
+        self.publish_episodes();
         let at = self.now();
         let place = self.room.playhead().map(|h| {
             (h.ep.clone(), self.room.position(at).unwrap_or(0.0), at, self.room.playing())
@@ -2628,8 +2639,10 @@ async fn run(
                 Some(Control::Network) => {
                     let _ = task.link.out.send(Out::Refresh);
                 }
-                Some(Control::UpNextPoint) => {
-                    task.set_status(|s| s.ue = true);
+                Some(Control::UpNextPoint(ep)) => {
+                    if task.room.playhead().and_then(|h| h.next.as_ref()) == Some(&ep) {
+                        task.set_status(|s| s.ue = true);
+                    }
                     task.refresh();
                 }
                 Some(Control::NoSource) => {
