@@ -104,6 +104,8 @@ pub fn open(keys: &[&RoomKeys], event: &Event, now_ms: i64) -> Result<Body, Drop
 #[derive(Debug, Default)]
 pub struct Gate {
     room_id: [u8; 16],
+    /// The room id before the last rekey: a Hello still on the retired key proves for it.
+    old_room_id: Option<[u8; 16]>,
     /// mid → identity key.
     ids: HashMap<Mid, String>,
     /// session → mid.
@@ -143,8 +145,12 @@ impl Gate {
         Self { room_id, ..Self::default() }
     }
 
-    /// After a rekey, proofs name the new room id; bindings made so far hold.
+    /// After a rekey, proofs name the new room id; bindings made so far hold, and a Hello
+    /// still on the retired key, proving for the room id before, binds too.
     pub fn set_room_id(&mut self, room_id: [u8; 16]) {
+        if room_id != self.room_id {
+            self.old_room_id = Some(self.room_id);
+        }
         self.room_id = room_id;
     }
 
@@ -159,7 +165,10 @@ impl Gate {
     }
 
     fn bind(&mut self, session: &str, mid: &str, idpk: &str, idsig: &str) -> bool {
-        if verify_proof(idpk, idsig, session, &self.room_id).as_deref() != Some(mid) {
+        let proves = |room_id: &[u8; 16]| {
+            verify_proof(idpk, idsig, session, room_id).as_deref() == Some(mid)
+        };
+        if !proves(&self.room_id) && !self.old_room_id.as_ref().is_some_and(proves) {
             return false;
         }
         match self.ids.get(mid) {

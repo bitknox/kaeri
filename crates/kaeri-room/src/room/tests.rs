@@ -575,3 +575,157 @@ fn a_newcomer_takes_the_rooms_key_epoch_from_a_sync_answer() {
     // Its own new invite goes past the room's, and the room takes it.
     assert!(ada.take_epoch(ren.epoch().0 + 1, 300, "pr"));
 }
+
+/// One device of a room in the seat tests: its own room view and what it says.
+struct Seat {
+    room: Room,
+    ctr: u64,
+}
+
+impl Seat {
+    fn new(mid: &str) -> Self {
+        Self { room: Room::new(mid, &mid.to_uppercase(), &format!("p{mid}"), 0), ctr: 0 }
+    }
+
+    fn body(&mut self, m: Message) -> Body {
+        self.ctr += 1;
+        let me = self.room.me().to_owned();
+        Body {
+            v: VERSION,
+            from: format!("p{me}"),
+            mid: me,
+            ctr: self.ctr,
+            t: 0,
+            st: self.room.my_status().clone(),
+            m,
+        }
+    }
+
+    fn hello(&mut self) -> Body {
+        let name = self.room.me().to_uppercase();
+        self.body(Message::Hello {
+            name,
+            app: "0.6".into(),
+            caps: vec![],
+            idpk: String::new(),
+            idsig: String::new(),
+        })
+    }
+
+    fn status(&mut self, st: Status, now: i64) -> Body {
+        self.room.set_status(st, now);
+        self.body(Message::Status)
+    }
+}
+
+/// Deliver `body` to every seat but its sender.
+fn tell(seats: &mut [Seat], body: &Body, now: i64) {
+    for seat in seats.iter_mut().filter(|s| s.room.me() != body.mid) {
+        seat.room.receive(body.clone(), now);
+    }
+}
+
+fn views(seats: &[Seat], now: i64) -> Vec<(bool, Option<f64>)> {
+    seats.iter().map(|s| (s.room.playing(), s.room.position(now))).collect()
+}
+
+/// Ada starts the room and Ren joins it; both ready and playing by 3 s.
+fn two_seats_playing() -> Vec<Seat> {
+    let (mut ada, mut ren) = (Seat::new("a"), Seat::new("r"));
+    let hello = ada.hello();
+    ren.room.receive(hello, 0);
+    let hello = ren.hello();
+    ada.room.receive(hello, 0);
+    let head = ada
+        .room
+        .write(
+            0,
+            0,
+            |h| {
+                h.play = true;
+                h.cause = Cause::Episode;
+            },
+            Some(ep()),
+        )
+        .unwrap();
+    let mut seats = vec![ada, ren];
+    let body = seats[0].body(Message::Playhead(head.clone()));
+    tell(&mut seats, &body, 0);
+    for i in 0..2 {
+        let body = seats[i].status(watching(Some(head.wseq)), 0);
+        tell(&mut seats, &body, 0);
+    }
+    for seat in &mut seats {
+        seat.room.settle(3_000);
+    }
+    assert_eq!(views(&seats, 3_000), [(true, Some(0.0)); 2]);
+    seats
+}
+
+#[test]
+fn a_rejoiner_whose_ready_status_is_lost_holds_no_one() {
+    // Linux comes back to a playing room on its player, its Hello saying it isn't ready for the
+    // room's wait yet; the Status that says it is never arrives. Nobody else knows of any wait:
+    // nobody holds the room for it.
+    let mut seats = two_seats_playing();
+    seats.push(Seat::new("l"));
+    let req = seats[2].body(Message::SyncReq { nonce: "n1".into(), peek: false });
+    tell(&mut seats, &req, 20_000);
+    let answer = seats[0].room.sync_answer("n1", 20_000);
+    let answer = seats[0].body(answer);
+    seats[2].room.receive(answer, 20_000);
+    let wseq = seats[2].room.playhead().unwrap().wseq;
+    seats[2].room.set_status(watching(None), 20_000);
+    let hello = seats[2].hello();
+    tell(&mut seats, &hello, 20_100);
+    let lost = seats[2].status(watching(Some(wseq)), 20_100);
+    drop(lost);
+    for seat in &mut seats {
+        seat.room.settle(29_000);
+        assert!(seat.room.waited(29_000).is_empty(), "{} waits", seat.room.me());
+    }
+    assert_eq!(views(&seats, 29_000), [(true, Some(26.0)); 3]);
+    // Any later word from Linux changes nothing.
+    let chat = seats[2].body(Message::Chat { id: "c".into(), text: "hi".into() });
+    tell(&mut seats, &chat, 29_000);
+    assert_eq!(views(&seats, 30_000), [(true, Some(27.0)); 3]);
+}
+
+#[test]
+fn after_a_wait_every_seat_runs_the_same_room() {
+    // Ren seeks; Ada loads a while, then is ready. Ren's Status saying it isn't ready any more
+    // (an old word, late) comes after the room played: no seat holds again.
+    let mut seats = two_seats_playing();
+    let head = seats[1]
+        .room
+        .write(
+            10_000,
+            10_000,
+            |h| {
+                h.pos = 60.0;
+                h.cause = Cause::Seek;
+            },
+            None,
+        )
+        .unwrap();
+    let body = seats[1].body(Message::Playhead(head.clone()));
+    tell(&mut seats, &body, 10_000);
+    let body = seats[1].status(watching(Some(head.wseq)), 10_000);
+    tell(&mut seats, &body, 10_000);
+    for seat in &mut seats {
+        seat.room.settle(11_000);
+    }
+    assert_eq!(views(&seats, 11_000), [(false, Some(60.0)); 2], "both wait for Ada");
+    let body = seats[0].status(watching(Some(head.wseq)), 12_000);
+    tell(&mut seats, &body, 12_000);
+    assert_eq!(views(&seats, 15_000), [(true, Some(63.0)); 2]);
+    let late = seats[1].status(watching(Some(1)), 15_000);
+    tell(&mut seats, &late, 15_000);
+    assert!(seats.iter().all(|s| s.room.waited(15_000).is_empty()));
+    assert_eq!(views(&seats, 18_000), [(true, Some(66.0)); 2]);
+    // The next write's wait is a wait again.
+    let head = seats[0].room.write(20_000, 20_000, |h| h.cause = Cause::Seek, None).unwrap();
+    let body = seats[0].body(Message::Playhead(head));
+    tell(&mut seats, &body, 20_000);
+    assert!(seats.iter().all(|s| !s.room.waited(20_000).is_empty()));
+}
