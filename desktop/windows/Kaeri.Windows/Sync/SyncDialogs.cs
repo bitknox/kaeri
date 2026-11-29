@@ -1305,8 +1305,8 @@ static partial class SyncDialogs
                 page = "key";
                 break;
             case StartOverStep.Stopped:
-                // Its sign-in ended with nothing deleted: back to the key field, with Start over under it.
-                startOver = null;
+                // Overtaken with nothing deleted: back to the key field, with Start over under it.
+                // The flow stays to take the engine's end of the cancelled run.
                 r.Pages.Show("enter");
                 return;
             default:
@@ -1338,7 +1338,7 @@ static partial class SyncDialogs
             case StartOverStep.Failed:
                 PresentRestore(flow.Service, flow);
                 break;
-            case StartOverStep.Ended or StartOverStep.Stopped:
+            case StartOverStep.Ended:
                 startOver = null;
                 break;
         }
@@ -1737,9 +1737,11 @@ static partial class SyncDialogs
     static void Heard(Event e)
     {
         // A start over's steps, key and failure are its own, whatever else is still closing.
-        if (startOver is { Working: true } flow && flow.Take(e))
+        if (startOver is { } flow && flow.Take(e))
         {
-            StartOverHeard(flow);
+            // A start over overtaken by another sign-in only takes its own end, quietly.
+            if (flow.Step != StartOverStep.Stopped)
+                StartOverHeard(flow);
             return;
         }
         switch (e)

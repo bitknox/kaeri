@@ -18,8 +18,8 @@ public enum StartOverStep
     /// <summary>It ended with no key to show: the folder held this PC's own group, which was taken.</summary>
     Ended,
     /// <summary>
-    /// The sign-in the folder needed first ended without signing in: cancelled, or overtaken by
-    /// another sign-in. Nothing was deleted, and nothing on this PC changed.
+    /// The app began another sign-in or folder while the start over still waited on the sign-in
+    /// its folder needed first. Nothing was deleted, and nothing on this PC changed.
     /// </summary>
     Stopped,
 }
@@ -55,26 +55,38 @@ public sealed class StartOver(SyncFolderKind service)
     bool signingIn;
 
     /// <summary>
-    /// The app began another sign-in or folder, which ends a sign-in the start over still waits
-    /// on: the engine lets that run go with no step of its own. Says whether it ended this start
-    /// over, which then takes nothing more, so the new sign-in's steps reach its own dialog.
+    /// Overtaken, and the engine's end of the cancelled run, a problem, not yet heard: it is this
+    /// start over's, never the new sign-in's.
+    /// </summary>
+    bool endOwed;
+
+    /// <summary>
+    /// The app began another sign-in or folder, which cancels a sign-in the start over still
+    /// waits on. Says whether it ended this start over, which then takes only the problem the
+    /// engine ends the cancelled run with, so the new sign-in's steps reach its own dialog.
     /// </summary>
     public bool Overtaken()
     {
         if (!Working || !signingIn)
             return false;
         Step = StartOverStep.Stopped;
+        endOwed = true;
         return true;
     }
 
     /// <summary>
     /// Takes the engine's event, and says whether it was this start over's: the caller then gives
-    /// it to nothing else. Only while <see cref="Working"/>.
+    /// it to nothing else. Only while <see cref="Working"/>, and the owed end once overtaken.
     /// </summary>
     public bool Take(Event e)
     {
         if (!Working)
-            return false;
+        {
+            if (!endOwed || e is not Event.SyncProblem)
+                return false;
+            endOwed = false;
+            return true;
+        }
         switch (e)
         {
             case Event.SyncSignIn { Step: SyncSignInStep.Clearing }:
@@ -87,13 +99,11 @@ public sealed class StartOver(SyncFolderKind service)
                 signingIn = false;
                 Step = StartOverStep.SettingUp;
                 return true;
-            case Event.SyncSignIn { Step: null } end:
-                // While its own sign-in is waiting, its end with nothing deleted is a cancel.
+            case Event.SyncSignIn { Step: null }:
                 // Before a step of its own this is the end of the sign-in that found the other
-                // group, which says nothing about the start over.
-                if (signingIn && end.Service == Service)
-                    Step = StartOverStep.Stopped;
-                else if (heard)
+                // group, which says nothing about the start over. A cancelled sign-in ends with
+                // a problem, which Try again follows.
+                if (heard)
                     Step = StartOverStep.Ended;
                 return true;
             case Event.SyncSignIn:
