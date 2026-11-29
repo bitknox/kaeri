@@ -504,9 +504,21 @@ impl Pool {
         // Said again once a relay is up (Status and SyncReq), or worth nothing late: not kept.
         let keep =
             !matches!(body.m, Message::Heartbeat | Message::Status | Message::SyncReq { .. });
-        if keep && !self.slots.iter().any(|s| s.open && !s.unusable) {
+        let up = self.slots.iter().any(|s| s.open && !s.unusable);
+        if keep && !up {
             tracing::debug!(target: relay::WIRE, me = %self.session.pk8(), id = %event.id.to_hex(), "kept: no relay up");
             self.unsent.push(event.clone(), now);
+        }
+        let session = crate::session_log();
+        let kind = || {
+            format!("{:?}", body.m)
+                .split(|c: char| !c.is_alphanumeric())
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        if session && !keep && !up {
+            tracing::info!(target: crate::SESSION, "dropped {} why=no relay up id={}", kind(), event.id.to_hex());
         }
         for slot in &mut self.slots {
             if !slot.open || slot.unusable {
@@ -514,11 +526,18 @@ impl Pool {
             }
             let quiet = now < slot.quiet_until;
             if (heartbeat || chat) && quiet {
+                if session {
+                    tracing::info!(target: crate::SESSION, "dropped {} why=rate-limited relay={} id={}", kind(), slot.url, event.id.to_hex());
+                }
                 continue;
             }
             if slot.room(now) {
                 slot.put(event.clone(), now);
-            } else if !heartbeat {
+            } else if heartbeat {
+                if session {
+                    tracing::info!(target: crate::SESSION, "dropped Heartbeat why=over the cap relay={} id={}", slot.url, event.id.to_hex());
+                }
+            } else {
                 tracing::debug!(target: relay::WIRE, relay = %slot.url, me = %self.session.pk8(), id = %event.id.to_hex(), "held: over the cap");
                 slot.queue.push_back((event.clone(), now));
             }
@@ -614,6 +633,9 @@ impl Pool {
                         self.say(Heard::Flushed);
                     }
                 } else {
+                    if crate::session_log() {
+                        tracing::info!(target: crate::SESSION, "refused relay={} id={id} answer={message}", slot.url);
+                    }
                     slot.awaiting.remove(&id);
                     if !message.starts_with("rate-limited:")
                         && !message.starts_with("duplicate:")
@@ -659,6 +681,9 @@ impl Pool {
             Ok(body) => body,
             Err(why) => {
                 tracing::debug!(?why, me = %self.session.pk8(), id = %event.id.to_hex(), "room: event dropped");
+                if crate::session_log() {
+                    tracing::info!(target: crate::SESSION, "dropped why={why:?} id={}", event.id.to_hex());
+                }
                 return;
             }
         };
@@ -666,6 +691,12 @@ impl Pool {
             && let Err(why) = self.gate.admit(&mut body, now)
         {
             tracing::debug!(?why, me = %self.session.pk8(), id = %event.id.to_hex(), "room: event dropped");
+            if crate::session_log() {
+                let kind = format!("{:?}", body.m);
+                let kind =
+                    kind.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+                tracing::info!(target: crate::SESSION, "dropped {kind} from={} t={} why={why:?} id={}", body.mid, body.t, event.id.to_hex());
+            }
             return;
         }
         self.say(Heard::Body(Box::new(body)));

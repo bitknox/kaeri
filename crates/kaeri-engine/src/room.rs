@@ -227,21 +227,15 @@ fn relays(engine: &EngineState, tx: &Outbox) {
 /// log for each sync step ([`session_log`]): the Fixtures apps' cross-device session on the
 /// public relays turns it on at launch. Off in every other testing run; a release build has
 /// no such switch.
-#[cfg(feature = "testing")]
-static PUBLIC_RELAYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Turn on [`PUBLIC_RELAYS`] for the rest of the process. Testing builds only.
+/// The switch is [`kaeri_room::session_log`]'s, so the relay pool logs what it drops too.
 #[cfg(feature = "testing")]
 pub fn testing_public_relays() {
-    PUBLIC_RELAYS.store(true, std::sync::atomic::Ordering::Relaxed);
+    kaeri_room::testing_session_log();
 }
 
 /// Whether the room writes its sync steps to the log: the cross-device session only.
 fn session_log() -> bool {
-    #[cfg(feature = "testing")]
-    return PUBLIC_RELAYS.load(std::sync::atomic::Ordering::Relaxed);
-    #[cfg(not(feature = "testing"))]
-    false
+    kaeri_room::session_log()
 }
 
 /// How often the session's log says where the player is, between its corrections.
@@ -802,7 +796,7 @@ impl Task {
         let body = self.body(m);
         if session_log() {
             tracing::info!(
-                target: "kaeri_room::session",
+                target: kaeri_room::SESSION,
                 "send {} t={} st={:?}",
                 message_kind(&body.m),
                 body.t,
@@ -1310,6 +1304,16 @@ impl Task {
         match heard {
             Heard::Body(body) => {
                 if body.mid == self.me {
+                    if session_log() {
+                        let now = self.now();
+                        tracing::info!(
+                            target: kaeri_room::SESSION,
+                            "echo {} t={} late_ms={}",
+                            message_kind(&body.m),
+                            body.t,
+                            now - body.t,
+                        );
+                    }
                     if let Message::Chat { id, .. } | Message::React { id, .. } = &body.m {
                         self.chat.echoed(id, &self.name.clone());
                         self.say(Event::RoomChat(self.chat.conversation()));
@@ -1319,7 +1323,7 @@ impl Task {
                 let now = self.now();
                 if session_log() {
                     tracing::info!(
-                        target: "kaeri_room::session",
+                        target: kaeri_room::SESSION,
                         "heard {} from={} t={} late_ms={} st={:?}",
                         message_kind(&body.m),
                         self.name_of(&body.mid),
@@ -1329,12 +1333,27 @@ impl Task {
                     );
                 }
                 let mover = matches!(body.m, Message::Leave).then(|| body.mid.clone());
+                let before = session_log().then(|| self.room.relays().to_vec());
+                let from = session_log().then(|| self.name_of(&body.mid));
                 for happening in self.room.receive(*body, now) {
                     self.on_happening(happening);
+                }
+                if let (Some(before), Some(from)) = (before, from)
+                    && before != self.room.relays()
+                {
+                    tracing::info!(
+                        target: kaeri_room::SESSION,
+                        "relays list by={from} seq={} list={:?}",
+                        self.room.relays_seq(),
+                        self.room.relays(),
+                    );
                 }
                 let _ = mover;
             }
             Heard::Up { relays_up } => {
+                if session_log() {
+                    tracing::info!(target: kaeri_room::SESSION, "relays up={relays_up}");
+                }
                 // Back on a relay after none: say where this device is and ask the room again.
                 // Nothing relies on relays keeping events.
                 let was_down = matches!(self.connection, RoomConnection::Reconnecting { .. });
@@ -1359,6 +1378,31 @@ impl Task {
                     .filter(|(_, r)| r.healthy)
                     .fold(0u8, |bits, (i, _)| bits | (1 << i));
                 let rtt = list.iter().filter_map(|r| r.rtt_ms).min().unwrap_or(0);
+                if session_log()
+                    && (self.relays.len() != list.len()
+                        || self
+                            .relays
+                            .iter()
+                            .zip(&list)
+                            .any(|(was, now)| was.url != now.url || was.healthy != now.healthy))
+                {
+                    let each: Vec<String> = list
+                        .iter()
+                        .map(|r| {
+                            format!(
+                                "{}:{}:{}",
+                                r.url.trim_start_matches("wss://"),
+                                if r.healthy { "ok" } else { "down" },
+                                r.rtt_ms.map_or_else(|| "-".to_owned(), |ms| ms.to_string()),
+                            )
+                        })
+                        .collect();
+                    tracing::info!(
+                        target: kaeri_room::SESSION,
+                        "relays health ok={ok:#010b} each={}",
+                        each.join(","),
+                    );
+                }
                 self.status.ok = ok;
                 self.status.rtt = rtt.min(u32::from(u16::MAX)) as u16;
                 self.relays = list
@@ -1626,7 +1670,7 @@ impl Task {
                 {
                     self.set_status(|s| s.rejoin = false);
                 }
-                self.follow(position, paused, speed);
+                self.follow(position, paused, speed, seeked, pressed);
                 // The viewer pressed play or pause on the player; a sample from before the
                 // player took the room's last cue is not a press.
                 let sampled = self.pause.sample(paused, self.now());
@@ -1674,6 +1718,12 @@ impl Task {
         let Some(list) = self.room.relay_change(now, &spares) else { return };
         let seq = self.room.relays_seq() + 1;
         tracing::info!(relays = list.len(), "room: the room's relays change");
+        if session_log() {
+            tracing::info!(
+                target: kaeri_room::SESSION,
+                "relays list by=me seq={seq} list={list:?}",
+            );
+        }
         self.room.set_relays(list.clone(), seq);
         self.target.relays = list.clone();
         self.send(Message::Relays { seq, list: list.clone() });
@@ -1742,7 +1792,9 @@ impl Task {
 
     /// Keep the player with the room: the viewer's own seek is the room's, the player is moved
     /// or slowed to stay with it, and Behind is said as it comes and goes.
-    fn follow(&mut self, position: f64, paused: bool, speed: f64) {
+    /// `seeked` and `pressed`: the viewer's own seek or press in this sample, for the session's
+    /// log only.
+    fn follow(&mut self, position: f64, paused: bool, speed: f64, seeked: bool, pressed: bool) {
         let now = self.now();
         let on_room = self.room.playhead().is_some_and(|h| {
             self.status.ep.as_ref() == Some(&h.ep) && self.status.s.player_open()
@@ -1753,12 +1805,15 @@ impl Task {
         let room = self.room.position(now).map(|p| (p, self.room.playing()));
         let acts = self.drift.sample(position, paused, speed, now, room);
         if session_log()
-            && (!acts.is_empty() || now - self.session_logged >= SESSION_LOG_EVERY_MS)
+            && (!acts.is_empty()
+                || seeked
+                || pressed
+                || now - self.session_logged >= SESSION_LOG_EVERY_MS)
         {
             self.session_logged = now;
             tracing::info!(
-                target: "kaeri_room::session",
-                "sync at={now} pos={position:.3} room={} playing={} paused={paused} speed={speed} acts={acts:?}",
+                target: kaeri_room::SESSION,
+                "sync at={now} pos={position:.3} room={} playing={} paused={paused} speed={speed} seeked={seeked} pressed={pressed} acts={acts:?}",
                 room.map_or_else(|| "-".to_owned(), |(p, _)| format!("{p:.3}")),
                 self.room.playing(),
             );
