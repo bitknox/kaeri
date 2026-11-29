@@ -148,14 +148,12 @@ chat says "Ada already paused". A seq more than 1000 ahead is dropped.
 
 ### Position
 
-The room's position is the playhead's anchor moved on by the time the room has played. A device
-that started late moves its start back to match a peer's `pe`, by up to 15 s. Each device also
-takes the median of the Watching members' positions and moves to it when it is more than 1 s off on
-two statuses running. Drift correction then brings its player along: more than 0.5 s off, behind or
-ahead, the player runs at 1.05× or 0.95× until it is within 0.1 s, each change held at most as long
-as the gap takes to close and followed by 3 s at normal speed before the next; more than 5 s off,
-it seeks to the room. A 2 s settle follows any seek. A paused room that plays again moves every
-player more than 0.25 s from its place there first, the presser's too.
+The room's position is the playhead's anchor moved on by the time the room has played. Drift
+correction then brings its player along: more than 0.5 s off, behind or ahead, the player runs at
+1.05× or 0.95× until it is within 0.1 s, each change held at most as long as the gap takes to close
+and followed by 3 s at normal speed before the next; more than 5 s off, it seeks to the room. A 2 s
+settle follows any seek. A paused room that plays again moves every player more than 0.25 s from
+its place there first, the presser's too.
 
 ### Waits
 
