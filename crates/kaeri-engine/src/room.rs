@@ -285,10 +285,20 @@ pub fn leave(engine: &mut EngineState) {
     }
 }
 
-/// A play while a room is going: the room's episode plays here (`false`), the room's next one is
-/// this device's Up next point (the room's Up next moves everyone together, never one player
-/// on its own), and any other becomes the room's episode. `false` with no room.
-pub fn play_in_room(id: AnilistId, episode: &str, engine: &EngineState) -> bool {
+/// Where a play in a room came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Play {
+    /// Someone picked the episode (Episodes, in the app or the player): it goes on for everyone.
+    Pick,
+    /// The player rolled on by itself (Up next's Play now): the room's next is this device's Up
+    /// next point, as its Up next moves everyone together, never one player on its own.
+    RollOn,
+}
+
+/// A play while a room is going: the room's episode plays here (`false`); the room's next one,
+/// rolled on to, is this device's Up next point; any other, and any picked, becomes the room's
+/// episode. `false` with no room.
+pub fn play_in_room(id: AnilistId, episode: &str, how: Play, engine: &EngineState) -> bool {
     let Some(running) = going(engine) else { return false };
     let ep = Ep(id.get(), episode.to_owned());
     let (room, next) = running
@@ -301,7 +311,7 @@ pub fn play_in_room(id: AnilistId, episode: &str, engine: &EngineState) -> bool 
     if room.as_ref() == Some(&ep) {
         return false;
     }
-    let control = if next.flatten().as_ref() == Some(&ep) {
+    let control = if how == Play::RollOn && next.flatten().as_ref() == Some(&ep) {
         Control::UpNextPoint(ep)
     } else {
         Control::Command(RoomCommand::ChangeEpisode { id, episode: episode.to_owned() })

@@ -48,7 +48,8 @@ impl Run<'_> {
             (None, Some(n)) => {
                 let episode = n.to_string();
                 let title = self.episode_title(&episode);
-                let _ = self.tx.send(Event::PlayerPlayEpisode { episode, title });
+                let _ =
+                    self.tx.send(Event::PlayerPlayEpisode { episode, title, up_next: false });
             }
             (None, None) => {}
         }
@@ -84,6 +85,7 @@ impl Run<'_> {
                     let _ = tx.send(Event::PlayerPlayEpisode {
                         episode: next.number.clone(),
                         title: next.title.clone(),
+                        up_next: true,
                     });
                 }
             }
@@ -120,6 +122,7 @@ impl Run<'_> {
                         let _ = tx.send(Event::PlayerPlayEpisode {
                             episode: number.clone(),
                             title: self.episode_title(number),
+                            up_next: false,
                         });
                     }
                 }

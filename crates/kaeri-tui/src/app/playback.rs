@@ -655,7 +655,7 @@ mod tests {
             episode: "5".into(),
             ..NowPlaying::default()
         });
-        a.apply(Event::PlayerPlayEpisode { episode: "7".into(), title: None });
+        a.apply(Event::PlayerPlayEpisode { episode: "7".into(), title: None, up_next: false });
         a.apply(Event::PrefetchNext { id: AnilistId::new(3), episode: "6".into() });
         assert!(a.take_commands().is_empty());
         assert_eq!(a.playing.as_ref().map(|p| p.episode.as_str()), Some("5"), "until staged");
