@@ -603,6 +603,7 @@ fun PlayerScreen(
             sideways = sideways,
             roomOpen = roomOpen,
             onRoomClose = { roomOpen = false },
+            pip = model.inPip,
             positionS = model.position,
             controls = model.controlsVisible,
             player = playerBox,

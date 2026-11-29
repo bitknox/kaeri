@@ -508,7 +508,8 @@ private fun Modifier.graphicsAlpha(a: Float) = this.graphicsLayer { alpha = a }
  * room; sideways ([sideways]), it fills the screen with the strip over it. [player] is composed
  * in one place whatever the shape, so its video surface lives on through a turn, and the box
  * grows and shrinks between the two (the morph) as the room comes and goes. With Remove
- * animations the box takes its size at once and the room crossfades.
+ * animations the box takes its size at once and the room crossfades. In Picture in Picture
+ * ([pip]) the picture shows alone: no room, strip or panel over a window nobody can tap.
  */
 @Composable
 fun RoomAround(
@@ -526,9 +527,11 @@ fun RoomAround(
     /** Sideways, the room beside the picture: the chrome's Watch together button opens it. */
     roomOpen: Boolean = false,
     onRoomClose: () -> Unit = {},
+    pip: Boolean = false,
 ) {
     val removed = rememberAnimationsRemoved()
-    val upright = inRoom && !sideways
+    val shown = inRoom && !pip
+    val upright = shown && !sideways
     BoxWithConstraints(modifier.fillMaxSize().background(if (upright) ObiSilk.Ground else Color.Black)) {
         // Still a crossfade with Remove animations, at full speed: the room and the picture both drawn.
         val roomAlpha = app.kaeri.design.animateKeptAlpha(
@@ -550,20 +553,20 @@ fun RoomAround(
         ) {
             player(Modifier.fillMaxSize())
             // Before play, No source and your own loading lie over the video sideways too.
-            if (inRoom) panel?.invoke(Modifier.fillMaxSize())
+            if (shown) panel?.invoke(Modifier.fillMaxSize())
         }
         // The strip steps aside while the room is open beside the picture, which shows the same.
         val stripAlpha = app.kaeri.design.animateKeptAlpha(
             !roomOpen,
             if (removed) app.kaeri.design.Motion.fadeIn() else app.kaeri.design.Motion.standard(),
         )
-        if (inRoom && sideways && stripAlpha > 0f) {
+        if (shown && sideways && stripAlpha > 0f) {
             RoomStripOver(room, positionS, controls, Modifier.align(Alignment.TopCenter).graphicsAlpha(stripAlpha))
         }
         // Sideways, every room control is one tap away: Watch together in the chrome opens the
         // upright room, less its video, at the end edge over the picture; Back or a tap on the
         // picture closes it.
-        val side = inRoom && sideways && roomOpen
+        val side = shown && sideways && roomOpen
         val sideWidth = minOf(RoomSideWidth, maxWidth * 0.5f)
         androidx.compose.animation.AnimatedVisibility(
             side,
