@@ -2667,16 +2667,14 @@ mod tests {
                     pump(700);
                     assert_eq!(r.stage.get(), Over::Clearing);
                 }
-                ctx.hub.take(vec![Event::SyncProblem(SyncProblem::SignInNeeded {
+                // What the engine sends for a cancelled start over.
+                ctx.hub.take(vec![Event::SyncProblem(SyncProblem::SignInDenied {
                     service: DRIVE,
                 })]);
                 pump(450);
                 assert_eq!(r.stage.get(), Over::Error, "cleared first: {cleared}");
                 assert_eq!(r.body.visible_child_name().as_deref(), Some("failed"));
-                assert_eq!(
-                    r.fail_line.label(),
-                    t::cloud_err_signed_out("Google Drive", &crate::sync::kind())
-                );
+                assert_eq!(r.fail_line.label(), t::cloud_err_denied("Google Drive"));
                 assert!(
                     r.end.is_sensitive() && r.end.label() == Some(t::action_try_again().into())
                 );
