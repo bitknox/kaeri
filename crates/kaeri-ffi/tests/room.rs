@@ -770,32 +770,49 @@ fn a_paused_room_resumes_from_its_own_place_on_every_seat() {
         property("time-pos", format!("{:.2}", room_now()));
         thread::sleep(Duration::from_millis(250));
     }
-    // The room pauses; this player stops 1.6 s short of the room's place.
-    engine.send(Command::Room(RoomCommand::Play { play: false }));
-    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
-    let paused_at = view.position.expect("a paused room has a place");
-    property("pause", "true".into());
-    property("time-pos", format!("{:.2}", paused_at - 1.6));
-    thread::sleep(Duration::from_millis(600));
-    // Play again, from this seat.
-    engine.send(Command::Room(RoomCommand::Play { play: true }));
-    let (_, _, read) = until_from(&engine, (Some(view), members), |v, _, r| {
-        v.playing
-            && r.iter().any(|e| {
-                // The resume's own unpause: the pause's Set may still be on its way here.
-                matches!(e, Event::PlayerOps { ops, .. }
-                    if ops.iter().any(|op| matches!(op, PlayerOp::Set { property, value: MpvValue::Flag(false) } if property == "pause")))
-            })
-    });
-    let seek = read.iter().find_map(|e| match e {
-        Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
-            PlayerOp::Seek { seconds, absolute: true } => Some(*seconds),
+    // The room pauses twice: this player stops 1.6 s short of the room's place, then at it.
+    // Its place goes before its pause, which the seat says at once with its place (a place
+    // alone waits out the seat's 200 ms between reports, and a paused player says no more).
+    let mut state = (Some(view), members);
+    for off in [-1.6, 0.0] {
+        engine.send(Command::Room(RoomCommand::Play { play: false }));
+        let (view, members, _) = until_from(&engine, state, |v, _, _| !v.playing);
+        let paused_at = view.position.expect("a paused room has a place");
+        property("time-pos", format!("{:.2}", paused_at + off));
+        property("pause", "true".into());
+        // The seat's report reaching the room: one hop between the engine's tasks.
+        thread::sleep(Duration::from_millis(600));
+        // Play again, from this seat.
+        engine.send(Command::Room(RoomCommand::Play { play: true }));
+        let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, r| {
+            v.playing
+                && r.iter().any(|e| {
+                    // The resume's own unpause: the pause's Set may still be on its way here.
+                    matches!(e, Event::PlayerOps { ops, .. }
+                        if ops.iter().any(|op| matches!(op, PlayerOp::Set { property, value: MpvValue::Flag(false) } if property == "pause")))
+                })
+        });
+        // The room cues its seek before its unpause, so by the unpause any seek is here.
+        let seek = read.iter().find_map(|e| match e {
+            Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
+                PlayerOp::Seek { seconds, absolute: true } => Some(*seconds),
+                _ => None,
+            }),
             _ => None,
-        }),
-        _ => None,
-    });
-    let seek = seek.unwrap_or_else(|| panic!("no seek to the room's place: {read:?}"));
-    assert!((seek - paused_at).abs() < 0.3, "seeked to {seek}, the room paused at {paused_at}");
+        });
+        if off == 0.0 {
+            assert_eq!(seek, None, "a player at the room's place stays put: {read:?}");
+        } else {
+            let seek = seek.unwrap_or_else(|| panic!("no seek to the room's place: {read:?}"));
+            assert!(
+                (seek - paused_at).abs() < 0.3,
+                "seeked to {seek}, the room paused at {paused_at}"
+            );
+            property("time-pos", format!("{seek:.2}"));
+        }
+        property("pause", "false".into());
+        state = (Some(view), members);
+    }
     engine.shutdown();
 }
 
