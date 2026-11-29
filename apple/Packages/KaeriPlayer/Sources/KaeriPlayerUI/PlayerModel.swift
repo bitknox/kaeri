@@ -304,6 +304,8 @@ public final class PlayerModel {
     public internal(set) var panelAsksAt: Int?
     /// Until then the panel asks nothing, so it is in place before the clock starts.
     @ObservationIgnored var holdsPanelAsk = false
+    /// A shot answers Choose source itself: the ask is not sent.
+    @ObservationIgnored var holdsSourceAsk = false
     #endif
     @ObservationIgnored public var skipFindPause: @MainActor () -> SkipFindPause? = { nil }
     public private(set) var speed: Double = 1
@@ -1649,6 +1651,9 @@ public final class PlayerModel {
         choosingSource = true
         sourceChoices = nil
         sourcesFailed = nil
+        #if FIXTURES
+        if holdsSourceAsk { return }
+        #endif
         send(.loadSources(id: id, episode: episode))
     }
 

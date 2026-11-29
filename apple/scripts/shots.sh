@@ -46,7 +46,7 @@
 # Each goes to apple/.shots/<device>-<shot>.png, ":" and "=" made "-", which git ignores.
 #
 # The starting screen on the engine's made-up starts: player-start-<state>-<seconds>[-details]
-# [-choose], with the state's name from StartingFixture in kebab case (player-start-slow-10,
+# [-choose|-choosefailed], with the state's name from StartingFixture in kebab case (player-start-slow-10,
 # player-start-failed-no-episode-3-details). KAERI_REDUCE_MOTION=1 runs it with Reduce Motion.
 # These are stills: the engine's still clock steps through the start's events and holds at the
 # seconds asked for, so a shot of 24 s in is taken at once and reads the same every run.
@@ -127,14 +127,16 @@ for shot in "${shots[@]}"; do
   if [[ "$shot" == player-* && ! " ${players[*]} " == *" $shot "* ]]; then usage; fi
 done
 
-# The starting screen's shot player-start-<state>-<seconds>[-details][-choose] as state, seconds
-# and the options, one per line.
+# The starting screen's shot player-start-<state>-<seconds>[-details][-choose|-choosefailed] as
+# state, seconds and the options, one per line. -choosefailed answers Choose source as the engine
+# does when it could ask no source.
 startparts() {
   local rest="${1#player-start-}" details=0 choose=0
   while :; do
     case "$rest" in
       *-details) details=1; rest="${rest%-details}" ;;
       *-choose) choose=1; rest="${rest%-choose}" ;;
+      *-choosefailed) choose=failed; rest="${rest%-choosefailed}" ;;
       *) break ;;
     esac
   done
@@ -151,7 +153,7 @@ arguments() {
     printf '%s\n' -KaeriScene playing -KaeriPlayerShot start-fixture -KaeriStartState "${parts[0]}" -KaeriStartAt "${parts[1]}"
     [[ "${KAERI_STILL:-1}" == 0 ]] || printf '%s\n' -KaeriStillAt 0
     [[ "${parts[2]}" != 1 ]] || printf '%s\n' -KaeriStartDetails 1
-    [[ "${parts[3]}" != 1 ]] || printf '%s\n' -KaeriStartChoose 1
+    [[ "${parts[3]}" == 0 ]] || printf '%s\n' -KaeriStartChoose "${parts[3]}"
     return
   fi
   if [[ "$shot" == player-* ]]; then

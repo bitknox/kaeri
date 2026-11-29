@@ -43,11 +43,11 @@ struct CouldNotPlayTests {
         rig.model.apply(.playbackEnded(watched: false, ending: .failed, rollingOn: false))
         rig.model.chooseSource()
         // Another episode's ending is not this one's.
-        rig.model.apply(.sourcesFailed(id: 900_001, episode: "8", why: .startLookingUpTitle))
+        rig.model.apply(.sourcesFailed(id: 900_001, episode: "8", why: .noticeTitleLoadFailed))
         #expect(rig.model.sourcesFailed == nil)
-        rig.model.apply(.sourcesFailed(id: 900_001, episode: "7", why: .startLookingUpTitle))
+        rig.model.apply(.sourcesFailed(id: 900_001, episode: "7", why: .noticeTitleLoadFailed))
         #expect(rig.model.choosingSource, "the list stays open")
-        #expect(rig.model.sourcesFailed == Msg.startLookingUpTitle.text)
+        #expect(rig.model.sourcesFailed == Msg.noticeTitleLoadFailed.text)
 
         rig.model.chooseSource()
         #expect(rig.model.sourcesFailed == nil, "finding again")

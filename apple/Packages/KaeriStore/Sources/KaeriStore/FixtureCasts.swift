@@ -15,6 +15,8 @@ import Synchronization
 ///     searching  the picker before anything answers, past its quiet 600 ms
 ///     none       the picker on a network where nothing answers, past its 10 s wait
 ///     gone       the found scene, then Kitchen display gone from the network
+///     unreachable  the found scene from the player's Play on TV, then Kitchen display picked
+///                and gone before it connects: the picker stays and says why
 ///     blocked    the picker while the system won't let the app look on the local network
 ///     starting   the card just after a pick, starting on Living room
 ///     counting   the same card six seconds on: Waiting for Living room · 6 s
@@ -59,7 +61,7 @@ import Synchronization
 /// `clipfallback` (the fallback's notice), `clipoutside` (Waiting for Living room for 3 s, then
 /// stopped on the TV), each with the controller open, and with `bar` after it, closed.
 public enum CastScene: String, Sendable, CaseIterable {
-    case found, searching, none, gone, blocked
+    case found, searching, none, gone, blocked, unreachable
     case starting, counting, preparing, playing, muted, level, upnext, skipped
     case refused, never, network, codec, deeplink
     case lost, takenover, bar
@@ -80,7 +82,7 @@ public enum CastScene: String, Sendable, CaseIterable {
     /// The picker's scenes, where the browse finds nothing.
     var silent: Bool { self == .searching || self == .none || self == .blocked }
 
-    var picker: Bool { [.found, .searching, .none, .gone, .blocked].contains(self) }
+    var picker: Bool { [.found, .searching, .none, .gone, .blocked, .unreachable].contains(self) }
 
     /// The controller stays closed: the mini shows.
     var mini: Bool {
@@ -297,10 +299,18 @@ final class FixtureCastLink: CastSessionLink, @unchecked Sendable {
     /// The pause scene's echoes: each pause is followed by the statuses a real TV sends, one
     /// without the media's length among them.
     let echoes: Bool
+    /// Kitchen display has left the network by the time it is picked: its connect fails.
+    let kitchenGone: Bool
 
-    init(found: Bool, echoes: Bool = false) {
+    /// What connecting to a TV that left says.
+    struct Gone: LocalizedError {
+        var errorDescription: String? { L.tvProblemGone }
+    }
+
+    init(found: Bool, echoes: Bool = false, kitchenGone: Bool = false) {
         self.found = found
         self.echoes = echoes
+        self.kitchenGone = kitchenGone
     }
 
     private func change(_ edit: (inout Held) -> Void) {
@@ -383,6 +393,7 @@ final class FixtureCastLink: CastSessionLink, @unchecked Sendable {
 
     func connect(key: String, from: FfiCastFrom?) throws {
         let device = FixtureCastBrowser.devices.first { key.contains($0.id) } ?? FixtureCastBrowser.devices[0]
+        if kitchenGone, device.id == FixtureCastBrowser.devices[1].id { throw Gone() }
         hold(device, state: .connecting)
         Task {
             try? await Task.sleep(for: .milliseconds(900))
@@ -482,12 +493,22 @@ extension TVRemoteModel {
     /// The scripted session, held in place of the engine's.
     static func fixtureLink() -> FixtureCastLink {
         let scene = CastScene.named()
-        return FixtureCastLink(found: !(scene?.silent ?? false), echoes: scene == .pause)
+        return FixtureCastLink(found: !(scene?.silent ?? false), echoes: scene == .pause, kitchenGone: scene == .unreachable)
     }
 
     /// Set up the casting scene the arguments name, for a shot: `play` is what the card casts.
     func stage(_ scene: CastScene, casts: FixtureCastBrowser, link: FixtureCastLink, play: TVPlayRequest) async {
         if scene == .blocked { cast.localNetwork(denied: true) }
+        if scene == .unreachable {
+            var fromPlayer = play
+            fromPlayer.fromPlayer = true
+            offer(fromPlayer)
+            while cast.rows.count < 2 { try? await Task.sleep(for: .milliseconds(50)) }
+            try? await Task.sleep(for: .milliseconds(900))
+            guard let kitchen = cast.rows.first(where: { $0.row.name == FixtureCastBrowser.devices[1].name }) else { return }
+            choose(cast: kitchen.row)
+            return
+        }
         if scene.picker {
             offer(play)
             guard scene == .gone else { return }
@@ -678,6 +699,8 @@ extension CastModel {
             case .searching: tv.sheet == .picker && rows.isEmpty
             case .none: tv.sheet == .picker && rows.isEmpty
             case .gone: rows.contains(where: \.gone)
+            // Picked: the picker saying why, or (as it was) gone with the request.
+            case .unreachable: rows.count == 2 && (problem != nil || tv.request == nil)
             case .blocked: tv.sheet == .picker && localNetworkDenied
             case .starting, .counting, .preparing: stage == .starting && expanded
             case .playing, .muted, .level, .upnext, .skipped, .paused, .waiting, .pause,

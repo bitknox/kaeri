@@ -236,6 +236,7 @@ extension PlayerModel {
             try? await Task.sleep(until: began + .seconds(4))
             #endif
             if Self.startParameter("choose") == "1" { chooseSource() }
+            if Self.startParameter("choose") == "failed" { chooseSourceFailing() }
             try? await Task.sleep(for: .milliseconds(400))
             return isPresented
         }
@@ -248,8 +249,18 @@ extension PlayerModel {
         }
         try? await Task.sleep(until: began + .seconds(hold))
         if Self.startParameter("choose") == "1" { chooseSource() }
+        if Self.startParameter("choose") == "failed" { chooseSourceFailing() }
         try? await Task.sleep(for: .milliseconds(400))
         return isPresented
+    }
+
+    /// Choose source, answered as the engine answers a listing it could ask no source for: the
+    /// title's details couldn't be read.
+    private func chooseSourceFailing() {
+        holdsSourceAsk = true
+        chooseSource()
+        guard let id = staged?.id ?? failure?.id, let episode = startingEpisode else { return }
+        apply(.sourcesFailed(id: id, episode: episode, why: .noticeTitleLoadFailed))
     }
 
     /// Step the still clock on to `ms`, through each moment on the way where a step line waiting
