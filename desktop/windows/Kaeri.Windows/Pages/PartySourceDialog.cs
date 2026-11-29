@@ -227,9 +227,10 @@ sealed class PartySourceDialog
                 case Event.Sources s when choosing && !rehearsed && s.Id == id && s.Episode == episode:
                     Listed(s.Candidates, s.Missed);
                     break;
-                // The engine says why it found nothing as an alert, not as an empty list.
-                case Event.Toast t when choosing && !rehearsed && candidates is null && !failed && t.V1.Kind == NoticeKind.Alert:
-                    Failed(t.V1.Msg is { } said ? said.Text() : T.SourcesLoadFailed);
+                // The listing ended before asking any source: why, as the alert beside it says.
+                // Only this episode's: an alert about anything else leaves the wait going.
+                case Event.SourcesFailed f when choosing && !rehearsed && candidates is null && !failed && f.Id == id && f.Episode == episode:
+                    Failed(f.Why.Text());
                     break;
                 case Event.PartyLeft when !alone:
                     Close();
