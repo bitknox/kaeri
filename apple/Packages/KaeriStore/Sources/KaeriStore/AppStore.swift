@@ -322,8 +322,10 @@ public final class AppStore {
 
     /// A room on fake relays beside the engine, with scripted members a screenshot run stages
     /// (`startFakeRoom`); rooms this engine starts go there too. The Fixtures app only.
+    /// None in the live room session (`-KaeriRoomLive 1`), whose rooms are on the public relays.
     public func startFakeRoom() -> FfiFakeRoom? {
-        client?.engine.startFakeRoom()
+        guard !EngineLaunch.roomLive() else { return nil }
+        return client?.engine.startFakeRoom()
     }
     #else
     public var fixtureStoreInvite: String? { nil }

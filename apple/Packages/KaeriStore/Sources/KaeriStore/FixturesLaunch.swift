@@ -35,6 +35,18 @@ extension EngineLaunch {
         setenv("KAERI_FIXTURES_HOME_WORLD", "1", 1)
     }
 
+    /// The launch argument for the cross-device room session, `-KaeriRoomLive 1`: rooms on the
+    /// public relays a release uses, and each sync step in the engine's log, with the Fixtures
+    /// library and media kept. No fake room starts in such a launch.
+    public static let roomLiveArgument = "-KaeriRoomLive"
+
+    /// Whether the arguments ask for the live room session.
+    public static func roomLive(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+        guard let index = arguments.firstIndex(of: roomLiveArgument), arguments.indices.contains(index + 1)
+        else { return false }
+        return arguments[index + 1] == "1"
+    }
+
     /// The launch argument that names what the Playing scene streams: `-KaeriMedia <path>`.
     /// With the Watching scene, every episode streams it, so a resume plays it at once.
     public static let mediaArgument = "-KaeriMedia"
@@ -138,6 +150,8 @@ extension EngineLaunch {
     ) -> (launch: EngineLaunch, temporary: URL?) {
         let scene = scene(arguments: arguments) ?? .watching
         applyHomeWorld(arguments: arguments)
+        // Before the engine starts: once on, the process's rooms use the public relays.
+        if roomLive(arguments: arguments) { testingRoomPublicRelays() }
         let root = EngineHome.overrideRoot(environment: environment, arguments: arguments)
         var temporary: URL?
         if root == nil {

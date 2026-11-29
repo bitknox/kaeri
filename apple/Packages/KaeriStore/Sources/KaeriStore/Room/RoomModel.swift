@@ -402,11 +402,12 @@ public final class RoomModel {
     public func setPlaying(_ playing: Bool) { act(.play(play: playing)) }
     public func newInvite() { act(.newInvite) }
 
-    /// Join the room, from an invite opened.
-    public func accept() {
+    /// Join the room, from an invite opened. `name` is the name shown in the room this time, the
+    /// settings' name when nil (the cross-device session names each device).
+    public func accept(name: String? = nil) {
         guard let invitation else { return }
         joining = invitation.link
-        act(.lobby(invite: invitation.link, name: nil, pick: nil, anyway: invitation.full))
+        act(.lobby(invite: invitation.link, name: name, pick: nil, anyway: invitation.full))
     }
 
     /// Not now, from an invite opened: nothing was joined, so nothing is left.
@@ -431,9 +432,9 @@ public final class RoomModel {
     public func react(_ reaction: Reaction) { act(.react(reaction: reaction)) }
 
     /// Watch together: a room starts from the episode playing, never empty.
-    public func start(id: AnilistId, episode: String) {
+    public func start(id: AnilistId, episode: String, name: String? = nil) {
         shown = true
-        act(.lobby(invite: nil, name: nil, pick: RoomEpisode(id: id, episode: episode), anyway: false))
+        act(.lobby(invite: nil, name: name, pick: RoomEpisode(id: id, episode: episode), anyway: false))
     }
 
     public func mute(_ member: RoomMember, _ on: Bool) {

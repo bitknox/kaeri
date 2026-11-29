@@ -1,0 +1,213 @@
+// The cross-device room session's driver inside the Fixtures app (`-KaeriDrive <folder>`): it
+// takes one verb at a time from a file `apple/scripts/session-drive.sh` writes in the folder and
+// carries it out through the same room and player actions the app's buttons call, then writes
+// one answer line. Testing only: the release app has none of this.
+
+#if FIXTURES
+import Foundation
+import KaeriKit
+import KaeriStore
+#if os(macOS)
+import AppKit
+#endif
+
+/// Verbs from `<folder>/cmd-<id>` (one line: verb and arguments), each answered in
+/// `<folder>/out-<id>`: `OK <verb> <epoch ms> [detail]` or `FAIL <verb> <reason>`.
+@MainActor
+public final class SessionDrive {
+    public static let argument = "-KaeriDrive"
+    /// The room's episode the starter opens: the brief's episode 7 of the finished title.
+    static let episode = (id: AnilistId(900_001), number: "7")
+
+    private let folder: URL
+    private let store: AppStore
+    private let player: PlayerModel
+    private let home: URL?
+
+    private init(folder: URL, store: AppStore, player: PlayerModel, home: URL?) {
+        self.folder = folder
+        self.store = store
+        self.player = player
+        self.home = home
+    }
+
+    /// Start taking verbs when the arguments name a folder. `home` is the engine's home, for `log`.
+    public static func start(store: AppStore, player: PlayerModel, home: URL?) {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: argument), arguments.indices.contains(index + 1) else { return }
+        let folder = URL(filePath: arguments[index + 1], directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let drive = SessionDrive(folder: folder, store: store, player: player, home: home)
+        drive.answer("ready", "OK ready \(now()) \(home?.path(percentEncoded: false) ?? "")")
+        Task { @MainActor in await drive.loop() }
+    }
+
+    private func loop() async {
+        while true {
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+            for name in files.filter({ $0.hasPrefix("cmd-") }).sorted() {
+                let file = folder.appending(path: name)
+                guard let line = try? String(contentsOf: file, encoding: .utf8) else { continue }
+                try? FileManager.default.removeItem(at: file)
+                let id = String(name.dropFirst(4))
+                let words = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .split(separator: " ", maxSplits: 1).map(String.init)
+                guard let verb = words.first else { continue }
+                let rest = words.count > 1 ? words[1] : ""
+                answer(id, await run(verb, rest))
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private func answer(_ id: String, _ line: String) {
+        let out = folder.appending(path: "out-\(id)")
+        let partial = folder.appending(path: ".out-\(id)")
+        try? Data((line + "\n").utf8).write(to: partial)
+        try? FileManager.default.moveItem(at: partial, to: out)
+    }
+
+    static func now() -> Int64 { Int64((Date.now.timeIntervalSince1970 * 1000).rounded()) }
+
+    private func waited(_ seconds: Double, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while !condition() {
+            if Date.now > deadline { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return true
+    }
+
+    private var room: RoomModel { store.room }
+
+    private func run(_ verb: String, _ rest: String) async -> String {
+        func ok(_ detail: String = "") -> String { "OK \(verb) \(Self.now())" + (detail.isEmpty ? "" : " \(detail)") }
+        func fail(_ reason: String) -> String { "FAIL \(verb) \(reason)" }
+        switch verb {
+        case "start":
+            guard !room.inRoom else { return fail("already in a room") }
+            if !player.isPresented {
+                store.send(.play(id: Self.episode.id, episode: Self.episode.number))
+                guard await waited(15, { player.isPresented && player.hasPicture }) else {
+                    return fail("the episode did not open")
+                }
+            }
+            let id = player.staged?.id ?? Self.episode.id
+            let number = player.staged?.episode ?? Self.episode.number
+            room.start(id: id, episode: number, name: rest.isEmpty ? nil : rest)
+            guard await waited(15, { !(room.view?.link ?? "").isEmpty }) else { return fail("no room after 15 s") }
+            return ok(room.view?.link ?? "")
+        case "join":
+            let parts = rest.split(separator: " ", maxSplits: 1).map(String.init)
+            guard let link = parts.first, !link.isEmpty else { return fail("no invite") }
+            let name = parts.count > 1 ? parts[1] : nil
+            room.open(invite: link)
+            guard await waited(18, { room.invitation != nil || room.joinFailed != nil }) else {
+                return fail("the invite showed nothing in 18 s")
+            }
+            if room.joinFailed != nil { return fail("the invite failed: \(String(describing: room.joinFailure))") }
+            room.accept(name: name)
+            guard await waited(15, { room.inRoom }) else { return fail("not in the room 15 s after Join") }
+            return ok(room.view?.link ?? "")
+        case "play":
+            guard room.inRoom else { return fail("not in a room") }
+            if room.view?.started == false {
+                room.play()
+            } else if player.isPresented, player.paused {
+                player.togglePause()
+            } else if !player.isPresented {
+                room.setPlaying(true)
+            }
+            return ok()
+        case "pause":
+            guard room.inRoom else { return fail("not in a room") }
+            if player.isPresented {
+                if !player.paused { player.togglePause() }
+            } else {
+                room.setPlaying(false)
+            }
+            return ok()
+        case "seek":
+            guard let to = Double(rest) else { return fail("seek needs seconds") }
+            guard player.isPresented else { return fail("no player") }
+            player.seek(to: to)
+            return ok(String(format: "%.1f", to))
+        case "dont-wait":
+            guard room.inRoom else { return fail("not in a room") }
+            room.dontWait()
+            return ok()
+        case "carry-on":
+            guard room.inRoom else { return fail("not in a room") }
+            room.carryOn()
+            return ok()
+        case "chat":
+            guard room.inRoom else { return fail("not in a room") }
+            guard !rest.isEmpty else { return fail("nothing to say") }
+            room.draft = rest
+            room.say()
+            return ok()
+        case "next":
+            guard room.inRoom else { return fail("not in a room") }
+            if room.view?.upNext != nil {
+                room.playNextNow()
+                return ok("up next")
+            }
+            guard player.isPresented, let number = player.staged?.episode, let n = Int(number) else {
+                return fail("no Up next and no episode playing")
+            }
+            // No Up next yet: the next episode from the player's Episodes, as a viewer would pick it.
+            player.playEpisode(String(n + 1), fromStart: true)
+            guard await waited(15, { player.staged?.episode == String(n + 1) }) else {
+                return fail("no Up next, and episode \(n + 1) from Episodes did not play in 15 s")
+            }
+            return ok("episode \(n + 1)")
+        case "new-invite":
+            guard room.inRoom else { return fail("not in a room") }
+            let old = room.view?.link
+            room.newInvite()
+            guard await waited(15, { room.view?.link != old && !(room.view?.link ?? "").isEmpty }) else {
+                return fail("no new link in 15 s")
+            }
+            return ok(room.view?.link ?? "")
+        case "leave":
+            guard room.inRoom else { return fail("not in a room") }
+            room.leaving = nil
+            room.leave()
+            guard await waited(10, { !room.inRoom }) else { return fail("still in the room 10 s after Leave") }
+            return ok()
+        case "pos":
+            guard player.isPresented else { return fail("no player") }
+            let state = player.paused ? "paused" : "playing"
+            return ok(String(format: "%.3f %@ picture=%@ room=%@ episode=%@", player.position, state,
+                             player.hasPicture ? "yes" : "no", room.inRoom ? "in" : "out", player.staged?.episode ?? "-"))
+        case "upscaling":
+            // The Simulators' emulated GPU can't run the upscaling shaders in real time.
+            guard ["off", "natural", "sharp"].contains(rest) else { return fail("off, natural or sharp") }
+            store.setSetting(.upscaling, to: .str(rest))
+            return ok(rest)
+        case "status":
+            let you = room.you.map { "\($0.name) \($0.state)" } ?? "-"
+            return ok("room=\(room.inRoom ? "in" : "out") started=\(room.view?.started ?? false) "
+                + "playing=\(room.view?.playing ?? false) members=\(room.members.count) you=\(you) "
+                + "player=\(player.isPresented ? "up" : "closed")")
+        case "home":
+            return ok(home?.path(percentEncoded: false) ?? "")
+        #if os(macOS)
+        case "window":
+            let window = NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.isOnActiveSpace }
+            guard let window else { return fail("no window") }
+            return ok("\(window.windowNumber)")
+        case "background":
+            NSApp.hide(nil)
+            return ok()
+        case "foreground":
+            NSApp.unhide(nil)
+            NSApp.activate()
+            return ok()
+        #endif
+        default:
+            return fail("unknown verb")
+        }
+    }
+}
+#endif
