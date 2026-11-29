@@ -264,9 +264,11 @@ public final class RoomModel {
         }
         let waiting = waitingFor
         let secs = waitSeconds(now)
-        if view.waiting.contains(where: \.you) {
+        if let yours = view.waiting.first(where: \.you) {
             let others = members.filter { !$0.you && $0.state != .left }.map(\.name)
-            return RoomStatus(title: RoomCopy.pausedForYou, detail: RoomCopy.areWaiting(others, secs), action: nil, waits: true)
+            // Alone in the room nobody waits on you: the second line is why it waits.
+            let detail = others.isEmpty ? Self.reason(yours.reason, secs) : RoomCopy.areWaiting(others, secs)
+            return RoomStatus(title: RoomCopy.pausedForYou, detail: detail, action: nil, waits: true)
         }
         if !view.started {
             if let n = view.startingIn(now: now) {
@@ -290,11 +292,7 @@ public final class RoomModel {
                 return RoomStatus(title: RoomCopy.stillLoading(waiting), detail: RoomCopy.waited(secs), action: .carryOn(waiting), waits: true)
             }
             // One person waited for says what they're doing; more than one are loading.
-            let detail = switch view.waiting.count == 1 ? view.waiting[0].reason : .loading {
-            case .buffering: RoomCopy.buffering(secs)
-            case .seeking: RoomCopy.seeking(secs)
-            default: RoomCopy.loading(secs)
-            }
+            let detail = Self.reason(view.waiting.count == 1 ? view.waiting[0].reason : .loading, secs)
             return RoomStatus(title: RoomCopy.pausedFor(waiting), detail: detail, action: nil, waits: true)
         }
         if let carried = view.carriedOn, !carried.past.isEmpty {
@@ -315,6 +313,15 @@ public final class RoomModel {
         return RoomStatus(
             title: RoomCopy.watchingTogether, detail: RoomCopy.episodeAt(view.episodeNumber, Self.clock(position(at: now))),
             action: nil, waits: false)
+    }
+
+    /// Why the room waits, with how long: "Loading · 4 s".
+    private static func reason(_ reason: WaitReason, _ secs: Int) -> String {
+        switch reason {
+        case .buffering: RoomCopy.buffering(secs)
+        case .seeking: RoomCopy.seeking(secs)
+        default: RoomCopy.loading(secs)
+        }
     }
 
     /// Whether the room waits for this member.

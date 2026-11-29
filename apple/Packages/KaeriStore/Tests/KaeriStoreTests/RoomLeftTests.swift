@@ -64,6 +64,24 @@ struct RoomLeftTests {
         #expect(status.waits)
     }
 
+    @Test func aloneTheWaitForYouSaysWhyNotWhoWaits() {
+        let room = RoomModel()
+        let you = PausedFor(id: "m-ada", name: "Ada", you: true, reason: .loading, sinceMs: 0)
+        room.apply(.roomJoined(view(waiting: [you])))
+        room.apply(.roomMembers([RoomMember(id: "m-ada", name: "Ada", you: true, state: .loading, sinceMs: 0)]))
+        let alone = room.status(now: 3_000)
+        #expect(alone.title == RoomCopy.pausedForYou)
+        #expect(alone.detail == RoomCopy.loading(3), "no empty list of who waits")
+        // Seeking says so; with someone else there, it names them.
+        room.apply(.roomJoined(view(waiting: [PausedFor(id: "m-ada", name: "Ada", you: true, reason: .seeking, sinceMs: 0)])))
+        #expect(room.status(now: 2_000).detail == RoomCopy.seeking(2))
+        room.apply(.roomMembers([
+            RoomMember(id: "m-ada", name: "Ada", you: true, state: .loading, sinceMs: 0),
+            RoomMember(id: "m-mika", name: "Mika", you: false, state: .watching),
+        ]))
+        #expect(room.status(now: 2_000).detail == RoomCopy.areWaiting(["Mika"], 2))
+    }
+
     @Test func aRelayDownIsSaidWhenNothingElseIs() {
         let room = RoomModel()
         room.apply(.roomJoined(view(relays: [
