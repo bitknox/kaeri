@@ -1558,6 +1558,15 @@ impl CastHub {
         Weak::ptr_eq(&lock(&self.cast).player, &Arc::downgrade(player))
     }
 
+    /// Whether the card is still `player`'s: for its TV, with no other player attached. A card
+    /// moved to another TV, or to another player, takes nothing it says.
+    fn follows(&self, player: &Arc<CastPlayer>) -> bool {
+        let cast = lock(&self.cast);
+        let same_tv = cast.device.as_ref().is_some_and(|d| d.id == player.device().id);
+        let other = cast.player.upgrade().is_some_and(|held| !Arc::ptr_eq(&held, player));
+        same_tv && !other
+    }
+
     /// The player a cast opened, which the card's volume and mute go to.
     pub(crate) fn attach(self: &Arc<Self>, player: &Arc<CastPlayer>) {
         self.listen(player);
@@ -1580,6 +1589,10 @@ impl CastHub {
                 let player = held.upgrade();
                 hub.note_left(&device, player.as_deref(), &now, &mut noted);
                 let Some(player) = player else { return };
+                // The card went to another TV or player: what this one says is not for it.
+                if !hub.follows(&player) {
+                    continue;
+                }
                 hub.note_fallback(&player, &now);
                 hub.set_status(now);
             }
