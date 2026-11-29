@@ -128,6 +128,9 @@ struct BusState {
     moved_to: Option<Arc<Bus>>,
     /// The status each Hello from a device carried, in order.
     hellos: Vec<Status>,
+    /// The invite devices come by was replaced: no member hears them, and a device's sync ask
+    /// meets only the rekey that replaced its key.
+    replaced: bool,
 }
 
 struct Bus {
@@ -211,6 +214,14 @@ impl Bus {
             }
             if matches!(body.m, Message::Hello { .. }) {
                 state.hellos.push(body.st.clone());
+            }
+            if state.replaced {
+                if matches!(body.m, Message::SyncReq { .. })
+                    && let Some(device) = state.devices.get(&id)
+                {
+                    let _ = device.tx.send(Heard::KeyReplaced);
+                }
+                return;
             }
             if state.swallow_chat && matches!(body.m, Message::Chat { .. }) {
                 return;
@@ -1008,6 +1019,11 @@ impl FakeRoom {
     /// The room takes chat and sends it to no one: a send is never echoed.
     pub fn swallow_chat(&self, swallow: bool) {
         self.bus.lock().swallow_chat = swallow;
+    }
+
+    /// The invite devices come by was replaced by a new one (see `BusState::replaced`).
+    pub fn invite_replaced(&self, replaced: bool) {
+        self.bus.lock().replaced = replaced;
     }
 
     /// The status the device's last Hello carried.

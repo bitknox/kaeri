@@ -258613,6 +258613,18 @@
         }
       }
     },
+    "room-look-no-answer" : {
+      "comment" : "Why a join ended: no one in the room answered.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No one in this room answered. The invite may have been replaced: ask whoever sent it for a new one."
+          }
+        }
+      }
+    },
     "room-look-not-an-invite" : {
       "comment" : "Why a look into a room found nothing: the pasted text is no room's invite.",
       "extractionState" : "manual",
@@ -258645,6 +258657,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This invite is from an older version of Kaeri. Ask for a new one."
+          }
+        }
+      }
+    },
+    "room-look-replaced" : {
+      "comment" : "Why a join ended: a new invite replaced the one used.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This invite was replaced by a new one. Ask whoever sent it for a new invite."
           }
         }
       }
