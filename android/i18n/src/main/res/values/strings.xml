@@ -383,6 +383,10 @@
     <string name="notice_keep_next_full">Not enough free space to keep the next episodes downloaded. Free up some space to download more.</string>
     <!-- Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on. -->
     <string name="room_look_unreachable">Couldn\'t reach this room\'s relays. Ask for a new invite.</string>
+    <!-- Why a join ended: a new invite replaced the one used. -->
+    <string name="room_look_replaced">This invite was replaced by a new one. Ask whoever sent it for a new invite.</string>
+    <!-- Why a join ended: no one in the room answered. -->
+    <string name="room_look_no_answer">No one in this room answered. The invite may have been replaced: ask whoever sent it for a new one.</string>
     <!-- Why a look into a room found nothing: the pasted text is no room's invite. -->
     <string name="room_look_not_an_invite">That isn\'t a room\'s invite.</string>
     <!-- Why a look into a recent room found nothing: it's no longer in this device's recent rooms. -->

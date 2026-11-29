@@ -1617,6 +1617,55 @@ fn a_rejoin_with_the_player_up_says_ready_in_its_hello() {
     engine.shutdown();
 }
 
+/// Session F9b: a joiner by an old invite sat alone in an empty room ("Watching together", only
+/// itself) with no word, its log saying "dropped Rekey why=Unbound". The rekey that replaced
+/// its key ends the join at once with why; no answer at all ends it after 20 s.
+#[test]
+fn a_joiner_by_a_replaced_invite_is_told_so_and_never_sits_in_an_empty_room() {
+    let left = |engine: &Arc<FfiEngine>| {
+        let read = before_the_room(engine, |e| matches!(e, Event::RoomLeft { .. }));
+        read.into_iter()
+            .find_map(|e| match e {
+                Event::RoomLeft { why } => Some(why),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let join = |engine: &Arc<FfiEngine>, room: &kaeri_ffi::FfiFakeRoom| {
+        engine.send(Command::Room(RoomCommand::Lobby {
+            invite: Some(room.invite("Mika".into())),
+            name: Some("Ada".into()),
+            pick: None,
+            anyway: true,
+        }));
+    };
+    // The rekey that replaced the invite is heard: told within the sync wait.
+    {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let engine = engine(&root);
+        let room = Arc::clone(&engine).start_fake_room();
+        room.invite_replaced(true);
+        let started = std::time::Instant::now();
+        join(&engine, &room);
+        let why = left(&engine);
+        assert_eq!(why, RoomLeftWhy::Failed { reason: kaeri_model::Msg::RoomLookReplaced });
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        std::mem::forget(room);
+        engine.shutdown();
+    }
+    // No one answers at all: told within about 20 s.
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    let started = std::time::Instant::now();
+    join(&engine, &room);
+    let why = left(&engine);
+    assert_eq!(why, RoomLeftWhy::Failed { reason: kaeri_model::Msg::RoomLookNoAnswer });
+    assert!(started.elapsed() < Duration::from_secs(25), "{:?}", started.elapsed());
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);
