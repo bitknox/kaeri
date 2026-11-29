@@ -2644,6 +2644,8 @@
     <string name="player_subs_bg_box">Рамка</string>
     <string name="player_subs_more">Больше в настройках…</string>
     <string name="player_sheet_episodes_loading">Список эпизодов скоро появится.</string>
+    <string name="player_enter_full_screen">Перейти в полноэкранный режим</string>
+    <string name="player_exit_full_screen">Выйти из полноэкранного режима</string>
     <string name="private_mode">Приватный режим</string>
     <string name="private_mode_detail">Ничего из того, что вы смотрите или читаете, не сохраняется и не синхронизируется, пока вы не выключите режим или не закроете Kaeri.</string>
     <string name="private_mode_limits">Ваши источники и совместные просмотры по-прежнему видят, что вы открываете.</string>

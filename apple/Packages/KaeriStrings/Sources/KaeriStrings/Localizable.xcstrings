@@ -175742,7 +175742,7 @@
       }
     },
     "player-enter-full-screen" : {
-      "comment" : "Button in the player's controls and VoiceOver label: enters full screen.",
+      "comment" : "Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -175910,7 +175910,7 @@
       }
     },
     "player-exit-full-screen" : {
-      "comment" : "Button in the player's controls and VoiceOver label: leaves full screen.",
+      "comment" : "Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -257951,6 +257951,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "They join at the room's place"
+          }
+        }
+      }
+    },
+    "room-joining" : {
+      "comment" : "Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joining…"
           }
         }
       }
