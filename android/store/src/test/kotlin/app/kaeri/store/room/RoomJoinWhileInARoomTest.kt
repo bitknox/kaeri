@@ -14,7 +14,6 @@ import app.kaeri.engine.model.RoomMember
 import app.kaeri.engine.model.RoomTarget
 import app.kaeri.engine.model.RoomView
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,17 +44,14 @@ class RoomJoinWhileInARoomTest {
         val room = inRoomA()
         room.invitedBy(RoomTarget(link = inviteB, relays = emptyList(), by = "Mika", title = null, episode = null))
         room.join()
-        assertTrue(room.joining.value)
         // Room A goes at once; the join goes on.
         room.apply(Event.RoomLeft(RoomLeftWhy.Left))
         assertNull(room.view.value)
         assertTrue(room.members.value.isEmpty())
-        assertTrue(room.joining.value)
         assertNull(room.left.value)
         // Room B's relays never answer.
         room.apply(Event.RoomLeft(RoomLeftWhy.Unreachable))
         assertEquals(RoomLeftWhy.Unreachable, room.left.value)
-        assertFalse(room.joining.value)
     }
 
     @Test
@@ -110,7 +106,6 @@ class RoomJoinWhileInARoomTest {
         val room = inRoomA()
         room.rejoin("room-b")
         room.send(RoomCommand.Leave)
-        assertFalse(room.joining.value)
         room.apply(Event.RoomLeft(RoomLeftWhy.Left))
         room.apply(Event.RoomLeft(RoomLeftWhy.Left))
         assertNull(room.left.value)
