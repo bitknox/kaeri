@@ -326,17 +326,29 @@ internal fun RoomMenu(
 
 /**
  * The room's line: 22/500 over a 14 haze detail, read out when its words change. Its clock and
- * seconds tick every second, so what is said holds while only they move.
+ * seconds tick every second: they are read as shown when the line is focused, but not read out.
  */
 @Composable
 fun RoomLineBlock(line: RoomLine, modifier: Modifier = Modifier, titleSize: Int = 22, titleLine: Int = 28) {
     val words = line.title + ". " + line.detail // i18n-skip
-    val spoken = remember(line.key) { words }
-    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken; liveRegion = LiveRegionMode.Polite }) {
+    val live = roomLineLive(words, remember(line.key) { words })
+    Column(
+        modifier.fillMaxWidth().clearAndSetSemantics {
+            contentDescription = words
+            if (live) liveRegion = LiveRegionMode.Polite
+        },
+    ) {
         Text(line.title, style = TextStyle(fontSize = titleSize.sp, lineHeight = titleLine.sp, fontWeight = FontWeight.Medium), color = ObiSilk.Silk)
         Text(line.detail, style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp).tabular(), color = ObiSilk.Haze)
     }
 }
+
+/**
+ * Whether the room's line is a live region now: while its words are still the ones its key came
+ * with. A new key reads the line out once; the first tick of its clock or seconds takes the live
+ * region away in the same change, so the ticks are never read out, and the words stay current.
+ */
+internal fun roomLineLive(words: String, keyWords: String): Boolean = words == keyWords
 
 /** Carry on: the amber pill, 44 high. */
 @Composable
