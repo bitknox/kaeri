@@ -233,9 +233,25 @@ public final class SessionDrive {
             return ok(home?.path(percentEncoded: false) ?? "")
         #if os(macOS)
         case "window":
-            let window = NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.isOnActiveSpace }
+            // `<id> <x>,<y>,<w>,<h> space=active|other mini=yes|no covered=yes|no`: the bounds in
+            // points from the main display's top left, as `screencapture -R` takes them, and
+            // whether another window lies over any of it (a region capture would show that one).
+            let window = NSApp.windows.first { ($0.isVisible || $0.isMiniaturized) && $0.canBecomeMain }
             guard let window else { return fail("no window") }
-            return ok("\(window.windowNumber)")
+            let top = NSScreen.screens.first?.frame.height ?? 0
+            let frame = window.frame
+            let bounds = CGRect(x: frame.minX, y: top - frame.maxY, width: frame.width, height: frame.height)
+            let above = (CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], CGWindowID(window.windowNumber))
+                as? [[String: Any]]) ?? []
+            let covered = above.contains { info in
+                guard (info[kCGWindowLayer as String] as? Int) == 0,
+                      let rect = info[kCGWindowBounds as String] as? NSDictionary,
+                      let other = CGRect(dictionaryRepresentation: rect as CFDictionary) else { return false }
+                return other.intersects(bounds)
+            }
+            return ok("\(window.windowNumber) \(Int(bounds.minX)),\(Int(bounds.minY)),\(Int(bounds.width)),\(Int(bounds.height))"
+                + " space=\(window.isOnActiveSpace ? "active" : "other") mini=\(window.isMiniaturized ? "yes" : "no")"
+                + " covered=\(covered ? "yes" : "no")")
         case "size":
             // `size 900x600`: the window's content, so a run on a shared Mac stays small.
             let parts = rest.split(separator: "x").compactMap { Double($0) }

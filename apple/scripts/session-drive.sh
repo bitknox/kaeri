@@ -16,7 +16,10 @@
 #   pos | status             the player's position (and whether a picture is up), the room as the app holds it
 #   upscaling off|natural|sharp   the player's upscaling (launch turns it off on the Simulators)
 #   size [WxH]               (Mac) the window's content size, 1000x640 unless given
-#   shot [name]              a capture of the app's window (Mac) or the Simulator's screen
+#   shot [name]              a capture of the app's window (Mac; its bounds as a region when the
+#                            window id fails and nothing covers it) or the Simulator's screen; the
+#                            OK line ends with the method
+#   window                   (Mac) the window's id, bounds in points, Space, minimised, covered
 #   background [secs]        iPhone/iPad: Settings over the app (home screen), back after secs if given;
 #                            Mac: the app hidden
 #   foreground               the app in front again
@@ -178,19 +181,33 @@ case "$verb" in
     ;;
   upscaling) ask upscaling "${1:-off}" ;;
   size) [[ "$client" == mac ]] || fail "size is for the Mac window"; ask size "${1:-1000x640}" ;;
+  window) [[ "$client" == mac ]] || fail "window is for the Mac"; ask window ;;
   play | pause | dont-wait | carry-on | next | new-invite | leave | pos | status) ask "$verb" ;;
   seek) [[ -n "${1:-}" ]] || fail "seek needs seconds"; ask seek "$1" ;;
   chat) [[ -n "$*" ]] || fail "chat needs text"; ask chat "$*" ;;
   shot)
     file="$shared/$client-${1:-shot}-$(ms).png"
     if [[ "$client" == mac ]]; then
+      # The window by its id; when that fails, its bounds as a region, but only while it is on
+      # this Space, not minimised and under no other window (a region shows whatever is there).
       w="$(ask window)" || exit 1
-      screencapture -x -o -l"${w##* }" "$file" || fail "screencapture"
+      read -r _ _ _ id rect space mini covered <<< "$w"
+      # SHOT_REGION=1 skips the window id, to check the region path.
+      if [[ -z "${SHOT_REGION:-}" ]] && err="$(screencapture -x -o -l"$id" "$file" 2>&1)" && [[ -s "$file" ]]; then
+        method="window $id"
+      else
+        if [[ -n "${SHOT_REGION:-}" ]]; then why="-l $id skipped"; else why="-l $id failed (${err:-no file})"; fi
+        why="$why; $space $mini $covered"
+        [[ "$space $mini $covered" == "space=active mini=no covered=no" ]] || fail "$why, no region capture"
+        err2="$(screencapture -x -R"$rect" "$file" 2>&1)" && [[ -s "$file" ]] || fail "$why; -R $rect failed too (${err2:-no file})"
+        method="region $rect after $why"
+      fi
     else
       u="$(udid)" || fail "no Simulator"
       xcrun simctl io "$u" screenshot "$file" >/dev/null 2>&1 || fail "simctl screenshot"
+      method="simctl"
     fi
-    echo "OK shot $(ms) $file"
+    echo "OK shot $(ms) $file $method"
     ;;
   background)
     if [[ "$client" == mac ]]; then ask background; exit; fi
