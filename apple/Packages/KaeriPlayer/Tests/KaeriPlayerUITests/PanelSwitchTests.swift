@@ -241,6 +241,102 @@ struct PanelSwitchTests {
         #expect(walk.speedFact == nil)
     }
 
+    /// A switch loading, its picture held, on a playing episode.
+    private func holdingASwitch() async throws -> Rig {
+        let rig = try await playing()
+        rig.mpv.emit(.playbackRestart)
+        try await until("the picture") { rig.model.hasPicture }
+        rig.model.panelOpen = true
+        rig.model.switchTo(Self.release)
+        rig.model.apply(.playerSwitch(playback: 1, state: .loading(to: Self.to, at: 312)))
+        rig.ops(1, [.load(url: "https://cdn-b.example/7.m3u8", options: [])])
+        await rig.handedOver()
+        rig.mpv.startFile()
+        try await until("the picture taken") { rig.model.heldPicture != nil }
+        rig.mpv.emit(.property(name: "duration", value: .double(1440)))
+        try await until("the length") { rig.model.duration == 1440 }
+        return rig
+    }
+
+    /// Another episode picked while a switch loads: the engine ends the playback without a
+    /// Landed or Failed, so the held picture and playhead go with it.
+    func anotherEpisodeMidSwitch(startingSaidOn overlay: PlaybackId) async throws {
+        let rig = try await holdingASwitch()
+        rig.model.apply(.playbackStaged(id: 900_001, title: "Stardust Wayfarer", episode: "8", episodeTitle: nil, speed: 1))
+        rig.ui(overlay, .starting(id: 900_001, title: "Stardust Wayfarer", episode: "8", episodeTitle: nil, coverUrl: nil, bannerUrl: nil))
+        #expect(!rig.model.holding, "the next episode's starting screen shows")
+        rig.ops(1, [.stop])
+        rig.ops(2, [.load(url: "/media/8.mkv", options: [])])
+        await rig.handedOver()
+        rig.mpv.startFile()
+        try await until("the next file") { rig.model.duration == nil }
+        #expect(rig.model.position == 0, "the next episode starts at its own beginning")
+        rig.mpv.emit(.playbackRestart)
+        try await until("the next picture") { rig.model.starting == nil }
+        #expect(rig.model.heldPicture == nil, "nothing of the last episode stays over the next")
+
+        // A late word of the last playback's switch is not this one's.
+        rig.model.apply(.playerSwitch(playback: 1, state: .loading(to: Self.to, at: 312)))
+        #expect(!rig.model.holding)
+        rig.model.apply(.playerSwitch(playback: 1, state: .landed(to: Self.to, at: 312)))
+        #expect(rig.model.playingRelease == nil)
+    }
+
+    @Test func anotherEpisodeMidSwitchLetsTheHeldPictureGo() async throws {
+        try await anotherEpisodeMidSwitch(startingSaidOn: 2)
+    }
+
+    @Test func anotherEpisodeMidSwitchStartingOnTheOldPlaybackLetsTheHeldPictureGo() async throws {
+        try await anotherEpisodeMidSwitch(startingSaidOn: 1)
+    }
+
+    @Test func closingMidSwitchLetsTheHeldPictureGoAtOnce() async throws {
+        let rig = try await holdingASwitch()
+        // The switch's file showed no frame yet: the screen waits for the engine's verdict.
+        rig.ops(1, [.close])
+        #expect(!rig.model.holding)
+        #expect(rig.model.heldPicture == nil)
+    }
+
+    /// A release picked while the other version is found: the engine answers only the newer
+    /// pick, so the version's spinner and lock end with the pick.
+    @Test func aReleasePickedOverAVersionSwitchEndsIt() async throws {
+        let rig = try await playing()
+        rig.model.panelOpen = true
+        rig.model.switchTo(version: .dub)
+        rig.model.apply(.playerSwitch(playback: 1, state: .finding(to: Self.dub)))
+        rig.model.switchTo(Self.release)
+        #expect(rig.model.versionSwitch == nil, "no spinner left on Dubbed")
+        rig.model.apply(.playerSwitch(playback: 1, state: .finding(to: Self.to)))
+        rig.model.apply(.playerSwitch(playback: 1, state: .landed(to: Self.to, at: 312)))
+        #expect(rig.model.versionSwitch == nil)
+        rig.model.switchTo(version: .dub)
+        #expect(rig.model.versionSwitch?.phase == .asked, "Dubbed answers again")
+        #expect(rig.controls.filter { $0 == .choose(.translation(.dub)) }.count == 2)
+    }
+
+    @Test func aVersionPickedOverAReleaseSwitchEndsIt() async throws {
+        let rig = try await playing()
+        rig.model.panelOpen = true
+        rig.model.switchTo(Self.release)
+        rig.model.apply(.playerSwitch(playback: 1, state: .finding(to: Self.to)))
+        rig.model.switchTo(version: .dub)
+        #expect(rig.model.panelSwitch == nil, "no spinner left on the release's row")
+    }
+
+    /// A pick on another device's remote is said only by the engine's Finding.
+    @Test func aFindingForAnotherKindOfSwitchEndsThePendingOne() async throws {
+        let rig = try await playing()
+        rig.model.switchTo(version: .dub)
+        rig.model.apply(.playerSwitch(playback: 1, state: .finding(to: Self.dub)))
+        rig.model.apply(.playerSwitch(playback: 1, state: .finding(to: Self.to)))
+        #expect(rig.model.versionSwitch == nil)
+        #expect(rig.model.panelSwitch?.phase == .finding)
+        rig.model.apply(.playerSwitch(playback: 1, state: .finding(to: Self.dub)))
+        #expect(rig.model.panelSwitch == nil)
+        #expect(rig.model.versionSwitch?.phase == .finding)
+    }
+
     @Test func aSwitchPausesForNothingBeforeItsSpinner() {
         let start = ContinuousClock.now
         let pick = PanelSwitch(target: SwitchTarget(providerId: "harbor", name: "Harbor Archive", release: "r2"), phase: .finding, since: start)

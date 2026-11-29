@@ -528,7 +528,8 @@ public final class PlayerModel {
             sourceChoices = candidates
             sourceMisses = missed
         case .playerSwitch(let playback, let state):
-            guard accepts(playback) else { return }
+            // Only the playback on screen's: one replaced mid-switch is over.
+            guard accepts(playback), self.playback.map({ playback >= $0 }) ?? true else { return }
             switched(state)
         case .playbackKept:
             // The playback staged found nothing; the one before plays on.
@@ -620,6 +621,9 @@ public final class PlayerModel {
         case .starting(let id, let title, let episode, let episodeTitle, let coverUrl, let bannerUrl):
             if since == nil || self.playback.map({ playback > $0 }) == true { since = now }
             Self.note(.info, "#\(playback) starting episode \(episode)\(elapsed)")
+            // A switch says no starting screen: this is another episode, and a switch held
+            // over the last one ends unsaid.
+            releaseHold(fade: false)
             starting = StartingScreen(
                 playback: playback, id: id, title: title, episode: episode, episodeTitle: episodeTitle,
                 coverUrl: coverUrl, bannerUrl: bannerUrl, since: now)
@@ -696,6 +700,9 @@ public final class PlayerModel {
     private func enter(_ playback: PlaybackId) {
         guard self.playback.map({ playback > $0 }) ?? true else { return }
         self.playback = playback
+        // A playback replaced mid-switch hears no Landed or Failed: its held picture and
+        // playhead go with it.
+        releaseHold(fade: false)
         stagedAhead = false
         skip = nil
         undo = nil
@@ -989,6 +996,8 @@ public final class PlayerModel {
         if let backend { shutDown(backend) }
         backend = nil
         preview.close()
+        // mpv is gone, and the switch with it: nothing is left to crossfade to.
+        releaseHold(fade: false)
         closedThrough = [playback, current, opened, loads.last?.playback].compactMap { $0 }.max()
         opened = nil
         current = nil
@@ -2309,6 +2318,8 @@ extension PlayerModel {
         guard let (id, episode) = panelEpisode else { return }
         let name = candidate.providerName.isEmpty ? candidate.providerId : candidate.providerName
         Self.note(.info, "switching episode \(episode) to a release of \(candidate.providerId)")
+        // The engine answers only the newest pick: a version on its way ends here.
+        versionSwitch = nil
         panelSwitch = PanelSwitch(
             target: SwitchTarget(providerId: candidate.providerId, name: name, release: candidate.id),
             phase: .asked, since: time.now(), candidate: candidate)
@@ -2326,6 +2337,8 @@ extension PlayerModel {
             return
         }
         Self.note(.info, "switching to the \(version == .dub ? "dub" : "sub")")
+        // The engine answers only the newest pick: a release on its way ends here.
+        panelSwitch = nil
         versionSwitch = VersionSwitch(to: version, phase: .asked, since: time.now())
         control(.choose(.translation(version)))
     }
@@ -2342,6 +2355,7 @@ extension PlayerModel {
     public func switchTo(stream: MenuSource) {
         input()
         guard !stream.current else { return }
+        versionSwitch = nil
         panelSwitch = PanelSwitch(
             target: SwitchTarget(providerId: "", name: playingSource ?? "", stream: stream.id),
             phase: .asked, since: time.now())
@@ -2375,9 +2389,12 @@ extension PlayerModel {
         switch state {
         case .finding(let to):
             Self.note(.info, "switch: finding \(to.providerId)")
+            // A Finding for another target ends the one before it, which says no more.
             if let version = to.translation {
+                panelSwitch = nil
                 trackVersion(version, .finding, at: now)
             } else {
+                versionSwitch = nil
                 track(SwitchTarget(to), .finding, at: now)
             }
         case .loading(let to, let at):
