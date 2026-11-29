@@ -553,6 +553,22 @@ async fn a_network_gone_without_a_word_is_noticed_and_found_again_in_seconds() {
 }
 
 #[tokio::test]
+async fn a_relay_that_echoes_without_ok_is_never_taken_for_a_lost_socket() {
+    // Neon 10: an event counted as answered only on its OK; a relay that echoes our events
+    // without one had the socket taken for lost every 8 s, round and round.
+    let relays = start(1).await;
+    relays[0].no_ok(true);
+    let mut ada = Member::new(SECRET, &relays).await;
+    ada.hello();
+    ada.say(Message::Chat { id: "c7".into(), text: "echoed".into() });
+    let down = timeout(Duration::from_secs(12), async {
+        while ada.next(|h| matches!(h, Heard::Up { relays_up: 0 })).await.is_none() {}
+    })
+    .await;
+    assert!(down.is_err(), "the socket was taken for lost");
+}
+
+#[tokio::test]
 async fn the_clock_moves_only_when_two_relays_agree() {
     let relays = start(3).await;
     relays[0].date(-90, None);

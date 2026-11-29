@@ -69,7 +69,8 @@ members said before they moved, but they admit no one: only a member present is 
 never a Hello or a sync ask or answer. Someone who joins by the old link hears no answer: the
 join ends at once when it hears the rekey that replaced its key ("This invite was replaced by a
 new one. Ask whoever sent it for a new invite."), and otherwise once no one has answered for 20 s
-("No one in this room answered…"), rather than sitting in an empty room.
+("No one in this room answered…"). Until then it is not seated: it asks again every 5 s. Picking
+up a recent room no one else is in is the room, never ended for it.
 
 ## Events
 

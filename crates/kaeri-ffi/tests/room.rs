@@ -1704,15 +1704,185 @@ fn a_joiner_by_a_replaced_invite_is_told_so_and_never_sits_in_an_empty_room() {
         std::mem::forget(room);
         engine.shutdown();
     }
-    // No one answers at all: told within about 20 s.
+    // No one answers at all: told within about 20 s, never seated in the empty room meanwhile.
     let root = tempfile::tempdir().expect("a temporary directory");
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     let started = std::time::Instant::now();
     join(&engine, &room);
-    let why = left(&engine);
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomLeft { .. }));
+    assert!(
+        !read.iter().any(|e| matches!(e, Event::RoomJoined(_))),
+        "seated in an empty room before being told: {read:?}"
+    );
+    let why = read
+        .into_iter()
+        .find_map(|e| match e {
+            Event::RoomLeft { why } => Some(why),
+            _ => None,
+        })
+        .unwrap();
     assert_eq!(why, RoomLeftWhy::Failed { reason: kaeri_model::Msg::RoomLookNoAnswer });
     assert!(started.elapsed() < Duration::from_secs(25), "{:?}", started.elapsed());
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F9b (t25): while a joiner by a replaced invite waited to be told, its room listed
+/// Ada, who had left: a Hello the relays replayed from before the joiner came. Until the room
+/// answers, what was written before the join is held, not shown.
+#[test]
+fn an_unanswered_joiner_lists_no_one_from_before_it_came() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: Some("Ren".into()),
+        pick: None,
+        anyway: true,
+    }));
+    thread::sleep(Duration::from_millis(300));
+    room.replay_old_hello("Ada".into(), 10.0);
+    // Never seated, and never a list with Ada in it, until told no one answered.
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomLeft { .. }));
+    let listed = read
+        .iter()
+        .any(|e| matches!(e, Event::RoomMembers(m) if m.iter().any(|m| m.name == "Ada")));
+    assert!(!listed, "{read:?}");
+    assert!(
+        read.iter().any(|e| matches!(e, Event::RoomLeft { why: RoomLeftWhy::Failed { .. } }))
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Neon 3b: picking up a recent room no one else is in yet (the starter back first) is the
+/// room, not a join no one answered: never ended after 20 s.
+#[test]
+fn a_rejoin_of_an_empty_recent_room_keeps_the_starter_in_it() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, m, _| {
+        v.room_episode.as_ref().is_some_and(|e| !e.title.is_empty()) && m.iter().any(|m| m.you)
+    });
+    engine.send(Command::Room(RoomCommand::Leave));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomLeft { why: RoomLeftWhy::Left }))
+    });
+    // Everyone else goes too: the room is empty when this device picks it up again.
+    room.member_leaves("Mika".into());
+    room.member_leaves("Ren".into());
+    engine.send(Command::Room(RoomCommand::LoadRecent));
+    let room_id = view.room_id.clone();
+    let (_, _, read) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomRecent(rooms) if rooms.iter().any(|x| x.room_id == room_id)))
+    });
+    let kept = read
+        .iter()
+        .find_map(|e| match e {
+            Event::RoomRecent(rooms) => rooms.first().cloned(),
+            _ => None,
+        })
+        .unwrap();
+    engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
+    let ended = |e: &Event| matches!(e, Event::RoomLeft { why } if *why != RoomLeftWhy::Left);
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomJoined(_)));
+    assert!(!read.iter().any(ended), "{read:?}");
+    thread::sleep(Duration::from_secs(23));
+    engine.send(Command::Room(RoomCommand::Say { text: "still here".into() }));
+    let read =
+        before_the_room(&engine, |e| matches!(e, Event::RoomChat(_) | Event::RoomLeft { .. }));
+    assert!(!read.iter().any(ended), "{read:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Neon 4: a join a moment after the new invite was pressed hears the rekeyer's Hello (which
+/// answers the join) and then the rekey that leaves this device out: it was seated for good on
+/// a dead key with a ghost. A rekey not sealed to a device the room never synced is the invite
+/// replaced.
+#[test]
+fn a_join_just_after_a_new_invite_is_told_the_invite_was_replaced() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.invite_replaced_just_now(true);
+    let started = std::time::Instant::now();
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Ada".into())),
+        name: Some("Kai".into()),
+        pick: None,
+        anyway: true,
+    }));
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomLeft { .. }));
+    assert!(
+        read.iter().any(|e| matches!(
+            e,
+            Event::RoomLeft {
+                why: RoomLeftWhy::Failed { reason: kaeri_model::Msg::RoomLookReplaced }
+            }
+        )),
+        "{read:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Neon 2: heartbeat freshness compared a sender's clock with this device's. With the others'
+/// clocks 16 s behind (under the 30 s the relays' clock check corrects), every heartbeat read
+/// as late and was dropped: a member read Reconnecting, then Left, while talking all along.
+#[test]
+fn heartbeats_from_a_member_whose_clock_differs_still_count() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.members_clock(-16_000);
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |_, m, _| state(m, "Ren") == Some(MemberState::Watching));
+    room.member_seems_gone("Ren".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ren") == Some(MemberState::Reconnecting)
+    });
+    // Ren's next heartbeat (every 10 s here) brings Ren back.
+    let (_, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ren") == Some(MemberState::Watching)
+    });
+    assert_eq!(state(&members, "Ren"), Some(MemberState::Watching));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Neon 7: two devices starting Up next's count at once differ in their place by a tick, and
+/// the tie's "same change" compared the count's place exactly: "Up next" said twice.
+#[test]
+fn up_next_started_on_two_devices_at_once_is_said_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.room_episode.is_some());
+    let id = view.room_episode.clone().unwrap().id;
+    engine.send(Command::Play { id, episode: "10".into(), from_start: false });
+    room.member_reaches_up_next("Mika".into());
+    room.member_reaches_up_next("Ren".into());
+    let (view, members, mut read) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.up_next.as_ref().is_some_and(|u| u.ends_at_ms.is_some())
+    });
+    room.member_ties_up_next("Mika".into());
+    thread::sleep(Duration::from_millis(600));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    read.extend(later);
+    let said = lines(&read);
+    let up_next = said.iter().filter(|k| matches!(k, RoomMessageKind::UpNext { .. })).count();
+    assert_eq!(up_next, 1, "{said:?}");
     std::mem::forget(room);
     engine.shutdown();
 }

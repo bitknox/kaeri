@@ -131,6 +131,12 @@ struct BusState {
     /// The invite devices come by was replaced: no member hears them, and a device's sync ask
     /// meets only the rekey that replaced its key.
     replaced: bool,
+    /// As `replaced`, but the device hears the rekeyer's Hello and then its Rekey (leaving the
+    /// device out), both moments old: a join a moment after the press.
+    replaced_just_now: bool,
+    /// The scripted members' clocks run this far from the devices', ms: their bodies' `t` as
+    /// the devices hear them.
+    members_clock_ms: i64,
 }
 
 struct Bus {
@@ -223,6 +229,33 @@ impl Bus {
                 }
                 return;
             }
+            if state.replaced_just_now {
+                if matches!(body.m, Message::SyncReq { .. })
+                    && let Some(device) = state.devices.get(&id)
+                {
+                    let now = self.now();
+                    let body = |ctr: u64, t: i64, m: Message| Body {
+                        v: VERSION,
+                        from: "a".repeat(64),
+                        mid: "a1a1a1a1a1a1a1a1".into(),
+                        ctr,
+                        t,
+                        st: Status::default(),
+                        m,
+                    };
+                    let hello = Message::Hello {
+                        name: "Ada".into(),
+                        app: "0.6".into(),
+                        caps: vec![],
+                        idpk: String::new(),
+                        idsig: String::new(),
+                    };
+                    let _ = device.tx.send(Heard::Body(Box::new(body(1, now - 1_000, hello))));
+                    let rekey = Message::Rekey { seq: 1, to: Vec::new() };
+                    let _ = device.tx.send(Heard::Body(Box::new(body(2, now - 500, rekey))));
+                }
+                return;
+            }
             if state.swallow_chat && matches!(body.m, Message::Chat { .. }) {
                 return;
             }
@@ -249,8 +282,13 @@ impl Bus {
         while let Some(body) = queue.pop() {
             let now = self.now();
             let mut state = self.lock();
+            let scripted = state.members.values().any(|m| m.mid == body.mid);
+            let mut heard = body.clone();
+            if scripted {
+                heard.t += state.members_clock_ms;
+            }
             for device in state.devices.values() {
-                let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
+                let _ = device.tx.send(Heard::Body(Box::new(heard.clone())));
             }
             let mut answered_sync = false;
             let names: Vec<String> = state.members.keys().cloned().collect();
@@ -525,6 +563,22 @@ impl FakeRoom {
             let mut head = m.room.playhead()?.clone();
             head.play = play;
             head.cause = if play { Cause::Play } else { Cause::Pause };
+            head.by = m.mid.clone();
+            head.pk = m.session.clone();
+            head.t -= 1;
+            m.room.apply(head.clone(), now);
+            Some(Message::Playhead(head))
+        });
+    }
+
+    /// `name` started Up next's count at the same moment as the room's last write, a quarter
+    /// second on in its own place: the same change, tied, winning.
+    pub fn member_ties_up_next(&self, name: &str) {
+        self.act(name, |m, now| {
+            let mut head = m.room.playhead()?.clone();
+            let crate::wire::Up::Counting { from_pos } = head.up else { return None };
+            head.up = crate::wire::Up::Counting { from_pos: from_pos + 0.26 };
+            head.cause = Cause::UpNext;
             head.by = m.mid.clone();
             head.pk = m.session.clone();
             head.t -= 1;
@@ -1033,6 +1087,50 @@ impl FakeRoom {
     /// The room takes chat and sends it to no one: a send is never echoed.
     pub fn swallow_chat(&self, swallow: bool) {
         self.bus.lock().swallow_chat = swallow;
+    }
+
+    /// The relays replay to the devices a Hello `name` wrote `secs` ago, before they came: one
+    /// who has since left, as a replaced invite's room replays.
+    pub fn replay_old_hello(&self, name: &str, secs: f64) {
+        let now = self.now();
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let body = Body {
+            v: VERSION,
+            from: crate::keys::Session::new().pubkey(),
+            mid: format!("{:016x}", crate::mix(name, &n.to_string())),
+            ctr: 1,
+            t: now - (secs * 1000.0) as i64,
+            st: Status::default(),
+            m: Message::Hello {
+                name: name.to_owned(),
+                app: "0.6".into(),
+                caps: vec![],
+                idpk: String::new(),
+                idsig: String::new(),
+            },
+        };
+        for device in self.bus.lock().devices.values() {
+            let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
+        }
+    }
+
+    /// The members' clocks run `ms` from the devices' (see `BusState::members_clock_ms`).
+    pub fn members_clock(&self, ms: i64) {
+        self.bus.lock().members_clock_ms = ms;
+    }
+
+    /// `name` reads Reconnecting on the devices at once, but keeps talking.
+    pub fn member_seems_gone(&self, name: &str) {
+        let state = self.bus.lock();
+        let Some(m) = state.members.get(name) else { return };
+        for device in state.devices.values() {
+            let _ = device.tx.send(Heard::Backdate { mid: m.mid.clone(), ms: 41_000 });
+        }
+    }
+
+    /// The invite was replaced a moment ago: see `BusState::replaced_just_now`.
+    pub fn invite_replaced_just_now(&self, on: bool) {
+        self.bus.lock().replaced_just_now = on;
     }
 
     /// The invite devices come by was replaced by a new one (see `BusState::replaced`).
