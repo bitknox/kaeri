@@ -309,4 +309,81 @@ class PlayerPanelTest {
         assertFalse(rig.model.panelOpen)
         assertTrue(rig.model.controlsVisible)
     }
+
+    @Test
+    fun anotherEpisodeMidSwitchStartsWithNoHeldPictureOrPlayhead() = runTest {
+        val rig = playing()
+        rig.model.snapshot = { Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888) }
+        rig.model.switchTo(harbor)
+        rig.switch(SourceSwitch.Loading(toHarbor, 600.0))
+        assertTrue(rig.model.holding)
+        assertNotNull(rig.model.heldPicture)
+
+        // The next episode replaces the playback before the switch landed: the engine says no
+        // Landed or Failed for it.
+        rig.model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "8", null, 1.0))
+        rig.ops(2u, PlayerOp.Load("/media/episode-8.mkv", emptyList()))
+        rig.emit(MpvEvent.of(MpvNative.Event.START_FILE))
+        assertFalse("the old episode's hold is let go", rig.model.holding)
+        assertNull("no frozen frame over the new episode", rig.model.heldPicture)
+        assertEquals("the seek line starts at the new episode's start", 0.0, rig.model.position, 0.0)
+
+        // The old playback's switch, said late, changes nothing of the new one.
+        rig.model.apply(Event.PlayerSwitch(1u, SourceSwitch.Loading(toHarbor, 600.0)))
+        rig.settle()
+        assertFalse(rig.model.holding)
+        rig.model.apply(Event.PlayerSwitch(1u, SourceSwitch.Landed(toHarbor, 600.0)))
+        rig.settle()
+        assertEquals(0, rig.model.landings)
+    }
+
+    @Test
+    fun aPlayerClosedMidSwitchLetsItsHoldGo() = runTest {
+        val rig = playing()
+        rig.model.snapshot = { Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888) }
+        rig.model.switchTo(harbor)
+        rig.switch(SourceSwitch.Loading(toHarbor, 600.0))
+        rig.ops(1u, PlayerOp.Load("/media/harbor.mkv", listOf(MpvOption("start", "600"))))
+        rig.ops(1u, PlayerOp.Close)
+        advanceTimeBy(30_000)
+        rig.settle()
+        assertFalse(rig.model.isPresented)
+        assertFalse(rig.model.holding)
+        assertNull(rig.model.heldPicture)
+    }
+
+    @Test
+    fun aReleasePickEndsAPendingVersionSwitchAndItsLock() = runTest {
+        val rig = playing()
+        rig.model.switchTo(Translation.DUB)
+        assertNotNull(rig.model.versionSwitch)
+        rig.switch(SourceSwitch.Finding(toDub))
+        rig.model.switchTo(harbor)
+        assertNull("the dub's spinner ends with the new pick", rig.model.versionSwitch)
+        // And the version control works again.
+        rig.model.switchTo(Translation.DUB)
+        assertEquals(Translation.DUB, rig.model.versionSwitch?.to)
+    }
+
+    @Test
+    fun aVersionPickEndsAPendingReleaseSwitch() = runTest {
+        val rig = playing()
+        rig.model.switchTo(harbor)
+        rig.switch(SourceSwitch.Finding(toHarbor))
+        rig.model.switchTo(Translation.DUB)
+        assertNull("the row's spinner ends with the new pick", rig.model.panelSwitch)
+    }
+
+    @Test
+    fun aFindingForAnotherTargetEndsTheSwitchBeforeIt() = runTest {
+        val rig = playing()
+        rig.model.switchTo(Translation.DUB)
+        // A remote picks a release meanwhile: the engine now finds that one.
+        rig.switch(SourceSwitch.Finding(toTidewater))
+        assertNull(rig.model.versionSwitch)
+        assertNotNull(rig.model.panelSwitch)
+        rig.switch(SourceSwitch.Finding(toDub))
+        assertNull(rig.model.panelSwitch)
+    }
 }
+

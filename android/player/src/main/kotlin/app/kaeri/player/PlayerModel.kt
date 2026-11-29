@@ -609,7 +609,9 @@ class PlayerModel(
                     sourceMisses = event.missed
                 }
             }
-            is Event.PlayerSwitch -> if (accepts(event.playback)) switched(event.state)
+            // A switch of a playback that was replaced or closed is over: the engine says no
+            // Landed or Failed for it, so nothing it said late holds the new one.
+            is Event.PlayerSwitch -> if (accepts(event.playback) && event.playback == playback) switched(event.state)
             // The summary the engine says as it changes, and the panel's rows while it is up.
             is Event.PlayerStats -> if (accepts(event.playback) && event.playback >= (playback ?: event.playback)) {
                 statsSummary = event.stats.summary
@@ -779,6 +781,8 @@ class PlayerModel(
     /** The engine speaks of [playback]: a newer one starts with none of the last one's cards. */
     private fun enter(playback: ULong) {
         if (this.playback?.let { playback > it } == false) return
+        // A switch of the playback before ends with it: no frozen frame or playhead carries over.
+        if (this.playback != null) releaseHold(fade = false)
         this.playback = playback
         stagedAhead = false
         skip = null
@@ -1705,6 +1709,7 @@ class PlayerModel(
         val (id, episode) = panelEpisode ?: return
         val name = candidate.providerName.ifEmpty { candidate.providerId }
         note("switching episode $episode to a release of ${candidate.providerId}")
+        endPendingVersion()
         panelSwitch = PanelSwitch(SwitchTarget(candidate.providerId, name, release = candidate.id), PanelSwitch.Phase.Asked, now(), candidate)
         clock = now()
         send(Command.SwitchSource(id, episode, candidate.providerId, candidate.id))
@@ -1714,6 +1719,7 @@ class PlayerModel(
     fun switchTo(stream: app.kaeri.engine.model.MenuSource) {
         input()
         if (stream.current) return
+        endPendingVersion()
         panelSwitch = PanelSwitch(SwitchTarget("", playingSource.orEmpty(), stream = stream.id), PanelSwitch.Phase.Asked, now())
         clock = now()
         control(PlayerCommand.Choose(PlayerChoice.Source(stream.id)))
@@ -1732,9 +1738,23 @@ class PlayerModel(
             return
         }
         note("switching to the ${if (version == app.kaeri.engine.core.Translation.DUB) "dub" else "sub"}")
+        endPendingRelease()
         versionSwitch = VersionSwitch(version, PanelSwitch.Phase.Asked, now())
         clock = now()
         control(PlayerCommand.Choose(PlayerChoice.Translation(version)))
+    }
+
+    /**
+     * The engine finds one switch at a time and lets the one asked before go without a word, so
+     * a new pick, or a Finding for another target, ends the other kind's wait: its spinner, and
+     * the version's lock. A failure stays on its row.
+     */
+    private fun endPendingVersion() {
+        if (versionSwitch?.failed == null) versionSwitch = null
+    }
+
+    private fun endPendingRelease() {
+        if (panelSwitch?.failed == null) panelSwitch = null
     }
 
     /**
@@ -1783,11 +1803,13 @@ class PlayerModel(
             is app.kaeri.engine.model.SourceSwitch.Finding -> {
                 note("switch: finding ${state.to.providerId}")
                 val version = state.to.translation
+                if (version != null) endPendingRelease() else endPendingVersion()
                 if (version != null) trackVersion(version, PanelSwitch.Phase.Finding, now) else track(SwitchTarget(state.to), PanelSwitch.Phase.Finding, now)
             }
             is app.kaeri.engine.model.SourceSwitch.Loading -> {
                 note("switch: loading ${state.to.providerId} at ${state.at.toInt()} s, holding the picture")
                 val version = state.to.translation
+                if (version != null) endPendingRelease() else endPendingVersion()
                 if (version != null) trackVersion(version, PanelSwitch.Phase.Loading, now) else track(SwitchTarget(state.to), PanelSwitch.Phase.Loading, now)
                 hold(state.at)
             }
