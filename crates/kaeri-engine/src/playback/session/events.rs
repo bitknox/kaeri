@@ -445,6 +445,7 @@ impl Run<'_> {
                                     cued_pause = Some((*p, tokio::time::Instant::now()));
                                 }
                                 SeatCue::Pause(_) => cued_pause = None,
+                                SeatCue::Speed(rate) => player.room_speed = *rate != 1.0,
                                 _ => {}
                             }
                             apply_cue(link, cue).await;
@@ -453,6 +454,9 @@ impl Run<'_> {
                         None => {
                             seat = None;
                             self.in_party = false;
+                            if std::mem::take(&mut player.room_speed) {
+                                let _ = link.set("speed", 1.0.into()).await;
+                            }
                             // Nothing the room cued is waited on any more; a next room starts
                             // afresh.
                             (room_cue, cued_seek, cued_pause, first_cue) = (None, None, None, None);
@@ -817,6 +821,10 @@ impl Run<'_> {
                         tracing::debug!(error = %e, "could not attach external subtitles");
                     }
                     loaded = true;
+                    // The speed a party left the window at is never this file's.
+                    if std::mem::take(&mut player.room_speed) {
+                        let _ = link.set("speed", 1.0.into()).await;
+                    }
                     for subtitle in waiting.drain(..) {
                         add_subtitle(link, &subtitle).await;
                     }
