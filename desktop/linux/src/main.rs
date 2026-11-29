@@ -110,6 +110,9 @@ struct Args {
     audio_output: Option<String>,
     /// `kaeri://` links to open: a tracker's sign-in coming back from the browser.
     links: Vec<String>,
+    /// The cross-device room session: the Fixtures scene's rooms on the public relays a release
+    /// uses, with each sync step in the log, and no fake room. Fixtures builds only.
+    room_live: bool,
 }
 
 fn args() -> Args {
@@ -135,6 +138,7 @@ fn args() -> Args {
                     Some((w.parse().ok()?, h.parse().ok()?))
                 });
             }
+            "--room-live" => args.room_live = true,
             "--hwdec" => args.hwdec = it.next(),
             "--ao" => args.audio_output = it.next(),
             link if link.starts_with("kaeri:") => args.links.push(link.to_owned()),
@@ -404,6 +408,14 @@ fn start_fixtures(
         demo: args.demo,
         unsure: args.unsure,
     };
+    if args.room_live {
+        if args.shot.is_some() || args.shots.is_some() {
+            return Err("--room-live is for the cross-device session, never for shots".into()); // i18n-skip
+        }
+        // Before the engine starts: its rooms then use the release relays from the first one.
+        kaeri_engine::room::testing_public_relays();
+        tracing::info!("the room session on the public relays");
+    }
     let paths = engine::paths_under(&root);
     fixtures::keep_runtime(runtime.handle().clone());
     let started = runtime.block_on(fixtures::start(&root, &scene, host))?;
