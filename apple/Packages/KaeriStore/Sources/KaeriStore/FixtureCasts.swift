@@ -15,8 +15,9 @@ import Synchronization
 ///     searching  the picker before anything answers, past its quiet 600 ms
 ///     none       the picker on a network where nothing answers, past its 10 s wait
 ///     gone       the found scene, then Kitchen display gone from the network
-///     unreachable  the found scene from the player's Play on TV, then Kitchen display picked
-///                and gone before it connects: the picker stays and says why
+///     unreachable  with the playing scene: the player's own Play on TV, then Kitchen display
+///                picked and gone before it connects: the player and the picker stay, saying why
+///     unreachable-done  the same, then the picker closed as Done closes it: the player is still there
 ///     blocked    the picker while the system won't let the app look on the local network
 ///     starting   the card just after a pick, starting on Living room
 ///     counting   the same card six seconds on: Waiting for Living room · 6 s
@@ -62,6 +63,7 @@ import Synchronization
 /// stopped on the TV), each with the controller open, and with `bar` after it, closed.
 public enum CastScene: String, Sendable, CaseIterable {
     case found, searching, none, gone, blocked, unreachable
+    case unreachableDone = "unreachable-done"
     case starting, counting, preparing, playing, muted, level, upnext, skipped
     case refused, never, network, codec, deeplink
     case lost, takenover, bar
@@ -82,7 +84,10 @@ public enum CastScene: String, Sendable, CaseIterable {
     /// The picker's scenes, where the browse finds nothing.
     var silent: Bool { self == .searching || self == .none || self == .blocked }
 
-    var picker: Bool { [.found, .searching, .none, .gone, .blocked, .unreachable].contains(self) }
+    var picker: Bool { [.found, .searching, .none, .gone, .blocked, .unreachable, .unreachableDone].contains(self) }
+
+    /// Played from the player's own Play on TV, to a TV that won't connect.
+    public var fromPlayer: Bool { self == .unreachable || self == .unreachableDone }
 
     /// The controller stays closed: the mini shows.
     var mini: Bool {
@@ -493,20 +498,24 @@ extension TVRemoteModel {
     /// The scripted session, held in place of the engine's.
     static func fixtureLink() -> FixtureCastLink {
         let scene = CastScene.named()
-        return FixtureCastLink(found: !(scene?.silent ?? false), echoes: scene == .pause, kitchenGone: scene == .unreachable)
+        return FixtureCastLink(found: !(scene?.silent ?? false), echoes: scene == .pause, kitchenGone: scene?.fromPlayer ?? false)
     }
 
     /// Set up the casting scene the arguments name, for a shot: `play` is what the card casts.
     func stage(_ scene: CastScene, casts: FixtureCastBrowser, link: FixtureCastLink, play: TVPlayRequest) async {
         if scene == .blocked { cast.localNetwork(denied: true) }
-        if scene == .unreachable {
-            var fromPlayer = play
-            fromPlayer.fromPlayer = true
-            offer(fromPlayer)
+        if scene.fromPlayer {
+            // The app opens the player and presses its Play on TV, which offers the episode.
+            for _ in 0..<600 where request?.fromPlayer != true { try? await Task.sleep(for: .milliseconds(50)) }
+            guard request?.fromPlayer == true else { return }
             while cast.rows.count < 2 { try? await Task.sleep(for: .milliseconds(50)) }
             try? await Task.sleep(for: .milliseconds(900))
             guard let kitchen = cast.rows.first(where: { $0.row.name == FixtureCastBrowser.devices[1].name }) else { return }
             choose(cast: kitchen.row)
+            guard scene == .unreachableDone else { return }
+            for _ in 0..<60 where cast.problem == nil && sheet != nil { try? await Task.sleep(for: .milliseconds(50)) }
+            try? await Task.sleep(for: .milliseconds(1200))
+            if sheet != nil { sheetClosed() }
             return
         }
         if scene.picker {
@@ -699,8 +708,9 @@ extension CastModel {
             case .searching: tv.sheet == .picker && rows.isEmpty
             case .none: tv.sheet == .picker && rows.isEmpty
             case .gone: rows.contains(where: \.gone)
-            // Picked: the picker saying why, or (as it was) gone with the request.
-            case .unreachable: rows.count == 2 && (problem != nil || tv.request == nil)
+            // Picked: the picker saying why, or (as it was) gone with the request and the player.
+            case .unreachable: problem != nil || tv.request == nil
+            case .unreachableDone: tv.request == nil && tv.sheet == nil
             case .blocked: tv.sheet == .picker && localNetworkDenied
             case .starting, .counting, .preparing: stage == .starting && expanded
             case .playing, .muted, .level, .upnext, .skipped, .paused, .waiting, .pause,

@@ -290,6 +290,12 @@ final class AppDelegate: NSObject {
         if let shot = PlayerShot.named(in: ProcessInfo.processInfo.arguments) {
             ready = await player.stage(shot, store: store)
         }
+        // Play on TV from the player, as it is pressed there, for the cast scene that picks a TV
+        // that won't connect.
+        if CastScene.named()?.fromPlayer == true {
+            ready = await player.stage(.playing, store: store)
+            player.playOnTV()
+        }
         #if os(macOS)
         // `-KaeriFullScreen before|after`: the main window in full screen before the reader
         // scene's book opens, or after it has.
