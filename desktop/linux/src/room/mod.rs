@@ -150,7 +150,10 @@ impl Room {
             move |a| f(a)
         });
         stage.add_overlay(&banner.widget);
-        let up_next = upnext::UpNext::new();
+        let up_next = upnext::UpNext::new({
+            let f = Rc::clone(&forward);
+            move |a| f(a)
+        });
         stage.add_overlay(&up_next.widget);
         stage.add_overlay(&strip.widget);
         column.on_act({
@@ -308,6 +311,8 @@ impl Room {
                 }
                 self.redraw();
             }
+            Act::CancelUpNext => self.send(RoomCommand::CancelUpNext),
+            Act::PlayNextNow => self.send(RoomCommand::PlayNextNow),
             Act::PlayInRoom(_)
             | Act::OpenSources
             | Act::SearchTitles
@@ -339,7 +344,10 @@ impl Room {
             Event::RoomChatRefused(RoomChatRefusal::Wait { seconds }) => {
                 self.column.chat_refused(*seconds);
             }
-            Event::RoomChatState(state) => self.column.chat_wait(state.wait_seconds),
+            Event::RoomChatState(state) => {
+                self.column.chat_max_length(state.max_length);
+                self.column.chat_wait(state.wait_seconds);
+            }
             Event::RoomGlimpse(glimpse) => {
                 let mut held = self.glimpse.borrow_mut();
                 // Only the look this device waits on shows: a slow answer for another invite,
@@ -470,13 +478,13 @@ impl Room {
         self.glimpse.borrow().is_some()
     }
 
-    /// Whether this device is in a room the engine joined, rather than looking at an invite.
     /// The room's invite link, for the session driver.
     #[cfg(feature = "fixtures")]
     pub fn link(&self) -> Option<String> {
         self.engine_view.borrow().as_ref().and_then(|v| v.link.clone())
     }
 
+    /// Whether this device is in a room the engine joined, rather than looking at an invite.
     pub fn joined(&self) -> bool {
         self.engine_view.borrow().is_some()
     }

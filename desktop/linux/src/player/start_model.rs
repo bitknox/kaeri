@@ -428,6 +428,11 @@ impl Start {
         self.waiting = None;
     }
 
+    /// Whether the start ended without playing.
+    pub fn failed(&self) -> bool {
+        self.failure.is_some()
+    }
+
     /// The source the wait is on, once one has been asked.
     fn waiting_for(&self) -> Option<&str> {
         let asked = self.asking.as_ref().map(|a| a.name.as_str());

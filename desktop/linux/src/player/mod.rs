@@ -196,6 +196,10 @@ pub struct PlayerView {
     undo: Cell<Option<Undo>>,
     /// Since when the skip offer has shown, for a controller's A to take it only while it is new.
     skip_since: Cell<Option<Instant>>,
+    /// Whether the room was told this device is choosing a source (the panel's Sources).
+    choosing: Cell<bool>,
+    /// What the skip button skips, and to where.
+    skip_offer: Cell<Option<(SkipKind, f64)>>,
     /// Marking skip times: the bar the engine describes, the prompt up, and the times the
     /// Skip times list shows. See `marking.rs`.
     marking: RefCell<Option<SkipMarkView>>,
@@ -513,6 +517,8 @@ impl PlayerView {
             resume_reached: Cell::new(false),
             undo: Cell::new(None),
             skip_since: Cell::new(None),
+            skip_offer: Cell::new(None),
+            choosing: Cell::new(false),
             marking: RefCell::new(None),
             skip_prompt: Cell::new(None),
             prompt_timer: RefCell::new(None),
@@ -1564,7 +1570,8 @@ impl PlayerView {
                 )));
                 self.rebuild_menus();
             }
-            PlayerUi::Skip { kind, .. } => {
+            PlayerUi::Skip { kind, to } => {
+                self.skip_offer.set(Some((*kind, *to)));
                 self.ui.skip_button.set_label(&match kind {
                     SkipKind::Opening => t::player_skip_opening(),
                     SkipKind::Ending => t::player_skip_ending(),
@@ -1722,6 +1729,19 @@ impl PlayerView {
             }
             self.rolled_on();
             self.send(PlayerCommand::PlayNext);
+        }
+    }
+
+    /// Skip, from its button, S or Return. In a room the opening is skipped for everyone, to
+    /// this device's own skip data: "Mika skipped the opening".
+    fn take_skip(&self) {
+        match self.skip_offer.get() {
+            Some((SkipKind::Opening, to)) if self.room.joined() => {
+                self.ctx
+                    .hub
+                    .send(Command::Room(kaeri_model::room::RoomCommand::SkipOpening { to }));
+            }
+            _ => self.send(PlayerCommand::TakeSkip),
         }
     }
 
@@ -2532,7 +2552,7 @@ impl PlayerView {
         add("forward-10", None, Box::new(|v, _| v.send(PlayerCommand::Seek(10.0))));
         add("fullscreen", None, Box::new(|v, _| v.fullscreen(None)));
         add("mini", None, Box::new(|v, _| v.toggle_mini()));
-        add("skip", None, Box::new(|v, _| v.send(PlayerCommand::TakeSkip)));
+        add("skip", None, Box::new(|v, _| v.take_skip()));
         add(
             "undo-skip",
             None,
@@ -3466,15 +3486,11 @@ impl PlayerView {
     fn show_room_controls(&self) {
         let in_room = self.in_room();
         self.ui.up_buttons.set_visible(!in_room);
-        if in_room {
-            self.close_panel();
+        // Episodes and Sources stays: an episode picked there plays for everyone, and Sources
+        // is how a source is chosen for the room's episode.
+        if !in_room {
+            self.room_choosing(false);
         }
-        self.ui.episodes.set_sensitive(!in_room);
-        self.ui.episodes.set_tooltip_text(Some(&if in_room {
-            t::party_next_off()
-        } else {
-            t::player_panel()
-        }));
         // Faded rather than added, so nothing moves.
         self.ui.people_dot.set_opacity(if in_room { 1.0 } else { 0.0 });
     }
@@ -3742,14 +3758,13 @@ impl PlayerView {
             }
             Key::f | Key::F | Key::F11 if self.mini.get().is_none() => self.fullscreen(None),
             Key::p | Key::P => self.toggle_mini(),
-            Key::s | Key::S if self.ui.skip.shown() => self.send(PlayerCommand::TakeSkip),
+            Key::s | Key::S if self.ui.skip.shown() => self.take_skip(),
             Key::n => self.play_next(),
             Key::N if self.in_room() => {}
             Key::N => self.send(PlayerCommand::Step(-1)),
             Key::bracketleft => self.step_speed(false),
             Key::bracketright => self.step_speed(true),
             Key::BackSpace => self.ask_speed(1.0),
-            Key::e | Key::E if self.in_room() => {}
             Key::e | Key::E => self.toggle_panel(),
             Key::t | Key::T => self.ui.tracks.popup(),
             Key::i | Key::I => self.toggle_stats(),
@@ -3760,7 +3775,7 @@ impl PlayerView {
             }
             Key::Return | Key::KP_Enter => {
                 if self.ui.skip.shown() {
-                    self.send(PlayerCommand::TakeSkip);
+                    self.take_skip();
                 } else if self.ui.up_next.shown() {
                     self.play_next();
                 } else if self.ui.stall.shown() {
@@ -3996,7 +4011,11 @@ impl PlayerView {
 
     /// Slide the panel in on `tab`: the header stays, the bottom bar goes, the video dims.
     fn open_panel(&self, tab: PanelTab) {
-        if self.in_room() || self.start.borrow().is_some() || self.mini.get().is_some() {
+        // Over a start, only in a room where it ended without playing: Sources is where another
+        // source for the room's episode is chosen.
+        let start_open =
+            self.start.borrow().as_ref().is_some_and(|s| !s.failed() || !self.in_room());
+        if start_open || self.mini.get().is_some() {
             return;
         }
         self.close_menus_only();
@@ -4023,6 +4042,18 @@ impl PlayerView {
             self.ui.side.widget.set_visible(true);
         }
         side.open(tab);
+        self.room_choosing(tab == PanelTab::Sources);
+    }
+
+    /// Tell the room whether this device is choosing a source: the panel on Sources, in a
+    /// room. The others read "Choosing a source".
+    fn room_choosing(&self, open: bool) {
+        let open = open && self.room.joined();
+        if self.choosing.replace(open) != open {
+            self.ctx
+                .hub
+                .send(Command::Room(kaeri_model::room::RoomCommand::ChoosingSource { open }));
+        }
     }
 
     pub fn close_panel(&self) {
@@ -4030,6 +4061,7 @@ impl PlayerView {
         if !side.is_open() {
             return;
         }
+        self.room_choosing(false);
         let focus_was_in =
             GtkWindowExt::focus(&self.ctx.window).is_some_and(|f| side.holds(&f));
         side.close();
@@ -4135,8 +4167,11 @@ impl PlayerView {
         let id = self.title_id.get();
         match act {
             Act::Close => self.close_panel(),
-            Act::Tab(PanelTab::Sources) => self.load_panel_sources(),
-            Act::Tab(PanelTab::Episodes) => {}
+            Act::Tab(PanelTab::Sources) => {
+                self.load_panel_sources();
+                self.room_choosing(true);
+            }
+            Act::Tab(PanelTab::Episodes) => self.room_choosing(false),
             Act::Episode(action, number) => {
                 match action {
                     EpisodeAction::MarkWatched => {
@@ -4170,6 +4205,19 @@ impl PlayerView {
             Act::Release(candidate) => {
                 let Some(id) = id else { return };
                 let episode = self.episode_line.borrow().0.clone();
+                // Nothing plays here (the room's episode had no source): the pick plays the
+                // room's episode at its place, as Choose a source does.
+                if self.in_room() && self.start.borrow().is_some() {
+                    self.choosing.set(false);
+                    self.close_panel();
+                    self.ctx.hub.send(Command::PlaySource {
+                        id,
+                        episode,
+                        provider_id: candidate.provider_id,
+                        source_id: candidate.id,
+                    });
+                    return;
+                }
                 self.ui.side.asked(SwitchTarget::release(&candidate), Some(candidate.clone()));
                 self.ctx.hub.send(Command::SwitchSource {
                     id,

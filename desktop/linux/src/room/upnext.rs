@@ -1,13 +1,14 @@
 //! The room's Up next card (room board, "Up next"): the player's one card, in the bottom trailing
 //! corner of the video, with the next episode's art. The count runs from the room's place, so
 //! nobody moves on alone; while someone hasn't reached the end yet, it says who it waits for.
-//! It has no buttons: pausing stops the count for everyone.
+//! Cancel and Play next now are the room's, as the protocol has them: whichever is pressed first
+//! wins, for everyone.
 
 use std::{cell::RefCell, rc::Rc};
 
 use adw::prelude::*;
 
-use super::{copy as c, model::RoomView};
+use super::{column::Act, copy as c, model::RoomView};
 
 /// Draws a picture from a url: the hub's art loader.
 pub type Art = Rc<dyn Fn(&gtk::Picture, Option<&str>)>;
@@ -26,7 +27,8 @@ pub struct UpNext {
 }
 
 impl UpNext {
-    pub fn new() -> Self {
+    pub fn new(act: impl Fn(Act) + 'static) -> Self {
+        let act = Rc::new(act);
         let picture = gtk::Picture::builder()
             .content_fit(gtk::ContentFit::Cover)
             .can_shrink(true)
@@ -51,6 +53,19 @@ impl UpNext {
         texts.append(&over);
         texts.append(&episode);
         texts.append(&count);
+        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        buttons.set_margin_top(8);
+        let cancel = gtk::Button::with_label(&c::cancel());
+        let now = gtk::Button::with_label(&c::play_next_now());
+        now.add_css_class("suggested-action");
+        for (b, a) in [(&cancel, Act::CancelUpNext), (&now, Act::PlayNextNow)] {
+            b.add_css_class("pill");
+            b.add_css_class("small");
+            let act = Rc::clone(&act);
+            b.connect_clicked(move |_| act(a.clone()));
+            buttons.append(b);
+        }
+        texts.append(&buttons);
         let widget = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         widget.add_css_class("osd");
         widget.add_css_class("room-upnext");
