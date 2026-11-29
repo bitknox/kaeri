@@ -206,3 +206,5 @@ player-subs-bg-shadow = 影
 player-subs-bg-box = ボックス
 player-subs-more = 設定でさらに表示…
 player-sheet-episodes-loading = エピソード一覧を読み込んでいます。
+player-enter-full-screen = フルスクリーンにする
+player-exit-full-screen = フルスクリーンを終了
