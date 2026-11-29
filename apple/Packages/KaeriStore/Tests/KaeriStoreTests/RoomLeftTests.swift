@@ -41,6 +41,38 @@ struct RoomLeftTests {
         #expect(room.joinFailure == .unreachable)
     }
 
+    @Test func aJoinNoOneAnswersSaysWhyAfterJoining() {
+        // Joined by an invite into a room no one is in: the engine ends it 20 s later, after
+        // RoomJoined, and the place says why with the link back in the field.
+        let link = "kaeri://room#invite.example"
+        let room = RoomModel()
+        room.open(invite: link)
+        room.apply(.roomGlimpse(RoomGlimpse(by: "Ren", invite: link)))
+        room.accept()
+        room.apply(.roomJoined(view()))
+        #expect(room.joinFailed == nil)
+        room.apply(.roomLeft(why: .failed(reason: .roomLookNoAnswer)))
+        #expect(!room.active)
+        #expect(room.joinFailed == link)
+        #expect(room.joinText == link)
+        #expect(room.joinFailure == .failed(Msg.roomLookNoAnswer.text))
+    }
+
+    @Test func leavingARoomJoinedByInviteShowsNoFailure() {
+        let link = "kaeri://room#invite.example"
+        let room = RoomModel()
+        room.open(invite: link)
+        room.apply(.roomGlimpse(RoomGlimpse(by: "Ren", invite: link)))
+        room.accept()
+        room.apply(.roomJoined(view()))
+        room.apply(.roomLeft(why: .left))
+        #expect(room.joinFailed == nil)
+        // Nor does the next room, started here, take the old invite for its own.
+        room.apply(.roomJoined(view()))
+        room.apply(.roomLeft(why: .failed(reason: .roomLookNoAnswer)))
+        #expect(room.joinFailed == nil)
+    }
+
     @Test func aNewRoomAsksBeforeQuittingAgain() {
         let room = RoomModel()
         room.apply(.roomJoined(view()))
