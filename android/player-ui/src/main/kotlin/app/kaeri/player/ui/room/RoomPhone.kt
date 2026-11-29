@@ -171,6 +171,7 @@ fun RoomUpright(
     val context = LocalContext.current
     androidx.compose.runtime.LaunchedEffect(room) { room.loadHideChat(context) }
     val hideChat by room.hideChat.collectAsStateWithLifecycle()
+    val joiningFor by room.joiningFor.collectAsStateWithLifecycle()
     val shown = view ?: return
 
     // The Join screen has no chat to keep at the bottom, so it scrolls: over a sideways player a
@@ -218,7 +219,7 @@ fun RoomUpright(
             line = RoomLine(inv.by?.let { c.invited(it) } ?: c.JOIN, if (inv.over) c.overCap(inv.names.size) else c.titleEpisode(inv.title, inv.episode))
             buttons = {
                 Column {
-                    PairButtons(if (inv.over) c.JOIN_ANYWAY else c.JOIN, c.NOT_NOW, { room.join(inv.over) }, { room.notNow(); onBack() })
+                    PairButtons(if (inv.over) c.JOIN_ANYWAY else c.JOIN, c.NOT_NOW, { room.join(inv.over) }, { room.notNow(); onBack() }, joining = joiningFor != null && joiningFor == inv.invite)
                     joinOnTv?.let { (tv, join) ->
                         TextButton(onClick = join, modifier = Modifier.padding(top = 4.dp)) {
                             Text(Strings.partyJoinOnDevice(LocalContext.current, tv), color = ObiSilk.Silk, fontSize = 15.sp)
@@ -352,21 +353,21 @@ internal fun roomLineLive(words: String, keyWords: String): Boolean = words == k
 
 /** Carry on: the amber pill, 44 high. */
 @Composable
-fun CarryOnButton(label: String, modifier: Modifier = Modifier, height: Dp = 44.dp, onClick: () -> Unit) {
+fun CarryOnButton(label: String, modifier: Modifier = Modifier, height: Dp = 44.dp, joining: Boolean = false, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         modifier = modifier.height(height),
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(containerColor = ObiSilk.Amber, contentColor = ObiSilk.Ground),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
-    ) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+    ) { app.kaeri.ui.JoiningLabel(label, joining, androidx.compose.ui.text.TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium)) }
 }
 
-/** A filled pair: the amber action and a tonal one beside it. */
+/** A filled pair: the amber action and a tonal one beside it. [joining] shows Joining… in the amber one. */
 @Composable
-internal fun PairButtons(first: String, second: String, onFirst: () -> Unit, onSecond: () -> Unit) {
+internal fun PairButtons(first: String, second: String, onFirst: () -> Unit, onSecond: () -> Unit, joining: Boolean = false) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CarryOnButton(first, onClick = onFirst)
+        CarryOnButton(first, joining = joining, onClick = onFirst)
         FilledTonalButton(
             onClick = onSecond,
             modifier = Modifier.height(44.dp),

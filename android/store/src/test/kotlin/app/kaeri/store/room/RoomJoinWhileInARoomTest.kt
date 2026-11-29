@@ -129,4 +129,21 @@ class RoomJoinWhileInARoomTest {
         room.apply(Event.RoomLeft(RoomLeftWhy.OldInvite))
         assertEquals(RoomLeftWhy.OldInvite, room.left.value)
     }
+
+    @Test
+    fun theJoinUnderWayIsNamedUntilTheRoomAnswers() {
+        // Its Join shows Joining… while the join is for it, and only it.
+        val room = RoomModel()
+        room.joinLink(inviteB)
+        assertEquals(inviteB, room.joiningFor.value)
+        room.apply(Event.RoomJoined(view("room-b")))
+        assertNull(room.joiningFor.value)
+
+        room.send(RoomCommand.Leave)
+        room.apply(Event.RoomLeft(RoomLeftWhy.Left))
+        room.rejoin("room-b")
+        assertEquals("room-b", room.joiningFor.value)
+        room.apply(Event.RoomLeft(RoomLeftWhy.Unreachable))
+        assertNull(room.joiningFor.value)
+    }
 }

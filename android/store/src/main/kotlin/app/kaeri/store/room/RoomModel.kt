@@ -143,8 +143,13 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
     /** A join or rejoin asked and not yet answered: its RoomLeft is its failure. */
     val joining: StateFlow<Boolean> = _joining.asStateFlow()
 
-    /** The invite or recent room the join under way is for: the same Join again waits on it. */
-    private var joiningFor: String? = null
+    private val _joiningFor = MutableStateFlow<String?>(null)
+
+    /**
+     * The invite link, pasted link or recent room id the join under way is for: its Join or Rejoin
+     * shows Joining… until the room answers, and the same Join again waits on it.
+     */
+    val joiningFor: StateFlow<String?> = _joiningFor.asStateFlow()
 
     /**
      * The room this device was in when it asked for another: the engine leaves it first, and its
@@ -154,16 +159,16 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
 
     /** A join asked of the engine for [target]; false when that same join is already under way. */
     private fun asking(target: String?): Boolean {
-        if (_joining.value && target != null && target == joiningFor) return false
+        if (_joining.value && target != null && target == _joiningFor.value) return false
         if (_view.value != null) leavingFor = true
+        _joiningFor.value = target
         _joining.value = true
-        joiningFor = target
         return true
     }
 
     private fun answered() {
         _joining.value = false
-        joiningFor = null
+        _joiningFor.value = null
     }
 
     private val _relays = MutableStateFlow<RoomRelaySettings?>(null)
