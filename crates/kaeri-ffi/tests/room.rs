@@ -1287,8 +1287,11 @@ fn seat_a_player(
         r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
     });
     play_like_the_app(engine, &read);
+    // The player's episode list too: its own Up next (PlayNext) is nothing until it has the
+    // next episode, which comes just after the title's table.
     let (view, members, read) = until_from(engine, (Some(view), members), |_, _, r| {
         r.iter().any(|e| loads(e).is_some())
+            && r.iter().any(|e| matches!(e, Event::Episodes { .. }))
     });
     let playback = read.iter().find_map(loads).unwrap();
     let property = |name: &str, json: String| {
