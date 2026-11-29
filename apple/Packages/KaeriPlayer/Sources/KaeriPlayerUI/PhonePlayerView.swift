@@ -127,7 +127,9 @@ public struct PhonePlayerView: View {
                             .transition(.opacity)
                     }
                 }
-                .ignoresSafeArea(.container, edges: upright ? .top : [])
+                // Sideways the video and its controls take the whole width, as outside a room:
+                // the clip above is for the upright video and would cut them at the insets.
+                .ignoresSafeArea(.container, edges: upright ? .top : .horizontal)
                 if beside {
                     RoomColumn(room: store.room, height: outer.size.height)
                         .ignoresSafeArea()
@@ -478,27 +480,30 @@ public struct PhonePlayerView: View {
                         }
                     }
                 }
-                headerButton("captions.bubble", L.playerSubtitlesAndAudio) { sheet = .tracks }
-                headerButton("slider.horizontal.3", L.playerPictureAndSound) { sheet = .picture }
-                if model.pictureInPictureToggle != nil {
-                    // The Mac's button, until the PhonePlayer board draws one.
-                    headerButton("pip.enter", L.playerPictureInPicture) { model.togglePictureInPicture() }
-                        .disabled(!model.pictureInPictureAvailable)
-                        .opacity(model.pictureInPictureAvailable ? 1 : 0.4)
-                }
-                if model.playOnTVAvailable {
-                    headerButton("tv", L.tvPlayOn) { model.playOnTV() }
+                if !foldsHeader {
+                    headerButton("captions.bubble", L.playerSubtitlesAndAudio) { sheet = .tracks }
+                    headerButton("slider.horizontal.3", L.playerPictureAndSound) { sheet = .picture }
+                    if model.pictureInPictureToggle != nil {
+                        // The Mac's button, until the PhonePlayer board draws one.
+                        headerButton("pip.enter", L.playerPictureInPicture) { model.togglePictureInPicture() }
+                            .disabled(!model.pictureInPictureAvailable)
+                            .opacity(model.pictureInPictureAvailable ? 1 : 0.4)
+                    }
+                    if model.playOnTVAvailable {
+                        headerButton("tv", L.tvPlayOn) { model.playOnTV() }
+                    }
                 }
                 AirPlayButton()
                     .frame(width: 44, height: 44)
                     .accessibilityLabel("AirPlay") // i18n-skip
+                if foldsHeader { headerMenu }
                 headerButton("list.bullet", L.playerEpisodes) { openEpisodesPanel() }
             }
             .background(.overVideo(0.62), in: .capsule)
             .overlay(Capsule().strokeBorder(Palette.glassOverArtEdge, lineWidth: 1))
         }
         .frame(height: 44)
-        .padding(.horizontal, 56)
+        .padding(.horizontal, foldsHeader ? 16 : 56)
         .padding(.top, 16)
     }
 
@@ -552,6 +557,11 @@ public struct PhonePlayerView: View {
         store.room.inRoom && roomUpright && UIDevice.current.userInterfaceIdiom == .phone
     }
 
+    /// Sideways in a room on a phone: full screen, with the button that turns it back upright.
+    private var sidewaysRoomBar: Bool {
+        store.room.inRoom && sideways && UIDevice.current.userInterfaceIdiom == .phone
+    }
+
     private var bottomBar: some View {
         HStack(spacing: 4) {
             barButton("gobackward.10", L.playerBack10) { model.seek(by: -10) }
@@ -559,18 +569,37 @@ public struct PhonePlayerView: View {
                 model.togglePause()
             }
             barButton("goforward.10", L.playerForward10) { model.seek(by: 10) }
-            PlayerTime(seconds: model.position, metrics: metrics)
-                .frame(width: 40, alignment: .leading)
-                .padding(.leading, 8)
-            SeekLine(model: model, metrics: metrics)
-                .padding(.horizontal, 8)
-            PlayerTime(seconds: max(0, (model.duration ?? 0) - model.position), remaining: true, metrics: metrics)
-                .frame(width: 52, alignment: .trailing)
-            // Upright in a room on a phone: turning it is full screen, and under the rotation lock
-            // this button turns it (the room board).
+            if uprightRoomBar {
+                // Upright on a phone the row is narrow: the two times hang under the seek line,
+                // which keeps the row's width and stays level with the buttons.
+                SeekLine(model: model, metrics: metrics)
+                    .overlay {
+                        HStack {
+                            PlayerTime(seconds: model.position, metrics: metrics)
+                            Spacer(minLength: 8)
+                            PlayerTime(seconds: max(0, (model.duration ?? 0) - model.position), remaining: true, metrics: metrics)
+                        }
+                        .offset(y: 18)
+                    }
+                    .padding(.horizontal, 8)
+            } else {
+                PlayerTime(seconds: model.position, metrics: metrics)
+                    .frame(width: 40, alignment: .leading)
+                    .padding(.leading, 8)
+                SeekLine(model: model, metrics: metrics)
+                    .padding(.horizontal, 8)
+                PlayerTime(seconds: max(0, (model.duration ?? 0) - model.position), remaining: true, metrics: metrics)
+                    .frame(width: 52, alignment: .trailing)
+            }
+            // In a room on a phone, turning it is full screen; under the rotation lock these
+            // buttons turn it, sideways and back upright (the room board).
             if uprightRoomBar {
                 barButton("arrow.up.left.and.arrow.down.right", L.playerEnterFullScreen) {
                     PhoneOrientation.turnSideways()
+                }
+            } else if sidewaysRoomBar {
+                barButton("arrow.down.right.and.arrow.up.left", L.playerExitFullScreen) {
+                    PhoneOrientation.turnUpright()
                 }
             }
         }
@@ -583,6 +612,34 @@ public struct PhonePlayerView: View {
         .padding(.trailing, model.skipMark != nil && !(width >= 700 && height >= 600) ? 56 + 320 + 16 : uprightRoomBar ? 16 : 56)
         .animation(.standard, value: model.skipMark != nil)
         .padding(.bottom, 26)
+    }
+
+    /// A narrow player (an iPad upright with the room's column beside it) keeps Chat, AirPlay and
+    /// Episodes in its header and folds the rest into a menu, so the title keeps its room and the
+    /// header stays inside the video.
+    private var foldsHeader: Bool { width > 0 && width < 560 }
+
+    private var headerMenu: some View {
+        Menu {
+            Button(L.playerSubtitlesAndAudio, systemImage: "captions.bubble") { sheet = .tracks }
+            Button(L.playerPictureAndSound, systemImage: "slider.horizontal.3") { sheet = .picture }
+            if model.pictureInPictureToggle != nil {
+                Button(L.playerPictureInPicture, systemImage: "pip.enter") { model.togglePictureInPicture() }
+                    .disabled(!model.pictureInPictureAvailable)
+            }
+            if model.playOnTVAvailable {
+                Button(L.tvPlayOn, systemImage: "tv") { model.playOnTV() }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 17))
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel(L.actionMore)
+        .voiceControlLabels(L.actionMore)
     }
 
     private func headerButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
