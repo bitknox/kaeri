@@ -48,6 +48,7 @@ import app.kaeri.engine.model.DiscussionState
 import app.kaeri.engine.model.DiscussionView
 import app.kaeri.engine.model.Entry
 import app.kaeri.engine.model.Event
+import app.kaeri.store.text
 import app.kaeri.engine.model.Command
 import app.kaeri.engine.core.SourceCandidate
 import app.kaeri.engine.model.SourceListing
@@ -177,6 +178,20 @@ class PlayerShots {
         }
         // The sheet names the source that failed, apart from the start's own line.
         compose.onNodeWithText("Alpha didn't answer").assertExists() // i18n-skip
+    }
+    /** The failed start's sources sheet when the engine can't ask any source: its reason, not a wait. */
+    @Test fun phone_start_failed_sources_unasked() {
+        val events = startingFixture(StartingFixture.FAILED_UNREACHED)
+        val why = app.kaeri.engine.model.Msg.StartLookingUpTitle
+        shoot("phone-start-failed-sources-unasked", picture = false, fixture = events, after = {
+            compose.onNodeWithText("Choose another source").performClick()
+            compose.waitForIdle()
+            compose.runOnUiThread { model.apply(Event.SourcesFailed(900_001u, "7", why)) }
+        }) { model, _ ->
+            time = (events.lastOrNull()?.atMs ?: 0u).toLong() + 1_500
+            model.poke()
+        }
+        compose.onNodeWithText(why.text(compose.activity)).assertExists()
     }
     @Test fun phone_start_failed_no_sources() = starting("phone-start-failed-no-sources", StartingFixture.FAILED_NO_SOURCES, extra = 1_500)
     @Test fun phone_start_failed_not_aired() = starting("phone-start-failed-not-aired", StartingFixture.FAILED_NOT_AIRED, extra = 1_500)
