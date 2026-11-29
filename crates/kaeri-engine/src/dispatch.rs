@@ -639,7 +639,7 @@ pub(crate) fn dispatch(
         Command::Play { id, episode, from_start } => {
             // In a room a play is the room's: see `room::play_in_room`.
             #[cfg(feature = "room")]
-            if crate::room::play_in_room(id, &episode, engine) {
+            if crate::room::play_in_room(id, &episode, crate::room::Play::Pick, engine) {
                 return;
             }
             engine.dubs.stop();

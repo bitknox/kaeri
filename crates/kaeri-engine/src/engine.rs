@@ -1397,15 +1397,17 @@ impl Actor {
             }
             return said;
         };
-        // In a room the player's own Up next (its countdown's Play now) or an episode picked
-        // in it goes where a play from the app goes: the room's next is this device's Up next
-        // point, any other episode the room's (see `room::play_in_room`). Only the room's own
-        // episode, restarted, plays here.
+        // In a room an episode the player asks for goes to the room (see `room::play_in_room`):
+        // its own Up next (the countdown's Play now) is this device's Up next point, a pick in it
+        // goes on for everyone as one from the app does. Only the room's own episode, restarted,
+        // plays here.
         #[cfg(feature = "room")]
-        if matches!(event, Event::PlayerPlayEpisode { .. })
-            && crate::room::play_in_room(follow.id, &follow.episode, &self.state)
-        {
-            return said;
+        if let Event::PlayerPlayEpisode { up_next, .. } = event {
+            let how =
+                if *up_next { crate::room::Play::RollOn } else { crate::room::Play::Pick };
+            if crate::room::play_in_room(follow.id, &follow.episode, how, &self.state) {
+                return said;
+            }
         }
         said.extend(self.roll_on(follow, event));
         said
