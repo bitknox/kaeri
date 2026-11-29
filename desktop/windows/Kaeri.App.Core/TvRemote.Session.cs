@@ -253,8 +253,7 @@ public sealed partial class TvRemote
         Problem = null;
         try
         {
-            var from = request is { FromPlayer: true } here ? new CastFrom(here.Id, here.Episode, here.From ?? 0) : null;
-            var carried = CastApi.Connect(sender, row.Key, from);
+            var carried = CastApi.Connect(sender, row.Key, Carried(request));
             pendingPlay = carried ? null : request;
             handingOff = request is { FromPlayer: true } ? request : null;
             Request = null;
@@ -267,6 +266,18 @@ public sealed partial class TvRemote
         }
         Say();
     }
+
+    /// <summary>
+    /// What a Chromecast connected to takes over at once, from its second: what the player here
+    /// plays, or the episode Choose another TV carries from where the last TV was. A plain Play
+    /// on TV waits for the TV and plays from where history left it.
+    /// </summary>
+    public static CastFrom? Carried(TvPlay? request) => request switch
+    {
+        { FromPlayer: true } here => new CastFrom(here.Id, here.Episode, here.From ?? 0),
+        { From: { } at } carried => new CastFrom(carried.Id, carried.Episode, at),
+        _ => null,
+    };
 
     /// <summary>
     /// A TV running Kaeri chosen from the title bar's menu: what the player here plays goes to

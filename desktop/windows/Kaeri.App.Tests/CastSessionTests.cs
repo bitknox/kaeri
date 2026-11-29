@@ -191,6 +191,40 @@ public class CastPainterTests
     }
 
     [Fact]
+    public void ChooseAnotherTvCarriesTheSecondTheLastTvWasAt()
+    {
+        var remote = new TvRemote(() => now);
+        remote.TakeSession(View(Item(position: 600, paused: true)));
+        remote.ChooseAnotherTv();
+        var carried = TvRemote.Carried(remote.Request);
+        Assert.NotNull(carried);
+        Assert.Equal((900_001u, "7", 600.0), (carried.Id, carried.Episode, carried.Position));
+        // What the player here plays goes over from its second, or its start.
+        Assert.Equal(95.0, TvRemote.Carried(new TvPlay(900_001, "Made-up Show", "7", 95, FromPlayer: true))?.Position);
+        Assert.Equal(0.0, TvRemote.Carried(new TvPlay(900_001, "Made-up Show", "7", null, FromPlayer: true))?.Position);
+        // A plain Play on TV waits for the TV and plays from where history left it.
+        Assert.Null(TvRemote.Carried(new TvPlay(900_001, "Made-up Show", "7")));
+        Assert.Null(TvRemote.Carried(null));
+    }
+
+    [Fact]
+    public void PlayHereMovesToTheTvsSecondOnceItsFileIsOpen()
+    {
+        var at = new StartAt(900_001, "7", 600);
+        // Nothing before this play has started, nor before its length is known.
+        Assert.Null(at.Opened(1440));
+        Assert.False(at.Started(900_001, "8"));
+        Assert.False(at.Started(900_002, "7"));
+        Assert.True(at.Started(900_001, "7"));
+        Assert.Null(at.Opened(0));
+        Assert.Equal(600.0, at.Opened(1440));
+        // Never past the end: a second the file is too short for lands just before it.
+        var late = new StartAt(900_001, "7", 1438);
+        late.Started(900_001, "7");
+        Assert.Equal(1435.0, late.Opened(1440));
+    }
+
+    [Fact]
     public void AReconnectHoldsTheClockAndRejoinsInPlace()
     {
         var painter = Painter();

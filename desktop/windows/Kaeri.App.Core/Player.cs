@@ -64,6 +64,38 @@ public sealed class StillWatching
 }
 
 /// <summary>
+/// A play to start at a second of its own rather than where history left it: Play here, from
+/// where the TV was. It is played as any other, then moved there once its file is open. Another
+/// play staged first gives the second up.
+/// </summary>
+public sealed class StartAt(uint id, string episode, double position)
+{
+    public double Position { get; } = position;
+
+    bool staged;
+
+    /// <summary>The player starts a play. Says whether it is this one, still to be moved.</summary>
+    public bool Started(uint startedId, string startedEpisode)
+    {
+        if (startedId != id || startedEpisode != episode)
+            return false;
+        staged = true;
+        return true;
+    }
+
+    /// <summary>
+    /// The started file is open and has a length: the second to seek to, kept short of its end.
+    /// Null before the play has started or while the length is unknown.
+    /// </summary>
+    public double? Opened(double duration)
+    {
+        if (!staged || duration <= 0)
+            return null;
+        return Math.Clamp(Position, 0, Math.Max(0, duration - 5));
+    }
+}
+
+/// <summary>
 /// What the seek bar's previews read: the stream, or the engine's <c>Thumbnails</c> address when it
 /// differs, with only the options that reach the stream (headers and the like), never the
 /// playback's own.

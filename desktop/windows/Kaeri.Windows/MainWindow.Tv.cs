@@ -82,7 +82,7 @@ public sealed partial class MainWindow
         castLayer = new CastLayer(ctx, tv, PaneGrid, new CastHost
         {
             OpenShow = OpenTitle,
-            PlayHere = play => ctx.Play(play.Id, play.Episode),
+            PlayHere = PlayHere,
             ChooseSource = ChooseCastSource,
             // Over the mini while it shows; at the foot, over the remote, while that is open.
             MiniShown = shown => Toast.Margin = new Thickness(24, 0, 24, shown ? 92 : 16),
@@ -154,9 +154,17 @@ public sealed partial class MainWindow
             castLayer.Refresh();
             return;
         }
-        ShowToast(InfoBarSeverity.Informational, text, T.CastPlayHere, () => ctx.Play(play.Id, play.Episode), hold: NoticeTime.Timed(text, screenReader: false));
+        ShowToast(InfoBarSeverity.Informational, text, T.CastPlayHere, () => PlayHere(play), hold: NoticeTime.Timed(text, screenReader: false));
         castEndToast = toastShown;
         castLayer?.Refresh();
+    }
+
+    /// <summary>Play here: the episode the TV played, from the second it was at.</summary>
+    void PlayHere(TvPlay play)
+    {
+        ctx.Play(play.Id, play.Episode);
+        if (play.From is { } at && ctx.Known.Party is null)
+            ctx.StartAt = new StartAt(play.Id, play.Episode, at);
     }
 
     /// <summary>Closes the notice now, fading out, unless a newer one comes meanwhile.</summary>

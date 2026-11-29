@@ -748,6 +748,8 @@ public sealed partial class PlayerView : UserControl
                 {
                     // Found after the viewer closed the starting screen: told so, not shown.
                     player?.ViewerClosed();
+                    if (ctx is not null)
+                        ctx.StartAt = null;
                     break;
                 }
                 // Up since Play was pressed (Staged): the same screen goes on, its clock too.
@@ -812,6 +814,9 @@ public sealed partial class PlayerView : UserControl
                 duration = 0;
                 position = 0;
                 DrawTimeline();
+                // Play here's second waits for this file's length; a start of anything else lets it go.
+                if (ctx?.StartAt is { } startAt && !startAt.Started(s.Id, s.EpisodeValue))
+                    ctx.StartAt = null;
                 break;
             case PlayerUi.Episode ep:
                 playingEpisode = ep.Number;
@@ -1239,6 +1244,15 @@ public sealed partial class PlayerView : UserControl
         {
             duration = d;
             DrawTimeline();
+        }
+        // Play here: once the file is open, on to the second the TV was at, in place of the
+        // history's, whose note would name the wrong time.
+        if (ctx?.StartAt?.Opened(duration) is { } from)
+        {
+            ctx.StartAt = null;
+            if (resumedAt is not null)
+                HideResumeNote();
+            SeekTo(from);
         }
         if (state.Buffering && pictureSeen && !startingShown && !panel.Holding)
         {

@@ -155,6 +155,9 @@ sealed class Ctx
 
     public ulong? Send(Command command)
     {
+        // Any play sent gives a second kept for an earlier one up; Play here sets its own after.
+        if (command is Command.Play or Command.PlaySource or Command.PlayLocal or Command.PlayParty)
+            StartAt = null;
 #if KAERI_TESTING
         // The match picker's shots: a search by hand that fails or never comes back, and a pick that is never answered.
         if (command is Command.ManualSearch failing && Options.Show == "match-failed")
@@ -309,6 +312,9 @@ sealed class Ctx
     }
 
     public void OpenTitle(uint id) => Window.OpenTitle(id);
+
+    /// <summary>The second the play sent last starts from, when it isn't where history left it: Play here from a TV.</summary>
+    public StartAt? StartAt { get; set; }
 
     /// <summary>The title Surprise me opened last, while its page is up: it gives the page its Another.</summary>
     public Pick? Pick { get; set; }
