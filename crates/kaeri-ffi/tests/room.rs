@@ -10,7 +10,7 @@ use std::{
 
 use kaeri_ffi::{FfiDirs, FfiEngine, FfiHost, FfiRoomScene, FfiStart, parse_room_target};
 use kaeri_model::{
-    command::Command,
+    command::{Command, PlayerCommand},
     event::Event,
     hosted::{MpvValue, PlayerOp, PlayerReport},
     room::{
@@ -1171,6 +1171,101 @@ fn carry_on_never_carries_on_without_yourself() {
         !read.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::CarriedOn { .. }))),
         "{read:?}"
     );
+    engine.shutdown();
+}
+
+/// Session F24 (run D): the player's own Up next, its countdown's Play now, played the next
+/// episode on this device alone; the room never heard of it, and Play next now then took the
+/// room one past it. It is this device's Up next point, as a play from the app is.
+#[test]
+fn your_players_own_play_next_is_the_rooms_up_next_never_a_play_alone() {
+    let (_root, engine) = staged(FfiRoomScene::Watching);
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    property("time-pos", format!("{:.2}", view.position.unwrap_or(0.0)));
+    let room_episode = view.room_episode.clone().unwrap();
+    assert_eq!(room_episode.episode, "9");
+    // The app's Up next countdown ran out in the player.
+    engine.send(Command::Player(PlayerCommand::PlayNext));
+    let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.up_next.as_ref().is_some_and(|u| !u.waiting_for.is_empty())
+    });
+    let alone = |e: &Event| {
+        matches!(e, Event::PlaybackStaged { episode, .. } if episode != "9")
+            || loads(e).is_some_and(|p| p != playback)
+    };
+    assert!(!read.iter().any(alone), "played on alone: {read:?}");
+    assert_eq!(view.room_episode.as_ref().unwrap().episode, "9", "{view:?}");
+    // Play next now from the room's Up next goes to the room's next, not one past it.
+    engine.send(Command::Room(RoomCommand::PlayNextNow));
+    let (view, _, read) = until_from(&engine, (Some(view), members), |v, _, r| {
+        v.room_episode.as_ref().is_some_and(|e| e.episode != "9")
+            && r.iter().any(|e| matches!(e, Event::RoomStarted { .. }))
+    });
+    assert_eq!(view.room_episode.as_ref().unwrap().episode, "10", "{view:?}");
+    assert!(
+        read.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10")),
+        "{read:?}"
+    );
+    engine.shutdown();
+}
+
+/// Session F24: the end of the file rolls on to nothing here either; the room's Up next waits
+/// for the others.
+#[test]
+fn your_players_end_of_file_is_the_rooms_up_next_never_a_play_alone() {
+    let (_root, engine) = staged(FfiRoomScene::Watching);
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let report =
+        |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    let property = |name: &str, json: String| {
+        report(PlayerReport::Property { name: name.into(), json });
+    };
+    report(PlayerReport::FileLoaded);
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    property("time-pos", format!("{:.2}", view.position.unwrap_or(0.0)));
+    thread::sleep(Duration::from_millis(300));
+    property("time-pos", "1439.50".into());
+    report(PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof });
+    let (view, members, mut read) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.up_next.as_ref().is_some_and(|u| !u.waiting_for.is_empty())
+    });
+    // Anything a roll-on would start has been said by the time the room answers chat.
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    read.extend(later);
+    let alone = |e: &Event| {
+        matches!(e, Event::PlaybackStaged { episode, .. } if episode != "9")
+            || loads(e).is_some_and(|p| p != playback)
+    };
+    assert!(!read.iter().any(alone), "played on alone: {read:?}");
+    assert_eq!(view.room_episode.as_ref().unwrap().episode, "9", "{view:?}");
     engine.shutdown();
 }
 
