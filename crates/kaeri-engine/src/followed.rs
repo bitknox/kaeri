@@ -58,18 +58,28 @@ impl Followed {
 
     /// Show people you follow was switched off: forget them, and say again without them what was
     /// last sent with them, the page and its table, so a page on screen follows the switch.
-    pub fn hide(&mut self) -> Vec<Event> {
+    ///
+    /// Both are said as `cache` holds the title now, not as they were sent: an episode watched
+    /// since moved it on by [`Event::Progress`], and the page goes back through the record on
+    /// its way out, where an old standing would put the title back.
+    pub fn hide(&mut self, cache: &crate::cache::TitleCache) -> Vec<Event> {
         self.titles.clear();
         let mut said = Vec::new();
         if let Some(mut page) = self.page.take()
             && let Some(detail) = page.detail.as_mut()
         {
             detail.following.clear();
+            if let Some((progress, resume)) = cache.stands(page.id) {
+                (page.progress, page.resume) = (progress, resume);
+            }
             said.push(Event::Detail(page));
         }
         if let Some((id, rows)) = self.table.as_mut()
             && rows.iter().any(|row| !row.followed.is_empty())
         {
+            if let Some(now) = cache.table_now(*id) {
+                *rows = now;
+            }
             followed_marks(rows, &[]);
             said.push(Event::Episodes { id: *id, rows: rows.clone(), failed: None });
         }
@@ -94,9 +104,13 @@ impl Followed {
 
 #[cfg(test)]
 mod tests {
-    use kaeri_model::catalog::{LibrarySegment, TitleDetail};
+    use kaeri_model::{
+        catalog::{LibrarySegment, ResumePoint, TitleDetail},
+        progress::TitleProgress,
+    };
 
     use super::*;
+    use crate::cache::TitleCache;
 
     const SHOW: AnilistId = AnilistId::new(900_001);
 
@@ -210,7 +224,7 @@ mod tests {
         let mut followed = Followed::default();
         followed.pass(&mut page(people()));
         followed.pass(&mut table(12));
-        let said = followed.hide();
+        let said = followed.hide(&TitleCache::default());
         assert_eq!(said.len(), 2);
         let Event::Detail(entry) = &said[0] else { panic!("the page first") };
         assert!(entry.detail.as_ref().unwrap().following.is_empty());
@@ -218,6 +232,43 @@ mod tests {
         let mut next = table(12);
         followed.pass(&mut next);
         assert!(marks(&next).is_empty(), "forgotten");
-        assert!(followed.hide().is_empty(), "nothing left to say");
+        assert!(followed.hide(&TitleCache::default()).is_empty(), "nothing left to say");
+    }
+
+    /// The page said again when the switch goes off says where the title stands now: an episode
+    /// watched since the page came moved it on, and the record must not be put back by the old
+    /// page, nor the table's watched episodes by the old rows.
+    #[test]
+    fn switching_off_says_the_page_and_table_as_they_stand_now() {
+        let mut followed = Followed::default();
+        let mut cache = TitleCache::default();
+        let mut sent = page(people());
+        if let Event::Detail(entry) = &mut sent {
+            entry.progress = Some(TitleProgress { done: 2, next: 3 });
+            entry.resume = Some(ResumePoint { position: 300.0, fraction: Some(0.2) });
+        }
+        for mut event in [sent, table(12)] {
+            followed.pass(&mut event);
+            cache.observe(&event, None);
+        }
+        let left = Event::EpisodeLeft {
+            id: SHOW,
+            episode: "3".into(),
+            position: 1_400.0,
+            duration: Some(1_440.0),
+            watched: true,
+        };
+        cache.observe(&left, None);
+        let said = followed.hide(&cache);
+        let Event::Detail(entry) = &said[0] else { panic!("the page first") };
+        assert_eq!((entry.progress.map(|p| p.next), entry.resume), (Some(4), None));
+        let Event::Episodes { rows, .. } = &said[1] else { panic!("then the table") };
+        assert!(rows[2].completed, "episode 3 stays watched");
+        // Taken in on its way out, the page moves the record nowhere.
+        cache.observe(&said[0], None);
+        let Some(Event::Progress { progress, resume, .. }) = cache.progress(SHOW) else {
+            panic!("known")
+        };
+        assert_eq!((progress.map(|p| p.next), resume), (Some(4), None));
     }
 }

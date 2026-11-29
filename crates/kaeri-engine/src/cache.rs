@@ -379,6 +379,15 @@ impl TitleCache {
         Some(self.standing(id, title.progress, title.resume))
     }
 
+    /// Episodes done and the one Continue offers, and where it resumes, as the record holds title
+    /// `id` now. `None` for a title it does not know.
+    pub(crate) fn stands(
+        &self,
+        id: AnilistId,
+    ) -> Option<(Option<TitleProgress>, Option<ResumePoint>)> {
+        self.titles.get(&id).map(|title| (title.progress, title.resume))
+    }
+
     /// Where a title stands, as `progress` and `resume` say from wherever they were read, with
     /// its episodes' watched state when a table of it was loaded, held or not.
     pub fn standing(
