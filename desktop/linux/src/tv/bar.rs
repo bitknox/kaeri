@@ -243,7 +243,11 @@ impl Bar {
         self.title.set_label(&show);
         let url = entry.and_then(|e| e.banner_url.or(e.cover_url)).filter(|_| !private);
         if *self.art_url.borrow() != url {
-            ctx.hub.art(&self.art, url.as_deref());
+            match url.as_deref() {
+                Some(url) => ctx.hub.art(&self.art, Some(url)),
+                // Private, or no art: nothing of the show stays on the bar.
+                None => ctx.hub.art_clear(&self.art),
+            }
             self.art_url.replace(url);
         }
         let (line, mark) = match view.stage {

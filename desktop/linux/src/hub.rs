@@ -850,6 +850,15 @@ impl Hub {
     }
 
     /// Show `url`'s art in `picture` once it is here, fetching it once.
+    /// Take the art off `picture`, including art still on its way to it: what showed must go,
+    /// as a show hidden by private mode.
+    pub fn art_clear(&self, picture: &gtk::Picture) {
+        for pictures in self.art.waiting.borrow_mut().values_mut() {
+            pictures.retain(|p| p.upgrade().is_some_and(|p| &p != picture));
+        }
+        picture.set_paintable(None::<&gdk::Paintable>);
+    }
+
     pub fn art(&self, picture: &gtk::Picture, url: Option<&str>) {
         let Some(url) = url.filter(|u| !u.is_empty()) else { return };
         if self.art.bind(url, picture) {

@@ -201,13 +201,22 @@ pub fn stage(shell: &Rc<Shell>, shot: &str) -> Option<f64> {
             });
             7.0
         }
-        // Private mode turned on while the cast plays: the bar hides the show at once.
+        // Private mode turned on while the cast is paused, when the TV says nothing new: the
+        // bar and the media controls hide the show at once.
         "cast-states-private" => {
             cast(shell, &scene, plays());
             hide_remote(shell, remote, PLAYING);
+            later(PLAYING, {
+                let tv = Rc::clone(&tv);
+                move || {
+                    tv.cast_send(
+                        kaeri_engine::remote::protocol::command::RemoteCommand::TogglePause,
+                    )
+                }
+            });
             let ctx = Rc::clone(&shell.ctx);
-            later(PLAYING + 1_000, move || crate::private::set(&ctx, true));
-            11.5
+            later(PLAYING + 2_500, move || crate::private::set(&ctx, true));
+            13.5
         }
         "cast-states-menu" => {
             cast(shell, &scene, plays());
