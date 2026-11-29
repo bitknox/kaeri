@@ -55,7 +55,39 @@ struct RoomLeftTests {
         #expect(!room.active)
         #expect(room.joinFailed == link)
         #expect(room.joinText == link)
-        #expect(room.joinFailure == .failed(Msg.roomLookNoAnswer.text))
+        #expect(room.joinFailure == .noAnswer)
+    }
+
+    @Test func joiningLastsUntilTheRoomAnswersOrTheJoinFails() {
+        let room = RoomModel()
+        room.joinText = "kaeri://room#invite.example"
+        room.join()
+        #expect(room.joiningNow, "Join says Joining… while it is under way")
+        room.apply(.roomLeft(why: .unreachable))
+        #expect(!room.joiningNow, "a failed join ends it")
+        room.join()
+        room.apply(.roomJoined(view()))
+        #expect(!room.joiningNow, "joined ends it")
+        // Rejoin, from that room: the row says Joining… through the old room's Left, until the
+        // look fails.
+        room.apply(.roomRecent([RoomRecent(roomId: "room-2", id: 1, title: "Room two", episode: "3", names: ["Ren"], lastAt: 0, coverUrl: nil)]))
+        let recent = try! #require(room.recent.first)
+        room.rejoin(recent)
+        room.apply(.roomLeft(why: .left))
+        #expect(room.rejoiningNow("room-2"))
+        #expect(!room.rejoiningNow("room-1"))
+        room.apply(.roomLeft(why: .unreachable))
+        #expect(!room.rejoiningNow("room-2"))
+    }
+
+    @Test func aFailureIsTitledByItsReason() {
+        // Couldn't reach is only for relays that didn't answer; a replaced invite and a room
+        // where no one answered say so.
+        #expect(RoomJoinFailure(.failed(reason: .roomLookReplaced)) == .replaced)
+        #expect(RoomJoinFailure(.failed(reason: .roomLookNoAnswer)) == .noAnswer)
+        #expect(RoomJoinFailure(.unreachable) == .unreachable)
+        #expect(RoomJoinFailure(.failed(reason: .roomLookNotAnInvite)) == .failed(Msg.roomLookNotAnInvite.text))
+        #expect(RoomJoinFailure(.left) == nil)
     }
 
     @Test func leavingARoomJoinedByInviteShowsNoFailure() {

@@ -88,9 +88,11 @@ struct RoomPlace: View {
                 } else {
                     Button(RoomCopy.paste) { paste(room) }
                         .buttonStyle(RoomButtonStyle(kind: .secondary, height: height, size: compact ? 15 : 13))
-                    Button(RoomCopy.join) { room.leavingFirst(.join) }
-                        .buttonStyle(RoomButtonStyle(kind: .secondary, height: height, size: compact ? 15 : 13))
-                        .disabled(room.joinText.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button { if !room.joiningNow { room.leavingFirst(.join) } } label: {
+                        JoiningLabel(title: RoomCopy.join, busy: room.joiningNow, compact: compact)
+                    }
+                    .buttonStyle(RoomButtonStyle(kind: .secondary, height: height, size: compact ? 15 : 13))
+                    .disabled(room.joinText.trimmingCharacters(in: .whitespaces).isEmpty && !room.joiningNow)
                 }
             }
             .frame(maxWidth: 640)
@@ -110,31 +112,58 @@ struct RoomPlace: View {
         #endif
     }
 
-    /// What a Join that didn't happen says: the title, and what to do.
+    /// A Join or Rejoin button's words: while its join is under way, Joining… beside a small
+    /// spinner in the same button, its colour and width kept (both labels are laid out, the one
+    /// not shown hidden), until the room answers or the join fails.
+    private struct JoiningLabel: View {
+        let title: String
+        let busy: Bool
+        let compact: Bool
+
+        var body: some View {
+            ZStack {
+                Text(title)
+                    .opacity(busy ? 0 : 1)
+                    .accessibilityHidden(busy)
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(compact ? .small : .mini)
+                        .tint(Palette.silk)
+                    Text(RoomCopy.joining)
+                }
+                .opacity(busy ? 1 : 0)
+                .accessibilityHidden(!busy)
+            }
+        }
+    }
+
+    /// What a Join that didn't happen says: the title by its reason, and what to do. Couldn't
+    /// reach is only for relays that didn't answer.
     static func words(_ failure: RoomJoinFailure) -> (title: String, hint: String) {
         switch failure {
-        case .unreachable: (RoomCopy.relaysUnreachableLead, RoomCopy.relaysUnreachableHint(8))
+        case .unreachable: (RoomCopy.unreachableTitle, RoomCopy.relaysUnreachableHint(8))
+        case .replaced: (RoomCopy.replacedTitle, RoomCopy.replacedLine)
+        case .noAnswer: (RoomCopy.noAnswerTitle, RoomCopy.nobodyAnsweredHint)
         case .full: (RoomCopy.full, "")
         case .oldInvite: (RoomCopy.oldInvite, "")
         case .failed(let reason): (reason, "")
         }
     }
 
-    /// The failure line: a red dot, then the bold lead and the hint on one line.
+    /// The failure: a red dot by the bold title, and what to do under it.
     private func failure(_ title: String, _ hint: String, size: CGFloat = 12) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Circle().fill(Palette.vermilion).frame(width: 7, height: 7).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-            // One line, as the board has it: the bold lead (with its stop), then the hint.
-            Group {
-                if hint.isEmpty {
-                    Text(title).fontWeight(.semibold)
-                } else {
-                    Text("\(Text(title).fontWeight(.semibold)) \(Text(hint).foregroundStyle(.haze))")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.semibold)
+                if !hint.isEmpty {
+                    Text(hint).foregroundStyle(.haze)
                 }
             }
             .font(compact ? .ui(13) : .mac(size))
             .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Recent rooms
@@ -159,17 +188,20 @@ struct RoomPlace: View {
                                 .font(compact ? .ui(13) : .mac(12)).foregroundStyle(.haze)
                                 .fixedSize(horizontal: false, vertical: true)
                             if recent.quiet, !compact {
-                                failure(RoomCopy.nobodyAnsweredLead, RoomCopy.nobodyAnsweredHint).padding(.top, 4)
+                                failure(RoomCopy.noAnswerTitle, RoomCopy.nobodyAnsweredHint).padding(.top, 4)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        Button(recent.quiet ? RoomCopy.tryAgain : RoomCopy.rejoin) { room.leavingFirst(.rejoin(recent)) }
+                        let busy = room.rejoiningNow(recent.roomId)
+                        Button { if !busy { room.leavingFirst(.rejoin(recent)) } } label: {
+                            JoiningLabel(title: recent.quiet ? RoomCopy.tryAgain : RoomCopy.rejoin, busy: busy, compact: compact)
+                        }
                             .buttonStyle(RoomButtonStyle(kind: .secondary, height: compact ? 36 : 28, size: compact ? 15 : 12, padding: 12))
                     }
                     // On a phone Try again leaves the failure too narrow beside it: it goes under the
                     // row, from the title's edge.
                     if recent.quiet, compact {
-                        failure(RoomCopy.nobodyAnsweredLead, RoomCopy.nobodyAnsweredHint).padding(.leading, 76)
+                        failure(RoomCopy.noAnswerTitle, RoomCopy.nobodyAnsweredHint).padding(.leading, 76)
                     }
                 }
                 .padding(.vertical, recent.quiet || compact ? 10 : 0)

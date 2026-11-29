@@ -180,6 +180,12 @@ public final class RoomModel {
     /// What a Join or a Rejoin is waiting on: a failure is about it.
     private var joining: String?
     private var rejoining: String?
+
+    /// A Join from Watch together is under way: its button says Joining… until the room answers.
+    public var joiningNow: Bool { joining != nil }
+
+    /// A Rejoin of `roomId` is under way: its row's button says Joining… until the room answers.
+    public func rejoiningNow(_ roomId: String) -> Bool { rejoining == roomId }
     /// The invite this room was joined by: a join no one answered ends after RoomJoined, and
     /// says why where a failed join does.
     private var joinedBy: String?

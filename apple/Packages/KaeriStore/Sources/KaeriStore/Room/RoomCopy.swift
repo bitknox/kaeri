@@ -244,6 +244,11 @@ public enum RoomCopy {
     public static var nobodyAnsweredHint: String { L.roomErrorNobodyAnsweredLine }
     public static var full: String { L.roomErrorFull }
     public static var oldInvite: String { L.roomErrorOldInvite }
+    public static var unreachableTitle: String { L.roomErrorUnreachableTitle }
+    public static var joining: String { L.roomJoining }
+    public static var replacedTitle: String { L.roomErrorReplacedTitle }
+    public static var replacedLine: String { L.roomErrorReplacedLine }
+    public static var noAnswerTitle: String { L.roomErrorNoAnswerTitle }
     public static func withNames(_ episode: String, _ names: [String], _ when: String) -> String {
         names.isEmpty
             ? L.roomRecentRowAlone(episode: episode, when: when)
