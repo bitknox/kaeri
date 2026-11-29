@@ -117,7 +117,7 @@ final class KeepAwake {
             self.activity = nil
         }
         #else
-        UIApplication.shared.isIdleTimerDisabled = playing
+        ScreenAwake.hold(.player, playing)
         #endif
     }
 }

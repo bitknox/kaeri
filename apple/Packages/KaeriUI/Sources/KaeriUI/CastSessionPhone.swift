@@ -225,8 +225,9 @@ struct CastController: View {
         .preferredColorScheme(.dark)
         .animation(.standard, value: shown)
         .environment(\.castSliding, CastSliding { drawer?.sliding = $0 })
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        // The player Play here opens may already play when this goes: it keeps the screen on.
+        .onAppear { ScreenAwake.hold(.castController, true) }
+        .onDisappear { ScreenAwake.hold(.castController, false) }
         .onChange(of: cast.miniShown) { _, shown in
             // The session ended on the TV or elsewhere: nothing left to drive.
             if !shown, !cast.connected { cast.expanded = false }

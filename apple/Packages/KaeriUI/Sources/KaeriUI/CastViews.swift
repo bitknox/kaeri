@@ -685,8 +685,8 @@ struct PhoneCastCard: View {
         .scrollBounceBehavior(.basedOnSize)
         .presentationSizing(.form)
         // A relayed stream stops when the app leaves the screen, so the screen stays on.
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onAppear { ScreenAwake.hold(.castCard, true) }
+        .onDisappear { ScreenAwake.hold(.castCard, false) }
     }
 
     private func trackRow(_ title: String, kind: FfiTvTrackKind, tracks: [FfiTvTrack], off: Bool) -> some View {
