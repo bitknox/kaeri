@@ -3054,6 +3054,66 @@ async fn a_seek_the_room_cued_that_landed_while_paused_never_swallows_the_viewer
     );
 }
 
+/// Session (Linux, real relays): the viewer's seek from the app's controls came within 10 s of a
+/// seek the room cued that the player never said `seeking` for, so it was taken for the room's
+/// and the room pulled the player back. The controls' word is the viewer's, whatever follows.
+#[tokio::test]
+async fn a_seek_from_the_controls_soon_after_a_cued_one_is_the_viewers() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let (controls, commands) = mpsc::unbounded_channel::<PlayerCommand>();
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        let mut pos = 1.0;
+        for _ in 0..4 {
+            window.send(at(pos)).unwrap();
+            pos += 0.25;
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        cues.send(SeatCue::Seek { to: 35.0, cue: None }).unwrap();
+        for _ in 0..200 {
+            if rig.opener.calls().contains(&Call::Seek { seconds: 35.0, absolute: true }) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // The cued seek is still under way, unsaid, when the viewer seeks with the controls.
+        controls.send(PlayerCommand::SeekTo(60.0)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        window.send(PlaybackEvent::Seeking(true)).unwrap();
+        window.send(at(60.0)).unwrap();
+        window.send(PlaybackEvent::Seeking(false)).unwrap();
+        for i in 1..6 {
+            window.send(at(60.0 + f64::from(i) * 0.25)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let reports = reports_until_ended(&mut room).await;
+        drop(cues);
+        drop(controls);
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play_steered(
+            vec![stream(StreamKind::Mp4)],
+            context("1", Some("2")),
+            settings,
+            commands
+        ),
+        driving
+    );
+    assert!(
+        reports.iter().any(|r| matches!(r, SeatReport::Sample { seeked: true, .. })),
+        "{reports:?}"
+    );
+}
+
 /// Neon: a pause the room cued, with the player's word of the play before it still on its way,
 /// took both for the viewer's presses.
 #[tokio::test]

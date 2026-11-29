@@ -583,6 +583,18 @@ impl Run<'_> {
                                         _ => {}
                                     }
                                 }
+                                // The viewer's own seek, said by the app's controls: the room's,
+                                // whatever the player then says or leaves out. A cued seek the
+                                // player never said `seeking` for would otherwise take it for the
+                                // room's own for 10 s (`CUED_FOR_MS`), and the room would pull
+                                // the player back.
+                                if loaded
+                                    && seat.is_some()
+                                    && matches!(command, PlayerCommand::Seek(_) | PlayerCommand::SeekTo(_))
+                                {
+                                    viewer_seeked = true;
+                                    cued_seek = None;
+                                }
                                 if let Some(command) =
                                     aimed(command, loaded, position, tracker.duration())
                                 {
