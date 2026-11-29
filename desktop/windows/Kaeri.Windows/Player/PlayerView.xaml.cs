@@ -65,6 +65,8 @@ public sealed partial class PlayerView : UserControl
     UIElement? cornerCard;
     bool skipShown, stallShown, upNextShown, skipHover;
     string skipDone = "";
+    // Where the skip on offer ends: what Skip opening sends the room (none: no skip on offer).
+    double? skipTo;
     readonly Stopwatch skipSince = new(), stallSince = new();
     long startingFrom;
     bool startingHeld;
@@ -347,6 +349,7 @@ public sealed partial class PlayerView : UserControl
         stats.Restart();
         statsUp = false;
         startingShown = skipShown = stallShown = upNextShown = false;
+        skipTo = null;
         EndStart();
         ForgetRollOn();
         start = null;
@@ -835,11 +838,13 @@ public sealed partial class PlayerView : UserControl
             case PlayerUi.Skip skip:
                 SkipCard.Content = skip.Kind switch { SkipKind.Ending => T.PlayerSkipEnding, SkipKind.Recap => T.PlayerSkipRecap, _ => T.PlayerSkipOpening };
                 skipDone = Skipped(skip.Kind);
+                skipTo = skip.To;
                 skipShown = true;
                 UpdateCorner();
                 break;
             case PlayerUi.SkipCleared:
                 skipShown = false;
+                skipTo = null;
                 UpdateCorner();
                 break;
             case PlayerUi.AutoSkipped auto:
@@ -3082,7 +3087,7 @@ public sealed partial class PlayerView : UserControl
     {
         mini = on;
         var big = on ? Visibility.Collapsed : Visibility.Visible;
-        BackButton.Visibility = TracksButton.Visibility = EpisodesButton.Visibility = FullscreenButton.Visibility = big;
+        BackButton.Visibility = TracksButton.Visibility = EpisodesButton.Visibility = FullscreenButton.Visibility = RoomButton.Visibility = big;
         ShowTvButton();
         Elapsed.Visibility = Remaining.Visibility = VolumeButton.Visibility = SettingsButton.Visibility = big;
         Corner.Visibility = big;
@@ -3099,6 +3104,7 @@ public sealed partial class PlayerView : UserControl
         if (on)
             ChatClear();
         ChatReflect();
+        RoomMini();
     }
 
     // Previews on the timeline.

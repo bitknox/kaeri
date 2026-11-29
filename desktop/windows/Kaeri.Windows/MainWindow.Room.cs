@@ -153,7 +153,12 @@ public sealed partial class MainWindow
                     if (left.Why is not RoomLeftWhy.Left and not RoomLeftWhy.Moved)
                     {
                         if (Player.Showing)
+                        {
+                            // A join over the player that failed: its look-in goes with it, or the
+                            // column would offer Join for the same invite at the next room event.
+                            RoomInvite = null;
                             Player.Say(RoomWords.Left(left.Why));
+                        }
                         else
                             ShowToast(InfoBarSeverity.Warning, RoomWords.Left(left.Why));
                     }
@@ -178,6 +183,15 @@ public sealed partial class MainWindow
                     break;
                 case Event.Sources s when roomSourcesFor == $"{s.Id}/{s.Episode}":
                     Player.ShowRoomSources(s.Candidates);
+                    break;
+                // No source was asked (the window's toast can't be seen over the player): the
+                // Choosing panel says why, with Try again, rather than spin on.
+                case Event.SourcesFailed f when roomSourcesFor == $"{f.Id}/{f.Episode}":
+                    Player.ShowRoomSourcesFailed(f.Why.Text(), () =>
+                    {
+                        Player.ShowRoomSources(null);
+                        ctx.Send(new Command.LoadSources(f.Id, f.Episode));
+                    });
                     break;
                 case Event.RoomState or Event.RoomMembers or Event.RoomChat or Event.RoomGlimpse or Event.RoomNoSource
                     or Event.RoomMoveOffer or Event.RoomMoveOfferGone:

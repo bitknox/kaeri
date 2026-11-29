@@ -42,7 +42,7 @@ public sealed partial class PlayerView
     internal event Action<RoomCommand>? RoomSent;
 
     /// <summary>The column is on screen beside the video: not hidden, not in full screen.</summary>
-    bool ColumnShows => roomColumn is not null && !roomHidden && !roomFull;
+    bool ColumnShows => roomColumn is not null && !roomHidden && !roomFull && !mini;
 
     /// <summary>In a room: the column, or the strip in full screen, speaks for it.</summary>
     internal bool InRoom => roomScene is not null;
@@ -109,7 +109,13 @@ public sealed partial class PlayerView
     /// <summary>What the video area shows before play or when this device has nothing to show; null for the video.</summary>
     internal void ShowRoomPanel(RoomPanel? panel)
     {
+        var was = roomPanel;
         roomPanel = panel is { Kind: RoomPanelKind.None } ? null : panel;
+        // Choosing for the same episode keeps its list, the source picked in it and focus: who
+        // else is loading, or the episode's name arriving, changes nothing it shows.
+        if (was is { Kind: RoomPanelKind.Choosing } && roomPanel is { Kind: RoomPanelKind.Choosing } now
+            && now.Show == was.Show && now.Episode == was.Episode)
+            return;
         BuildRoomPanel();
     }
 
@@ -117,9 +123,24 @@ public sealed partial class PlayerView
     internal void ShowRoomSources(SourceCandidate[]? found)
     {
         roomSources = found;
+        roomSourcesWhy = null;
+        roomSourcesRetry = null;
         if (roomPanel is { Kind: RoomPanelKind.Choosing })
             BuildRoomPanel();
     }
+
+    /// <summary>The look for the Choosing panel ended before asking any source: why, and Try again.</summary>
+    internal void ShowRoomSourcesFailed(string why, Action retry)
+    {
+        roomSources = [];
+        roomSourcesWhy = why;
+        roomSourcesRetry = retry;
+        if (roomPanel is { Kind: RoomPanelKind.Choosing })
+            BuildRoomPanel();
+    }
+
+    string? roomSourcesWhy;
+    Action? roomSourcesRetry;
 
     /// <summary>Out of the room: the column goes and the window gives back what it grew by.</summary>
     internal void EndRoom()
@@ -130,7 +151,16 @@ public sealed partial class PlayerView
         roomTick?.Stop();
         roomPanel = null;
         roomSources = null;
+        roomSourcesWhy = null;
+        roomSourcesRetry = null;
         BuildRoomPanel();
+        // The room's Up next goes with it: the corner is this device's own card again, in its words.
+        if (roomUpNextShown)
+        {
+            roomUpNextShown = false;
+            UpNextHead.Text = T.PlayerUpNext;
+            ShowUpNext();
+        }
         if (roomStrip is { } strip)
         {
             Root.Children.Remove(strip);
@@ -138,7 +168,10 @@ public sealed partial class PlayerView
         }
         if (roomColumn is { } column)
         {
-            var grown = roomGrownBy;
+            // The window gives back what it grew by only as the restored window it grew as: a
+            // maximised, full-screen or mini window keeps its size (and the growth is let go).
+            var restored = ctx?.Window.AppWindow?.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Restored };
+            var grown = restored ? roomGrownBy : 0;
             roomGrownBy = 0;
             Slide(column, open: false, grown, () =>
             {
@@ -203,8 +236,12 @@ public sealed partial class PlayerView
 
         roomFull = FullscreenOn?.Invoke() == true;
         roomHidden = false;
-        if (roomFull)
+        if (roomFull || mini)
+        {
+            // The mini player opens the room without the column; it comes when the player is big.
             Root.ColumnDefinitions[1].Width = new GridLength(0);
+            column.Visibility = mini ? Visibility.Collapsed : Visibility.Visible;
+        }
         else
             Slide(column, open: true, Grow(RoomColumn.PaneWidth), null, morph);
         roomTick ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -241,8 +278,15 @@ public sealed partial class PlayerView
             inviteRelink?.Invoke(link);
         roomStrip?.Show(scene);
         PlaceRoomStrip();
+        // Loading while the room waits: only the seconds change each tick, so the panel (and focus
+        // on Don't wait for me) stays; it is built again only when Don't wait comes or goes.
         if (roomPanel is { Kind: RoomPanelKind.SelfLoading })
-            BuildRoomPanel();
+        {
+            if (selfLoadingNote is { } note && selfLoadingRelease == (scene.View.CanDontWait == true))
+                note.Text = RoomWords.RoomPausedUntil(SelfLoadingSeconds());
+            else
+                BuildRoomPanel();
+        }
         ShowRoomUpNext(scene);
     }
 
@@ -266,10 +310,26 @@ public sealed partial class PlayerView
     /// <summary>The room button: hides or shows the column; the video takes or gives the room.</summary>
     internal void ToggleRoomColumn()
     {
-        if (roomColumn is not { } column || roomFull)
+        if (roomColumn is not { } column || roomFull || mini)
             return;
         roomHidden = !roomHidden;
         Slide(column, open: !roomHidden, 0, null);
+        ShowRoomButton();
+        PlaceRoomStrip();
+    }
+
+    /// <summary>
+    /// The mini player has no room for the column: it goes at once and the strip speaks for the
+    /// room, as in full screen. Back to the big player, it comes back as it was (or stays
+    /// hidden). Nothing slides: the window itself changes size.
+    /// </summary>
+    void RoomMini()
+    {
+        if (roomColumn is not { } column)
+            return;
+        FinishAnimation();
+        column.Visibility = mini ? Visibility.Collapsed : Visibility.Visible;
+        Root.ColumnDefinitions[1].Width = new GridLength(mini || roomFull || roomHidden ? 0 : RoomColumn.PaneWidth);
         ShowRoomButton();
         PlaceRoomStrip();
     }
@@ -441,7 +501,7 @@ public sealed partial class PlayerView
     {
         if (roomStrip is not { } strip || roomScene is not { } scene)
             return;
-        var wanted = (roomFull || roomHidden) && (chromeShown || Rooms.StripShows(scene, roomChangedAt));
+        var wanted = (roomFull || roomHidden || mini) && (chromeShown || Rooms.StripShows(scene, roomChangedAt));
         strip.Margin = new Thickness(0, chromeShown ? 64 : 16, 16, 0);
         if (wanted == stripWanted)
             return;
@@ -475,12 +535,14 @@ public sealed partial class PlayerView
         return true;
     }
 
-    /// <summary>Skip opening skips for the room, and the chat says who.</summary>
+    /// <summary>Skip opening skips for the room to where the skip on offer ends, and the chat
+    /// says who. With no skip on offer the press does nothing in a room.</summary>
     bool RoomTakesSkip()
     {
         if (roomScene is null)
             return false;
-        SendRoom(new RoomCommand.SkipOpening(position));
+        if (skipShown && skipTo is { } to)
+            SendRoom(new RoomCommand.SkipOpening(to));
         return true;
     }
 
@@ -613,6 +675,7 @@ public sealed partial class PlayerView
             Motion.FadeIn(layer);
         }
         layer.Children.Clear();
+        selfLoadingNote = null;
         if (StartingArt.Source is { } art)
             layer.Children.Add(new Image { Source = art, Stretch = Stretch.UniformToFill });
         var shade = new LinearGradientBrush { StartPoint = new(0, 1), EndPoint = new(0, 0) };
@@ -683,6 +746,27 @@ public sealed partial class PlayerView
                 var found = roomSources ?? [];
                 if (roomSources is null)
                     at.Children.Add(new ProgressRing { IsActive = true, Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 14, 0, 0) });
+                else if (roomSourcesWhy is { } why)
+                {
+                    // No source was asked: why (the engine's words), and Try again.
+                    var failed = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 14, 0, 0) };
+                    var whyText = Words(why, 14, line: 20);
+                    whyText.VerticalAlignment = VerticalAlignment.Center;
+                    whyText.MaxWidth = 400;
+                    failed.Children.Add(whyText);
+                    var again = new HyperlinkButton { Content = RoomWords.TryAgain, VerticalAlignment = VerticalAlignment.Center };
+                    var retry = roomSourcesRetry;
+                    again.Click += (_, _) => retry?.Invoke();
+                    failed.Children.Add(again);
+                    at.Children.Add(failed);
+                }
+                else if (found.Length == 0)
+                {
+                    // Every source answered and none has it.
+                    var nothing = Words(RoomWords.NoneHas(panel.Episode), 14, haze: true);
+                    nothing.Margin = new Thickness(0, 14, 0, 0);
+                    at.Children.Add(nothing);
+                }
                 foreach (var s in found)
                 {
                     var item = new StackPanel { Padding = new Thickness(2, 8, 2, 8) };
@@ -743,13 +827,14 @@ public sealed partial class PlayerView
         var ep = Words(RoomWords.StartingEpisode(panel.Episode), 15);
         ep.HorizontalAlignment = HorizontalAlignment.Center;
         at.Children.Add(ep);
-        var secs = roomScene is { } s && (s.View.Waiting ?? []).FirstOrDefault(w => w.You) is { } mine ? Rooms.Seconds(mine.SinceMs, s.NowMs) : 0;
-        var note = Words(RoomWords.RoomPausedUntil(secs), 13, haze: true);
+        var note = Words(RoomWords.RoomPausedUntil(SelfLoadingSeconds()), 13, haze: true);
+        selfLoadingNote = note;
         note.HorizontalAlignment = HorizontalAlignment.Center;
         note.Margin = new Thickness(0, 6, 0, 0);
         Typography.SetNumeralAlignment(note, FontNumeralAlignment.Tabular);
         at.Children.Add(note);
-        if (roomScene?.View.CanDontWait == true)
+        selfLoadingRelease = roomScene?.View.CanDontWait == true;
+        if (selfLoadingRelease)
         {
             var release = new Button { Content = RoomWords.DontWait, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
             release.Click += (_, _) => SendRoom(new RoomCommand.DontWait());
@@ -757,6 +842,13 @@ public sealed partial class PlayerView
         }
         return at;
     }
+
+    TextBlock? selfLoadingNote;
+    bool selfLoadingRelease;
+
+    /// <summary>How long the room has waited for this device, for "paused until you're ready".</summary>
+    long SelfLoadingSeconds() =>
+        roomScene is { } s && (s.View.Waiting ?? []).FirstOrDefault(w => w.You) is { } mine ? Rooms.Seconds(mine.SinceMs, s.NowMs) : 0;
 }
 
 /// <summary>The board's curves, as functions of progress 0..1.</summary>
