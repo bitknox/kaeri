@@ -312,6 +312,23 @@ extension PlayerModel {
             // a source as a viewer would.
             room.chooseSource()
             _ = await roomWaited(10) { room.you?.state == .choosing }
+            // Choosing is the player's Episodes and Sources panel's, open on Sources over the
+            // room's panel, with the controls that opened it.
+            pinnedControls = true
+            try? await Task.sleep(for: .milliseconds(300))
+            panelShot = PanelShot(tab: .sources)
+            requestMenu(.episodes)
+            try? await Task.sleep(for: .seconds(2))
+        case .younosource where ProcessInfo.processInfo.environment["KAERI_START_CONTROLS"] != nil:
+            // The room's panel with the controls a tap brings up: Episodes and Sources in the
+            // header, and with `panel` that panel open on Sources.
+            pinnedControls = true
+            try? await Task.sleep(for: .milliseconds(600))
+            if ProcessInfo.processInfo.environment["KAERI_START_CONTROLS"] == "panel" {
+                panelShot = PanelShot(tab: .sources)
+                requestMenu(.episodes)
+                try? await Task.sleep(for: .seconds(3))
+            }
         case .sidewayswrite:
             room.draft = "that bridge again" // i18n-skip
             room.writing = true
