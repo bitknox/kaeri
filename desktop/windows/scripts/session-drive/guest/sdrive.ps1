@@ -130,6 +130,21 @@ public static class SdWin {
       Reply "OK log $(Now) $(@($files | ForEach-Object { $_.Name -replace '[^A-Za-z0-9._-]', '_' }) -join ',')"
     }
     'clock' { Reply "OK clock $(Now)" }
+    # The guest's load, for a hang: each process's CPU over 2 s (100% is one core), busiest first.
+    'stat' {
+      $before = @{}
+      foreach ($p in Get-Process) { try { $before[$p.Id] = $p.TotalProcessorTime.TotalMilliseconds } catch {} }
+      $t0 = Get-Date
+      Start-Sleep -Seconds 2
+      $ms = ((Get-Date) - $t0).TotalMilliseconds
+      $used = foreach ($p in Get-Process) {
+        try { if ($before.ContainsKey($p.Id)) { [pscustomobject]@{ Name = $p.ProcessName; Cpu = ($p.TotalProcessorTime.TotalMilliseconds - $before[$p.Id]) / $ms * 100 } } } catch {}
+      }
+      $used = @($used | Sort-Object Cpu -Descending)
+      $all = ($used | Measure-Object Cpu -Sum).Sum
+      $top = ($used | Select-Object -First 6 | ForEach-Object { '{0}={1:N0}%' -f $_.Name, $_.Cpu }) -join ' '
+      Reply ('OK stat {0} cores={1} all={2:N0}% {3}' -f (Now), [Environment]::ProcessorCount, $all, $top)
+    }
     'quit' { $n = (Kaeri-Procs).Count; Kaeri-Procs | Stop-Process -Force; Reply "OK quit $(Now) stopped=$n" }
     # The session's first job: keeps the VM up until unhold (or 4 hours).
     'hold' {

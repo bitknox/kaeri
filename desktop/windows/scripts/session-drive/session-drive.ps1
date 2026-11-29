@@ -107,10 +107,12 @@ try {
       # One job, hold: keeps the VM up until vm-down (4 h at most); every verb is a job beside it.
       Set-Content -Path $jobs -Value 'hold|sdrive.cmd|C:\kaeri\out\hold hold|0|14400|'
       Set-Content -Path $State -Value $out
+      # vm-up [smp]: the guest's vCPUs, 2 by default (the sessions' default; see the VM's README).
+      $smp = if ($text -match '^[1-8]$') { $text } else { '2' }
       # Outside the caller's job object (as wsl-keepalive.ps1 starts its loop): Windows OpenSSH
       # kills a session's whole process tree when it ends, which is what hc exec's call is, and
       # on 29 November that ended the first vm-up's session the moment the call returned.
-      $line = "cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File K:\slot\vm-session.ps1 -Build `"$App`" -Jobs `"$jobs`" -Out `"$out\jobs`" -MaxMin 250 -Timeout 14700 -WaitMin 20 > `"$out\vm-session.out`" 2> `"$out\vm-session.err`""
+      $line = "cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File K:\slot\vm-session.ps1 -Build `"$App`" -Jobs `"$jobs`" -Out `"$out\jobs`" -Smp $smp -MaxMin 250 -Timeout 14700 -WaitMin 120 > `"$out\vm-session.out`" 2> `"$out\vm-session.err`""
       if (-not ('SdBreakaway' -as [type])) {
         Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
