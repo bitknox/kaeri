@@ -31,7 +31,6 @@ public sealed partial class PlayerView
     RoomPanel? roomPanel;
     RoomScene? roomScene;
     RoomConversation? roomChat;
-    SourceCandidate[]? roomSources;
     DispatcherTimer? roomTick;
     long roomChangedAt;
     string roomPrint = "";
@@ -111,6 +110,9 @@ public sealed partial class PlayerView
     {
         var was = roomPanel;
         roomPanel = panel is { Kind: RoomPanelKind.None } ? null : panel;
+        // With no source here, Episodes and Sources is the way to choose one.
+        if (RoomNeedsSource)
+            EpisodesButton.IsEnabled = true;
         // Choosing for the same episode keeps its list, the source picked in it and focus: who
         // else is loading, or the episode's name arriving, changes nothing it shows.
         if (was is { Kind: RoomPanelKind.Choosing } && roomPanel is { Kind: RoomPanelKind.Choosing } now
@@ -118,29 +120,6 @@ public sealed partial class PlayerView
             return;
         BuildRoomPanel();
     }
-
-    /// <summary>What each source has for the room's episode, for the Choosing panel; null while looking.</summary>
-    internal void ShowRoomSources(SourceCandidate[]? found)
-    {
-        roomSources = found;
-        roomSourcesWhy = null;
-        roomSourcesRetry = null;
-        if (roomPanel is { Kind: RoomPanelKind.Choosing })
-            BuildRoomPanel();
-    }
-
-    /// <summary>The look for the Choosing panel ended before asking any source: why, and Try again.</summary>
-    internal void ShowRoomSourcesFailed(string why, Action retry)
-    {
-        roomSources = [];
-        roomSourcesWhy = why;
-        roomSourcesRetry = retry;
-        if (roomPanel is { Kind: RoomPanelKind.Choosing })
-            BuildRoomPanel();
-    }
-
-    string? roomSourcesWhy;
-    Action? roomSourcesRetry;
 
     /// <summary>Out of the room: the column goes and the window gives back what it grew by.</summary>
     internal void EndRoom()
@@ -150,9 +129,7 @@ public sealed partial class PlayerView
         roomScene = null;
         roomTick?.Stop();
         roomPanel = null;
-        roomSources = null;
-        roomSourcesWhy = null;
-        roomSourcesRetry = null;
+        roomChoosing = false;
         BuildRoomPanel();
         // The room's Up next goes with it: the corner is this device's own card again, in its words.
         if (roomUpNextShown)
@@ -273,6 +250,8 @@ public sealed partial class PlayerView
             roomPrint = print;
             roomChangedAt = scene.NowMs;
         }
+        if (roomColumn is { } column)
+            column.Joining = ctx?.Known.RoomJoinAsked == true;
         roomColumn?.Show(scene, roomChat, ctx?.Known.RoomChatState, ChatHidden);
         if (scene.View.Link is { } link)
             inviteRelink?.Invoke(link);
@@ -608,6 +587,50 @@ public sealed partial class PlayerView
             SendRoom(new RoomCommand.MoveRoom(take));
     }
 
+
+    // Choosing a source for the room: the player's own Episodes and Sources panel.
+
+    /// <summary>This device has no source for the room's episode: no source found, or choosing one.</summary>
+    bool RoomNeedsSource => roomPanel is { Kind: RoomPanelKind.NoSource or RoomPanelKind.Choosing };
+
+    /// <summary>The panel's Sources tab is this device's source picker for the room: ChoosingSource(true) was sent.</summary>
+    bool roomChoosing;
+
+    /// <summary>
+    /// The panel opened on a tab, or switched to one. On Sources with no source here, it lists
+    /// the room's episode and the room hears this device is choosing ("Choosing a source").
+    /// </summary>
+    void RoomPanelOpened(PanelTab tab)
+    {
+        if (tab != PanelTab.Sources || roomChoosing || !RoomNeedsSource || roomScene?.View.RoomEpisode is not { } ep)
+            return;
+        PanelEpisodeIs(ep.Id, ep.Episode, starting: false);
+        roomChoosing = true;
+        SendRoom(new RoomCommand.ChoosingSource(true));
+    }
+
+    /// <summary>The panel closed without a pick: the room hears this device stopped choosing.</summary>
+    void RoomPanelClosed()
+    {
+        if (!roomChoosing)
+            return;
+        roomChoosing = false;
+        SendRoom(new RoomCommand.ChoosingSource(false));
+    }
+
+    /// <summary>
+    /// A release picked in the panel while choosing for the room: it plays at the room's place
+    /// through the room's play-source path, and the engine ends the choosing as it plays.
+    /// </summary>
+    bool RoomTakesPick(SourceCandidate candidate)
+    {
+        if (!roomChoosing)
+            return false;
+        roomChoosing = false;
+        RoomSourcePicked?.Invoke(candidate);
+        return true;
+    }
+
     // Up next, for the room.
 
     void ShowRoomUpNext(RoomScene scene)
@@ -740,56 +763,17 @@ public sealed partial class PlayerView
                 var keeps = Words(RoomWords.RoomKeepsWatching, 13, haze: true);
                 keeps.Margin = new Thickness(0, 4, 0, 0);
                 at.Children.Add(keeps);
-                var list = new ListView { SelectionMode = ListViewSelectionMode.Single, Margin = new Thickness(0, 14, 0, 0), Background = (Brush)Application.Current.Resources["RaisedBrush"], CornerRadius = new CornerRadius(8) };
-                AutomationProperties.SetName(list, RoomWords.ChooseSourceFor(panel.Episode));
-                // The app's own list of what each source has for the episode, loading in place.
-                var found = roomSources ?? [];
-                if (roomSources is null)
-                    at.Children.Add(new ProgressRing { IsActive = true, Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 14, 0, 0) });
-                else if (roomSourcesWhy is { } why)
+                // The pick itself is the player's own Sources tab beside this (RoomPanelOpened):
+                // no list of the room's own. Not now closes it, which tells the room.
+                var notNow = new Button { Content = RoomWords.NotNow, Height = 36, Margin = new Thickness(0, 14, 0, 0) };
+                notNow.Click += (_, _) =>
                 {
-                    // No source was asked: why (the engine's words), and Try again.
-                    var failed = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 14, 0, 0) };
-                    var whyText = Words(why, 14, line: 20);
-                    whyText.VerticalAlignment = VerticalAlignment.Center;
-                    whyText.MaxWidth = 400;
-                    failed.Children.Add(whyText);
-                    var again = new HyperlinkButton { Content = RoomWords.TryAgain, VerticalAlignment = VerticalAlignment.Center };
-                    var retry = roomSourcesRetry;
-                    again.Click += (_, _) => retry?.Invoke();
-                    failed.Children.Add(again);
-                    at.Children.Add(failed);
-                }
-                else if (found.Length == 0)
-                {
-                    // Every source answered and none has it.
-                    var nothing = Words(RoomWords.NoneHas(panel.Episode), 14, haze: true);
-                    nothing.Margin = new Thickness(0, 14, 0, 0);
-                    at.Children.Add(nothing);
-                }
-                foreach (var s in found)
-                {
-                    var item = new StackPanel { Padding = new Thickness(2, 8, 2, 8) };
-                    item.Children.Add(Words(s.Title, 14, strong: true));
-                    item.Children.Add(Words(ReleasePicker.Detail(s), 12, haze: true));
-                    list.Items.Add(new ListViewItem { Content = item });
-                }
-                list.SelectedIndex = ReleasePicker.Preselected(found);
-                if (found.Length > 0)
-                    at.Children.Add(list);
-                var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 14, 0, 0) };
-                var inRoom = new Button { Content = RoomWords.PlayInRoom, Style = (Style)Application.Current.Resources["AccentButtonStyle"], Height = 36, IsEnabled = list.SelectedIndex >= 0 };
-                list.SelectionChanged += (_, _) => inRoom.IsEnabled = list.SelectedIndex >= 0;
-                inRoom.Click += (_, _) =>
-                {
-                    if (list.SelectedIndex >= 0 && list.SelectedIndex < found.Length)
-                        RoomSourcePicked?.Invoke(found[list.SelectedIndex]);
+                    if (this.panel.Open)
+                        ClosePanel();
+                    else
+                        SendRoom(new RoomCommand.ChoosingSource(false));
                 };
-                var notNow = new Button { Content = RoomWords.NotNow, Height = 36 };
-                notNow.Click += (_, _) => SendRoom(new RoomCommand.ChoosingSource(false));
-                buttons.Children.Add(inRoom);
-                buttons.Children.Add(notNow);
-                at.Children.Add(buttons);
+                at.Children.Add(notNow);
                 break;
             case RoomPanelKind.NoSource:
                 at.MaxWidth = 560;

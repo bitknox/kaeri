@@ -153,6 +153,7 @@ public sealed partial class PlayerView
     {
         if (!panel.Open)
             return;
+        RoomPanelClosed();
         panel.Open = false;
         var motion = ++panelMotion;
         var focused = XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject f && Within(f, PanelPane)
@@ -264,6 +265,7 @@ public sealed partial class PlayerView
 
     void ShowPanelTab(PanelTab tab, bool animated)
     {
+        RoomPanelOpened(tab);
         panel.Tab = tab;
         settingTabs = true;
         // Both the bar's selection and each item's own flag, so the bar's first layout keeps the tab asked for.
@@ -1552,6 +1554,9 @@ public sealed partial class PlayerView
     /// <summary>A release from the playhead, for this episode only: the engine finds it while the episode plays on.</summary>
     void SwitchToRelease(SourceCandidate candidate)
     {
+        // Choosing for the room: the release plays at the room's place, through the room.
+        if (RoomTakesPick(candidate))
+            return;
         if (ctx is not { } c || panel.Episode is not { } episode)
             return;
         still.Input();

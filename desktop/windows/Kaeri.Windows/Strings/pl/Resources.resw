@@ -2096,9 +2096,6 @@
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>Głośność, wyciszona</value>
   </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Wyjdź z pełnego ekranu</value>
-  </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Konto, {state}</value>
   </data>

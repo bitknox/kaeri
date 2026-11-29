@@ -1769,7 +1769,11 @@ public sealed partial class PlayerView : UserControl
 
     void OnVideoTapped(object sender, TappedRoutedEventArgs e)
     {
-        if (e.OriginalSource != VideoPanel && e.OriginalSource != Chrome && e.OriginalSource != Starting)
+        // A touch on the room's panel over the video (its art or shade, not its buttons) brings
+        // up the controls as on the video, so Episodes and Sources is there with no source.
+        var onRoomPanel = roomPanelLayer is { } layer && e.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch
+            && e.OriginalSource is FrameworkElement hit && (hit == layer || hit.Parent == layer);
+        if (e.OriginalSource != VideoPanel && e.OriginalSource != Chrome && e.OriginalSource != Starting && !onRoomPanel)
             return;
         if (e.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch)
         {
@@ -2109,7 +2113,7 @@ public sealed partial class PlayerView : UserControl
     internal void ShowFullscreen(bool on)
     {
         FullscreenIcon.Glyph = on ? "" : "";
-        var name = on ? T.PlayerExitFullscreen : T.PlayerFullscreen;
+        var name = on ? T.PlayerExitFullScreen : T.PlayerFullscreen;
         AutomationProperties.SetName(FullscreenButton, name);
         ToolTipService.SetToolTip(FullscreenButton, T.TooltipWithKey(name, "F"));
         RoomFullscreen(on);
@@ -2317,7 +2321,7 @@ public sealed partial class PlayerView : UserControl
     {
         if (menus is null)
             return;
-        EpisodesButton.IsEnabled = menus.Episodes.Length > 0 || menus.Sources.Length > 0;
+        EpisodesButton.IsEnabled = menus.Episodes.Length > 0 || menus.Sources.Length > 0 || RoomNeedsSource;
 
         BuildTracks();
 

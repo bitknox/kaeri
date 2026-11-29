@@ -72,6 +72,40 @@ static class Ui
         return button;
     }
 
+    /// <summary>
+    /// Join's or Rejoin's face: its label, or while the join it asked for is under way, Joining…
+    /// beside a small spinner, in the same colour and width (both faces lie over each other, so
+    /// the button never changes size). Callers ignore a press while <paramref name="joining"/>.
+    /// </summary>
+    public static void JoinFace(Button button, string label, bool joining)
+    {
+        if (button.Content is not Grid { Tag: "join-face" } face)
+        {
+            var accent = button.Style == Res<Style>("AccentButtonStyle");
+            face = new Grid { Tag = "join-face" };
+            face.Children.Add(new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            var busy = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+            busy.Children.Add(new ProgressRing
+            {
+                Width = 14,
+                Height = 14,
+                // The ring in the button's own text colour: the accent ring would vanish on amber.
+                Foreground = Res<Brush>(accent ? "AccentButtonForeground" : "ButtonForeground"),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            busy.Children.Add(new TextBlock { Text = T.RoomJoining, VerticalAlignment = VerticalAlignment.Center });
+            face.Children.Add(busy);
+            button.Content = face;
+        }
+        var idle = (TextBlock)face.Children[0];
+        var work = (StackPanel)face.Children[1];
+        idle.Text = label;
+        idle.Opacity = joining ? 0 : 1;
+        work.Opacity = joining ? 1 : 0;
+        ((ProgressRing)work.Children[0]).IsActive = joining;
+        AutomationProperties.SetName(button, joining ? T.RoomJoining : label);
+    }
+
     /// <summary>A status dot in a colour or, with <paramref name="ring"/>, an outline.</summary>
     public static Ellipse Dot(global::Windows.UI.Color colour, bool ring = false) => new()
     {
