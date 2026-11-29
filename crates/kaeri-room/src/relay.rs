@@ -399,6 +399,10 @@ impl Conn {
             Some("EOSE") => self.announce(),
             Some("NOTICE") => {
                 tracing::debug!(target: WIRE, relay = %self.url, %me, answer = %word(1), "notice");
+                // Some relays say a rate limit or a drop here rather than in an OK.
+                if crate::session_log() {
+                    tracing::info!(target: crate::SESSION, "notice relay={} answer={}", self.url, word(1));
+                }
             }
             Some("AUTH") => {
                 tracing::debug!(target: WIRE, relay = %self.url, %me, "auth asked");
