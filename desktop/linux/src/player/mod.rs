@@ -3362,8 +3362,19 @@ impl PlayerView {
                     W::OldInvite => Some(kaeri_i18n::t::room_error_old_invite()),
                     W::Failed { reason } => Some(crate::say::msg(reason)),
                 };
+                let ended = said.is_some();
                 if let Some(said) = said {
                     self.ctx.toast(&said);
+                }
+                // A room that ended before it gave this device anything to play (no one in it
+                // answered the join): the player that opened for its invite goes with it, as
+                // when the invite itself goes.
+                let empty = {
+                    let state = self.state.borrow();
+                    state.position.is_none() && state.duration.is_none()
+                };
+                if ended && empty && self.invite_alone.take() {
+                    self.close();
                 }
             }
             _ => {}
