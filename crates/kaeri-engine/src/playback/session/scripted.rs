@@ -3161,7 +3161,13 @@ async fn a_late_word_of_the_play_before_a_cued_pause_is_never_the_viewers_press(
 /// A player seated before its first frame that the room never cues (opened at the room's place):
 /// a seek `after_ms` past its first frame, and whether the seat heard it as the viewer's.
 async fn seek_in_an_uncued_seat(after_ms: u64) -> bool {
-    use crate::playback::seat::{PartyHub, SeatMessage, SeatReport};
+    seek_in_a_seat(after_ms, false).await
+}
+
+/// As [`seek_in_an_uncued_seat`]; with `noticed`, the room's first cue, a notice, reaches the
+/// player just before the viewer seeks.
+async fn seek_in_a_seat(after_ms: u64, noticed: bool) -> bool {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
 
     let hub = PartyHub::default();
     let mut room = hub.open();
@@ -3178,6 +3184,13 @@ async fn seek_in_an_uncued_seat(after_ms: u64) -> bool {
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             pos += 0.25;
             window.send(at(pos)).unwrap();
+        }
+        if noticed {
+            cues.send(SeatCue::Notice("Mika joined".into())).unwrap();
+            until_called(&rig, |c| {
+                matches!(c, Call::Overlay(Overlay::Toast { text, .. }) if text == "Mika joined")
+            })
+            .await;
         }
         window.send(PlaybackEvent::Seeking(true)).unwrap();
         window.send(at(20.0)).unwrap();
@@ -3205,6 +3218,13 @@ async fn seek_in_an_uncued_seat(after_ms: u64) -> bool {
 async fn an_uncued_seat_takes_the_viewers_seek_once_past_its_opening() {
     assert!(seek_in_an_uncued_seat(4_000).await, "4 s after the first frame");
     assert!(!seek_in_an_uncued_seat(500).await, "in the opening");
+}
+
+/// Neon 8: a player done opening was opened again by the room's first cue, a chat line or a
+/// notice minutes in, and the viewer's seek just after it was taken for the player's own.
+#[tokio::test]
+async fn a_first_cue_after_the_opening_never_opens_the_player_again() {
+    assert!(seek_in_a_seat(4_000, true).await);
 }
 
 /// Neon: a room started from a player a minute into the episode took the viewer's seek in its
@@ -3252,4 +3272,119 @@ async fn a_room_started_from_a_playing_player_takes_the_viewers_seek_at_once() {
         reports.iter().any(|r| matches!(r, SeatReport::Sample { seeked: true, .. })),
         "{reports:?}"
     );
+}
+
+/// Until the player was told the speed `rate`, or 2 s: whether it was.
+async fn told_speed(rig: &Rig, rate: f64, after: usize) -> bool {
+    let told = |calls: &[Call]| {
+        calls[after.min(calls.len())..]
+            .contains(&Call::Set { property: "speed", value: json!(rate) })
+    };
+    for _ in 0..200 {
+        if told(&rig.opener.calls()) {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    told(&rig.opener.calls())
+}
+
+/// Neon 6c: a player the room had sped up played on at 1.05× after the viewer left the room.
+#[tokio::test]
+async fn a_player_the_room_sped_up_is_at_normal_speed_once_the_room_is_gone() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        window
+            .send(PlaybackEvent::Progress { position: 10.0, duration: Some(RUNTIME) })
+            .unwrap();
+        cues.send(SeatCue::Speed(1.05)).unwrap();
+        assert!(told_speed(&rig, 1.05, 0).await, "{:#?}", rig.opener.calls());
+        let after = rig.opener.calls().len();
+        // The viewer leaves: the room's end of the seat goes.
+        drop(cues);
+        let normal = told_speed(&rig, 1.0, after).await;
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        normal
+    };
+    let (_, normal) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    assert!(normal, "{:#?}", rig.opener.calls());
+}
+
+/// Neon 6b: the room's speed stayed with the window into the next file, another episode
+/// played from its sources while the room was on.
+#[tokio::test]
+async fn the_rooms_speed_never_carries_into_the_next_file_in_the_window() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage};
+    use kaeri_model::playback::Successor;
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[]), opening(&[])]);
+    let settings = || PlaySettings { party: hub.clone(), ..settings() };
+    let (controls, commands) = mpsc::unbounded_channel::<PlayerCommand>();
+    let first = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        window
+            .send(PlaybackEvent::Progress { position: 10.0, duration: Some(RUNTIME) })
+            .unwrap();
+        cues.send(SeatCue::Speed(1.05)).unwrap();
+        assert!(told_speed(&rig, 1.05, 0).await, "{:#?}", rig.opener.calls());
+        controls
+            .send(PlayerCommand::Handover(Successor {
+                id: AnilistId::new(900_001),
+                title: "Stardust Wayfarer".into(),
+                episode: "4".into(),
+                translation: kaeri_core::media::Translation::Sub,
+                cover_url: None,
+                banner_url: None,
+            }))
+            .unwrap();
+        cues
+    };
+    let (_, cues) = tokio::join!(
+        rig.play_steered(
+            vec![stream(StreamKind::Mp4)],
+            context("1", Some("2")),
+            settings(),
+            commands
+        ),
+        first
+    );
+    let second = async {
+        // What the first file still said comes first.
+        let _cues = loop {
+            match room.recv().await {
+                Some(SeatMessage::Seated(cues)) => break cues,
+                Some(_) => {}
+                None => panic!("no seat"),
+            }
+        };
+        let calls = rig.opener.calls();
+        let loaded = calls.iter().rposition(|c| matches!(c, Call::Load { .. })).unwrap_or(0);
+        let normal = told_speed(&rig, 1.0, loaded).await;
+        let window = rig.opener.window().expect("a window is open");
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        normal
+    };
+    let (_, normal) =
+        tokio::join!(rig.play(stream(StreamKind::Mp4), context("4", None), settings()), second);
+    drop(cues);
+    let calls = rig.opener.calls();
+    assert_eq!(
+        calls.iter().filter(|c| matches!(c, Call::Open { .. })).count(),
+        1,
+        "one window"
+    );
+    assert!(normal, "{calls:#?}");
 }
