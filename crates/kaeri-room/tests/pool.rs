@@ -574,3 +574,19 @@ async fn the_clock_moves_only_when_two_relays_agree() {
     tokio::time::sleep(Duration::from_millis(800)).await;
     assert_eq!(link.offset.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
+
+#[tokio::test]
+async fn two_bodies_said_in_the_same_millisecond_both_arrive() {
+    // A rejoiner's Hello and Status go out together, with the same t and created_at: each is
+    // its own event, and both are heard.
+    let relays = start(3).await;
+    let mut ada = Member::new(SECRET, &relays).await;
+    let mut ren = Member::new(SECRET, &relays).await;
+    ren.hello();
+    ren.say(Message::Status);
+    let bodies = ada.drain(800).await;
+    let hello = bodies.iter().filter(|b| matches!(b.m, Message::Hello { .. })).count();
+    let status = bodies.iter().filter(|b| matches!(b.m, Message::Status)).count();
+    assert_eq!((hello, status), (1, 1), "{bodies:?}");
+    assert_eq!(bodies[0].t, bodies[1].t);
+}
