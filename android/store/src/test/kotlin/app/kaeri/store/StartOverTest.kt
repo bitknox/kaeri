@@ -86,6 +86,23 @@ class StartOverTest {
     }
 
     @Test
+    fun a_start_over_whose_sign_in_is_cancelled_stops_with_try_again() {
+        restoreSheet()
+        store.startSyncOver("Kim's phone", drive)
+        // The consent is cancelled before anything is cleared: the engine ends the sign-in, then
+        // says the denial, the start over's stop (no Clearing left waiting).
+        store.apply(Event.SyncSignIn(SyncFolderKind.GOOGLE_DRIVE, null))
+        store.apply(Event.SyncProblem(SyncProblem.SignInDenied(SyncFolderKind.GOOGLE_DRIVE)))
+        assertEquals(SyncProblem.SignInDenied(SyncFolderKind.GOOGLE_DRIVE), store.sync.problem.value)
+        assertEquals(SyncFolderKind.GOOGLE_DRIVE, store.sync.startOver.value)
+        assertEquals(SyncSheet.KEY, store.sync.sheet.value)
+        // Try again starts it over from a clean start.
+        store.startSyncOver("Kim's phone", drive)
+        assertNull(store.sync.problem.value)
+        assertEquals(SyncFolderKind.GOOGLE_DRIVE, store.sync.startOver.value)
+    }
+
+    @Test
     fun a_join_is_no_start_over() {
         restoreSheet()
         store.startSyncOver("Kim's phone", drive)
