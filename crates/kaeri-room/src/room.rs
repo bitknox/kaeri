@@ -170,7 +170,11 @@ pub struct Room {
     /// The room has played since the write that started the current wait: the wait is over here,
     /// and only the next such write starts another. A member's status alone never brings a wait
     /// back (a rejoiner's or a lost Status): the others couldn't know, and would play on.
+    /// It is over only once nobody is still on the episode the write left (see `wait_from`).
     wait_over: bool,
+    /// The episode the room left with the write that started the current wait. Players still
+    /// on it are on their way to the new one: their loading is still part of the wait.
+    wait_from: Option<Ep>,
     relays: Vec<String>,
     relays_seq: u64,
     /// Sync requests this device answers when their time comes (`rank × 400 ms`), unless an
@@ -222,6 +226,7 @@ impl Room {
             before_play: false,
             wait_cause: None,
             wait_over: false,
+            wait_from: None,
             relays: Vec::new(),
             relays_seq: 0,
             answers: Vec::new(),
@@ -499,9 +504,24 @@ impl Room {
                 let from = head.pos;
                 self.run = Some(Run { start: now, from });
                 self.before_play = false;
-                self.wait_over = true;
             }
         }
+        if self.run.is_some() && !self.wait_over && !self.arriving(now) {
+            self.wait_over = true;
+        }
+    }
+
+    /// Someone here is still on the episode the room left with the current wait's write: the
+    /// room may play before their player opens the new one (nobody takes part yet), but the
+    /// wait isn't over until they have come.
+    fn arriving(&self, now: i64) -> bool {
+        let Some(from) = &self.wait_from else { return false };
+        self.members.values().any(|m| {
+            self.is_present(m, now)
+                && !m.status.rejoin
+                && !m.status.dw
+                && m.status.ep.as_ref() == Some(from)
+        })
     }
 
     /// Mark the silent as Left.
@@ -655,6 +675,7 @@ impl Room {
         self.effect_at = now;
         if old.as_ref().is_none_or(|o| o.wseq != head.wseq) {
             self.wait_over = false;
+            self.wait_from = old.as_ref().filter(|o| o.ep != head.ep).map(|o| o.ep.clone());
             if head.cause.starts_wait() {
                 self.wait_cause = Some((head.cause, head.by.clone()));
             }
@@ -711,6 +732,8 @@ impl Room {
             now_pos,
             playing_now,
             started,
+            wait_over,
+            wait_from,
             relays,
             relays_seq,
             epoch,
@@ -745,6 +768,12 @@ impl Room {
                 if *started && took {
                     self.before_play = false;
                 }
+                if took {
+                    // Whether the wait is over is the answerer's, not this seat's guess: a
+                    // paused room joined here resumes holding for the same members as there.
+                    self.wait_over = *wait_over;
+                    self.wait_from.clone_from(wait_from);
+                }
                 // The answer's place counts only with its playhead: one that lost to what this
                 // device holds is from before a write it hasn't heard of yet.
                 if let Some(pos) = now_pos.filter(|_| took) {
@@ -755,8 +784,6 @@ impl Room {
                         self.before_play = false;
                         self.clear_at = Some(now);
                         self.run = Some(Run { start: now, from: pos });
-                        // The answerer's room played past its wait: so has this one.
-                        self.wait_over = true;
                     }
                 }
             }
@@ -920,6 +947,8 @@ impl Room {
             now_pos: self.position(now),
             playing_now: self.playing(),
             started: !self.before_play,
+            wait_over: self.wait_over,
+            wait_from: self.wait_from.clone(),
             roster,
         }
     }

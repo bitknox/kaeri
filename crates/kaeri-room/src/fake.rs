@@ -542,24 +542,38 @@ impl FakeRoom {
 
     /// A seek to `to` seconds: the room waits for everyone to catch up.
     pub fn member_seeks(&self, name: &str, to: f64) {
-        self.write(name, |h| {
-            h.pos = to;
-            h.cause = Cause::Seek;
-        });
+        // Ready for its own wait in the playhead's own status, as the engine's write is: a
+        // Status after it would leave a moment where the room waits for the seeker.
         self.act(name, |m, now| {
+            let head = m.room.write(
+                now,
+                now,
+                |h| {
+                    h.pos = to;
+                    h.cause = Cause::Seek;
+                },
+                None,
+            )?;
             m.watch(now);
-            Some(Message::Status)
+            Some(Message::Playhead(head))
         });
     }
 
     pub fn member_skips_opening(&self, name: &str, to: f64) {
-        self.write(name, |h| {
-            h.pos = to;
-            h.cause = Cause::SkipOpening;
-        });
+        // Ready for its own wait in the playhead's own status, as the engine's write is: a
+        // Status after it would leave a moment where the room waits for the seeker.
         self.act(name, |m, now| {
+            let head = m.room.write(
+                now,
+                now,
+                |h| {
+                    h.pos = to;
+                    h.cause = Cause::SkipOpening;
+                },
+                None,
+            )?;
             m.watch(now);
-            Some(Message::Status)
+            Some(Message::Playhead(head))
         });
     }
 
