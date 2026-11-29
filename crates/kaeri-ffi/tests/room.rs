@@ -63,6 +63,8 @@ fn until_from(
 ) -> (RoomView, Vec<RoomMember>, Vec<Event>) {
     let engine = Arc::clone(engine);
     let (tx, rx) = mpsc::channel();
+    let seen = Arc::new(std::sync::Mutex::new(Seen::default()));
+    let seen_here = Arc::clone(&seen);
     thread::spawn(move || {
         let (mut view, mut members, mut read) = (view, members, Vec::new());
         loop {
@@ -77,6 +79,7 @@ fn until_from(
                     Event::RoomMembers(m) => members.clone_from(m),
                     _ => {}
                 }
+                seen_here.lock().unwrap().saw(&event);
                 read.push(event);
             }
             if let Some(v) = &view
@@ -87,7 +90,48 @@ fn until_from(
             }
         }
     });
-    rx.recv_timeout(PATIENCE).expect("the state in time").expect("the engine went on")
+    match rx.recv_timeout(PATIENCE) {
+        Ok(got) => got.expect("the engine went on"),
+        Err(_) => panic!("the state in time: {}", seen.lock().unwrap()),
+    }
+}
+
+/// What a wait read, for its timeout to say: the last view and the latest events.
+#[derive(Default)]
+struct Seen {
+    view: Option<String>,
+    last: std::collections::VecDeque<String>,
+}
+
+impl Seen {
+    fn saw(&mut self, event: &Event) {
+        if let Event::RoomJoined(v) | Event::RoomState(v) = event {
+            self.view = Some(format!(
+                "playing={} before_play={} connection={:?} episode={:?} waiting={:?}",
+                v.playing,
+                v.before_play,
+                v.connection,
+                v.room_episode.as_ref().map(|e| &e.episode),
+                v.waiting.iter().map(|w| &w.name).collect::<Vec<_>>(),
+            ));
+        }
+        let mut line = format!("{event:?}");
+        line.truncate(300);
+        self.last.push_back(line);
+        if self.last.len() > 12 {
+            self.last.pop_front();
+        }
+    }
+}
+
+impl std::fmt::Display for Seen {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        writeln!(f, "timed out; last view: {:?}", self.view)?;
+        for line in &self.last {
+            writeln!(f, "  {line}")?;
+        }
+        Ok(())
+    }
 }
 
 fn state(members: &[RoomMember], name: &str) -> Option<MemberState> {
@@ -591,12 +635,17 @@ fn before_the_room(
 ) -> Vec<Event> {
     let engine = Arc::clone(engine);
     let (tx, rx) = mpsc::channel();
+    let seen = Arc::new(std::sync::Mutex::new(Seen::default()));
+    let seen_here = Arc::clone(&seen);
     thread::spawn(move || {
         let mut read = Vec::new();
         loop {
             let batch = futures::executor::block_on(engine.next_events());
             if batch.is_empty() {
                 return;
+            }
+            for event in &batch {
+                seen_here.lock().unwrap().saw(event);
             }
             let found = batch.iter().any(&want);
             read.extend(batch);
@@ -606,7 +655,8 @@ fn before_the_room(
             }
         }
     });
-    rx.recv_timeout(PATIENCE).expect("the event in time")
+    rx.recv_timeout(PATIENCE)
+        .unwrap_or_else(|_| panic!("the event in time: {}", seen.lock().unwrap()))
 }
 
 fn loads(event: &Event) -> Option<kaeri_model::playback::PlaybackId> {
@@ -732,8 +782,9 @@ fn a_paused_room_resumes_from_its_own_place_on_every_seat() {
     let (_, _, read) = until_from(&engine, (Some(view), members), |v, _, r| {
         v.playing
             && r.iter().any(|e| {
+                // The resume's own unpause: the pause's Set may still be on its way here.
                 matches!(e, Event::PlayerOps { ops, .. }
-                    if ops.iter().any(|op| matches!(op, PlayerOp::Set { property, .. } if property == "pause")))
+                    if ops.iter().any(|op| matches!(op, PlayerOp::Set { property, value: MpvValue::Flag(false) } if property == "pause")))
             })
     });
     let seek = read.iter().find_map(|e| match e {

@@ -132,7 +132,13 @@ impl Drift {
     }
 
     /// The room told the player to seek to `to`: the jump that follows is the room's.
+    /// It moves the player to the room's place, so a correction under way has nothing left to
+    /// close: normal speed on the next sample, however small the seek.
     pub fn cued_seek(&mut self, to: f64, now: i64) {
+        if self.nudged.take().is_some() {
+            self.rest_until = now + NUDGE_REST_MS;
+            self.speed_owed = true;
+        }
         self.placed(to);
         let from = self.last.as_ref().map(|l| l.pos);
         self.expect_seek = Some((to, now + EXPECT_SEEK_MS, from));
@@ -236,9 +242,9 @@ impl Drift {
         }
         if ahead.abs() > JUMP_THRESHOLD {
             let to = if ahead > 0.0 { room_pos } else { room_pos + FASTFORWARD_EXTRA };
+            self.unnudge(now, &mut out);
             self.cued_seek(to, now);
             out.push(Act::Seek(to));
-            self.unnudge(now, &mut out);
             return out;
         }
         match self.nudged {
@@ -710,6 +716,26 @@ mod tests {
         drift.reset();
         assert_eq!(drift.sample(0.0, false, SPEEDUP_RATE, 1_000, None), [Act::Speed(1.0)]);
         assert!(drift.sample(1.0, false, 1.0, 2_000, None).is_empty());
+    }
+
+    /// Neon 6a: a paused room that plays again moves a player 0.6 s off to its place, a seek
+    /// too small to read as a jump. The gap is gone, so is the speed sized for it.
+    #[test]
+    fn a_small_cued_seek_puts_a_corrected_player_back_to_normal_speed() {
+        let room = |at: i64| Some((100.0 + at as f64 / 1000.0, true));
+        let mut drift = Drift::default();
+        assert_eq!(drift.sample(98.0, false, 1.0, 0, room(0)), [Act::Speed(SPEEDUP_RATE)]);
+        assert!(drift.sample(99.05, false, SPEEDUP_RATE, 1_000, room(1_000)).is_empty());
+        // The room pauses at 101.6 with the player at 101.0, then plays from 101.6.
+        assert!(
+            drift.sample(101.0, true, SPEEDUP_RATE, 2_000, Some((101.6, false))).is_empty()
+        );
+        drift.cued_seek(101.6, 3_000);
+        assert_eq!(
+            drift.sample(101.6, false, SPEEDUP_RATE, 3_500, Some((101.6, true))),
+            [Act::Speed(1.0)]
+        );
+        assert!(drift.sample(102.1, false, 1.0, 4_000, Some((102.1, true))).is_empty());
     }
 
     #[test]
