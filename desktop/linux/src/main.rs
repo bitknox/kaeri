@@ -113,6 +113,10 @@ struct Args {
     /// The cross-device room session: the Fixtures scene's rooms on the public relays a release
     /// uses, with each sync step in the log, and no fake room. Fixtures builds only.
     room_live: bool,
+    /// The name this device joins rooms under: written to a fresh Fixtures home's config.
+    room_name: Option<String>,
+    /// The session driver's socket: see `player::drive`. Fixtures builds only.
+    drive: Option<PathBuf>,
 }
 
 fn args() -> Args {
@@ -139,6 +143,8 @@ fn args() -> Args {
                 });
             }
             "--room-live" => args.room_live = true,
+            "--room-name" => args.room_name = it.next(),
+            "--drive" => args.drive = it.next().map(PathBuf::from),
             "--hwdec" => args.hwdec = it.next(),
             "--ao" => args.audio_output = it.next(),
             link if link.starts_with("kaeri:") => args.links.push(link.to_owned()),
@@ -275,6 +281,10 @@ fn main() -> glib::ExitCode {
             let (events, requests) = pending.borrow_mut().take()?;
             let shell = build(app, engine.clone(), &args, &files, &player, events, requests);
             shell_slot.replace(Some(Rc::clone(&shell)));
+            #[cfg(feature = "fixtures")]
+            if let Some(path) = args.drive.clone() {
+                player::drive::listen(path, Rc::downgrade(&shell));
+            }
             Some(shell)
         }
     });
@@ -407,6 +417,7 @@ fn start_fixtures(
         home,
         demo: args.demo,
         unsure: args.unsure,
+        room_name: args.room_name.clone(),
     };
     if args.room_live {
         if args.shot.is_some() || args.shots.is_some() {

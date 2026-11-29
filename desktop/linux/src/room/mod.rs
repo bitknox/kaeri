@@ -467,6 +467,12 @@ impl Room {
     }
 
     /// Whether this device is in a room the engine joined, rather than looking at an invite.
+    /// The room's invite link, for the session driver.
+    #[cfg(feature = "fixtures")]
+    pub fn link(&self) -> Option<String> {
+        self.engine_view.borrow().as_ref().and_then(|v| v.link.clone())
+    }
+
     pub fn joined(&self) -> bool {
         self.engine_view.borrow().is_some()
     }
