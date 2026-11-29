@@ -488,24 +488,26 @@ mod fake {
                 S::Invited | S::InvitedFull | S::Unreachable => {}
                 S::Watching => {}
                 S::Paused => self.run(|f| f.member_pauses("Mika")),
+                // The loader isn't ready when the seek lands: a wait is decided at its write,
+                // and a room that played past it waits for no one's later status.
                 S::WaitLoading | S::WaitCap | S::CarriedOn => {
-                    self.run(|f| f.member_seeks("Mika", super::scene::SEEK_TO));
                     let secs = match scene {
                         S::WaitLoading => 6.0,
                         S::WaitCap => 20.0,
                         _ => 24.0,
                     };
-                    self.pause(200);
                     self.run(|f| f.member_loads("Ren", secs));
+                    self.pause(200);
+                    self.run(|f| f.member_seeks("Mika", super::scene::SEEK_TO));
                     if scene == S::CarriedOn {
                         self.pause(200);
                         self.run(|f| f.member_carries_on("Mika"));
                     }
                 }
                 S::YouLoading => {
-                    self.run(|f| f.member_seeks("Mika", super::scene::SEEK_TO));
-                    self.pause(200);
                     self.run(|f| f.hold_you(StateCode::Loading, 6.0, None, None));
+                    self.pause(200);
+                    self.run(|f| f.member_seeks("Mika", super::scene::SEEK_TO));
                 }
                 S::Buffering | S::BufferingSix => self.run(|f| f.member_stalls("Ren", 3.0)),
                 S::Choosing => self.run(|f| f.member_chooses_source("Ren")),

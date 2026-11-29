@@ -679,8 +679,9 @@ fn a_player_reporting_the_rooms_places_late_or_stale_never_seeks() {
         let seeks: Vec<_> = read
             .iter()
             .chain(&later)
+            // Mika's seek is the scene's own, staged once Ren is loading.
             .filter(|e| {
-                matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::Seeked { .. }))
+                matches!(e, Event::RoomMessage(m) if matches!(&m.kind, RoomMessageKind::Seeked { by, .. } if by != "Mika"))
             })
             .collect();
         assert!(seeks.is_empty(), "{scene:?}: {seeks:?}");
