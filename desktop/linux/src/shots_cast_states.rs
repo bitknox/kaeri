@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// Every still, in the board's order.
-pub const STILLS: [&str; 15] = [
+pub const STILLS: [&str; 16] = [
     "cast-states-playing",
     "cast-states-reconnecting",
     "cast-states-gave-up",
@@ -35,6 +35,7 @@ pub const STILLS: [&str; 15] = [
     "cast-states-dialog-playing",
     "cast-states-dialog-idle",
     "cast-states-menu",
+    "cast-states-private",
 ];
 
 /// Every motion, as frames under `<shots>/<name>/`; each also with animations off.
@@ -200,6 +201,14 @@ pub fn stage(shell: &Rc<Shell>, shot: &str) -> Option<f64> {
             });
             7.0
         }
+        // Private mode turned on while the cast plays: the bar hides the show at once.
+        "cast-states-private" => {
+            cast(shell, &scene, plays());
+            hide_remote(shell, remote, PLAYING);
+            let ctx = Rc::clone(&shell.ctx);
+            later(PLAYING + 1_000, move || crate::private::set(&ctx, true));
+            11.5
+        }
         "cast-states-menu" => {
             cast(shell, &scene, plays());
             later(10_500, {
@@ -231,6 +240,9 @@ pub fn unstage(shell: &Rc<Shell>, shot: &str) {
     }
     if let Some(settings) = gtk::Settings::default() {
         settings.set_gtk_enable_animations(true);
+    }
+    if shot == "cast-states-private" {
+        crate::private::set(&shell.ctx, false);
     }
 }
 

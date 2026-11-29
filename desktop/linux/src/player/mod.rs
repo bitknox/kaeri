@@ -672,14 +672,11 @@ impl PlayerView {
         }
     }
 
-    /// While the TV's episode is on the media controls, they follow its show.
+    /// While the TV's episode is on the media controls, they follow its show: a cast's, or a
+    /// TV running Kaeri's, drawn again at once.
     fn tv_media_private(&self) {
-        if !self.tv_drives() {
-            return;
-        }
-        let Some(now) = self.ctx.tv.now() else { return };
-        if let Some(media) = self.media() {
-            media.private(self.ctx.hub.known.borrow().holds_show(now.id));
+        if self.tv_drives() {
+            self.tv_media();
         }
     }
 

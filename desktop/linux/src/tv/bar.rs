@@ -398,8 +398,19 @@ pub fn attach(ctx: &Rc<Ctx>) {
             }
         }
     };
+    let draw = Rc::new(draw);
     draw();
-    ctx.tv.listen(draw);
+    ctx.tv.listen({
+        let draw = Rc::clone(&draw);
+        move || draw()
+    });
+    // Private mode turned on or off mid-cast hides or shows the show at once, not at the TV's
+    // next status.
+    crate::reading::listen(ctx, &bar.root, move |event| {
+        if crate::private::changes(event) {
+            draw();
+        }
+    });
     glib::timeout_add_local(TICK, {
         let bar = Rc::downgrade(&bar);
         move || {
