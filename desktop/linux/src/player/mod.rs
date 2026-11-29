@@ -4567,18 +4567,20 @@ mod tests {
             let view = PlayerView::new(&ctx, &options);
             let playback = PlaybackId::new(1);
             view.engine_event(&Event::PlayerUi { playback, ui: PlayerUi::SkipCleared });
-            let finding = |translation, stream: Option<&str>| Event::PlayerSwitch {
-                playback,
-                state: SourceSwitch::Finding {
-                    to: SwitchTo {
-                        provider_id: if translation.is_some() { "" } else { "example" }.into(),
-                        name: if translation.is_some() { "" } else { "Example" }.into(),
-                        release: None,
-                        stream: stream.map(Into::into),
-                        translation,
+            let finding =
+                |translation: Option<Translation>, stream: Option<&str>| Event::PlayerSwitch {
+                    playback,
+                    state: SourceSwitch::Finding {
+                        to: SwitchTo {
+                            provider_id: if translation.is_some() { "" } else { "example" }
+                                .into(),
+                            name: if translation.is_some() { "" } else { "Example" }.into(),
+                            release: None,
+                            stream: stream.map(Into::into),
+                            translation,
+                        },
                     },
-                },
-            };
+                };
             // Dubbed from the panel, then a stream from the Sources menu.
             assert!(view.ui.side.version_asked(Translation::Dub));
             view.engine_event(&finding(None, Some("s1")));
