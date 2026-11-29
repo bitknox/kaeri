@@ -1616,10 +1616,17 @@ fn heard_by_restore(ctx: &Rc<Ctx>, event: &Event) -> bool {
         {
             r.dialog.force_close();
         }
-        if let Event::SyncProblem(_) = event
+        if let Event::SyncProblem(problem) = event
             && let Some(r) = with(|u| u.restore.clone())
         {
-            r.joining.set(false);
+            // A wrong key is said by `heard`; any other failure of Restore is said here, under
+            // the field, or nothing would change on screen.
+            if r.joining.replace(false)
+                && r.stage.get() == Over::Enter
+                && !matches!(problem, SyncProblem::WrongRecoveryKey | SyncProblem::GroupExists)
+            {
+                say_error(&r.error, Some(&start_over_error(problem, &r.service)));
+            }
         }
         if let Event::SyncStatus(_) = event
             && let Some(r) = with(|u| u.restore.clone())
@@ -2603,6 +2610,39 @@ mod tests {
             ctx.hub.take(vec![Event::SyncProblem(SyncProblem::Unreachable)]);
             pump(50);
             assert_eq!(r.fail_line.label(), t::cloud_err_offline("Google Drive"));
+            r.dialog.force_close();
+        });
+    }
+
+    /// Restore that fails for any reason but a wrong key says why under the field, as a wrong
+    /// key does, rather than leaving the dialog as it was.
+    #[test]
+    fn a_failed_restore_says_why_whatever_the_problem() {
+        run(|| {
+            let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+            let dir = tempfile::tempdir().expect("a scratch directory");
+            let ctx = ready(dir.path(), &runtime, 2);
+            restore(&ctx, &DRIVE);
+            let r = open();
+            r.entry.set_text("K7QM4XR9TB2HWN6CP3ZD8FLA");
+            for (problem, line) in [
+                (SyncProblem::Unreachable, t::cloud_err_offline("Google Drive")),
+                (
+                    SyncProblem::SignInNeeded { service: DRIVE },
+                    t::cloud_err_signed_out("Google Drive", &crate::sync::kind()),
+                ),
+                (SyncProblem::WrongRecoveryKey, t::rkey_wrong()),
+            ] {
+                r.end.emit_clicked();
+                assert!(r.joining.get());
+                assert!(!r.error.is_visible(), "a new try clears the line before it");
+                ctx.hub.take(vec![Event::SyncProblem(problem.clone())]);
+                pump(50);
+                assert!(r.error.is_visible(), "{problem:?} is said");
+                assert_eq!(r.error.label(), line, "{problem:?}");
+                assert!(!r.joining.get());
+                assert_eq!(r.stage.get(), Over::Enter);
+            }
             r.dialog.force_close();
         });
     }
