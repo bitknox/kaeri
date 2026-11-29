@@ -66,8 +66,7 @@ class PlayerScreenTest {
     }
 
     /** The screen while the model is up, as the frame's player route has it. */
-    private fun shown() {
-        val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
+    private fun shown(store: AppStore = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)) {
         compose.setContent {
             KaeriTheme {
                 CompositionLocalProvider(LocalAppStore provides store) {
@@ -152,5 +151,64 @@ class PlayerScreenTest {
         compose.waitForIdle()
         assertTrue(model.controlsVisible)
         compose.onNodeWithContentDescription("Episodes").assertIsDisplayed()
+    }
+
+    /** Playing, with the controls up. */
+    private fun playingWithControls() {
+        compose.runOnUiThread {
+            val m = mpv!!
+            m.emit(MpvEvent.of(MpvNative.Event.START_FILE))
+            m.emit(MpvEvent.of(MpvNative.Event.FILE_LOADED))
+            m.emit(MpvEvent.property("duration", MpvValue.Real(1442.0)))
+            m.emit(MpvEvent.property("pause", MpvValue.Flag(false)))
+            m.emit(MpvEvent.of(MpvNative.Event.PLAYBACK_RESTART))
+            model.poke()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun inARoom(): AppStore {
+        val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
+        store.room.apply(
+            Event.RoomJoined(
+                app.kaeri.engine.model.RoomView(
+                    roomId = "room-1",
+                    name = "Mika's room",
+                    episode = app.kaeri.engine.model.RoomEpisode(900_001u, "7"),
+                    position = 0.0,
+                    positionAtMs = 0,
+                    connection = app.kaeri.engine.model.RoomConnection.Connected,
+                    link = "https://kaeri.app/r#v1.room-1",
+                ),
+            ),
+        )
+        return store
+    }
+
+    @Test
+    fun uprightInARoomFullScreenTurnsThePhoneSideways() {
+        compose.runOnUiThread {
+            model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
+            model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Open(true, null, null), PlayerOp.Load("/media/episode.mkv", emptyList()))))
+        }
+        shown(inARoom())
+        playingWithControls()
+        // Upright in a room the phone turns as it is held, and under the rotation lock this button turns it.
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_FULL_USER, orientation)
+        compose.onNodeWithContentDescription("Enter full screen").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, orientation)
+    }
+
+    @Test
+    fun outsideARoomThereIsNoFullScreenButton() {
+        compose.runOnUiThread {
+            model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
+            model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Open(true, null, null), PlayerOp.Load("/media/episode.mkv", emptyList()))))
+        }
+        shown()
+        playingWithControls()
+        compose.onNodeWithContentDescription("Episodes").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Enter full screen").assertDoesNotExist()
     }
 }

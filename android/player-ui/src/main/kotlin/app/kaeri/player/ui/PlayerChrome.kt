@@ -113,6 +113,12 @@ import app.kaeri.player.SeekSegment
 /** The 1 dp shadow the board puts under the controls' text and icons, for a bright frame. */
 private val ControlShadow = Shadow(Color(0xB30A0C18), Offset(0f, 2.6f), 2.6f)
 
+/**
+ * The room's full screen button on a phone, at the end of the seek row: Enter full screen upright
+ * ([on] false), which turns the phone sideways, and Exit full screen after it, which turns it back.
+ */
+class FullScreenButton(val on: Boolean, val onClick: () -> Unit)
+
 /** The player's More menu entry for the episode's discussion: how many comments, when known. */
 class DiscussionEntry(val comments: UInt?, val onOpen: () -> Unit)
 
@@ -134,7 +140,12 @@ fun PlayerChrome(
     onPeople: (() -> Unit)? = null,
     /** Where on the seek line somebody reacted, in seconds. */
     ticks: List<Double> = emptyList(),
+    /** Full screen in a room on a phone; null elsewhere. */
+    fullScreen: FullScreenButton? = null,
 ) {
+    // Upright in a room the seek row takes more of the video's width, so the seek line keeps its
+    // length beside the full screen button.
+    val side = if (fullScreen?.on == false) 16.dp else 48.dp
     Box(Modifier.fillMaxSize()) {
         PlayerScrim()
         TopBar(
@@ -146,7 +157,8 @@ fun PlayerChrome(
             model,
             preview,
             ticks,
-            Modifier.align(Alignment.BottomStart).padding(start = 48.dp, end = 48.dp, bottom = 28.dp).fillMaxWidth().heightIn(min = 48.dp),
+            Modifier.align(Alignment.BottomStart).padding(start = side, end = side, bottom = 28.dp).fillMaxWidth().heightIn(min = 48.dp),
+            fullScreen,
         )
     }
 }
@@ -282,7 +294,7 @@ private fun MoreMenu(model: PlayerModel, discussion: DiscussionEntry?, onSkipTim
 }
 
 @Composable
-private fun BottomBar(model: PlayerModel, preview: SeekPreview?, ticks: List<Double>, modifier: Modifier) {
+private fun BottomBar(model: PlayerModel, preview: SeekPreview?, ticks: List<Double>, modifier: Modifier, fullScreen: FullScreenButton? = null) {
     val time = MaterialTheme.typography.labelLarge.tabular().copy(shadow = ControlShadow)
     val duration = model.duration ?: 0.0
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -303,6 +315,14 @@ private fun BottomBar(model: PlayerModel, preview: SeekPreview?, ticks: List<Dou
             textAlign = TextAlign.End,
             modifier = Modifier.widthIn(min = 52.dp),
         )
+        if (fullScreen != null) {
+            Spacer(Modifier.width(4.dp))
+            ControlButton(
+                if (fullScreen.on) PlayerIcons.ExitFullScreen else PlayerIcons.FullScreen,
+                stringResource(if (fullScreen.on) R.string.player_exit_full_screen else R.string.player_enter_full_screen),
+                onClick = fullScreen.onClick,
+            )
+        }
     }
 }
 

@@ -208,13 +208,42 @@ fun PlayerScreen(
     val page = LocalPageAnimation.current
     val settled = page == null || !page.transition.isRunning
     val presented = model.isPresented
+    // Upright in a room, the full screen button turns the phone sideways, which is how full screen
+    // works under the rotation lock; Back or the button again turns it upright. Upright is held
+    // until the phone is held upright too (at once under the lock), then it turns as it is held.
+    var roomFull by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var uprightHeld by remember { mutableStateOf(false) }
+    LaunchedEffect(roomed, presented) {
+        if (!roomed || !presented) {
+            roomFull = false
+            uprightHeld = false
+        }
+    }
+    if (uprightHeld) {
+        DisposableEffect(context) {
+            val locked = android.provider.Settings.System.getInt(
+                context.contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0,
+            ) == 0
+            val listener = object : android.view.OrientationEventListener(context) {
+                override fun onOrientationChanged(degrees: Int) {
+                    if (degrees != ORIENTATION_UNKNOWN && (degrees <= 30 || degrees >= 330)) uprightHeld = false
+                }
+            }
+            if (locked || !listener.canDetectOrientation()) uprightHeld = false else listener.enable()
+            onDispose { listener.disable() }
+        }
+    }
     // In a room the phone turns as it is held: upright is the room, sideways the full picture.
-    LaunchedEffect(settled, phone, presented, roomed) {
+    LaunchedEffect(settled, phone, presented, roomed, roomFull, uprightHeld) {
         if (!phone) return@LaunchedEffect
         if (!presented) {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else if (roomed) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+            activity?.requestedOrientation = when {
+                roomFull -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                uprightHeld -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                else -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+            }
         } else if (settled) {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
@@ -469,6 +498,13 @@ fun PlayerScreen(
             val startRoom = if (!inRoom && roomId != null && roomEpisode != null) ({ store.startRoom(roomId, roomEpisode) }) else null
             // Sideways in a room the same button opens the room beside the picture.
             val openRoom = if (inRoom && landscape) ({ roomOpen = true }) else null
+            // Upright in a room on a phone, Enter full screen at the end of the seek row; sideways after it, Exit.
+            val fullScreen = when {
+                !phone || !inRoom -> null
+                !landscape -> FullScreenButton(on = false) { roomFull = true; uprightHeld = false }
+                roomFull -> FullScreenButton(on = true) { roomFull = false; uprightHeld = true }
+                else -> null
+            }
             // "Still watching?" is the only thing a screen reader reaches while it shows.
             AnimatedVisibility(
                 chromeVisible,
@@ -486,6 +522,7 @@ fun PlayerScreen(
                     onPlayOnTv = playOnTv,
                     discussion = discussion,
                     onPeople = startRoom ?: openRoom,
+                    fullScreen = fullScreen,
                 )
             }
 
@@ -589,6 +626,11 @@ fun PlayerScreen(
     // In a room, the player sits in the room: upright under the video's box, sideways full with
     // the strip and the room beside it on a tap. Its place in the tree stays the same through a
     // turn. A tablet does as a phone does, until a tablet layout of its own is drawn.
+    // Back from the room's full screen turns the phone upright again, before it closes anything.
+    androidx.activity.compose.BackHandler(enabled = phone && roomFull && landscape && sheet == null && !model.panelOpen) {
+        roomFull = false
+        uprightHeld = true
+    }
     run {
         val room = LocalAppStore.current.room
         val roomView by room.view.collectAsStateWithLifecycle()
