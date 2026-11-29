@@ -66,7 +66,8 @@
 //             roomat=<ms> plays the episode alone first and joins the room that long after
 //   roomlive  true: rooms on the release's public relays and spares, with each sync step in the
 //             engine's log (kaeri_room::session), for the cross-device session; no fake room, the
-//             Fixtures library kept. Pair it with media=<path> so every episode streams one file.
+//             Fixtures library kept. Pair it with media=<path> so every episode streams one file;
+//             roomname=<name> is the name rooms show (Android by default).
 
 package app.kaeri.app
 
@@ -220,7 +221,25 @@ internal object Flavour {
                 profile = intent.getStringExtra("profile") ?: ProfileChoice.saved(context),
                 language = AppLanguage.showing(context).tag,
             )
+            .also { if (roomLive) roomLiveConfig(it.home.config, intent.getStringExtra("roomname") ?: "Android") }
             .also { launched = it }
+    }
+
+    /**
+     * A live session's config, written before the scene's: the room's name (Android sends none, so
+     * rooms take the config's), and the signed-in trackers the Watching scenes write when there is
+     * no config yet (FfiScene's sign_in_config), which a config already there would skip.
+     */
+    private fun roomLiveConfig(dir: java.io.File, name: String) {
+        val safe = name.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.ifBlank { "Android" }
+        runCatching {
+            dir.mkdirs()
+            dir.resolve("config.toml").writeText(
+                "[trackers]\nenabled = [\"anilist\"]\ntoken_storage = \"file\"\n\n" +
+                    "[trackers.anilist]\nclient_id = \"fixture\"\nclient_secret = \"fixture\"\n\n" +
+                    "[room]\nname = \"$safe\"\n",
+            )
+        }.onFailure { Log.w(KaeriApp.TAG, "the room's name was not written: ${it.message}") }
     }
 
     /**
