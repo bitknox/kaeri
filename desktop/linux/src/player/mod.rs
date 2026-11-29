@@ -229,6 +229,9 @@ pub struct PlayerView {
     /// Where a switch to another source loads at, while the picture is held for it.
     hold_at: Cell<Option<f64>>,
     held_fade: RefCell<Option<adw::TimedAnimation>>,
+    /// The playback the engine last spoke of, whose switches are the ones to follow: a switch
+    /// of a playback that was replaced or closed never lands, and is let go.
+    playing: Cell<Option<PlaybackId>>,
     /// For the panel's scripted switches: the last file the engine loaded, to load it again.
     #[cfg(feature = "fixtures")]
     last_load: RefCell<Option<(PlaybackId, String, Vec<kaeri_model::hosted::MpvOption>)>>,
@@ -485,6 +488,7 @@ impl PlayerView {
             panel_asked: RefCell::default(),
             found_in: RefCell::default(),
             hold_at: Cell::new(None),
+            playing: Cell::new(None),
             held_fade: RefCell::default(),
             #[cfg(feature = "fixtures")]
             last_load: RefCell::default(),
@@ -717,6 +721,9 @@ impl PlayerView {
     }
 
     fn closed(&self) {
+        // A switch under way ends with the playback, unsaid: its picture and clock go with it.
+        self.playing.set(None);
+        self.drop_hold();
         self.set_mini(false);
         self.preview.forget();
         self.ui.marked.set(Vec::new(), 0.0);
@@ -764,6 +771,12 @@ impl PlayerView {
         if crate::private::changes(event) {
             self.follow_private();
             self.tv_media_private();
+        }
+        match event {
+            Event::PlayerOps { playback, .. } | Event::PlayerUi { playback, .. } => {
+                self.follow_playback(*playback);
+            }
+            _ => {}
         }
         match event {
             Event::PlayerOps { playback, ops } => {
@@ -870,7 +883,13 @@ impl PlayerView {
             Event::SourceOptions { id, options } if Some(*id) == self.title_id.get() => {
                 self.ui.side.set_options(Some(options.clone()));
             }
-            Event::PlayerSwitch { state, .. } => self.switched(state),
+            Event::PlayerSwitch { playback, state } => {
+                if self.playing.get() == Some(*playback) {
+                    self.switched(state);
+                } else {
+                    tracing::info!("switch: of a playback no longer playing, let go");
+                }
+            }
             Event::ShowSettings(view) if Some(view.id) == self.title_id.get() => {
                 let own = view
                     .rows
@@ -1302,6 +1321,8 @@ impl PlayerView {
                 cover_url,
                 ..
             } => {
+                // A switch of the episode before never lands now: nothing of it stays.
+                self.drop_hold();
                 // Whether the title has a dub, for the Sub and Dub switch: asked once a title.
                 // An opened link played without tracking has no title behind it to ask about.
                 self.close_panel();
@@ -3860,6 +3881,24 @@ impl PlayerView {
         self.ui.held.set_visible(true);
     }
 
+    /// The engine speaks of `playback`: another one than before replaced it, and a switch of the
+    /// one before, which never lands, holds nothing more.
+    fn follow_playback(&self, playback: PlaybackId) {
+        if self.playing.replace(Some(playback)) != Some(playback) {
+            self.drop_hold();
+        }
+    }
+
+    /// The held picture and its clock go at once: the playback they belonged to is gone.
+    fn drop_hold(&self) {
+        self.hold_at.set(None);
+        if let Some(fade) = self.held_fade.take() {
+            fade.pause();
+        }
+        self.ui.held.set_visible(false);
+        self.ui.held.set_paintable(None::<&gdk::Paintable>);
+    }
+
     /// The new picture is up, or the old one again: the held one crossfades away over it.
     fn release_hold(&self, _at: f64) {
         self.hold_at.set(None);
@@ -4440,6 +4479,73 @@ mod tests {
         // `]` then `[` comes back to where it began.
         assert_eq!(next_speed(next_speed(1.0, true).unwrap(), false), Some(1.0));
         assert_eq!(next_speed(0.5, false), None);
+    }
+
+    /// A switch that a new playback or a close cuts off never lands: its held picture and
+    /// clock go with the playback, and a late word of it changes nothing.
+    #[test]
+    fn a_switch_cut_off_by_a_new_playback_or_a_close_holds_nothing() {
+        use kaeri_model::playback::{SourceSwitch, SwitchTo};
+        crate::gtk_test::run(|| {
+            let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+            let dir = tempfile::tempdir().expect("a scratch directory");
+            let ctx = Ctx::for_tests(runtime.handle(), dir.path());
+            let options =
+                PlayerOptions { audio_output: Some("null".into()), ..PlayerOptions::default() };
+            let view = PlayerView::new(&ctx, &options);
+            let to = SwitchTo {
+                provider_id: "example".into(),
+                name: "Example".into(),
+                release: Some("r2".into()),
+                stream: None,
+                translation: None,
+            };
+            let loading = |playback| Event::PlayerSwitch {
+                playback,
+                state: SourceSwitch::Loading { to: to.clone(), at: 42.0 },
+            };
+            let ui = |playback, ui| Event::PlayerUi { playback, ui };
+            let (first, second) = (PlaybackId::new(1), PlaybackId::new(2));
+            let held = |view: &PlayerView| (view.hold_at.get(), view.ui.held.is_visible());
+
+            // A switch of the first playback holds its picture at 42 s.
+            view.engine_event(&ui(first, PlayerUi::SkipCleared));
+            view.engine_event(&loading(first));
+            view.ui.held.set_visible(true);
+            assert_eq!(held(&view), (Some(42.0), true));
+
+            // The next episode starts as another playback: nothing of the switch stays.
+            view.engine_event(&ui(second, PlayerUi::SkipCleared));
+            assert_eq!(held(&view), (None, false));
+            // A late word of the first playback's switch is let go.
+            view.engine_event(&loading(first));
+            assert_eq!(held(&view), (None, false));
+
+            // A starting screen in the same player drops a hold too.
+            view.engine_event(&loading(second));
+            view.ui.held.set_visible(true);
+            assert_eq!(held(&view), (Some(42.0), true));
+            view.engine_event(&ui(
+                second,
+                PlayerUi::Starting {
+                    id: AnilistId(1),
+                    title: "The Lantern Road".into(),
+                    episode: "2".into(),
+                    episode_title: None,
+                    cover_url: None,
+                    banner_url: None,
+                },
+            ));
+            assert_eq!(held(&view), (None, false));
+
+            // Closed mid-switch: the hold goes, and the closed playback's switch is let go.
+            view.engine_event(&loading(second));
+            view.ui.held.set_visible(true);
+            view.close();
+            assert_eq!(held(&view), (None, false));
+            view.engine_event(&loading(second));
+            assert_eq!(held(&view), (None, false));
+        });
     }
 
     #[test]
