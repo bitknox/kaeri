@@ -3161,7 +3161,13 @@ async fn a_late_word_of_the_play_before_a_cued_pause_is_never_the_viewers_press(
 /// A player seated before its first frame that the room never cues (opened at the room's place):
 /// a seek `after_ms` past its first frame, and whether the seat heard it as the viewer's.
 async fn seek_in_an_uncued_seat(after_ms: u64) -> bool {
-    use crate::playback::seat::{PartyHub, SeatMessage, SeatReport};
+    seek_in_a_seat(after_ms, false).await
+}
+
+/// As [`seek_in_an_uncued_seat`]; with `noticed`, the room's first cue, a notice, reaches the
+/// player just before the viewer seeks.
+async fn seek_in_a_seat(after_ms: u64, noticed: bool) -> bool {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
 
     let hub = PartyHub::default();
     let mut room = hub.open();
@@ -3178,6 +3184,13 @@ async fn seek_in_an_uncued_seat(after_ms: u64) -> bool {
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             pos += 0.25;
             window.send(at(pos)).unwrap();
+        }
+        if noticed {
+            cues.send(SeatCue::Notice("Mika joined".into())).unwrap();
+            until_called(&rig, |c| {
+                matches!(c, Call::Overlay(Overlay::Toast { text, .. }) if text == "Mika joined")
+            })
+            .await;
         }
         window.send(PlaybackEvent::Seeking(true)).unwrap();
         window.send(at(20.0)).unwrap();
@@ -3205,6 +3218,13 @@ async fn seek_in_an_uncued_seat(after_ms: u64) -> bool {
 async fn an_uncued_seat_takes_the_viewers_seek_once_past_its_opening() {
     assert!(seek_in_an_uncued_seat(4_000).await, "4 s after the first frame");
     assert!(!seek_in_an_uncued_seat(500).await, "in the opening");
+}
+
+/// Neon 8: a player done opening was opened again by the room's first cue, a chat line or a
+/// notice minutes in, and the viewer's seek just after it was taken for the player's own.
+#[tokio::test]
+async fn a_first_cue_after_the_opening_never_opens_the_player_again() {
+    assert!(seek_in_a_seat(4_000, true).await);
 }
 
 /// Neon: a room started from a player a minute into the episode took the viewer's seek in its

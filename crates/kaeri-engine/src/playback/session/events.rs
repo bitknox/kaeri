@@ -431,7 +431,14 @@ impl Run<'_> {
                 cue = async { seat.as_mut().expect("guarded").cue().await }, if seat.is_some() && (loaded || ever_played) => {
                     match cue {
                         Some(cue) => {
-                            first_cue.get_or_insert_with(tokio::time::Instant::now);
+                            // Only while the player is still opening: a chat line minutes in
+                            // never opens it again.
+                            let opening = first_frame.is_none_or(|at| {
+                                at.elapsed() < Duration::from_millis(OPENING_FOR_MS)
+                            });
+                            if opening {
+                                first_cue.get_or_insert_with(tokio::time::Instant::now);
+                            }
                             if let SeatCue::Seek { to, cue: Some(id) } = &cue {
                                 room_cue = Some((*id, *to));
                             }
