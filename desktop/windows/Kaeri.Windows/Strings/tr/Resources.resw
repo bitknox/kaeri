@@ -1862,9 +1862,6 @@
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>Ses, kapalı</value>
   </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Tam ekrandan çık</value>
-  </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Hesap, {state}</value>
   </data>

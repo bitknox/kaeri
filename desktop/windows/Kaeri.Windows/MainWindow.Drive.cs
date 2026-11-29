@@ -125,6 +125,7 @@ public sealed partial class MainWindow
                     return Fail($"the invite's look failed: {failed.Reason}");
                 var invite = ctx.Known.RoomLooking!;
                 ctx.Send(new Command.Room(new RoomCommand.Lobby(Invite: invite, Name: SessionDrive.Name)));
+                ctx.Known.AskedJoin();
                 if (!await Until(() => ctx.Known.Room is not null, 8))
                     return Fail("Join pressed; not in the room within 8 s");
                 return Ok(at, ctx.Known.Room!.RoomId);

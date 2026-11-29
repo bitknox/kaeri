@@ -344,6 +344,38 @@ public class RoomTests
         Assert.Null(known.RoomGlimpse);
     }
 
+    /// <summary>Join reads Joining… from the press until the room joins or the join fails, and never without a look.</summary>
+    [Fact]
+    public void AJoinIsUnderWayFromThePressUntilTheRoomAnswers()
+    {
+        var known = new Known();
+        known.AskedJoin();
+        Assert.False(known.RoomJoinAsked);
+
+        known.LookInto(InviteA);
+        known.Take(Glimpse(InviteA));
+        known.AskedJoin();
+        Assert.True(known.RoomJoinAsked);
+        known.Take(Glimpse(InviteA));
+        Assert.True(known.RoomJoinAsked);
+        known.Take(new Event.RoomJoined(View()));
+        Assert.False(known.RoomJoinAsked);
+
+        // A join that failed, or the look failing, ends it too; so does looking at another link.
+        known.LookInto(InviteA);
+        known.AskedJoin();
+        known.Take(new Event.RoomLeft(new RoomLeftWhy.Unreachable()));
+        Assert.False(known.RoomJoinAsked);
+        known.LookInto(InviteA);
+        known.AskedJoin();
+        known.Take(LookFailed(InviteA, new RoomLeftWhy.Unreachable()));
+        Assert.False(known.RoomJoinAsked);
+        known.LookInto(InviteA);
+        known.AskedJoin();
+        known.LookInto(InviteB);
+        Assert.False(known.RoomJoinAsked);
+    }
+
     const string InviteA = "https://kaeri.app/room#v=3&k=first";
     const string InviteB = "https://kaeri.app/room#v=3&k=second";
 

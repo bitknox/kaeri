@@ -320,11 +320,17 @@ public sealed partial class TogetherPage : Page
             text.Children.Add(Ui.Text(line.Title, "BodyStrongTextBlockStyle"));
             text.Children.Add(Ui.Text(line.Detail, "HazeCaptionStyle"));
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 10, 0, 0) };
-            row.Children.Add(Ui.Label(line.AskText ?? RoomWords.JoinRoom, (_, _) =>
+            var joinButton = Ui.Label(line.AskText ?? RoomWords.JoinRoom, (_, _) =>
             {
-                if (ctx.Window.RoomInvite is { } invite)
-                    ctx.Send(new Command.Room(new RoomCommand.Lobby(Invite: invite, Anyway: line.Ask == RoomAsk.JoinAnyway)));
-            }, accent: true));
+                if (ctx.Known.RoomJoinAsked || ctx.Window.RoomInvite is not { } invite)
+                    return;
+                ctx.Send(new Command.Room(new RoomCommand.Lobby(Invite: invite, Anyway: line.Ask == RoomAsk.JoinAnyway)));
+                ctx.Known.AskedJoin();
+                Show();
+            }, accent: true);
+            // Joining… with a spinner until the room answers or the join fails.
+            Ui.JoinFace(joinButton, line.AskText ?? RoomWords.JoinRoom, ctx.Known.RoomJoinAsked);
+            row.Children.Add(joinButton);
             row.Children.Add(Ui.Label(RoomWords.NotNow, (_, _) =>
             {
                 ctx.Window.RoomInvite = null;
@@ -452,12 +458,17 @@ public sealed partial class TogetherPage : Page
         }
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
+        var joining = place.Rejoining == room.RoomId && place.RejoinFailed is null;
         var rejoin = Ui.Label(failed ? T.ActionTryAgain : T.RoomRejoin, (_, _) =>
         {
+            if (place.Rejoining == room.RoomId && place.RejoinFailed is null)
+                return;
             place.Rejoin(room.RoomId);
             ctx.Send(new Command.Room(new RoomCommand.Rejoin(room.RoomId)));
             Show();
         });
+        // Joining… with a spinner until the room answers or the Rejoin fails.
+        Ui.JoinFace(rejoin, failed ? T.ActionTryAgain : T.RoomRejoin, joining);
         rejoin.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(rejoin, 2);
         grid.Children.Add(rejoin);

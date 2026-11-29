@@ -33,6 +33,9 @@ sealed class RoomColumn : Grid
     readonly Grid lineHost = new();
     readonly StackPanel asks = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
     readonly Button askButton = new() { Style = (Style)Application.Current.Resources["AccentButtonStyle"], Height = 32, Padding = new Thickness(12, 0, 12, 0) };
+
+    /// <summary>A Join sent from this column and not answered yet: Join reads Joining….</summary>
+    internal bool Joining { get; set; }
     readonly Button secondButton = new() { Height = 32, Padding = new Thickness(12, 0, 12, 0) };
     readonly StackPanel people = new();
     readonly ScrollViewer peopleScroll;
@@ -130,7 +133,11 @@ sealed class RoomColumn : Grid
         }
         shownLine = lineA;
         lineBlock.Children.Add(lineHost);
-        askButton.Click += (_, _) => Asked?.Invoke(ask);
+        askButton.Click += (_, _) =>
+        {
+            if (!(Joining && ask is RoomAsk.Join or RoomAsk.JoinAnyway))
+                Asked?.Invoke(ask);
+        };
         secondButton.Click += (_, _) => Declined?.Invoke();
         asks.Children.Add(askButton);
         asks.Children.Add(secondButton);
@@ -356,8 +363,14 @@ sealed class RoomColumn : Grid
                 });
             return;
         }
-        if (askButton.Content as string != line.AskText)
+        // Join reads Joining… with a spinner, same colour and width, while the join is under way.
+        if (line.Ask is RoomAsk.Join or RoomAsk.JoinAnyway)
+            Kaeri.Windows.Pages.Ui.JoinFace(askButton, line.AskText ?? "", Joining);
+        else if (askButton.Content as string != line.AskText)
+        {
             askButton.Content = line.AskText;
+            AutomationProperties.SetName(askButton, line.AskText);
+        }
         secondButton.Visibility = line.SecondText is null ? Visibility.Collapsed : Visibility.Visible;
         if (line.SecondText is { } second && secondButton.Content as string != second)
             secondButton.Content = second;

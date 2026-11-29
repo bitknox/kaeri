@@ -450,7 +450,7 @@ sealed class ReaderChrome
     public void FullscreenShown(bool on)
     {
         fullscreenIcon.Glyph = on ? "" : "";
-        var name = on ? T.PlayerExitFullscreen : T.PlayerFullscreen;
+        var name = on ? T.PlayerExitFullScreen : T.PlayerFullscreen;
         AutomationProperties.SetName(Fullscreen, name);
         ToolTipService.SetToolTip(Fullscreen, T.TooltipWithKey(name, "F11"));
     }

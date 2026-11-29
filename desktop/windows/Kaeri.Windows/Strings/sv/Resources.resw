@@ -1862,9 +1862,6 @@
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>Volym, ljud av</value>
   </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Avsluta helskärm</value>
-  </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Konto, {state}</value>
   </data>

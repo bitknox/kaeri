@@ -1884,9 +1884,6 @@ public static partial class T
     /// <summary>Name of the volume button while the sound is off. The button opens the volume slider.</summary>
     public static string PlayerVolumeMuted => Get("PlayerVolumeMuted");
 
-    /// <summary>Name of the full screen button while the window is full screen. Pressing it leaves full screen.</summary>
-    public static string PlayerExitFullscreen => Get("PlayerExitFullscreen");
-
     /// <summary>Name of the account entry in the navigation pane, followed by its state.</summary>
     public static string AccountsPaneName(string state) => Fill(Get("AccountsPaneName"), ("state", state));
 
@@ -14023,7 +14020,6 @@ public static partial class T
         ["PlayerSpokenSeconds_other"] = "{count} seconds",
         ["PlayerVolumeSpoken"] = "{percent} percent",
         ["PlayerVolumeMuted"] = "Volume, muted",
-        ["PlayerExitFullscreen"] = "Exit full screen",
         ["AccountsPaneName"] = "Account, {state}",
         ["PlayerPanelDualAudio"] = "Subbed and dubbed",
         ["WindowsReaderSettingsOpen"] = "Reader settings",
