@@ -83,7 +83,10 @@ public struct PhonePlayerView: View {
     }
 
     private var visible: Bool {
-        (model.controlsVisible || sheet != nil) && !model.stillWatching && model.failure == nil && !curtain && !episodesPanel
+        (model.controlsVisible || sheet != nil) && !model.stillWatching && model.failure == nil
+            // In a room with no source the room's panel is up and the controls come with a tap:
+            // their Episodes and Sources button chooses one.
+            && (!curtain || model.roomNeedsSource) && !episodesPanel
     }
     /// Up from the playback staged to its first frame, and a roll-on's starting screen its 0.6 s.
     /// A switch to another release holds the old picture instead (`PlayerModel.holding`).
@@ -113,13 +116,13 @@ public struct PhonePlayerView: View {
                 VStack(spacing: 0) {
                     // Upright, the video sits under the status bar: the padding takes the top
                     // inset, so the player's own ignoresSafeArea has none left to grow into.
-                    playerBody
+                    playerBody(beside: beside)
                         .overlay { roomLayer(upright: upright, beside: beside) }
                         .frame(height: upright ? (outer.size.width * 220 / 390).rounded() : nil)
                         .clipped()
                         .padding(.top, upright ? outer.safeAreaInsets.top : 0)
                     if upright {
-                        PhoneRoomUpright(room: store.room, tracks: { sheet = .tracks }, episodes: { sheet = .episodes })
+                        PhoneRoomUpright(room: store.room, tracks: { sheet = .tracks }, episodes: uprightEpisodes)
                             .ignoresSafeArea(.container, edges: .bottom)
                             .transition(.opacity)
                     }
@@ -172,16 +175,6 @@ public struct PhonePlayerView: View {
     @ViewBuilder
     private func roomLayer(upright: Bool, beside: Bool) -> some View {
         let room = store.room
-        if let panel = room.videoPanel {
-            // An iPad with the Mac's column beside the video takes the Mac's panel too.
-            if beside {
-                RoomMacVideoPanel(room: room, panel: panel)
-                    .transition(.opacity)
-            } else {
-                PhoneRoomVideoPanel(room: room, panel: panel)
-                    .transition(.opacity)
-            }
-        }
         if room.inRoom, !upright, sideways || !room.shown {
             let shown = stripShown
             RoomStrip(room: room, disc: 26, touch: true)
@@ -249,7 +242,39 @@ public struct PhonePlayerView: View {
         .onChange(of: roomFieldFocus) { _, focused in if !focused, room.draft.isEmpty { room.writing = false } }
     }
 
-    private var playerBody: some View {
+    /// The room's panel over the video, under the player's controls. With no source a tap on it
+    /// brings the controls up, as one on the video does, and their Episodes and Sources button
+    /// chooses a source for the room.
+    @ViewBuilder
+    private func roomPanel(beside: Bool) -> some View {
+        let room = store.room
+        if let panel = room.videoPanel {
+            Group {
+                // An iPad with the Mac's column beside the video takes the Mac's panel too.
+                if beside {
+                    RoomMacVideoPanel(room: room, panel: panel)
+                } else {
+                    PhoneRoomVideoPanel(room: room, panel: panel)
+                }
+            }
+            .contentShape(.rect)
+            .onTapGesture { toggleControls() }
+            .transition(.opacity)
+        }
+    }
+
+    /// The upright room's Episodes: with no source in the room, the Episodes and Sources panel
+    /// on its Sources tab, turned sideways where it has room; otherwise the episodes' list.
+    private func uprightEpisodes() {
+        guard model.roomNeedsSource else {
+            sheet = .episodes
+            return
+        }
+        PhoneOrientation.turnSideways()
+        openEpisodesPanel()
+    }
+
+    private func playerBody(beside: Bool) -> some View {
         GeometryReader { proxy in
             ZStack {
                 Color.black
@@ -278,6 +303,8 @@ public struct PhonePlayerView: View {
                     .onTapGesture(count: 2) { location in doubleTapped(at: location, width: proxy.size.width) }
                     .onTapGesture { toggleControls() }
                     .accessibilityHidden(true)
+
+                roomPanel(beside: beside)
 
                 Group {
                     PlayerScrim().allowsHitTesting(false)
@@ -355,6 +382,9 @@ public struct PhonePlayerView: View {
         }
         .onChange(of: sheet) { _, open in if open != nil { episodesPanel = false } }
         .onChange(of: store.room.inRoom, initial: true) { _, inRoom in roomChanged(inRoom) }
+        .onChange(of: store.room.sourceKey, initial: true) { model.followSources(of: store.room) }
+        // A source picked for the room starts: the panel gives way to the starting screen.
+        .onChange(of: model.roomNeedsSource) { _, needs in if !needs, episodesPanel { closeEpisodesPanel() } }
         .onChange(of: model.chatRequests) {
             guard store.room.inRoom, !store.room.chatOff else { return }
             // Sideways the field opens over the video; with the column beside, or upright under
@@ -394,7 +424,8 @@ public struct PhonePlayerView: View {
                 // would push the bar past the trailing edge.
                 if !uprightRoomBar { header }
                 Spacer(minLength: 0)
-                bottomBar
+                // Nothing plays to seek in, with no source in the room.
+                if !model.roomNeedsSource { bottomBar }
             }
             reactionColumn
         }
@@ -727,7 +758,8 @@ public struct PhonePlayerView: View {
     /// The Episodes and Sources panel opens on Episodes (player panel board).
     private func openEpisodesPanel() {
         sheet = nil
-        panelTab = .episodes
+        // With no source in the room, the panel is where one is chosen.
+        panelTab = model.roomNeedsSource ? .sources : .episodes
         episodesPanel = true
     }
 

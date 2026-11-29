@@ -260,3 +260,38 @@ struct PanelSwitchTests {
         #expect(ReleaseWords.detail(auto) == "1080p · \(whole("1.4 GiB")) · lantern-archive · \(whole(L.playerReleaseDub)) · \(whole(L.playerReleaseAutomatic))")
     }
 }
+
+/// With no source in a room, the Episodes and Sources panel chooses one for the room.
+@MainActor
+struct RoomSourceChoiceTests {
+    @Test func aPickWithNoSourceInTheRoomPlaysAtTheRoomsPlace() {
+        let rig = Rig()
+        var choosing: [Bool] = []
+        var played: [SourceCandidate] = []
+        rig.model.inRoom = true
+        rig.model.roomNeedsSource = true
+        rig.model.roomEpisode = (id: 900_001, episode: "7")
+        rig.model.roomChoosing = { choosing.append($0) }
+        rig.model.roomPlays = { played.append($0) }
+
+        // Nothing was staged: the room's episode is the one the Sources tab lists.
+        rig.model.loadPanelReleases()
+        #expect(rig.sent.contains { $0 == .loadSources(id: 900_001, episode: "7") })
+        rig.model.switchTo(PanelSwitchTests.release)
+        #expect(played == [PanelSwitchTests.release])
+        #expect(!rig.sent.contains { if case .switchSource = $0 { true } else { false } }, "nothing plays to switch from")
+        #expect(rig.model.panelSwitch == nil)
+        _ = choosing
+    }
+
+    @Test func outOfTheNoSourceStateAPickSwitchesAsBefore() async throws {
+        let rig = Rig()
+        var played = 0
+        rig.model.roomPlays = { _ in played += 1 }
+        rig.model.apply(.playbackStaged(id: 900_001, title: "Stardust Wayfarer", episode: "7", episodeTitle: nil, speed: 1))
+        try await rig.opened()
+        rig.model.switchTo(PanelSwitchTests.release)
+        #expect(played == 0)
+        #expect(rig.sent.contains { $0 == .switchSource(id: 900_001, episode: "7", providerId: "harbor", sourceId: "r2") })
+    }
+}
