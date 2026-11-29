@@ -158,7 +158,8 @@ struct PhoneRoomUpright: View {
     }
 
     private var field: some View {
-        HStack(spacing: 8) {
+        let waits = room.sendWaitsUntil != nil
+        return HStack(spacing: 8) {
             Menu {
                 ForEach(Reaction.order, id: \.self) { reaction in
                     Button(reaction.buttonName) { room.react(reaction) }
@@ -169,23 +170,26 @@ struct PhoneRoomUpright: View {
                     .glassEffect(.regular.interactive(), in: .circle)
             }
             .accessibilityLabel(RoomCopy.react)
-            TextField("", text: Binding(get: { room.draft }, set: { room.draft = $0 }), prompt: Text(RoomCopy.saySomething).foregroundStyle(.haze))
-                .font(.system(size: 16))
-                .focused($fieldFocus)
-                .submitLabel(.send)
-                .onSubmit { room.say() }
-                .padding(.horizontal, 16)
-                .frame(height: 44)
-                .glassEffect(.regular, in: .capsule)
+            HStack(spacing: 6) {
+                TextField("", text: Binding(get: { room.draft }, set: { room.draft = $0 }), prompt: Text(RoomCopy.saySomething).foregroundStyle(.haze))
+                    .font(.system(size: 16))
+                    .focused($fieldFocus)
+                    .submitLabel(.send)
+                    .onSubmit { room.say() }
+                RoomSendWait(room: room, size: 15)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 44)
+            .glassEffect(.regular, in: .capsule)
             Button { room.say() } label: {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 17, weight: .bold))
                     .frame(width: 44, height: 44)
-                    .background(room.draft.isEmpty ? Palette.silk.opacity(0.10) : Palette.amber, in: .circle)
-                    .foregroundStyle(room.draft.isEmpty ? Palette.haze : Palette.ground)
+                    .background(room.draft.isEmpty || waits ? Palette.silk.opacity(0.10) : Palette.amber, in: .circle)
+                    .foregroundStyle(room.draft.isEmpty || waits ? Palette.haze : Palette.ground)
             }
             .buttonStyle(.plain)
-            .disabled(room.draft.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(room.draft.trimmingCharacters(in: .whitespaces).isEmpty || waits)
             .accessibilityLabel(RoomCopy.send)
         }
         .disabled(!room.inRoom)

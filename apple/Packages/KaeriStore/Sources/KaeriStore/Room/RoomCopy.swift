@@ -104,6 +104,9 @@ public enum RoomCopy {
     public static var columnTitle: String { L.navWatchTogether }
     public static var saySomething: String { L.roomChatField }
     public static var send: String { L.roomChatSend }
+    /// The field's end while Send waits.
+    public static func sendWait(_ seconds: Int) -> String { L.roomChatWait(seconds: seconds) }
+    public static func sendWaitSpoken(_ seconds: Int) -> String { L.roomChatWaitSpoken(seconds: seconds) }
     public static var react: String { L.roomReact }
     public static var hideRoom: String { L.roomHide }
     public static var showRoom: String { L.roomShow }
