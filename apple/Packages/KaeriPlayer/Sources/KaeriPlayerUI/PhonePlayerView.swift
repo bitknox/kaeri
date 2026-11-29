@@ -147,7 +147,6 @@ public struct PhonePlayerView: View {
                 }
             }
             .animation(.fadeIn, value: store.room.leaving)
-            .animation(.fadeIn, value: store.room.moving)
         }
         // Measured on the whole screen: the upright room's video is wider than tall too.
         .onGeometryChange(for: Bool.self, of: Self.isSideways) { sideways = $0 }
