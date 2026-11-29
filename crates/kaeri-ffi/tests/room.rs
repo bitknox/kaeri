@@ -1781,6 +1781,31 @@ fn a_join_just_after_a_new_invite_is_told_the_invite_was_replaced() {
     engine.shutdown();
 }
 
+/// Neon 2: heartbeat freshness compared a sender's clock with this device's. With the others'
+/// clocks 16 s behind (under the 30 s the relays' clock check corrects), every heartbeat read
+/// as late and was dropped: a member read Reconnecting, then Left, while talking all along.
+#[test]
+fn heartbeats_from_a_member_whose_clock_differs_still_count() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.members_clock(-16_000);
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |_, m, _| state(m, "Ren") == Some(MemberState::Watching));
+    room.member_seems_gone("Ren".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ren") == Some(MemberState::Reconnecting)
+    });
+    // Ren's next heartbeat (every 10 s here) brings Ren back.
+    let (_, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ren") == Some(MemberState::Watching)
+    });
+    assert_eq!(state(&members, "Ren"), Some(MemberState::Watching));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);

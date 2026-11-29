@@ -134,6 +134,9 @@ struct BusState {
     /// As `replaced`, but the device hears the rekeyer's Hello and then its Rekey (leaving the
     /// device out), both moments old: a join a moment after the press.
     replaced_just_now: bool,
+    /// The scripted members' clocks run this far from the devices', ms: their bodies' `t` as
+    /// the devices hear them.
+    members_clock_ms: i64,
 }
 
 struct Bus {
@@ -279,8 +282,13 @@ impl Bus {
         while let Some(body) = queue.pop() {
             let now = self.now();
             let mut state = self.lock();
+            let scripted = state.members.values().any(|m| m.mid == body.mid);
+            let mut heard = body.clone();
+            if scripted {
+                heard.t += state.members_clock_ms;
+            }
             for device in state.devices.values() {
-                let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
+                let _ = device.tx.send(Heard::Body(Box::new(heard.clone())));
             }
             let mut answered_sync = false;
             let names: Vec<String> = state.members.keys().cloned().collect();
@@ -1073,6 +1081,20 @@ impl FakeRoom {
         };
         for device in self.bus.lock().devices.values() {
             let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
+        }
+    }
+
+    /// The members' clocks run `ms` from the devices' (see `BusState::members_clock_ms`).
+    pub fn members_clock(&self, ms: i64) {
+        self.bus.lock().members_clock_ms = ms;
+    }
+
+    /// `name` reads Reconnecting on the devices at once, but keeps talking.
+    pub fn member_seems_gone(&self, name: &str) {
+        let state = self.bus.lock();
+        let Some(m) = state.members.get(name) else { return };
+        for device in state.devices.values() {
+            let _ = device.tx.send(Heard::Backdate { mid: m.mid.clone(), ms: 41_000 });
         }
     }
 

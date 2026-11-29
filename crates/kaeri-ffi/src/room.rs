@@ -412,6 +412,16 @@ mod fake {
             self.run(|f| f.relay_refuses(index as usize, &reason));
         }
 
+        /// The members' clocks run `ms` from the device's.
+        pub fn members_clock(&self, ms: i64) {
+            self.run(|f| f.members_clock(ms));
+        }
+
+        /// `name` reads Reconnecting here at once, but keeps talking.
+        pub fn member_seems_gone(&self, name: String) {
+            self.run(|f| f.member_seems_gone(&name));
+        }
+
         /// The invite was replaced a moment before the device joins by it: it hears the
         /// rekeyer's Hello and then the rekey that leaves it out.
         pub fn invite_replaced_just_now(&self, on: bool) {

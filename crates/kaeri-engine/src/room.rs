@@ -244,6 +244,9 @@ fn session_log() -> bool {
 /// A joiner by a link that no one has answered this long (no sync answer, nothing from another
 /// member written since it came) leaves, saying so: past a heartbeat and its jitter.
 const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
+/// How many of a member's last delays the lateness of its bodies is judged against.
+const DELAYS_KEPT: usize = 8;
+
 /// An unanswered join by a link asks the room again this often while it waits.
 const SYNC_ASK_AGAIN_MS: i64 = 5_000;
 
@@ -762,6 +765,10 @@ struct Task {
     /// The room answered this device's sync ask (or this device is the room): a rekey that
     /// leaves it out is then a member's absence at the press, not a replaced invite.
     synced: bool,
+    /// Per member, how long its last few bodies took to arrive here by the clocks (this
+    /// device's corrected now − the body's `t`): the least of them is the delay plus the two
+    /// clocks' difference, so a body's lateness is its own less that, whatever the clocks.
+    delays: HashMap<Mid, std::collections::VecDeque<i64>>,
     /// While unanswered, what the relays replayed from before this device came, held: taken
     /// (oldest first) once the room answers, dropped if no one does. A replaced invite's room
     /// otherwise listed members who had long left.
@@ -1349,6 +1356,19 @@ impl Task {
         (self.now() - since >= NO_ANSWER_AFTER_JOIN_MS).then_some(Msg::RoomLookNoAnswer)
     }
 
+    /// How late a body from `mid` that took `delay` by the clocks is: `delay` less the least of
+    /// its last few (see `delays`); the first one heard from it, with nothing to judge it by,
+    /// by the clocks alone. Taken into the window.
+    fn lateness(&mut self, mid: &str, delay: i64) -> i64 {
+        let window = self.delays.entry(mid.to_owned()).or_default();
+        let late = window.iter().copied().min().map_or(delay, |least| delay - least.min(delay));
+        window.push_back(delay);
+        if window.len() > DELAYS_KEPT {
+            window.pop_front();
+        }
+        late
+    }
+
     /// The room answered: what was replayed from before this device came is taken now.
     fn answered(&mut self) {
         self.unanswered_since = None;
@@ -1477,9 +1497,11 @@ impl Task {
                     );
                 }
                 // Someone in the room, written since this device came (not a replay from before
-                // it): the join was answered.
+                // it): the join was answered. Both sides on the corrected clock, as `t` is.
                 match self.unanswered_since {
-                    Some(since) if body.t >= since - 2_000 => self.answered(),
+                    Some(since) if body.t >= self.link.corrected(since) - 2_000 => {
+                        self.answered()
+                    }
                     Some(_) => {
                         self.replays.push(*body);
                         return;
@@ -1488,14 +1510,14 @@ impl Task {
                 }
                 // A heartbeat a heartbeat late says nothing a later one won't: a socket's own
                 // retries after a network gap delivered them tens of seconds late, all at once.
-                if matches!(body.m, Message::Heartbeat) && now - body.t > HEARTBEAT_MS {
+                let late = self.lateness(&body.mid, self.link.corrected(now) - body.t);
+                if matches!(body.m, Message::Heartbeat) && late > HEARTBEAT_MS {
                     if session_log() {
                         tracing::info!(
                             target: kaeri_room::SESSION,
-                            "dropped Heartbeat from={} t={} why=late late_ms={}",
+                            "dropped Heartbeat from={} t={} why=late late_ms={late}",
                             self.name_of(&body.mid),
                             body.t,
-                            now - body.t,
                         );
                     }
                     return;
@@ -2437,6 +2459,7 @@ impl Task {
         self.replaced = false;
         self.unanswered_since = None;
         self.replays.clear();
+        self.delays.clear();
         self.synced = !matches!(start, Start::Join { .. });
         let nonce = random_hex(8);
         if !matches!(start, Start::Join { .. }) {
@@ -2800,6 +2823,7 @@ async fn run(
         unanswered_since: None,
         replaced: false,
         synced: false,
+        delays: HashMap::new(),
         replays: Vec::new(),
         episodes,
         remembered: None,
