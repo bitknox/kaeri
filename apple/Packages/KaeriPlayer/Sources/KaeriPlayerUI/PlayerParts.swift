@@ -225,6 +225,9 @@ struct SourceList: View {
                     }
                     .frame(maxHeight: metrics.touch ? 180 : 220)
                 }
+            } else if let failed = model.sourcesFailed {
+                // The engine asked no source: why, in place of a wait that would never end.
+                Text(failed).font(.system(size: 13)).foregroundStyle(.silk).padding(10)
             } else {
                 Text(L.playerReleasesFinding).font(.system(size: 13)).foregroundStyle(.haze).padding(10)
             }

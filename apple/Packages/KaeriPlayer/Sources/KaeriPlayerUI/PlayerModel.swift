@@ -247,6 +247,8 @@ public final class PlayerModel {
     public private(set) var sourceChoices: [SourceCandidate]?
     /// With no release listed, what each source said, by the name it goes by.
     public private(set) var sourceMisses: [MissedListing] = []
+    /// Why the releases asked for didn't come: the engine asked no source. Choose source asks again.
+    public private(set) var sourcesFailed: String?
     /// The player closed before a frame: waiting for the engine to say whether it failed.
     @ObservationIgnored private var verdictPending = false
     /// A party play found no source: the party's sheet says so, and the player closes.
@@ -471,6 +473,7 @@ public final class PlayerModel {
             failure = nil
             choosingSource = false
             sourceChoices = nil
+            sourcesFailed = nil
             verdictPending = false
             partySaysWhy = false
             // A play staged anew, as the episode started again in the other version is when
@@ -518,6 +521,10 @@ public final class PlayerModel {
         case .sourcesFailed(let id, let episode, let why):
             if panelReleases?.id == id, panelReleases?.episode == episode {
                 panelReleases?.failed = why.text
+            }
+            // No Sources follows: Choose source stops finding and says why.
+            if choosingSource, sourceChoices == nil, staged?.id ?? failure?.id == id, startingEpisode == episode {
+                sourcesFailed = why.text
             }
         case .sources(let id, let episode, let candidates, let missed):
             if panelReleases?.id == id, panelReleases?.episode == episode {
@@ -1028,6 +1035,7 @@ public final class PlayerModel {
         failure = nil
         choosingSource = false
         sourceChoices = nil
+        sourcesFailed = nil
         verdictPending = false
         layer = nil
         fullScreen = false
@@ -1640,6 +1648,7 @@ public final class PlayerModel {
         guard let id = staged?.id ?? failure?.id, let episode = startingEpisode else { return }
         choosingSource = true
         sourceChoices = nil
+        sourcesFailed = nil
         send(.loadSources(id: id, episode: episode))
     }
 
@@ -1650,6 +1659,7 @@ public final class PlayerModel {
         Self.note(.info, "playing episode \(episode) from the source picked, \(candidate.providerId)")
         choosingSource = false
         sourceChoices = nil
+        sourcesFailed = nil
         failure = nil
         walk = nil
         send(.playSource(id: id, episode: episode, providerId: candidate.providerId, sourceId: candidate.id))
@@ -1769,6 +1779,7 @@ public final class PlayerModel {
     public func cancelChoosingSource() {
         choosingSource = false
         sourceChoices = nil
+        sourcesFailed = nil
     }
 
     // MARK: The viewer's actions

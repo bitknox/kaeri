@@ -2,6 +2,7 @@
 
 import KaeriKit
 import KaeriPlayer
+import KaeriStrings
 import Foundation
 import Testing
 
@@ -32,6 +33,26 @@ struct CouldNotPlayTests {
         rig.model.play(Self.candidate)
         #expect(rig.sent.last == .playSource(id: 900_001, episode: "7", providerId: "lantern-archive", sourceId: "release-2"))
         #expect(rig.model.failure == nil)
+    }
+
+    /// The engine asked no source (none set up, the title's details unread, not aired yet):
+    /// the list stops finding and says why, and Choose source asks again.
+    @Test func aListingThatEndsBeforeAskingAnySourceSaysWhyInsteadOfFinding() {
+        let rig = Rig()
+        staged(rig)
+        rig.model.apply(.playbackEnded(watched: false, ending: .failed, rollingOn: false))
+        rig.model.chooseSource()
+        // Another episode's ending is not this one's.
+        rig.model.apply(.sourcesFailed(id: 900_001, episode: "8", why: .startLookingUpTitle))
+        #expect(rig.model.sourcesFailed == nil)
+        rig.model.apply(.sourcesFailed(id: 900_001, episode: "7", why: .startLookingUpTitle))
+        #expect(rig.model.choosingSource, "the list stays open")
+        #expect(rig.model.sourcesFailed == Msg.startLookingUpTitle.text)
+
+        rig.model.chooseSource()
+        #expect(rig.model.sourcesFailed == nil, "finding again")
+        rig.model.apply(.sources(id: 900_001, episode: "7", candidates: [Self.candidate], missed: []))
+        #expect(rig.model.sourceChoices == [Self.candidate])
     }
 
     @Test func closingItSendsNothing() {
