@@ -432,6 +432,8 @@ mod tests {
                 now_pos: None,
                 playing_now: false,
                 started: false,
+                wait_over: false,
+                wait_from: None,
                 roster: vec![good, forged],
             },
         );
@@ -474,6 +476,8 @@ mod tests {
                 now_pos: None,
                 playing_now: false,
                 started: false,
+                wait_over: false,
+                wait_from: None,
                 roster: vec![stale],
             },
         );
@@ -512,6 +516,8 @@ mod tests {
                     now_pos: None,
                     playing_now: false,
                     started: false,
+                    wait_over: false,
+                    wait_from: None,
                     roster,
                 },
             )

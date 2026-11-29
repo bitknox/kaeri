@@ -800,3 +800,63 @@ fn an_episode_slow_to_open_is_still_waited_for() {
     assert!(seats.iter().all(|s| s.room.waited(19_000).is_empty()));
     assert_eq!(views(&seats, 19_000), [(true, Some(3.5)); 2]);
 }
+
+#[test]
+fn a_newcomer_to_a_paused_room_holds_no_one_when_it_resumes() {
+    // Linux is back with its ready status lost (nobody waits for it: the wait was over), Ada
+    // pauses, Kai joins the paused room, Ada resumes: Kai plays on with everyone.
+    let mut seats = two_seats_playing();
+    seats.push(Seat::new("l"));
+    let req = seats[2].body(Message::SyncReq { nonce: "n1".into(), peek: false });
+    tell(&mut seats, &req, 20_000);
+    let answer = seats[0].room.sync_answer("n1", 20_000);
+    let answer = seats[0].body(answer);
+    seats[2].room.receive(answer, 20_000);
+    seats[2].room.set_status(watching(None), 20_000);
+    let hello = seats[2].hello();
+    tell(&mut seats, &hello, 20_100);
+    let pause = seats[0]
+        .room
+        .write(
+            25_000,
+            25_000,
+            |h| {
+                h.play = false;
+                h.cause = Cause::Pause;
+            },
+            None,
+        )
+        .unwrap();
+    let body = seats[0].body(Message::Playhead(pause));
+    tell(&mut seats, &body, 25_000);
+    seats.push(Seat::new("k"));
+    let hello = seats[3].hello();
+    tell(&mut seats, &hello, 26_000);
+    let req = seats[3].body(Message::SyncReq { nonce: "n2".into(), peek: false });
+    tell(&mut seats, &req, 26_000);
+    let answer = seats[0].room.sync_answer("n2", 26_000);
+    let answer = seats[0].body(answer);
+    seats[3].room.receive(answer, 26_000);
+    let wseq = seats[3].room.playhead().unwrap().wseq;
+    let body = seats[3].status(watching(Some(wseq)), 26_500);
+    tell(&mut seats, &body, 26_500);
+    let resume = seats[0]
+        .room
+        .write(
+            28_000,
+            28_000,
+            |h| {
+                h.play = true;
+                h.cause = Cause::Play;
+            },
+            None,
+        )
+        .unwrap();
+    let body = seats[0].body(Message::Playhead(resume));
+    tell(&mut seats, &body, 28_000);
+    for seat in &mut seats {
+        seat.room.settle(29_000);
+        assert!(seat.room.waited(29_000).is_empty(), "{} waits", seat.room.me());
+    }
+    assert_eq!(views(&seats, 29_000), [(true, Some(23.0)); 4]);
+}

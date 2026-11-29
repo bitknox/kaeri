@@ -175,7 +175,8 @@ the room plays ⇔ its intent is play ∧ nobody is waited for
   again: a status alone (a rejoiner not ready yet, a Status that never arrived) never pauses the
   room, since the other devices couldn't know and would play on. After an episode change the
   wait ends only once nobody is still on the episode the room left: the room can run before any
-  player has the new one open, and their loading is still the wait.
+  player has the new one open, and their loading is still the wait. A newcomer takes whether the
+  wait is over from its sync answer, so a paused room it joins resumes on its seat as on the others.
 - At an episode's start every device opens it paused and sends `rdy` at its first frame; when the
   last does, everyone plays. Nobody sends play.
 - Before the room has played an episode, it shows the episode with Play for everyone; people read

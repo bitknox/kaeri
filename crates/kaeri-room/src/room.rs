@@ -732,6 +732,8 @@ impl Room {
             now_pos,
             playing_now,
             started,
+            wait_over,
+            wait_from,
             relays,
             relays_seq,
             epoch,
@@ -766,6 +768,12 @@ impl Room {
                 if *started && took {
                     self.before_play = false;
                 }
+                if took {
+                    // Whether the wait is over is the answerer's, not this seat's guess: a
+                    // paused room joined here resumes holding for the same members as there.
+                    self.wait_over = *wait_over;
+                    self.wait_from.clone_from(wait_from);
+                }
                 // The answer's place counts only with its playhead: one that lost to what this
                 // device holds is from before a write it hasn't heard of yet.
                 if let Some(pos) = now_pos.filter(|_| took) {
@@ -776,8 +784,6 @@ impl Room {
                         self.before_play = false;
                         self.clear_at = Some(now);
                         self.run = Some(Run { start: now, from: pos });
-                        // The answerer's room played past its wait: so has this one.
-                        self.wait_over = true;
                     }
                 }
             }
@@ -941,6 +947,8 @@ impl Room {
             now_pos: self.position(now),
             playing_now: self.playing(),
             started: !self.before_play,
+            wait_over: self.wait_over,
+            wait_from: self.wait_from.clone(),
             roster,
         }
     }

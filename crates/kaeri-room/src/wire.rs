@@ -277,6 +277,14 @@ pub enum Message {
         /// The room has played this episode already (no Play for everyone, no count).
         #[serde(default)]
         started: bool,
+        /// The answerer's current wait is over: the room played since the write that started
+        /// it, and only the next such write waits again. A newcomer takes it, so a paused room
+        /// it joins resumes the same way on its seat as on everyone's.
+        #[serde(default)]
+        wait_over: bool,
+        /// The episode the room left with that write, while some are still on it.
+        #[serde(default)]
+        wait_from: Option<Ep>,
         roster: Vec<RosterEntry>,
     },
     Chat {
