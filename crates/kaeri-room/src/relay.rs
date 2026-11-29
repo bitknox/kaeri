@@ -393,6 +393,8 @@ impl Conn {
                     parts.get(2).and_then(|e| serde_json::from_value::<Event>(e.clone()).ok())
                 {
                     tracing::debug!(target: WIRE, relay = %self.url, %me, id = %event.id.to_hex(), "heard");
+                    // Our own event back is its answer too: a relay may echo without an OK.
+                    self.unanswered.remove(&event.id.to_hex());
                     self.report(FromRelay::Event(Box::new(event)));
                 }
             }
