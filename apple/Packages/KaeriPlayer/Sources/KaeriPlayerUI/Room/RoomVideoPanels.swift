@@ -53,6 +53,9 @@ extension RoomModel {
     }
 
     var episodeId: AnilistId? { invitation?.id ?? view?.episodeId }
+
+    /// Play for everyone, before play: nobody waited for and no start counting down.
+    var offersPlay: Bool { view?.waiting.isEmpty == true && view?.startsAtMs == nil }
 }
 
 /// The Mac's panel: the banner under a dusk gradient, the words at the bottom leading corner.
@@ -99,7 +102,7 @@ struct RoomMacVideoPanel: View {
                     Text(RoomCopy.playsFromYourSources)
                 }
                 .font(.system(size: 14)).foregroundStyle(.haze).padding(.top, 10)
-                if !invited, room.view?.waiting.isEmpty == true, room.view?.startingIn == nil {
+                if !invited, room.offersPlay {
                     HStack(spacing: 12) {
                         Button { room.play() } label: {
                             Label(RoomCopy.playForEveryone, systemImage: "play.fill")
