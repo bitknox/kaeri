@@ -43,6 +43,8 @@ use crate::{
 
 /// Event ids remembered for dedupe.
 pub const DEDUPE: usize = 4096;
+/// Our own expendable events remembered (see `Pool::expendable`).
+pub const EXPENDABLE_KEPT: usize = 64;
 /// Per relay: events a minute, and a burst in 10 s.
 pub const CAP_MINUTE: usize = 20;
 pub const CAP_BURST: usize = 12;
@@ -169,6 +171,10 @@ struct Pool {
     heard: mpsc::UnboundedSender<Heard>,
     seen: HashSet<String>,
     seen_order: VecDeque<String>,
+    /// Our recent events that are worth nothing late (heartbeats, statuses, sync asks: a later
+    /// one says it, or it's said again once a relay is up), by id: never sent again after a
+    /// socket was lost. Bounded to [`EXPENDABLE_KEPT`].
+    expendable: VecDeque<String>,
     flushing: Option<(HashSet<String>, i64)>,
     tags: Vec<String>,
     told_up: Option<u32>,
@@ -360,6 +366,7 @@ impl Pool {
             reports,
             heard,
             seen: HashSet::new(),
+            expendable: VecDeque::new(),
             seen_order: VecDeque::new(),
             flushing: None,
             unsent: Unsent::default(),
@@ -504,9 +511,27 @@ impl Pool {
         // Said again once a relay is up (Status and SyncReq), or worth nothing late: not kept.
         let keep =
             !matches!(body.m, Message::Heartbeat | Message::Status | Message::SyncReq { .. });
-        if keep && !self.slots.iter().any(|s| s.open && !s.unusable) {
+        let up = self.slots.iter().any(|s| s.open && !s.unusable);
+        if keep && !up {
             tracing::debug!(target: relay::WIRE, me = %self.session.pk8(), id = %event.id.to_hex(), "kept: no relay up");
             self.unsent.push(event.clone(), now);
+        }
+        if !keep {
+            self.expendable.push_back(event.id.to_hex());
+            if self.expendable.len() > EXPENDABLE_KEPT {
+                self.expendable.pop_front();
+            }
+        }
+        let session = crate::session_log();
+        let kind = || {
+            format!("{:?}", body.m)
+                .split(|c: char| !c.is_alphanumeric())
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        if session && !keep && !up {
+            tracing::info!(target: crate::SESSION, "dropped {} why=no relay up id={}", kind(), event.id.to_hex());
         }
         for slot in &mut self.slots {
             if !slot.open || slot.unusable {
@@ -514,11 +539,18 @@ impl Pool {
             }
             let quiet = now < slot.quiet_until;
             if (heartbeat || chat) && quiet {
+                if session {
+                    tracing::info!(target: crate::SESSION, "dropped {} why=rate-limited relay={} id={}", kind(), slot.url, event.id.to_hex());
+                }
                 continue;
             }
             if slot.room(now) {
                 slot.put(event.clone(), now);
-            } else if !heartbeat {
+            } else if heartbeat {
+                if session {
+                    tracing::info!(target: crate::SESSION, "dropped Heartbeat why=over the cap relay={} id={}", slot.url, event.id.to_hex());
+                }
+            } else {
                 tracing::debug!(target: relay::WIRE, relay = %slot.url, me = %self.session.pk8(), id = %event.id.to_hex(), "held: over the cap");
                 slot.queue.push_back((event.clone(), now));
             }
@@ -590,10 +622,12 @@ impl Pool {
                 // What wasn't echoed may never have left (a refresh, a write that failed): it
                 // goes again once the relay is back, ahead of what waits under the cap. A copy
                 // that did arrive is heard once all the same: every event is deduped by its id.
+                let expendable = &self.expendable;
                 let mut again: Vec<(Event, i64)> = slot
                     .awaiting
                     .drain()
                     .filter(|(_, (at, _))| now - at < UNSENT_FOR_MS)
+                    .filter(|(id, _)| !expendable.contains(id))
                     .map(|(_, (at, event))| (event, at))
                     .collect();
                 again.sort_by_key(|(_, at)| *at);
@@ -614,6 +648,9 @@ impl Pool {
                         self.say(Heard::Flushed);
                     }
                 } else {
+                    if crate::session_log() {
+                        tracing::info!(target: crate::SESSION, "refused relay={} id={id} answer={message}", slot.url);
+                    }
                     slot.awaiting.remove(&id);
                     if !message.starts_with("rate-limited:")
                         && !message.starts_with("duplicate:")
@@ -652,13 +689,22 @@ impl Pool {
 
     fn take(&mut self, event: &Event) {
         let now = self.corrected();
-        let keys: Vec<&RoomKeys> = std::iter::once(&self.keys)
-            .chain(self.old.as_ref().filter(|(_, until)| now < *until).map(|(k, _)| k))
-            .collect();
-        let mut body = match envelope::open(&keys, event, now) {
-            Ok(body) => body,
+        // The current key first; the retired one after a rekey only bridges what members said
+        // before they switched, and is said apart so it admits no one (see `Heard::Retired`).
+        let old = self.old.as_ref().filter(|(_, until)| now < *until).map(|(k, _)| k);
+        let opened = match (envelope::open(&[&self.keys], event, now), old) {
+            (Err(envelope::Dropped::Seal), Some(old)) => {
+                envelope::open(&[old], event, now).map(|body| (body, true))
+            }
+            (opened, _) => opened.map(|body| (body, false)),
+        };
+        let (mut body, retired) = match opened {
+            Ok(opened) => opened,
             Err(why) => {
                 tracing::debug!(?why, me = %self.session.pk8(), id = %event.id.to_hex(), "room: event dropped");
+                if crate::session_log() {
+                    tracing::info!(target: crate::SESSION, "dropped why={why:?} id={}", event.id.to_hex());
+                }
                 return;
             }
         };
@@ -666,9 +712,19 @@ impl Pool {
             && let Err(why) = self.gate.admit(&mut body, now)
         {
             tracing::debug!(?why, me = %self.session.pk8(), id = %event.id.to_hex(), "room: event dropped");
+            if crate::session_log() {
+                let kind = format!("{:?}", body.m);
+                let kind =
+                    kind.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+                tracing::info!(target: crate::SESSION, "dropped {kind} from={} t={} why={why:?} id={}", body.mid, body.t, event.id.to_hex());
+            }
             return;
         }
-        self.say(Heard::Body(Box::new(body)));
+        if retired {
+            self.say(Heard::Retired(Box::new(body)));
+        } else {
+            self.say(Heard::Body(Box::new(body)));
+        }
     }
 
     fn on_tick(&mut self) {

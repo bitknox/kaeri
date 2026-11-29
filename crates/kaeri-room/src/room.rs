@@ -167,6 +167,10 @@ pub struct Room {
     before_play: bool,
     /// The cause and writer of the write that started the current wait.
     wait_cause: Option<(Cause, Mid)>,
+    /// The room has played since the write that started the current wait: the wait is over here,
+    /// and only the next such write starts another. A member's status alone never brings a wait
+    /// back (a rejoiner's or a lost Status): the others couldn't know, and would play on.
+    wait_over: bool,
     relays: Vec<String>,
     relays_seq: u64,
     /// Sync requests this device answers when their time comes (`rank × 400 ms`), unless an
@@ -217,6 +221,7 @@ impl Room {
             clear_at: None,
             before_play: false,
             wait_cause: None,
+            wait_over: false,
             relays: Vec::new(),
             relays_seq: 0,
             answers: Vec::new(),
@@ -414,7 +419,7 @@ impl Room {
         let Some(head) = &self.playhead else { return Vec::new() };
         // A room nobody asked to play waits for no one: before Play it is Not started yet, and
         // a paused room is someone's pause. The wait starts with Play.
-        if head.wseq == 0 || !head.play {
+        if head.wseq == 0 || !head.play || self.wait_over {
             return Vec::new();
         }
         let stall_by = match &self.wait_cause {
@@ -494,6 +499,7 @@ impl Room {
                 let from = head.pos;
                 self.run = Some(Run { start: now, from });
                 self.before_play = false;
+                self.wait_over = true;
             }
         }
     }
@@ -647,8 +653,11 @@ impl Room {
         let pos_now = self.position(now);
         let old = self.playhead.replace(head.clone());
         self.effect_at = now;
-        if head.cause.starts_wait() && old.as_ref().is_none_or(|o| o.wseq != head.wseq) {
-            self.wait_cause = Some((head.cause, head.by.clone()));
+        if old.as_ref().is_none_or(|o| o.wseq != head.wseq) {
+            self.wait_over = false;
+            if head.cause.starts_wait() {
+                self.wait_cause = Some((head.cause, head.by.clone()));
+            }
         }
         if head.cause == Cause::Episode
             && old.as_ref().is_none_or(|o| o.ep != head.ep || o.wseq != head.wseq)
@@ -746,6 +755,8 @@ impl Room {
                         self.before_play = false;
                         self.clear_at = Some(now);
                         self.run = Some(Run { start: now, from: pos });
+                        // The answerer's room played past its wait: so has this one.
+                        self.wait_over = true;
                     }
                 }
             }

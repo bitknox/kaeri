@@ -60,6 +60,9 @@ struct State {
     ingest_ms: u64,
     /// Subscriptions asked for, `REQ`s, all connections together.
     reqs: usize,
+    /// The network between is gone, packets dropped: open sockets stay open but what they send
+    /// is lost and nothing comes back (no OK, no echo, no pong); a new one hangs until it's back.
+    stalled: bool,
 }
 
 /// A running fake relay. Dropping it stops it.
@@ -151,6 +154,11 @@ impl FakeRelay {
         self.lock().no_echo = no_echo;
     }
 
+    /// Drop every packet both ways, as a network gone without a word: see `State::stalled`.
+    pub fn stall(&self, on: bool) {
+        self.lock().stalled = on;
+    }
+
     /// Say OK to events and pass none on.
     pub fn black_hole(&self, on: bool) {
         self.lock().black_hole = on;
@@ -196,6 +204,10 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, mut hang: watch::Rec
         nip11(stream, &state).await;
         return;
     }
+    // A connection made while the network is gone hangs until it's back.
+    while state.lock().unwrap_or_else(PoisonError::into_inner).stalled {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let Ok(ws) = tokio_tungstenite::accept_async(stream).await else { return };
     let (mut write, mut read) = ws.split();
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -215,10 +227,12 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, mut hang: watch::Rec
             // What a client sent before it went is still read, as a relay does, though a reply
             // to it fails.
             out = rx.recv() => match out {
+                Some(_) if stalled(&state) => {}
                 Some(text) => { let _ = write.send(Ws::text(text)).await; }
                 None => break,
             },
             frame = read.next() => match frame {
+                Some(Ok(Ws::Text(_) | Ws::Ping(_))) if stalled(&state) => {}
                 Some(Ok(Ws::Text(text))) => {
                     let later = state.lock().unwrap_or_else(PoisonError::into_inner).ingest_ms;
                     if later > 0 && text.as_str().starts_with("[\"EVENT\"") {
@@ -239,6 +253,10 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, mut hang: watch::Rec
     }
     let _ = write.close().await;
     state.lock().unwrap_or_else(PoisonError::into_inner).conns.remove(&id);
+}
+
+fn stalled(state: &Arc<Mutex<State>>) -> bool {
+    state.lock().unwrap_or_else(PoisonError::into_inner).stalled
 }
 
 async fn nip11(mut stream: TcpStream, state: &Arc<Mutex<State>>) {
