@@ -1921,6 +1921,23 @@ async fn an_always_private_show_is_held_with_the_mode_off() {
     assert_eq!(rig.store.completed_episodes(id).unwrap(), ["1"], "recorded again");
 }
 
+/// A place a private play held in memory gives way to a play written down once private mode is
+/// off: that play is the newer, so the title page and the next play go from it.
+#[tokio::test]
+async fn a_play_written_after_private_mode_replaces_the_place_held_in_memory() {
+    let privacy = Arc::new(crate::private::Privacy::default());
+    let id = AnilistId::new(900_001);
+    privacy.set(true);
+    privacy.keep_watch(kaeri_store::WatchEvent::new(id, "1", 720.0));
+    privacy.set(false);
+    let rig = Rig::new(vec![file(&[("Opening", 0.0)], (1920, 1080))]);
+    let free = PlaySettings { privacy: privacy.gate(id), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), free).await;
+    assert_eq!(rig.store.completed_episodes(id).unwrap(), ["1"]);
+    assert!(privacy.watch_kept(id).is_none(), "the older place held in memory goes");
+    assert_eq!(privacy.resume_kept(id, "1"), None);
+}
+
 /// The sources after the pool, as a test has them: `more` for the first ask, then nothing.
 /// What each ask passed over and skipped is written down.
 #[derive(Default)]

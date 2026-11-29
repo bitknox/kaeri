@@ -137,8 +137,11 @@ pub fn cast_to(
             // While private, held in memory as any private play's place is, and never written.
             if services.privacy.holds_show(id) {
                 services.privacy.keep_watch(event);
-            } else if let Err(e) = services.store.record_event(&event) {
-                tx.not_kept("the position carried over to the cast", &e);
+            } else {
+                match services.store.record_event(&event) {
+                    Ok(()) => services.privacy.forget_watch(id),
+                    Err(e) => tx.not_kept("the position carried over to the cast", &e),
+                }
             }
             false
         }

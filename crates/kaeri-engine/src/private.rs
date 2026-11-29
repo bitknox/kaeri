@@ -6,8 +6,9 @@
 //! held: the history and read history, tracker progress, track memory, skip-time votes, recent
 //! searches, Handoff, presence, downloads ahead, and the widget and Watch Next feeds. Edits made
 //! by hand go through. Where an episode or chapter was left is kept in memory instead, read by
-//! the title and series pages and by the next play as if it were stored, until the app quits.
-//! Places kept in memory are never written, even after the mode is turned off.
+//! the title and series pages and by the next play as if it were stored, until the app quits or
+//! a play or read of the same title is written down after the mode is turned off: that one is
+//! the newer. Places kept in memory are never written, even after the mode is turned off.
 //!
 //! Switching applies at once, both ways: every gate reads [`Privacy`] when it would write, never
 //! a copy taken when a playback or a book opened.
@@ -152,6 +153,12 @@ impl Privacy {
         (kept.episode.trim() == episode.trim() && !kept.completed).then_some(kept.position_secs)
     }
 
+    /// A play of show `id` was written down: it is newer than any place a private play held in
+    /// memory, which goes, so the title page and the next play say what was written.
+    pub fn forget_watch(&self, id: AnilistId) {
+        self.places().shows.remove(&id);
+    }
+
     /// Hold where a private read left a chapter, in place of the read row it would write.
     pub fn keep_read(&self, read: ReadEvent) {
         self.places().works.insert(read.work.clone(), read);
@@ -160,6 +167,12 @@ impl Privacy {
     /// Where a private read last left `work`, when one did since launch.
     pub fn read_kept(&self, work: &str) -> Option<ReadEvent> {
         self.places().works.get(work).cloned()
+    }
+
+    /// A read of `work` was written down: it is newer than any place a private read held in
+    /// memory, which goes, so the series page and Continue say what was written.
+    pub fn forget_read(&self, work: &str) {
+        self.places().works.remove(work);
     }
 
     /// An episode download asked for while private: its notices name no title while it runs.
@@ -388,6 +401,16 @@ impl Gate {
                 true
             }
             _ => false,
+        }
+    }
+}
+
+impl Gate {
+    /// The playback's place was written down: any place held in memory for its show is older
+    /// now, and goes.
+    pub fn written(&self) {
+        if let Some((privacy, id)) = &self.0 {
+            privacy.forget_watch(*id);
         }
     }
 }

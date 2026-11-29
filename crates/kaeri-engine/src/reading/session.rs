@@ -1952,8 +1952,10 @@ impl Session {
             self.downloads_follow(cx, true);
             return;
         }
-        if let Err(e) = cx.services.store.record_read(&event, told) {
-            cx.tx.not_kept("a read chapter", &e);
+        match cx.services.store.record_read(&event, told) {
+            // Newer than a place a private read held in memory.
+            Ok(()) => cx.services.privacy.forget_read(self.work.as_str()),
+            Err(e) => cx.tx.not_kept("a read chapter", &e),
         }
         let queued_for = if send_now {
             queue_trackers(cx, &self.work, &chapter, at)
@@ -2066,8 +2068,9 @@ impl Session {
             cx.services.privacy.keep_read(event);
             return;
         }
-        if let Err(e) = cx.services.store.record_read(&event, Vec::new()) {
-            cx.tx.not_kept("the reading place", &e);
+        match cx.services.store.record_read(&event, Vec::new()) {
+            Ok(()) => cx.services.privacy.forget_read(self.work.as_str()),
+            Err(e) => cx.tx.not_kept("the reading place", &e),
         }
     }
 

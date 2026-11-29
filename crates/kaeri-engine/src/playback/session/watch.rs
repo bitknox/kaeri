@@ -167,6 +167,10 @@ impl Run<'_> {
             Ok::<_, kaeri_store::StoreError>(())
         })
         .await;
+        if let Ok(Ok(())) = written {
+            // Written down, so newer than a place a private play held in memory.
+            self.settings.privacy.written();
+        }
         if let Ok(Err(e)) = written {
             if queue_now {
                 // Not committed after all: the next record tries the finish, and its trackers,
