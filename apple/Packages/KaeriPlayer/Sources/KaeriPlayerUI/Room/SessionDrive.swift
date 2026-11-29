@@ -10,6 +10,9 @@ import KaeriStore
 #if os(macOS)
 import AppKit
 #endif
+#if os(iOS)
+import UIKit
+#endif
 
 /// Verbs from `<folder>/cmd-<id>` (one line: verb and arguments), each answered in
 /// `<folder>/out-<id>`: `OK <verb> <epoch ms> [detail]` or `FAIL <verb> <reason>`.
@@ -96,6 +99,8 @@ public final class SessionDrive {
     }
 
     private var room: RoomModel { store.room }
+    /// Each panel verb a new state, so the same tab can be asked for again.
+    private var panelSerial = 100
 
     private func run(_ verb: String, _ rest: String) async -> String {
         func ok(_ detail: String = "") -> String { "OK \(verb) \(Self.now())" + (detail.isEmpty ? "" : " \(detail)") }
@@ -266,6 +271,33 @@ public final class SessionDrive {
             guard room.inRoom else { return fail("not in a room") }
             room.startMove()
             return ok()
+        case "turn":
+            // sideways or upright: what the room's full screen buttons ask for (iPhone).
+            #if os(iOS)
+            guard rest == "sideways" || rest == "upright" else { return fail("sideways or upright") }
+            guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+                return fail("no scene")
+            }
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: rest == "sideways" ? .landscapeRight : .portrait)) { _ in }
+            try? await Task.sleep(for: .seconds(1))
+            return ok(rest)
+            #else
+            return fail("turn is for the iPhone")
+            #endif
+        case "panel":
+            // sources or episodes: the player's Episodes and Sources panel on that tab.
+            guard player.isPresented else { return fail("no player") }
+            guard rest == "sources" || rest == "episodes" else { return fail("sources or episodes") }
+            panelSerial += 1
+            player.panelShot = PanelShot(tab: rest == "sources" ? .sources : .episodes, serial: panelSerial)
+            player.requestMenu(.episodes)
+            return ok(rest)
+        case "place-rejoin":
+            // Rejoin on the first recent room, as place-join presses Join.
+            guard let recent = room.recent.first else { return fail("no recent room") }
+            room.placeShown = true
+            room.leavingFirst(.rejoin(recent))
+            return ok("asked=\(room.afterLeaving != nil ? "yes" : "no") \(recent.roomId)")
         case "say-key":
             // C, or Playback ▸ Say Something…
             guard room.inRoom else { return fail("not in a room") }
