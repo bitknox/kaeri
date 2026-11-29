@@ -52,7 +52,8 @@ class TvRemoteService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val tv = (application as KaeriApp).store.tv
-        val player = TvSessionPlayer(this, tv)
+        val privacy = (application as KaeriApp).store.privacy
+        val player = TvSessionPlayer(this, tv, PrivateNowPlaying.hides(privacy))
         val open = packageManager.getLaunchIntentForPackage(packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             ?.putExtra(EXTRA_REMOTE, true)
@@ -83,6 +84,7 @@ class TvRemoteService : MediaSessionService() {
             DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_launcher_monochrome) },
         )
         scope.launch { tv.card.collect { player.changed() } }
+        PrivateNowPlaying.follow(scope, privacy) { player.changed() }
         Log.i(KaeriApp.TAG, "the TV's session is up")
     }
 

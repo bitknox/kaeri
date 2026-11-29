@@ -4,6 +4,7 @@
 package app.kaeri.app.tv
 
 import app.kaeri.i18n.Strings
+import app.kaeri.engine.core.AnilistId
 import android.content.Context
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -26,7 +27,11 @@ import app.kaeri.store.TvRemoteModel
  * the TV a command. Its volume is the TV's own, so the volume keys reach the TV.
  */
 @OptIn(UnstableApi::class)
-class TvSessionPlayer(private val context: Context, private val tv: TvRemoteModel) : SimpleBasePlayer(Looper.getMainLooper()) {
+class TvSessionPlayer(
+    private val context: Context,
+    private val tv: TvRemoteModel,
+    private val hides: (AnilistId) -> Boolean,
+) : SimpleBasePlayer(Looper.getMainLooper()) {
     /** The card changed: the session reads the state again. */
     fun changed() = invalidateState()
 
@@ -49,14 +54,9 @@ class TvSessionPlayer(private val context: Context, private val tv: TvRemoteMode
             .setSeekForwardIncrementMs(STEP_MS)
             .setPlayWhenReady(now?.paused == false, Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
         if (card == null || now == null) return state.setPlaybackState(Player.STATE_IDLE).build()
-        val metadata = MediaMetadata.Builder()
-            .setTitle(now.title)
-            .setArtist(words(context, now, card.tvName))
-            .setDisplayTitle(now.title)
-            .setSubtitle(words(context, now, card.tvName))
-            .setMediaType(MediaMetadata.MEDIA_TYPE_TV_SHOW)
-            .build()
-        val id = "${now.id}-${now.episode}"
+        val privately = hides(now.id)
+        val metadata = metadata(context, now, card.tvName, privately)
+        val id = if (privately) PrivateNowPlaying.MEDIA_ID else "${now.id}-${now.episode}"
         val duration = now.duration
         val data = MediaItemData.Builder(id)
             .setMediaItem(MediaItem.Builder().setMediaId(id).setMediaMetadata(metadata).build())
@@ -117,6 +117,23 @@ class TvSessionPlayer(private val context: Context, private val tv: TvRemoteMode
         const val STEP_MS = 10_000L
 
         private val DEVICE = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(100).build()
+
+        /**
+         * The notification's lines for what the TV plays; while the show is private, "Playing in
+         * Kaeri" alone, with no show or episode.
+         */
+        internal fun metadata(context: Context, now: FfiNowCard, tvName: String, privately: Boolean): MediaMetadata =
+            if (privately) {
+                PrivateNowPlaying.metadata(context)
+            } else {
+                MediaMetadata.Builder()
+                    .setTitle(now.title)
+                    .setArtist(words(context, now, tvName))
+                    .setDisplayTitle(now.title)
+                    .setSubtitle(words(context, now, tvName))
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_TV_SHOW)
+                    .build()
+            }
 
         /** "Episode 3 · Low Tide · Living room", or "Starting on Living room". */
         fun words(context: Context, now: FfiNowCard, tvName: String): String =

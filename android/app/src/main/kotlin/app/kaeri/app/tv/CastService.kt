@@ -35,6 +35,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import app.kaeri.app.KaeriApp
 import app.kaeri.app.R
+import app.kaeri.engine.core.AnilistId
 import app.kaeri.engine.ffi.FfiTvCommand
 import app.kaeri.store.CastModel
 import app.kaeri.store.CastStage
@@ -56,7 +57,8 @@ class CastService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val cast = (application as KaeriApp).store.cast
-        val player = CastSessionPlayer(this, cast)
+        val privacy = (application as KaeriApp).store.privacy
+        val player = CastSessionPlayer(this, cast, PrivateNowPlaying.hides(privacy))
         val open = packageManager.getLaunchIntentForPackage(packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             ?.putExtra(EXTRA_CAST, true)
@@ -94,6 +96,7 @@ class CastService : MediaSessionService() {
         holdAwake()
         scope.launch { cast.shown.collect { player.changed() } }
         scope.launch { cast.session.collect { player.changed() } }
+        PrivateNowPlaying.follow(scope, privacy) { player.changed() }
         Log.i(KaeriApp.TAG, "the cast's session is up")
     }
 
@@ -165,7 +168,11 @@ class CastService : MediaSessionService() {
  * fixed leaves the keys to this device.
  */
 @OptIn(UnstableApi::class)
-class CastSessionPlayer(private val context: Context, private val cast: CastModel) : SimpleBasePlayer(Looper.getMainLooper()) {
+class CastSessionPlayer(
+    private val context: Context,
+    private val cast: CastModel,
+    private val hides: (AnilistId) -> Boolean,
+) : SimpleBasePlayer(Looper.getMainLooper()) {
     /** The card changed: the session reads the state again. */
     fun changed() = invalidateState()
 
@@ -191,7 +198,7 @@ class CastSessionPlayer(private val context: Context, private val cast: CastMode
         val state = State.Builder()
             .setAvailableCommands(commands)
             .setDeviceInfo(if (level) LEVEL else FIXED)
-            .setDeviceVolume(now?.volume?.toInt()?.coerceIn(0, 100) ?: 0)
+            .setDeviceVolume(cast.volume()?.toInt()?.coerceIn(0, 100) ?: 0)
             .setPlayWhenReady(shown?.live == true && now?.paused == false, Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
             .setSeekBackIncrementMs(STEP_MS)
             .setSeekForwardIncrementMs(STEP_MS)
@@ -201,17 +208,23 @@ class CastSessionPlayer(private val context: Context, private val cast: CastMode
         // The episode under the title, and which TV it casts to on the line the system shows under them.
         val episode = if (starting || now.episodeLine.isEmpty()) Strings.tvSessionStarting(context, shown.tvName) else now.episodeLine
         val casting = Strings.castNotificationLine(context, shown.tvName)
-        val metadata = MediaMetadata.Builder()
-            .setTitle(now.title)
-            .setArtist(episode)
-            .setDisplayTitle(now.title)
-            .setSubtitle(episode)
-            .setDescription(casting)
-            .setStation(casting)
-            .setMediaType(MediaMetadata.MEDIA_TYPE_TV_SHOW)
-            .apply { session.item?.image?.let { setArtworkUri(android.net.Uri.parse(it)) } }
-            .build()
-        val id = "${now.id}-${now.episode}"
+        // Private: "Playing in Kaeri" and the TV it casts to, with no show, episode or art.
+        val privately = hides(now.id)
+        val metadata = if (privately) {
+            PrivateNowPlaying.metadata(context, casting)
+        } else {
+            MediaMetadata.Builder()
+                .setTitle(now.title)
+                .setArtist(episode)
+                .setDisplayTitle(now.title)
+                .setSubtitle(episode)
+                .setDescription(casting)
+                .setStation(casting)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_TV_SHOW)
+                .apply { session.item?.image?.let { setArtworkUri(android.net.Uri.parse(it)) } }
+                .build()
+        }
+        val id = if (privately) PrivateNowPlaying.MEDIA_ID else "${now.id}-${now.episode}"
         val duration = now.duration
         val data = MediaItemData.Builder(id)
             .setMediaItem(MediaItem.Builder().setMediaId(id).setMediaMetadata(metadata).build())
