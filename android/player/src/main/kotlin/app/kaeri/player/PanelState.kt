@@ -227,7 +227,9 @@ object PanelWords {
         now: Instant = AppClock.now(),
     ): String {
         if (current) {
-            val length = duration ?: row.durationSecs?.toDouble() ?: 0.0
+            // With no length known yet, no time left is claimed.
+            val length = duration?.takeIf { it > 0 } ?: row.durationSecs?.toDouble()?.takeIf { it > 0 }
+                ?: return context.getString(app.kaeri.i18n.R.string.tv_player_episode_playing)
             val left = maxOf(1, Math.round((length - position) / 60).toInt())
             return Strings.episodeRowPlaying(context, Strings.timeMinutesLeft(context, left))
         }
