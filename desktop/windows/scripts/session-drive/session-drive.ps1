@@ -1,4 +1,4 @@
-# session-drive for Windows: the cross-device room session's driver, run on the PC (the host).
+﻿# session-drive for Windows: the cross-device room session's driver, run on the PC (the host).
 # The app runs in the Windows test VM. Each verb is a guest job (sdrive.cmd in the build), and
 # the app's own driver pipe answers it (MainWindow.Drive.cs). Prints one line:
 # OK <verb> <epoch ms> [detail] or FAIL <verb> <reason>. The epoch is the guest's clock at the
@@ -36,8 +36,8 @@ function Get-Http([string]$path, [string]$method = 'GET', [string]$body = $null,
 function Session-Out { if (Test-Path $State) { (Get-Content $State -TotalCount 1).Trim() } else { $null } }
 function Build-Tag {
   $out = Session-Out
-  if (-not $out -or -not (Test-Path "$out\session.txt")) { return $null }
-  $m = Select-String -Path "$out\session.txt" -Pattern 'build (build-[0-9A-F]+) in the guest' | Select-Object -Last 1
+  if (-not $out -or -not (Test-Path "$out\jobs\session.txt")) { return $null }
+  $m = Select-String -Path "$out\jobs\session.txt" -Pattern 'build (build-[0-9A-F]+) in the guest' | Select-Object -Last 1
   if ($m) { return $m.Matches[0].Groups[1].Value } else { return $null }
 }
 
@@ -107,16 +107,41 @@ try {
       # One job, hold: keeps the VM up until vm-down (4 h at most); every verb is a job beside it.
       Set-Content -Path $jobs -Value 'hold|sdrive.cmd|C:\kaeri\out\hold hold|0|14400|'
       Set-Content -Path $State -Value $out
-      Start-Process -WindowStyle Hidden -FilePath powershell.exe -RedirectStandardOutput "$out\vm-session.out" -RedirectStandardError "$out\vm-session.err" -ArgumentList @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'K:\slot\vm-session.ps1', '-Build', $App, '-Jobs', $jobs, '-Out', "$out\jobs",
-        '-MaxMin', '250', '-Timeout', '14700', '-WaitMin', '20') | Out-Null
-      Say "OK vm-up $(Now) starting: boot and upload take 3-8 min; vm-status says when the build is in the guest ($out)"
+      # Outside the caller's job object (as wsl-keepalive.ps1 starts its loop): Windows OpenSSH
+      # kills a session's whole process tree when it ends, which is what hc exec's call is, and
+      # on 29 November that ended the first vm-up's session the moment the call returned.
+      $line = "cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File K:\slot\vm-session.ps1 -Build `"$App`" -Jobs `"$jobs`" -Out `"$out\jobs`" -MaxMin 250 -Timeout 14700 -WaitMin 20 > `"$out\vm-session.out`" 2> `"$out\vm-session.err`""
+      if (-not ('SdBreakaway' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class SdBreakaway {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct SI { public int cb; public string r, d, t; public int x, y, xs, ys, xc, yc, fa, fl; public short sw, r2; public IntPtr r3, i, o, e; }
+  [StructLayout(LayoutKind.Sequential)] struct PI { public IntPtr hp, ht; public int pid, tid; }
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern bool CreateProcess(string app, string cmd, IntPtr pa, IntPtr ta, bool inh, uint flags, IntPtr env, string cwd, ref SI si, out PI pi);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  // CREATE_BREAKAWAY_FROM_JOB | CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP: 0 when refused.
+  public static int Run(string cmd) {
+    var si = new SI(); si.cb = Marshal.SizeOf(si); PI pi;
+    if (!CreateProcess(null, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x01000000u | 0x08000000u | 0x00000200u, IntPtr.Zero, null, ref si, out pi)) return 0;
+    CloseHandle(pi.hp); CloseHandle(pi.ht); return pi.pid;
+  }
+}
+'@
+      }
+      $vmPid = [SdBreakaway]::Run($line)
+      if ($vmPid -eq 0) { Say "FAIL vm-up Windows refused to start the VM session outside this call's job; it would end with the call"; break }
+      Set-Content -Path (Join-Path $out 'pid.txt') -Value $vmPid
+      Say "OK vm-up $(Now) starting (pid $vmPid): boot and upload take 3-8 min; vm-status says when the build is in the guest ($out)"
     }
     'vm-status' {
       $out = Session-Out
       $alive = Get-Http '/alive' -sec 5
       $tag = Build-Tag
       $last = if ($out -and (Test-Path "$out\vm-session.out")) { ((Get-Content "$out\vm-session.out" -Tail 1) -replace '\s+', ' ') } else { '-' }
+      $vmPid = if ($out -and (Test-Path "$out\pid.txt")) { [int](Get-Content "$out\pid.txt") } else { 0 }
+      if ($vmPid -and -not (Get-Process -Id $vmPid -ErrorAction SilentlyContinue)) { $last = "the VM session (pid $vmPid) has ended; $last" }
       if ($alive.Code -eq 200 -and $tag) { Say "OK vm-status $(Now) ready build=$tag" }
       else { Say "FAIL vm-status not ready: agent=$(if ($alive.Code -eq 200) { 'up' } else { 'down' }) build=$(if ($tag) { $tag } else { '-' }) last: $last" }
     }
