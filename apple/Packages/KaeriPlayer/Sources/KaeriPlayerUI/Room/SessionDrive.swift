@@ -16,6 +16,9 @@ import AppKit
 @MainActor
 public final class SessionDrive {
     public static let argument = "-KaeriDrive"
+    /// `-KaeriMuted 1`: every player starts muted inside itself; the audio output keeps running,
+    /// as the player's clock and the audio device are part of the session.
+    public static let mutedArgument = "-KaeriMuted"
     /// The room's episode the starter opens: the brief's episode 7 of the finished title.
     static let episode = (id: AnilistId(900_001), number: "7")
 
@@ -34,6 +37,10 @@ public final class SessionDrive {
     /// Start taking verbs when the arguments name a folder. `home` is the engine's home, for `log`.
     public static func start(store: AppStore, player: PlayerModel, home: URL?) {
         let arguments = ProcessInfo.processInfo.arguments
+        if let muted = arguments.firstIndex(of: mutedArgument), arguments.indices.contains(muted + 1),
+           arguments[muted + 1] == "1" {
+            player.startsMuted = true
+        }
         guard let index = arguments.firstIndex(of: argument), arguments.indices.contains(index + 1) else { return }
         let folder = URL(filePath: arguments[index + 1], directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -144,7 +151,13 @@ public final class SessionDrive {
             guard room.inRoom else { return fail("not in a room") }
             guard !rest.isEmpty else { return fail("nothing to say") }
             room.draft = rest
-            room.say()
+            // As a person's Send: while it waits the line stays in the field and nothing goes.
+            guard room.say() else { return fail("Send waits \(room.sendWait()) s, the line stays in the field") }
+            // The engine answers every Say with the chat's state, a refusal first when it refused.
+            guard await waited(2, { room.sending == nil }) else { return fail("no answer from the room in 2 s") }
+            if room.draft.hasPrefix(rest.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                return fail("refused, Send waits \(room.sendWait()) s, the line is back in the field")
+            }
             return ok()
         case "next":
             guard room.inRoom else { return fail("not in a room") }
@@ -178,8 +191,9 @@ public final class SessionDrive {
         case "pos":
             guard player.isPresented else { return fail("no player") }
             let state = player.paused ? "paused" : "playing"
-            return ok(String(format: "%.3f %@ picture=%@ room=%@ episode=%@", player.position, state,
-                             player.hasPicture ? "yes" : "no", room.inRoom ? "in" : "out", player.staged?.episode ?? "-"))
+            return ok(String(format: "%.3f %@ picture=%@ room=%@ episode=%@ muted=%@", player.position, state,
+                             player.hasPicture ? "yes" : "no", room.inRoom ? "in" : "out", player.staged?.episode ?? "-",
+                             player.muted ? "yes" : "no"))
         case "upscaling":
             // The Simulators' emulated GPU can't run the upscaling shaders in real time.
             guard ["off", "natural", "sharp"].contains(rest) else { return fail("off, natural or sharp") }
@@ -197,6 +211,13 @@ public final class SessionDrive {
             let window = NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.isOnActiveSpace }
             guard let window else { return fail("no window") }
             return ok("\(window.windowNumber)")
+        case "size":
+            // `size 900x600`: the window's content, so a run on a shared Mac stays small.
+            let parts = rest.split(separator: "x").compactMap { Double($0) }
+            guard parts.count == 2 else { return fail("size needs WxH") }
+            guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return fail("no window") }
+            window.setContentSize(NSSize(width: parts[0], height: parts[1]))
+            return ok("\(Int(parts[0]))x\(Int(parts[1]))")
         case "background":
             NSApp.hide(nil)
             return ok()

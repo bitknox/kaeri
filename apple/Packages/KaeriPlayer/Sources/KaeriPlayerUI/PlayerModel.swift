@@ -323,6 +323,9 @@ public final class PlayerModel {
     /// mpv's `volume-max`, which `add volume` stops at.
     static let volumeMax: Double = 130
     public private(set) var muted = false
+    /// Every player opens muted inside itself (mpv's own `mute`), the audio output still running:
+    /// a testing run's sound stays out of the room it runs in. Unmute still works.
+    public var startsMuted = false
     public private(set) var chapters: [Chapter] = []
     /// The openings and endings the engine marked, by playback: the ones skipping goes by. Until
     /// it has said for the file playing, the chapters stand in.
@@ -747,7 +750,12 @@ public final class PlayerModel {
 
     private func open(for playback: PlaybackId, fullScreen: Bool, speed: Double?, volume: Double?) {
         if backend == nil {
-            let backend = makeBackend?() ?? Self.mpv(shaderCache: shaderCache, options: captionOptions())
+            var options = captionOptions()
+            if startsMuted {
+                options["mute"] = "yes"
+                muted = true
+            }
+            let backend = makeBackend?() ?? Self.mpv(shaderCache: shaderCache, options: options)
             if makeBackend == nil {
                 Self.note(.info, "mpv shader cache \(shaderCache.map { $0.path(percentEncoded: false) } ?? "none")")
             }
@@ -835,6 +843,7 @@ public final class PlayerModel {
             self.fullScreen = fullScreen
             reportPower()
             PlaybackSession.begin()
+            if startsMuted { enqueue(.call(.set(property: "mute", value: .flag(true)))) }
         }
         if let speed { enqueue(.call(.set(property: "speed", value: .double(speed)))) }
         if let volume {
