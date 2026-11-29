@@ -729,3 +729,74 @@ fn after_a_wait_every_seat_runs_the_same_room() {
     tell(&mut seats, &body, 20_000);
     assert!(seats.iter().all(|s| !s.room.waited(20_000).is_empty()));
 }
+
+fn next_ep() -> Ep {
+    Ep(4242, "10".into())
+}
+
+/// Ada changes the room's episode at 10 s, by `cause`, everyone's player still on the old one.
+fn change_episode(seats: &mut [Seat], cause: Cause) -> u64 {
+    let head = seats[0]
+        .room
+        .write(
+            10_000,
+            10_000,
+            |h| {
+                h.pos = 0.0;
+                h.play = true;
+                h.cause = cause;
+            },
+            Some(next_ep()),
+        )
+        .unwrap();
+    let body = seats[0].body(Message::Playhead(head.clone()));
+    tell(seats, &body, 10_000);
+    head.wseq
+}
+
+/// Everyone's player opens the new episode at `at`, loading, then is ready at `ready`.
+fn everyone_loads(seats: &mut [Seat], wseq: u64, at: i64, ready: i64) {
+    let loading = Status { ep: Some(next_ep()), ..loading() };
+    let watching = Status { ep: Some(next_ep()), ..watching(Some(wseq)) };
+    for i in 0..seats.len() {
+        let body = seats[i].status(loading.clone(), at);
+        tell(seats, &body, at);
+    }
+    assert!(seats.iter().all(|s| !s.room.waited(at).is_empty()), "the room waits for loaders");
+    // (The room may have run a moment before the first player opened it: every seat alike.)
+    let held = views(seats, at + 500);
+    assert!(
+        held.iter().all(|v| *v == (false, held[0].1)),
+        "nobody plays while loading: {held:?}"
+    );
+    for i in 0..seats.len() {
+        let body = seats[i].status(watching.clone(), ready);
+        tell(seats, &body, ready);
+    }
+    for seat in seats.iter_mut() {
+        seat.room.settle(ready + START_COUNT);
+    }
+}
+
+#[test]
+fn moving_on_waits_for_everyone_loading_the_next_episode() {
+    // Up next runs out: the room moves on before any player has the next episode open. Their
+    // loading is still a wait, on every seat.
+    let mut seats = two_seats_playing();
+    let wseq = change_episode(&mut seats, Cause::MoveOn);
+    everyone_loads(&mut seats, wseq, 11_000, 14_000);
+    assert_eq!(views(&seats, 15_000), [(true, Some(2.0)); 2]);
+}
+
+#[test]
+fn an_episode_slow_to_open_is_still_waited_for() {
+    // Someone picks an episode; the sources take longer than the count to open.
+    let mut seats = two_seats_playing();
+    let wseq = change_episode(&mut seats, Cause::Episode);
+    for seat in &mut seats {
+        seat.room.settle(13_500);
+    }
+    everyone_loads(&mut seats, wseq, 14_000, 16_000);
+    assert!(seats.iter().all(|s| s.room.waited(19_000).is_empty()));
+    assert_eq!(views(&seats, 19_000), [(true, Some(3.5)); 2]);
+}
