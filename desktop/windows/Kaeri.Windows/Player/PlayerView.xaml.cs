@@ -1561,13 +1561,18 @@ public sealed partial class PlayerView : UserControl
         ShowControls();
     }
 
-    /// <summary>Whether the system's cursor is over one of the bars, asked of Windows rather than of the pointer events.</summary>
+    /// <summary>
+    /// Whether the system's cursor is over one of the bars, asked of Windows rather than of the
+    /// pointer events. Only where Kaeri's own window is the one under it: another app's window
+    /// over a bar hides that bar from the mouse.
+    /// </summary>
     bool CursorOn(params FrameworkElement[] bars)
     {
         if (XamlRoot?.ContentIslandEnvironment is not { } island || !GetCursorPos(out var cursor))
             return false;
         var window = Microsoft.UI.Win32Interop.GetWindowFromWindowId(island.AppWindowId);
-        if (window == 0 || !ScreenToClient(window, ref cursor))
+        // The title bar's caption and the video's own windows are children of Kaeri's.
+        if (window == 0 || GetAncestor(WindowFromPoint(cursor), GaRoot) != window || !ScreenToClient(window, ref cursor))
             return false;
         var scale = XamlRoot.RasterizationScale;
         var at = new global::Windows.Foundation.Point(cursor.X / scale, cursor.Y / scale);
@@ -1595,6 +1600,14 @@ public sealed partial class PlayerView : UserControl
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool ScreenToClient(nint window, ref CursorPoint point);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint WindowFromPoint(CursorPoint point);
+
+    const uint GaRoot = 2;
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetAncestor(nint window, uint flags);
 
     static bool Under(FrameworkElement bar, PointerRoutedEventArgs e)
     {
