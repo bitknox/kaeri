@@ -145,7 +145,8 @@ pub fn command(
         },
         RoomCommand::Rejoin { room_id } => match recent(&room_id, services) {
             Some((target, name)) => {
-                begin(target, Start::Join { anyway: false }, Some(name), engine, services, tx);
+                let start = Start::Join { anyway: false, invite: false };
+                begin(target, start, Some(name), engine, services, tx);
             }
             None => gone(room_id, tx),
         },
@@ -243,6 +244,8 @@ fn session_log() -> bool {
 /// A joiner by a link that no one has answered this long (no sync answer, nothing from another
 /// member written since it came) leaves, saying so: past a heartbeat and its jitter.
 const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
+/// An unanswered join by a link asks the room again this often while it waits.
+const SYNC_ASK_AGAIN_MS: i64 = 5_000;
 
 /// A paused room resuming moves a player held further than this from its place, seconds.
 const RESUME_ALIGN_SECONDS: f64 = 0.25;
@@ -372,8 +375,9 @@ fn target(invite: &str) -> Result<Target, RoomLeftWhy> {
 /// How a room starts on this device.
 #[derive(Debug, Clone)]
 enum Start {
-    /// Join and follow the room.
-    Join { anyway: bool },
+    /// Join and follow the room. `invite`: by a link (or a move), which no one answering ends;
+    /// a recent room picked up again (`false`) is the room when no one else is there.
+    Join { anyway: bool, invite: bool },
     /// A new room watching this episode.
     New(RoomEpisode),
     /// The first member of a moved room: same episode, from here, playing or not.
@@ -433,7 +437,7 @@ fn join(
 ) {
     let (target, start) = match invite {
         Some(invite) => match target(invite) {
-            Ok(target) => (target, Start::Join { anyway }),
+            Ok(target) => (target, Start::Join { anyway, invite: true }),
             Err(why) => {
                 let _ = tx.send(Event::RoomLeft { why });
                 return;
@@ -2275,7 +2279,9 @@ impl Task {
                         by: Some(offer_held.payload.by.clone()),
                         title: self.target.title.clone(),
                     };
-                    return self.switch(target, Start::Join { anyway: true }).await;
+                    return self
+                        .switch(target, Start::Join { anyway: true, invite: true })
+                        .await;
                 }
             }
             RoomCommand::EditRelays { relays } => {
@@ -2428,13 +2434,37 @@ impl Task {
         if !matches!(start, Start::Join { .. }) {
             return self.first(start);
         }
-        self.unanswered_since = Some(self.now());
+        let invite = matches!(start, Start::Join { invite: true, .. });
+        let since = self.now();
+        self.unanswered_since = Some(since);
         self.send(Message::SyncReq { nonce: nonce.clone(), peek: false });
         let deadline = tokio::time::sleep(SYNC_WAIT);
         tokio::pin!(deadline);
+        // A join by a link no one has answered yet asks again and waits, unseated, until the
+        // room answers, the invite turns out replaced, or [`NO_ANSWER_AFTER_JOIN_MS`] pass: it
+        // is never seated in an empty room.
+        let mut waited = false;
+        let mut check = tokio::time::interval(Duration::from_secs(1));
+        let mut asked = since;
         loop {
             tokio::select! {
-                () = &mut deadline => break,
+                () = &mut deadline, if !waited => {
+                    waited = true;
+                    if !invite {
+                        break;
+                    }
+                }
+                _ = check.tick(), if waited => {
+                    let now = self.now();
+                    if now - since >= NO_ANSWER_AFTER_JOIN_MS {
+                        self.leave_unanswered(Msg::RoomLookNoAnswer);
+                        return true;
+                    }
+                    if now - asked >= SYNC_ASK_AGAIN_MS {
+                        asked = now;
+                        self.send(Message::SyncReq { nonce: nonce.clone(), peek: false });
+                    }
+                }
                 heard = self.link.heard.recv() => match heard {
                     Some(Heard::Body(body)) if matches!(&body.m, Message::SyncAns { nonce: n, .. } if *n == nonce) => {
                         self.answered();
@@ -2444,7 +2474,7 @@ impl Task {
                     }
                     Some(heard) => {
                         self.on_heard(heard);
-                        if self.replaced {
+                        if self.replaced || self.unanswered_since.is_none() {
                             break;
                         }
                     }
@@ -2461,7 +2491,12 @@ impl Task {
             self.leave_unanswered(reason);
             return true;
         }
-        let Start::Join { anyway } = start else { unreachable!() };
+        // A recent room no one else is in: this device is the room, with what was replayed as
+        // its own history.
+        if self.unanswered_since.is_some() {
+            self.answered();
+        }
+        let Start::Join { anyway, .. } = start else { unreachable!() };
         if !anyway && self.room.count() > kaeri_model::room::ROOM_CAP as usize {
             self.say(Event::RoomLeft { why: RoomLeftWhy::Full });
             return true;

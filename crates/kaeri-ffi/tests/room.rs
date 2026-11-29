@@ -1653,13 +1653,24 @@ fn a_joiner_by_a_replaced_invite_is_told_so_and_never_sits_in_an_empty_room() {
         std::mem::forget(room);
         engine.shutdown();
     }
-    // No one answers at all: told within about 20 s.
+    // No one answers at all: told within about 20 s, never seated in the empty room meanwhile.
     let root = tempfile::tempdir().expect("a temporary directory");
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     let started = std::time::Instant::now();
     join(&engine, &room);
-    let why = left(&engine);
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomLeft { .. }));
+    assert!(
+        !read.iter().any(|e| matches!(e, Event::RoomJoined(_))),
+        "seated in an empty room before being told: {read:?}"
+    );
+    let why = read
+        .into_iter()
+        .find_map(|e| match e {
+            Event::RoomLeft { why } => Some(why),
+            _ => None,
+        })
+        .unwrap();
     assert_eq!(why, RoomLeftWhy::Failed { reason: kaeri_model::Msg::RoomLookNoAnswer });
     assert!(started.elapsed() < Duration::from_secs(25), "{:?}", started.elapsed());
     std::mem::forget(room);
@@ -1682,15 +1693,58 @@ fn an_unanswered_joiner_lists_no_one_from_before_it_came() {
     }));
     thread::sleep(Duration::from_millis(300));
     room.replay_old_hello("Ada".into(), 10.0);
-    let (view, members, _) = until(&engine, |_, m, r| {
-        r.iter().any(|e| matches!(e, Event::RoomJoined(_))) && m.iter().any(|m| m.you)
+    // Never seated, and never a list with Ada in it, until told no one answered.
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomLeft { .. }));
+    let listed = read
+        .iter()
+        .any(|e| matches!(e, Event::RoomMembers(m) if m.iter().any(|m| m.name == "Ada")));
+    assert!(!listed, "{read:?}");
+    assert!(
+        read.iter().any(|e| matches!(e, Event::RoomLeft { why: RoomLeftWhy::Failed { .. } }))
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Neon 3b: picking up a recent room no one else is in yet (the starter back first) is the
+/// room, not a join no one answered: never ended after 20 s.
+#[test]
+fn a_rejoin_of_an_empty_recent_room_keeps_the_starter_in_it() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, m, _| {
+        v.room_episode.as_ref().is_some_and(|e| !e.title.is_empty()) && m.iter().any(|m| m.you)
     });
-    thread::sleep(Duration::from_millis(1_500));
-    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
-    let (_, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
-        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    engine.send(Command::Room(RoomCommand::Leave));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomLeft { why: RoomLeftWhy::Left }))
     });
-    assert!(!members.iter().any(|m| m.name == "Ada"), "{members:?}");
+    // Everyone else goes too: the room is empty when this device picks it up again.
+    room.member_leaves("Mika".into());
+    room.member_leaves("Ren".into());
+    engine.send(Command::Room(RoomCommand::LoadRecent));
+    let room_id = view.room_id.clone();
+    let (_, _, read) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomRecent(rooms) if rooms.iter().any(|x| x.room_id == room_id)))
+    });
+    let kept = read
+        .iter()
+        .find_map(|e| match e {
+            Event::RoomRecent(rooms) => rooms.first().cloned(),
+            _ => None,
+        })
+        .unwrap();
+    engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
+    let ended = |e: &Event| matches!(e, Event::RoomLeft { why } if *why != RoomLeftWhy::Left);
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomJoined(_)));
+    assert!(!read.iter().any(ended), "{read:?}");
+    thread::sleep(Duration::from_secs(23));
+    engine.send(Command::Room(RoomCommand::Say { text: "still here".into() }));
+    let read =
+        before_the_room(&engine, |e| matches!(e, Event::RoomChat(_) | Event::RoomLeft { .. }));
+    assert!(!read.iter().any(ended), "{read:?}");
     std::mem::forget(room);
     engine.shutdown();
 }
