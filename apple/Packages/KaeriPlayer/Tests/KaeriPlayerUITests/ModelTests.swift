@@ -170,6 +170,18 @@ struct ReportTests {
         #expect(rig.mpv.state.withLock { $0.displays }.suffix(2) == [brighter, slower])
     }
 
+    @Test func aSessionRunsPlayerStartsMutedInsideItself() async throws {
+        let rig = Rig()
+        rig.model.startsMuted = true
+        try await rig.opened()
+        #expect(rig.model.muted, "Unmute shows as it is")
+        #expect(rig.mpv.calls.first == .set(property: "mute", value: .flag(true)),
+                "muted before the file loads, the audio output left running")
+        rig.model.toggleMute()
+        await rig.handedOver()
+        #expect(rig.mpv.calls.last == .set(property: "mute", value: .flag(false)))
+    }
+
     @Test func theFirstReportsSayWhatTheDeviceRunsOn() async throws {
         let rig = Rig()
         try await rig.opened()

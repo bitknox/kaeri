@@ -6,12 +6,14 @@
 #   apple/scripts/session-drive.sh --client mac|iphone|ipad <verb> [args]
 #
 #   build                    the testing engine, libmpv and the Fixtures app for every client
-#   launch [--join <link>]   a fresh Fixtures home, -KaeriRoomLive 1, the session media
+#   launch [--join <link>] [--sound]   a fresh Fixtures home, -KaeriRoomLive 1, the session
+#                            media; every player muted inside the app unless --sound
 #   start [name]             (the starter) open episode 7 and start a room; prints the invite
 #   join <link> [name]       open the invite and Join (name defaults to the client: Mac, iPhone, iPad)
 #   play | pause | seek <s> | dont-wait | carry-on | chat <text> | next | new-invite | leave
 #   pos | status             the player's position (and whether a picture is up), the room as the app holds it
 #   upscaling off|natural|sharp   the player's upscaling (launch turns it off on the Simulators)
+#   size [WxH]               (Mac) the window's content size, 1000x640 unless given
 #   shot [name]              a capture of the app's window (Mac) or the Simulator's screen
 #   background [secs]        iPhone/iPad: Settings over the app (home screen), back after secs if given;
 #                            Mac: the app hidden
@@ -124,12 +126,19 @@ case "$verb" in
     echo "OK build $(ms) $derived"
     ;;
   launch)
-    join=""
-    if [[ "${1:-}" == --join ]]; then join="${2:-}"; [[ -n "$join" ]] || fail "--join needs a link"; fi
+    join="" muted=1
+    while (( $# )); do
+      case "$1" in
+        --join) join="${2:-}"; [[ -n "$join" ]] || fail "--join needs a link"; shift 2 ;;
+        --sound) muted=0; shift ;;
+        *) fail "launch takes --join <link> and --sound" ;;
+      esac
+    done
     [[ -f "$media" ]] || fail "no media at $media"
     quit_app
     rm -rf "$drive"; mkdir -p "$drive"
-    args=(-KaeriScene watching -KaeriMedia "$media" -KaeriRoomLive 1 -KaeriDrive "$drive")
+    # Muted inside the app's own player (mpv's mute), the audio output still running.
+    args=(-KaeriScene watching -KaeriMedia "$media" -KaeriRoomLive 1 -KaeriDrive "$drive" -KaeriMuted "$muted")
     if [[ "$client" == mac ]]; then
       [[ -d "$mac_app" ]] || fail "no Mac app; run build"
       rm -rf "$dir"/home-*
@@ -164,6 +173,7 @@ case "$verb" in
     ask join "$1" "${2:-$name}"
     ;;
   upscaling) ask upscaling "${1:-off}" ;;
+  size) [[ "$client" == mac ]] || fail "size is for the Mac window"; ask size "${1:-1000x640}" ;;
   play | pause | dont-wait | carry-on | next | new-invite | leave | pos | status) ask "$verb" ;;
   seek) [[ -n "${1:-}" ]] || fail "seek needs seconds"; ask seek "$1" ;;
   chat) [[ -n "$*" ]] || fail "chat needs text"; ask chat "$*" ;;
