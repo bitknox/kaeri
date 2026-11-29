@@ -755,6 +755,10 @@ struct Task {
     /// While unanswered, someone this device never met moved the room to a new key: the invite
     /// it came by was replaced.
     replaced: bool,
+    /// While unanswered, what the relays replayed from before this device came, held: taken
+    /// (oldest first) once the room answers, dropped if no one does. A replaced invite's room
+    /// otherwise listed members who had long left.
+    replays: Vec<kaeri_room::wire::Body>,
     /// The room's episode and the next, for the engine's plays.
     episodes: Episodes,
     /// What recent rooms last kept of this room: its id, episode, title and who was there.
@@ -1339,8 +1343,19 @@ impl Task {
         }
     }
 
+    /// The room answered: what was replayed from before this device came is taken now.
+    fn answered(&mut self) {
+        self.unanswered_since = None;
+        let mut replays = std::mem::take(&mut self.replays);
+        replays.sort_by_key(|b| b.t);
+        for body in replays {
+            self.on_heard(Heard::Body(Box::new(body)));
+        }
+    }
+
     /// End a join no one answered, with why.
     fn leave_unanswered(&mut self, reason: Msg) {
+        self.replays.clear();
         self.send(Message::Leave);
         self.say(Event::RoomLeft { why: RoomLeftWhy::Failed { reason } });
     }
@@ -1457,8 +1472,13 @@ impl Task {
                 }
                 // Someone in the room, written since this device came (not a replay from before
                 // it): the join was answered.
-                if self.unanswered_since.is_some_and(|since| body.t >= since - 2_000) {
-                    self.unanswered_since = None;
+                match self.unanswered_since {
+                    Some(since) if body.t >= since - 2_000 => self.answered(),
+                    Some(_) => {
+                        self.replays.push(*body);
+                        return;
+                    }
+                    None => {}
                 }
                 // A heartbeat a heartbeat late says nothing a later one won't: a socket's own
                 // retries after a network gap delivered them tens of seconds late, all at once.
@@ -2403,6 +2423,7 @@ impl Task {
     async fn begin(&mut self, start: Start) -> bool {
         self.replaced = false;
         self.unanswered_since = None;
+        self.replays.clear();
         let nonce = random_hex(8);
         if !matches!(start, Start::Join { .. }) {
             return self.first(start);
@@ -2416,8 +2437,8 @@ impl Task {
                 () = &mut deadline => break,
                 heard = self.link.heard.recv() => match heard {
                     Some(Heard::Body(body)) if matches!(&body.m, Message::SyncAns { nonce: n, .. } if *n == nonce) => {
+                        self.answered();
                         let now = self.now();
-                        self.unanswered_since = None;
                         self.room.receive(*body, now);
                         break;
                     }
@@ -2734,6 +2755,7 @@ async fn run(
         rehello_at: None,
         unanswered_since: None,
         replaced: false,
+        replays: Vec::new(),
         episodes,
         remembered: None,
     };

@@ -1021,6 +1021,31 @@ impl FakeRoom {
         self.bus.lock().swallow_chat = swallow;
     }
 
+    /// The relays replay to the devices a Hello `name` wrote `secs` ago, before they came: one
+    /// who has since left, as a replaced invite's room replays.
+    pub fn replay_old_hello(&self, name: &str, secs: f64) {
+        let now = self.now();
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let body = Body {
+            v: VERSION,
+            from: crate::keys::Session::new().pubkey(),
+            mid: format!("{:016x}", crate::mix(name, &n.to_string())),
+            ctr: 1,
+            t: now - (secs * 1000.0) as i64,
+            st: Status::default(),
+            m: Message::Hello {
+                name: name.to_owned(),
+                app: "0.6".into(),
+                caps: vec![],
+                idpk: String::new(),
+                idsig: String::new(),
+            },
+        };
+        for device in self.bus.lock().devices.values() {
+            let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
+        }
+    }
+
     /// The invite devices come by was replaced by a new one (see `BusState::replaced`).
     pub fn invite_replaced(&self, replaced: bool) {
         self.bus.lock().replaced = replaced;

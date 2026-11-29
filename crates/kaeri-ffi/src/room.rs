@@ -412,6 +412,11 @@ mod fake {
             self.run(|f| f.relay_refuses(index as usize, &reason));
         }
 
+        /// The relays replay a Hello `name` wrote `secs` ago, before the device came.
+        pub fn replay_old_hello(&self, name: String, secs: f64) {
+            self.run(|f| f.replay_old_hello(&name, secs));
+        }
+
         /// The invite devices come by was replaced by a new one: no one answers a joiner by
         /// it, and it hears the rekey that replaced it.
         pub fn invite_replaced(&self, replaced: bool) {

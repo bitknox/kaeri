@@ -1520,6 +1520,35 @@ fn a_joiner_by_a_replaced_invite_is_told_so_and_never_sits_in_an_empty_room() {
     engine.shutdown();
 }
 
+/// Session F9b (t25): while a joiner by a replaced invite waited to be told, its room listed
+/// Ada, who had left: a Hello the relays replayed from before the joiner came. Until the room
+/// answers, what was written before the join is held, not shown.
+#[test]
+fn an_unanswered_joiner_lists_no_one_from_before_it_came() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: Some("Ren".into()),
+        pick: None,
+        anyway: true,
+    }));
+    thread::sleep(Duration::from_millis(300));
+    room.replay_old_hello("Ada".into(), 10.0);
+    let (view, members, _) = until(&engine, |_, m, r| {
+        r.iter().any(|e| matches!(e, Event::RoomJoined(_))) && m.iter().any(|m| m.you)
+    });
+    thread::sleep(Duration::from_millis(1_500));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    assert!(!members.iter().any(|m| m.name == "Ada"), "{members:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);
