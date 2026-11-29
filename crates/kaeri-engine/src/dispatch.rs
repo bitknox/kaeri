@@ -197,6 +197,18 @@ where
     .abort_handle()
 }
 
+/// Run work nobody asked for just now, off the UI thread: a quiet recheck in the background. It
+/// waits on the AniList limit inside its requests as any work does, but never says so: a notice
+/// of a wait the viewer didn't cause, on whatever screen they are on, only puzzles.
+pub(crate) fn spawn_quiet<W, F>(services: &Services, tx: &Outbox, work: W)
+where
+    W: FnOnce(Lent) -> F + Send + 'static,
+    F: Future<Output = ()> + Send + 'static,
+{
+    let lent = lend(services, tx);
+    tokio::spawn(work(lent));
+}
+
 /// Route a command to whatever carries it out.
 ///
 /// One arm for every command, and each names what runs it, so a command added to the

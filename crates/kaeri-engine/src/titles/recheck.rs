@@ -151,7 +151,7 @@ pub fn found(
     let ticket = engine.listed.ticket(id);
     let table = engine.dubs.table(id);
     let naming = engine.names.naming(id, engine.network.offline, &services.clock);
-    dispatch::spawn_abortable(None, services, tx, move |lent| async move {
+    dispatch::spawn_quiet(services, tx, move |lent| async move {
         let tx = lent.tx.clone();
         let listing =
             kaeri_meta::in_background(list_episodes(lent, id, naming, ticket, false, false));
@@ -197,7 +197,7 @@ fn round(back: bool, engine: &mut EngineState, services: &Services, tx: &Outbox)
     let running = Arc::clone(&rechecks.running);
     let found = Arc::clone(&rechecks.found);
     let naming = engine.names.unlooked(&services.clock);
-    dispatch::spawn_abortable(None, services, tx, move |lent| async move {
+    dispatch::spawn_quiet(services, tx, move |lent| async move {
         let dispatch::Lent { meta, store, registry, stores, tx } = lent;
         for (id, episode) in due {
             let lent = dispatch::Lent {
