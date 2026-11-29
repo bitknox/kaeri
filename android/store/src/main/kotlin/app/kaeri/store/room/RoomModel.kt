@@ -3,6 +3,7 @@
 
 package app.kaeri.store.room
 
+import app.kaeri.engine.model.Command
 import app.kaeri.engine.model.Event
 import app.kaeri.engine.model.RoomChatState
 import app.kaeri.engine.model.RoomCommand
@@ -59,6 +60,13 @@ data class RoomInvited(
         )
     }
 }
+
+/**
+ * The app's answer to the room's start of an episode on this device (a start, a move on, or the
+ * room opened again from its bar): the episode from its start, never this device's own resume
+ * point, as the room's seat moves the player to the room's place. The engine plays nothing itself.
+ */
+fun roomStartPlay(event: Event.RoomStarted): Command = Command.Play(event.id, event.episode, fromStart = true)
 
 class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
     private val _view = MutableStateFlow<RoomView?>(null)
