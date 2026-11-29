@@ -1670,6 +1670,51 @@ class TvShots {
         settle()
     }
 
+    /** In a room, Leave on the place: it asks first, and the D-pad stays on the question's buttons. */
+    @Test
+    fun together_leave_asks() = shoot("tv-together-leave", start = Destination.Together) {
+        compose.runOnUiThread {
+            shot.room.show(placeRoom(), listOf(placeMember("ada", "Ada", you = true), placeMember("mika", "Mika")))
+            shot.room.showPlace(recentRooms())
+        }
+        settle()
+        press(Key.DirectionRight)
+        assertEquals(listOf("Leave"), focusedTexts())
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Leave the room?").assertExists()
+        assertTrue(shot.room.view.value != null)
+        assertEquals(listOf("Leave"), focusedTexts())
+        press(Key.DirectionRight)
+        assertEquals(listOf("Cancel"), focusedTexts())
+        // Nothing behind it is reached.
+        press(Key.DirectionDown)
+        assertEquals(listOf("Cancel"), focusedTexts())
+        press(Key.DirectionLeft)
+        assertEquals(listOf("Leave"), focusedTexts())
+    }
+
+    /** Cancel keeps the room and goes back to Leave; Leave leaves, and focus lands under the room. */
+    @Test
+    fun together_leave_cancel_then_leave() = shoot(null, start = Destination.Together) {
+        compose.runOnUiThread {
+            shot.room.show(placeRoom(), listOf(placeMember("ada", "Ada", you = true), placeMember("mika", "Mika")))
+            shot.room.showPlace(recentRooms())
+        }
+        settle()
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Leave the room?").assertDoesNotExist()
+        assertTrue(shot.room.view.value != null)
+        assertEquals(listOf("Leave"), focusedTexts())
+        press(Key.DirectionCenter)
+        press(Key.DirectionCenter)
+        settle()
+        assertEquals(null, shot.room.view.value)
+        assertEquals(1, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size)
+    }
+
     @Test
     fun together_rejoin_failed() = shoot("tv-together-rejoin-failed", start = Destination.Together) {
         compose.runOnUiThread { shot.room.showPlace(recentRooms(), rejoinFailed = "room-1") }

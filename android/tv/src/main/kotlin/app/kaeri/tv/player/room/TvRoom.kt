@@ -398,19 +398,22 @@ private fun TvReadOnlyChat() {
     }
 }
 
-/** Leave the room? Leave and Keep watching; Back keeps watching. */
+/**
+ * Leave the room? Leave and Keep watching ([keep]); Back keeps watching. Focus stays in it, as in
+ * a panel, so the D-pad never reaches what is behind.
+ */
 @Composable
-fun TvLeaveDialog(onLeave: () -> Unit, onKeep: () -> Unit) {
+fun TvLeaveDialog(onLeave: () -> Unit, onKeep: () -> Unit, keep: String? = null) {
     val c = tvRoomCopy()
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(440.dp).clip(RoundedCornerShape(16.dp)).background(ObiSilk.RaisedHigh).padding(28.dp)) {
+        Column(Modifier.width(440.dp).clip(RoundedCornerShape(16.dp)).background(ObiSilk.RaisedHigh).panelFocus(c.LEAVE_TITLE).padding(28.dp)) {
             Text(c.LEAVE_TITLE, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium, color = ObiSilk.Silk)
             Text(c.LEAVE_BODY, fontSize = 16.sp, lineHeight = 22.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
             Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TonalButton(onClick = onLeave, modifier = Modifier.focusRequester(first), height = 44.dp) { Text(c.LEAVE, fontSize = 16.sp) }
-                TonalButton(onClick = onKeep, height = 44.dp) { Text(c.KEEP_WATCHING, fontSize = 16.sp) }
+                TonalButton(onClick = onKeep, height = 44.dp) { Text(keep ?: c.KEEP_WATCHING, fontSize = 16.sp) }
             }
         }
     }

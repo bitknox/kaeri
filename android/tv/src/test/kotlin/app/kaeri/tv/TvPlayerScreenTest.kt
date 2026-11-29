@@ -17,7 +17,22 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performSemanticsAction
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import app.kaeri.design.LocalRoomClock
+import app.kaeri.design.RoomClock
+import app.kaeri.engine.model.MemberState
+import app.kaeri.engine.model.RoomConnection
+import app.kaeri.engine.model.RoomEpisode
+import app.kaeri.engine.model.RoomMember
+import app.kaeri.engine.model.RoomView
 import org.junit.Assert.assertTrue
 import android.view.accessibility.AccessibilityManager
 import app.kaeri.engine.model.PlayerUi
@@ -89,16 +104,17 @@ class TvPlayerScreenTest {
         compose.waitForIdle()
     }
 
-    /** The player open and playing, its chrome up. */
-    private fun playing() {
+    /** The player open and playing, its chrome up; in [room] when one is given. */
+    private fun playing(room: RoomView? = null) {
         val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
         compose.runOnUiThread {
+            room?.let { store.room.show(it, listOf(RoomMember("tv", "Living room", true, MemberState.WATCHING))) }
             model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
             model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Open(true, null, null), PlayerOp.Load("/media/episode.mkv", emptyList()))))
         }
         compose.setContent {
             TvTheme {
-                CompositionLocalProvider(LocalAppStore provides store) {
+                CompositionLocalProvider(LocalAppStore provides store, LocalRoomClock provides RoomClock({ 0L }, ticks = false)) {
                     TvPlayerScreen(model, video = { modifier -> Box(modifier) })
                 }
             }
@@ -158,6 +174,45 @@ class TvPlayerScreenTest {
         compose.waitForIdle()
         assertNull(model.skip)
         compose.onAllNodes(withSkip).assertCountEquals(0)
+    }
+
+    private fun key(key: Key) {
+        compose.onAllNodes(isRoot()).onLast().performKeyInput { pressKey(key) }
+        compose.waitForIdle()
+    }
+
+    private fun focusedTexts(): List<String> = compose.onAllNodes(isFocused()).fetchSemanticsNodes().map { node ->
+        node.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ") { it.text }
+    }
+
+    @Test
+    fun inARoomTheLeaveQuestionKeepsTheDpadOnItsButtons() {
+        playing(
+            RoomView(
+                roomId = "room-1",
+                name = "Mika's room",
+                episode = RoomEpisode(900_001u, "7"),
+                position = 0.0,
+                positionAtMs = 0,
+                connection = RoomConnection.Connected,
+                link = "https://kaeri.app/r#v1.room-1",
+            ),
+        )
+        play(CHROME_HIDE + 500)
+        compose.onNodeWithText("Episodes").assertDoesNotExist()
+        key(Key.Back)
+        compose.onNodeWithText("Leave the room?").assertIsDisplayed()
+        assertEquals(listOf("Leave"), focusedTexts())
+        // Right walks to Keep watching: no seek for everyone, and no controls over the question.
+        key(Key.DirectionRight)
+        assertEquals(listOf("Keep watching"), focusedTexts())
+        compose.onNodeWithText("Episodes").assertDoesNotExist()
+        key(Key.DirectionLeft)
+        assertEquals(listOf("Leave"), focusedTexts())
+        // Down stays in the question rather than opening Episodes behind it.
+        key(Key.DirectionDown)
+        assertEquals(listOf("Leave"), focusedTexts())
+        compose.onNodeWithText("Episodes").assertDoesNotExist()
     }
 
     @Test

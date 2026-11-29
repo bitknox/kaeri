@@ -328,6 +328,8 @@ fun TvPlayerScreen(
 
     fun hiddenKey(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
+        // "Leave the room?" up: the D-pad walks its buttons, never the playhead or the chrome.
+        if (inRoom && roomState.mode == app.kaeri.tv.player.room.TvRoomMode.Leave) return false
         return when (event.key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                 if (rail) {
