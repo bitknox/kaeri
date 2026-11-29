@@ -335,6 +335,29 @@ public class PlayerPanelTests
     }
 
     [Fact]
+    public void ANewPlaybackOfTheSameEpisodeLetsGoOfAHeldSwitch()
+    {
+        var panel = new PanelState { Open = true };
+        panel.Playing(7, "5");
+        panel.AskReleases();
+        var picked = Release("tidewater", "b");
+        panel.Listed(7, "5", [Release("harbor", "a"), picked]);
+        panel.Picked(SwitchTarget.Of(picked), 0, picked);
+        var to = new SwitchTo("tidewater", "Tidewater", "b", null);
+        Assert.Equal(PanelState.Effect.Hold, panel.Switched(new SourceSwitch.Loading(to, 600), 100));
+        Assert.True(panel.Holding);
+        // Played again from the start: the same episode, so Playing keeps everything.
+        panel.Playing(7, "5");
+        Assert.True(panel.Holding);
+        // The new playback ends what the old one held; no Landed or Failed comes for it.
+        panel.Replaced();
+        Assert.False(panel.Holding);
+        Assert.Null(panel.HoldAt);
+        Assert.Null(panel.Switch);
+        Assert.NotNull(panel.Releases);
+    }
+
+    [Fact]
     public void ASwitchHeardForAnotherTargetEndsTheOneBefore()
     {
         // Picked elsewhere (a remote): the engine's Finding for the new target is all that is heard.

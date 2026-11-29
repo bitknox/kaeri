@@ -3116,8 +3116,22 @@ public sealed partial class PlayerView : UserControl
 
     internal void NoteLoad(ulong playback, PlayerOp[] ops)
     {
+        bool replaced;
         lock (loads)
+        {
+            replaced = this.playback != 0 && this.playback != playback;
             this.playback = playback;
+        }
+        // Another playback took over, maybe in the middle of a switch, whose Landed or Failed
+        // never comes: the held picture and playhead go.
+        if (replaced)
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                panel.Replaced();
+                ReleaseHeld();
+                if (panel.Open)
+                    BuildSources();
+            });
         // A new file opening: Stats for nerds, if up, asks the engine's new player again.
         if (ops.Any(op => op is PlayerOp.Open))
             DispatcherQueue.TryEnqueue(StatsReopen);

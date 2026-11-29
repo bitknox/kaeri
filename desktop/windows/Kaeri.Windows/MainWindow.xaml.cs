@@ -240,7 +240,7 @@ public sealed partial class MainWindow : Window
 #endif
             // A switch of source loading: the picture on screen is copied before its load reaches
             // mpv, to hold over the video until the new stream's first frame.
-            if (e is Event.PlayerSwitch { State: SourceSwitch.Loading } && player is { } holding)
+            if (e is Event.PlayerSwitch { State: SourceSwitch.Loading } loading && player is { } holding && Player.Follows(loading.PlaybackValue))
             {
                 var copy = Task.Run(holding.Snapshot);
                 if (copy.Wait(PanelState.HoldWait) && copy.Result is { } frame)

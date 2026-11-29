@@ -643,6 +643,20 @@ public sealed class PanelState
     }
 
     /// <summary>
+    /// A new playback took the player over, the same episode or another: the engine's word on a
+    /// switch went with the one it replaced, so the hold and the switches on their way end here.
+    /// A failure stays until the next pick.
+    /// </summary>
+    public void Replaced()
+    {
+        LetGo();
+        if (Switch is { Failed: null })
+            Switch = null;
+        if (Version is { Failed: null })
+            Version = null;
+    }
+
+    /// <summary>
     /// The row's switch moves on to <paramref name="phase"/>; a switch the panel did not pick (a
     /// stream from the old menu, a pick from a remote) gets a row of its own.
     /// </summary>

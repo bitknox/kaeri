@@ -1785,7 +1785,7 @@ public sealed partial class PlayerView
                 if (step.Id == playingId && step.Episode == playingEpisode && found.Source is { } source)
                     panel.PlayingSource = source;
                 break;
-            case Event.PlayerSwitch ps when ps.PlaybackValue == CurrentPlayback() || CurrentPlayback() == 0:
+            case Event.PlayerSwitch ps when Follows(ps.PlaybackValue):
                 PanelSwitched(ps.State);
                 break;
             case Event.PlaybackEnded:
@@ -1799,6 +1799,13 @@ public sealed partial class PlayerView
     {
         lock (loads)
             return playback;
+    }
+
+    /// <summary>A switch of the playback on screen, or of one before any file was noted; another's is not this player's.</summary>
+    internal bool Follows(ulong switched)
+    {
+        var now = CurrentPlayback();
+        return now == 0 || switched == now;
     }
 
     /// <summary>Another episode on screen: its releases, picks and rows are its own.</summary>
