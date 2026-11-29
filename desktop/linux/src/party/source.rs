@@ -444,7 +444,10 @@ mod tests {
             let id = AnilistId(1);
             choose(&ctx, id, "7");
             let dialog = ctx.window.visible_dialog().expect("the picker is open");
-            assert!(says(dialog.upcast_ref(), &t::party_looking_sources()));
+            // The test window is never shown, so the dialog has not taken its content in yet:
+            // look from the content itself.
+            let content = dialog.child().expect("the picker's content");
+            assert!(says(&content, &t::party_looking_sources()));
             let why = kaeri_model::Msg::verbatim("No source is set up."); // i18n-skip
             // What the engine sends: the alert, then the end of the listing.
             ctx.hub.take(vec![
@@ -452,9 +455,9 @@ mod tests {
                 Event::SourcesFailed { id, episode: "7".into(), why: why.clone() },
             ]);
             crate::gtk_test::pump(50);
-            assert!(says(dialog.upcast_ref(), &crate::say::msg(&why)), "the reason shows");
-            assert!(says(dialog.upcast_ref(), &t::action_try_again()), "with Try again");
-            assert!(!says(dialog.upcast_ref(), &t::party_looking_sources()));
+            assert!(says(&content, &crate::say::msg(&why)), "the reason shows");
+            assert!(says(&content, &t::action_try_again()), "with Try again");
+            assert!(!says(&content, &t::party_looking_sources()));
             dialog.force_close();
         });
     }
