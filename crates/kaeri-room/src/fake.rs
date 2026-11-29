@@ -502,6 +502,21 @@ impl FakeRoom {
         });
     }
 
+    /// `name` pressed play (or pause) at the same moment as the room's last write: its write
+    /// has the same seq and an earlier time, so it wins the tie everywhere.
+    pub fn member_ties(&self, name: &str, play: bool) {
+        self.act(name, |m, now| {
+            let mut head = m.room.playhead()?.clone();
+            head.play = play;
+            head.cause = if play { Cause::Play } else { Cause::Pause };
+            head.by = m.mid.clone();
+            head.pk = m.session.clone();
+            head.t -= 1;
+            m.room.apply(head.clone(), now);
+            Some(Message::Playhead(head))
+        });
+    }
+
     pub fn member_plays(&self, name: &str) {
         self.write(name, |h| {
             h.play = true;

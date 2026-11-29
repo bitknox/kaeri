@@ -1238,6 +1238,98 @@ fn the_retired_key_admits_no_one_but_still_carries_the_members() {
     engine.shutdown();
 }
 
+/// The feed's lines for the room's playhead, in order.
+fn lines(read: &[Event]) -> Vec<RoomMessageKind> {
+    read.iter()
+        .filter_map(|e| match e {
+            Event::RoomMessage(m) => Some(m.kind.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Session F14: "Ada already paused" with nobody pressing pause, and lines said twice ("You
+/// paused at 11:04" twice, "carried on" twice). Two writes at the same seq said both: the line
+/// raised for any play that won a tie, and the same change from a second device was said again.
+#[test]
+fn a_tie_says_already_paused_only_for_a_play_that_lost_to_a_pause() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    // Paused, then played here and by Mika at once: one resume, no "already paused".
+    engine.send(Command::Room(RoomCommand::Play { play: false }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    engine.send(Command::Room(RoomCommand::Play { play: true }));
+    let (view, members, mut read) =
+        until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    room.member_ties("Mika".into(), true);
+    thread::sleep(Duration::from_millis(500));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, members, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    read.extend(later);
+    let said = lines(&read);
+    assert_eq!(
+        said.iter().filter(|k| matches!(k, RoomMessageKind::Resumed { .. })).count(),
+        1,
+        "the same play from Mika says nothing again: {said:?}"
+    );
+    assert!(
+        !said.iter().any(|k| matches!(k, RoomMessageKind::AlreadyPaused { .. })),
+        "{said:?}"
+    );
+    // Then played here while Mika paused at the same moment: Mika already paused, once.
+    engine.send(Command::Room(RoomCommand::Play { play: false }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    engine.send(Command::Room(RoomCommand::Play { play: true }));
+    let (view, members, mut read) =
+        until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    room.member_ties("Mika".into(), false);
+    let (_, _, later) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    read.extend(later);
+    let said = lines(&read);
+    let already: Vec<_> =
+        said.iter().filter(|k| matches!(k, RoomMessageKind::AlreadyPaused { .. })).collect();
+    assert_eq!(already.len(), 1, "{said:?}");
+    assert!(
+        matches!(already[0], RoomMessageKind::AlreadyPaused { by } if by == "Mika"),
+        "{said:?}"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F14: a joiner arriving while the room plays raises no line but its join on any seat.
+#[test]
+fn a_joiner_while_the_room_plays_says_only_that_it_joined() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    room.add_member("Kai".into());
+    let (view, members, _) =
+        until_from(&engine, (Some(view), members), |_, m, _| m.iter().any(|m| m.name == "Kai"));
+    thread::sleep(Duration::from_millis(1_000));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let said = lines(&read);
+    assert!(
+        said.iter().all(|k| matches!(
+            k,
+            RoomMessageKind::Joined { .. } | RoomMessageKind::JoinedAt { .. }
+        )),
+        "{said:?}"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);

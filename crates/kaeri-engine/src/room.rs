@@ -873,17 +873,52 @@ impl Task {
         let seek_from = self.seek_from.take();
         let by = self.who(&new.by);
         let at = new.pos;
-        let kind = match new.cause {
+        // Two writes at the same seq: the one that lost was said where it was written. A play
+        // pressed here that lost to someone's pause says so; the same change from another
+        // device (each device writes Up next's count and move on, Carry on and play can come
+        // from two at once) says nothing again.
+        let tie = old.as_ref().filter(|o| o.seq == new.seq);
+        let lost_play = tie.is_some_and(|o| {
+            o.by == self.me && o.play && new.by != self.me && new.cause == Cause::Pause
+        });
+        let same_change = tie.is_some_and(|o| {
+            o.ep == new.ep
+                && o.cause == new.cause
+                && o.play == new.play
+                && o.up == new.up
+                && (o.pos - new.pos).abs() <= kaeri_room::drift::LANDED
+        });
+        let kind = if lost_play {
+            Some(RoomMessageKind::AlreadyPaused { by })
+        } else if same_change {
+            None
+        } else {
+            self.playhead_word(old.as_ref(), &new, by, at, seek_from)
+        };
+        if let Some(kind) = kind {
+            self.message(kind);
+        }
+        self.after_playhead(old, new);
+    }
+
+    /// The line a playhead that won says in the chat.
+    fn playhead_word(
+        &self,
+        old: Option<&Playhead>,
+        new: &Playhead,
+        by: String,
+        at: f64,
+        seek_from: Option<f64>,
+    ) -> Option<RoomMessageKind> {
+        match new.cause {
             Cause::Pause => Some(RoomMessageKind::Paused { by, at }),
             // Play before the room ever played starts the count, not a resume.
             Cause::Play if self.room.before_play() => None,
-            Cause::Play => {
-                old.as_ref().filter(|o| !o.play).map(|_| RoomMessageKind::Resumed { by })
-            }
+            Cause::Play => old.filter(|o| !o.play).map(|_| RoomMessageKind::Resumed { by }),
             Cause::Seek => {
                 // From where the room was, not where its last playhead was written; a seek that
                 // moved nothing is not one.
-                let from = seek_from.or(old.as_ref().map(|o| o.pos)).unwrap_or(0.0);
+                let from = seek_from.or(old.map(|o| o.pos)).unwrap_or(0.0);
                 ((new.pos - from).abs() > kaeri_room::drift::LANDED)
                     .then_some(RoomMessageKind::Seeked { by, from, to: new.pos })
             }
@@ -909,10 +944,11 @@ impl Task {
             }
             Cause::UpNextCancel => Some(RoomMessageKind::UpNextCancelled { by }),
             Cause::Stall => None,
-        };
-        if let Some(kind) = kind {
-            self.message(kind);
         }
+    }
+
+    /// What a playhead that won does here, past its line: waits, the player, the episode.
+    fn after_playhead(&mut self, old: Option<Playhead>, new: Playhead) {
         let new_episode = old.as_ref().is_none_or(|o| o.ep != new.ep);
         let new_wait = old.as_ref().is_none_or(|o| o.wseq != new.wseq);
         let seek_wait = new_wait
@@ -1553,13 +1589,7 @@ impl Task {
                     self.message(RoomMessageKind::Left { name });
                 }
             }
-            Happening::Playhead { old, new } => {
-                if new.cause == Cause::Play && old.as_ref().is_some_and(|o| o.seq == new.seq) {
-                    let by = self.who(&new.by);
-                    self.message(RoomMessageKind::AlreadyPaused { by });
-                }
-                self.on_playhead(old.map(|o| *o), *new);
-            }
+            Happening::Playhead { old, new } => self.on_playhead(old.map(|o| *o), *new),
             Happening::Chat { mid, id, text } => {
                 let from = self.name_of(&mid);
                 let muted = self.muted.get(&mid).copied().unwrap_or(false);
