@@ -209,9 +209,13 @@ pressed first wins. Skip opening is a seek with its own cause, to the presser's 
 
 ### Reconnecting and the background
 
-Each relay reconnects on its own after 1, 2, 4, 8 and then every 15 s. Back on any relay the
-device subscribes again, sends its status and always asks for a sync answer. Sockets are opened
-afresh when the app comes to the foreground and on any network change.
+Each relay reconnects on its own after 1, 2, 3 and then 5 s for about a minute, then every 15 s.
+A socket is lost when an event sent on it has no `OK` or a ping no pong within 8 s: a network
+gone without a word (packets dropped) is noticed in seconds, not left to TCP's own retries. Back
+on any relay the device subscribes again, sends its status and always asks for a sync answer;
+heartbeats, statuses and sync asks that weren't answered on the lost socket aren't sent again,
+and a heartbeat heard more than 15 s after it was written is dropped. Sockets are opened afresh
+when the app comes to the foreground and on any network change.
 
 Pauses the system makes (a call, going to the background) never reach the room. A phone going to
 the background sends a last status that says Player closed, and the app ends its background task

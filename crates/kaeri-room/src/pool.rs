@@ -43,6 +43,8 @@ use crate::{
 
 /// Event ids remembered for dedupe.
 pub const DEDUPE: usize = 4096;
+/// Our own expendable events remembered (see `Pool::expendable`).
+pub const EXPENDABLE_KEPT: usize = 64;
 /// Per relay: events a minute, and a burst in 10 s.
 pub const CAP_MINUTE: usize = 20;
 pub const CAP_BURST: usize = 12;
@@ -169,6 +171,10 @@ struct Pool {
     heard: mpsc::UnboundedSender<Heard>,
     seen: HashSet<String>,
     seen_order: VecDeque<String>,
+    /// Our recent events that are worth nothing late (heartbeats, statuses, sync asks: a later
+    /// one says it, or it's said again once a relay is up), by id: never sent again after a
+    /// socket was lost. Bounded to [`EXPENDABLE_KEPT`].
+    expendable: VecDeque<String>,
     flushing: Option<(HashSet<String>, i64)>,
     tags: Vec<String>,
     told_up: Option<u32>,
@@ -360,6 +366,7 @@ impl Pool {
             reports,
             heard,
             seen: HashSet::new(),
+            expendable: VecDeque::new(),
             seen_order: VecDeque::new(),
             flushing: None,
             unsent: Unsent::default(),
@@ -509,6 +516,12 @@ impl Pool {
             tracing::debug!(target: relay::WIRE, me = %self.session.pk8(), id = %event.id.to_hex(), "kept: no relay up");
             self.unsent.push(event.clone(), now);
         }
+        if !keep {
+            self.expendable.push_back(event.id.to_hex());
+            if self.expendable.len() > EXPENDABLE_KEPT {
+                self.expendable.pop_front();
+            }
+        }
         let session = crate::session_log();
         let kind = || {
             format!("{:?}", body.m)
@@ -609,10 +622,12 @@ impl Pool {
                 // What wasn't echoed may never have left (a refresh, a write that failed): it
                 // goes again once the relay is back, ahead of what waits under the cap. A copy
                 // that did arrive is heard once all the same: every event is deduped by its id.
+                let expendable = &self.expendable;
                 let mut again: Vec<(Event, i64)> = slot
                     .awaiting
                     .drain()
                     .filter(|(_, (at, _))| now - at < UNSENT_FOR_MS)
+                    .filter(|(id, _)| !expendable.contains(id))
                     .map(|(_, (at, event))| (event, at))
                     .collect();
                 again.sort_by_key(|(_, at)| *at);

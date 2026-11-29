@@ -511,6 +511,48 @@ async fn what_is_heard_on_the_retired_key_is_said_apart() {
 }
 
 #[tokio::test]
+async fn a_network_gone_without_a_word_is_noticed_and_found_again_in_seconds() {
+    // Session F10: packets dropped for 30 s, sockets never closed. Nothing noticed (45 s of
+    // silence, checked every 20 s), TCP's own retries delivered the heartbeats sent meanwhile
+    // 12 to 42 s late, all at once, and the member was heard again 24 s after the network was
+    // back. Now: no answer to what was sent within 8 s is a lost socket, attempts come about
+    // every 5 s, and the expendable sends (heartbeats) aren't sent again.
+    let relays = start(1).await;
+    let mut ada = Member::new(SECRET, &relays).await;
+    let mut ren = Member::new(SECRET, &relays).await;
+    ada.hello();
+    ren.next(|h| matches!(h, Heard::Body(b) if matches!(b.m, Message::Hello { .. })))
+        .await
+        .unwrap();
+    relays[0].stall(true);
+    let before = relays[0].events().len();
+    ada.say(Message::Heartbeat);
+    ada.say(Message::Chat { id: "c6".into(), text: "while gone".into() });
+    timeout(Duration::from_secs(12), async {
+        while ada.next(|h| matches!(h, Heard::Up { relays_up: 0 })).await.is_none() {}
+    })
+    .await
+    .expect("the stalled socket noticed within the answer limit");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    relays[0].stall(false);
+    let back = std::time::Instant::now();
+    timeout(Duration::from_secs(10), async {
+        while ren.next(is_chat("while gone")).await.is_none() {}
+    })
+    .await
+    .expect("the chat goes once the network is back");
+    assert!(back.elapsed() < Duration::from_secs(8), "back after {:?}", back.elapsed());
+    // The chat went again on the new socket; the heartbeat didn't.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        relays[0].events().len(),
+        before + 1,
+        "only the chat: {:?}",
+        relays[0].events().len()
+    );
+}
+
+#[tokio::test]
 async fn the_clock_moves_only_when_two_relays_agree() {
     let relays = start(3).await;
     relays[0].date(-90, None);

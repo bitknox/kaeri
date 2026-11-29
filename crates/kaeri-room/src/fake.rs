@@ -726,6 +726,20 @@ impl FakeRoom {
         }
     }
 
+    /// A heartbeat from `name` written `secs` ago reaches the devices only now, as a socket's
+    /// own retries deliver one after a network gap.
+    pub fn member_late_heartbeat(&self, name: &str, secs: f64) {
+        let now = self.now();
+        let body = {
+            let mut state = self.bus.lock();
+            let Some(member) = state.members.get_mut(name) else { return };
+            member.body(Message::Heartbeat, now - (secs * 1000.0) as i64)
+        };
+        for device in self.bus.lock().devices.values() {
+            let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
+        }
+    }
+
     /// `name` comes back after a drop.
     pub fn member_returns(&self, name: &str) {
         if let Some(m) = self.bus.lock().members.get_mut(name) {

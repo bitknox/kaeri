@@ -1443,6 +1443,20 @@ impl Task {
                         body.st.s,
                     );
                 }
+                // A heartbeat a heartbeat late says nothing a later one won't: a socket's own
+                // retries after a network gap delivered them tens of seconds late, all at once.
+                if matches!(body.m, Message::Heartbeat) && now - body.t > HEARTBEAT_MS {
+                    if session_log() {
+                        tracing::info!(
+                            target: kaeri_room::SESSION,
+                            "dropped Heartbeat from={} t={} why=late late_ms={}",
+                            self.name_of(&body.mid),
+                            body.t,
+                            now - body.t,
+                        );
+                    }
+                    return;
+                }
                 let mover = matches!(body.m, Message::Leave).then(|| body.mid.clone());
                 let before = session_log().then(|| self.room.relays().to_vec());
                 let from = session_log().then(|| self.name_of(&body.mid));

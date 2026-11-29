@@ -333,6 +333,11 @@ mod fake {
             self.run(|f| f.member_drops(&name));
         }
 
+        /// A heartbeat from `name` written `secs` ago arrives only now.
+        pub fn member_late_heartbeat(&self, name: String, secs: f64) {
+            self.run(|f| f.member_late_heartbeat(&name, secs));
+        }
+
         pub fn member_returns(&self, name: String) {
             self.run(|f| f.member_returns(&name));
         }

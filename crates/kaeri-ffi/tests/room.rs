@@ -1330,6 +1330,31 @@ fn a_joiner_while_the_room_plays_says_only_that_it_joined() {
     engine.shutdown();
 }
 
+/// Session F10: after a network gap, a socket's own retries delivered heartbeats 12 to 42 s
+/// late, all at once. One a heartbeat late is dropped: a silent member stays Reconnecting.
+#[test]
+fn a_heartbeat_arriving_long_after_it_was_written_brings_no_one_back() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |v, m, _| v.playing && state(m, "Ren") == Some(MemberState::Watching));
+    room.member_drops("Ren".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ren") == Some(MemberState::Reconnecting)
+    });
+    room.member_late_heartbeat("Ren".into(), 30.0);
+    thread::sleep(Duration::from_millis(1_200));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    assert_eq!(state(&members, "Ren"), Some(MemberState::Reconnecting), "{members:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);
