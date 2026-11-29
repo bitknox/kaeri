@@ -54,13 +54,16 @@ try {
     'launch' {
       $join = $null
       for ($i = 0; $i -lt $Rest.Count; $i++) { if ($Rest[$i] -eq '--join' -and $i + 1 -lt $Rest.Count) { $join = $Rest[$i + 1] } }
+      # Muted inside the app's own player (mpv mute=yes, audio output running) unless --sound:
+      # never the VM's volume.
+      $mute = if ($Rest -contains '--sound') { @() } else { @('--muted') }
       if (-not (Test-Path $exe)) { Reply "FAIL launch no $exe"; break }
       if (-not (Test-Path $media)) { Reply "FAIL launch no $media"; break }
       Kaeri-Procs | Stop-Process -Force
       Start-Sleep -Milliseconds 500
       # A fresh Fixtures home every launch (the app makes one under %TEMP% for any --scene).
       $p = Start-Process -FilePath $exe -WorkingDirectory $here -PassThru `
-        -ArgumentList @('--scene=watching', "--media=`"$media`"", '--room-live')
+        -ArgumentList (@('--scene=watching', "--media=`"$media`"", '--room-live') + $mute)
       $at = Now
       $deadline = (Get-Date).AddSeconds(90)
       $answer = $null
@@ -78,9 +81,9 @@ try {
       if ($join) {
         $j = Ask "join $join" 3000 30000
         if ($j -notlike 'OK *') { Reply "FAIL launch up in $up ms, then: $j"; break }
-        Reply "OK launch $at pid=$($p.Id) up_ms=$up $($j -replace '^OK join \d+ ?', 'joined ')"
+        Reply "OK launch $at pid=$($p.Id) up_ms=$up muted=$([int]($mute.Count -gt 0)) $($j -replace '^OK join \d+ ?', 'joined ')"
       } else {
-        Reply "OK launch $at pid=$($p.Id) up_ms=$up"
+        Reply "OK launch $at pid=$($p.Id) up_ms=$up muted=$([int]($mute.Count -gt 0))"
       }
     }
     'shot' {

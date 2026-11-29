@@ -513,7 +513,9 @@ public sealed partial class MainWindow : Window
             var opts = new FfiPlayerOptions(
                 Video: new FfiVideo.Composition(1280, 720),
                 CacheDir: Path.Combine(dirs.Cache, "player"),
-                LogLevel: "info");
+                LogLevel: "info",
+                // --muted: mpv's own mute from the start, its audio output still running.
+                Extra: options.Muted ? [new MpvOption("mute", "yes")] : null);
             return new FfiPlayer(opts, engine, new Sink(this));
         }
         catch (Exception e)

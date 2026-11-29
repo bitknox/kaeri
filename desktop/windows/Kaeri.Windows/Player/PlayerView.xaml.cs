@@ -378,8 +378,10 @@ public sealed partial class PlayerView : UserControl
         {
             case FfiPlayerEvent.Opened o:
                 closedByHost = false;
-                muted = false;
+                // mpv keeps its mute across files; --muted starts it on (testing builds only).
+                muted = ctx?.Options.Muted == true;
                 Open();
+                ShowMuted();
                 if (o.FullscreenValue)
                     FullscreenRequested?.Invoke(true);
                 break;
