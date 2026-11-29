@@ -40,6 +40,8 @@ mod clock;
 mod coming;
 mod marking;
 #[cfg(feature = "fixtures")]
+pub mod drive;
+#[cfg(feature = "fixtures")]
 mod panel_demo;
 mod panel_state;
 mod side_panel;

@@ -267,6 +267,18 @@ impl Column {
         })
     }
 
+    /// The session driver: `text` typed in the chat field and sent with Return, when the field
+    /// is on screen.
+    #[cfg(feature = "fixtures")]
+    pub fn say(&self, text: &str) -> bool {
+        if !self.entry.is_mapped() {
+            return false;
+        }
+        self.entry.set_text(text);
+        self.entry.emit_activate();
+        true
+    }
+
     pub fn on_act(&self, f: impl Fn(Act) + 'static) {
         self.act.replace(Some(Rc::new(f)));
     }
