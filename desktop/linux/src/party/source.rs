@@ -415,6 +415,50 @@ fn detail(candidate: &SourceCandidate) -> String {
 mod tests {
     use super::*;
 
+    /// Labels under `widget` that read `text`.
+    fn says(widget: &gtk::Widget, text: &str) -> bool {
+        if widget
+            .downcast_ref::<gtk::Label>()
+            .is_some_and(|l| l.is_visible() && l.label() == text)
+        {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(next) = child {
+            if says(&next, text) {
+                return true;
+            }
+            child = next.next_sibling();
+        }
+        false
+    }
+
+    /// Choose source whose listing the engine could not even start (no source set up, or the
+    /// episode not aired) ends its wait with the reason and Try again, not "Looking" for ever.
+    #[test]
+    fn choose_source_ends_its_wait_when_the_sources_fail() {
+        crate::gtk_test::run(|| {
+            let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+            let dir = tempfile::tempdir().expect("a scratch directory");
+            let ctx = Ctx::for_tests(runtime.handle(), dir.path());
+            let id = AnilistId(1);
+            choose(&ctx, id, "7");
+            let dialog = ctx.window.visible_dialog().expect("the picker is open");
+            assert!(says(dialog.upcast_ref(), &t::party_looking_sources()));
+            let why = kaeri_model::Msg::verbatim("No source is set up."); // i18n-skip
+            // What the engine sends: the alert, then the end of the listing.
+            ctx.hub.take(vec![
+                Event::Toast(kaeri_model::notice::Notice::alert(why.clone())),
+                Event::SourcesFailed { id, episode: "7".into(), why: why.clone() },
+            ]);
+            crate::gtk_test::pump(50);
+            assert!(says(dialog.upcast_ref(), &crate::say::msg(&why)), "the reason shows");
+            assert!(says(dialog.upcast_ref(), &t::action_try_again()), "with Try again");
+            assert!(!says(dialog.upcast_ref(), &t::party_looking_sources()));
+            dialog.force_close();
+        });
+    }
+
     fn miss(name: &str, miss: ListingMiss) -> MissedListing {
         MissedListing { name: name.into(), miss }
     }

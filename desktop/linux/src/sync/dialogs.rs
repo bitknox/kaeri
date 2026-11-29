@@ -2647,6 +2647,48 @@ mod tests {
         });
     }
 
+    /// A start over whose sign-in is cancelled, before or after the old data goes, ends on the
+    /// stop page with Try again, never on "Deleting old sync data" for ever.
+    #[test]
+    fn a_start_over_with_a_cancelled_sign_in_stops_with_try_again() {
+        run(|| {
+            let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+            let dir = tempfile::tempdir().expect("a scratch directory");
+            let ctx = ready(dir.path(), &runtime, 2);
+            restore(&ctx, &DRIVE);
+            let r = open();
+            for cleared in [false, true] {
+                send_start_over(&ctx, &r);
+                ctx.hub.take(vec![step(Some(SyncSignInStep::Browser {
+                    url: "https://accounts.example/sign-in".into(),
+                }))]);
+                if cleared {
+                    ctx.hub.take(vec![step(Some(SyncSignInStep::Clearing))]);
+                    pump(700);
+                    assert_eq!(r.stage.get(), Over::Clearing);
+                }
+                ctx.hub.take(vec![Event::SyncProblem(SyncProblem::SignInNeeded {
+                    service: DRIVE,
+                })]);
+                pump(450);
+                assert_eq!(r.stage.get(), Over::Error, "cleared first: {cleared}");
+                assert_eq!(r.body.visible_child_name().as_deref(), Some("failed"));
+                assert_eq!(
+                    r.fail_line.label(),
+                    t::cloud_err_signed_out("Google Drive", &crate::sync::kind())
+                );
+                assert!(
+                    r.end.is_sensitive() && r.end.label() == Some(t::action_try_again().into())
+                );
+                assert!(with(|u| u.over.is_none()), "the start over is over");
+                r.start.emit_clicked();
+                pump(450);
+                assert_eq!(r.stage.get(), Over::Enter);
+            }
+            r.dialog.force_close();
+        });
+    }
+
     #[test]
     fn nothing_can_be_pressed_from_the_confirmed_tap_until_the_next_step_shows() {
         run(|| {
