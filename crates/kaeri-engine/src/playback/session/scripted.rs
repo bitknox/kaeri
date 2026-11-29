@@ -3158,6 +3158,55 @@ async fn a_late_word_of_the_play_before_a_cued_pause_is_never_the_viewers_press(
     );
 }
 
+/// A player seated before its first frame that the room never cues (opened at the room's place):
+/// a seek `after_ms` past its first frame, and whether the seat heard it as the viewer's.
+async fn seek_in_an_uncued_seat(after_ms: u64) -> bool {
+    use crate::playback::seat::{PartyHub, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        let mut pos = 80.0;
+        window.send(at(pos)).unwrap();
+        let first = tokio::time::Instant::now();
+        while first.elapsed() < std::time::Duration::from_millis(after_ms) {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            pos += 0.25;
+            window.send(at(pos)).unwrap();
+        }
+        window.send(PlaybackEvent::Seeking(true)).unwrap();
+        window.send(at(20.0)).unwrap();
+        window.send(PlaybackEvent::Seeking(false)).unwrap();
+        for i in 1..6 {
+            window.send(at(20.0 + f64::from(i) * 0.25)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let reports = reports_until_ended(&mut room).await;
+        drop(cues);
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    reports.iter().any(|r| matches!(r, SeatReport::Sample { seeked: true, .. }))
+}
+
+/// Session F22 (Android): a room player reopened from the bar, seated before its first frame and
+/// never cued, took every viewer seek for drift and was pulled back. Played past its opening, the
+/// viewer's seek is theirs; a seek in its first moments is still its own opening.
+#[tokio::test]
+async fn an_uncued_seat_takes_the_viewers_seek_once_past_its_opening() {
+    assert!(seek_in_an_uncued_seat(4_000).await, "4 s after the first frame");
+    assert!(!seek_in_an_uncued_seat(500).await, "in the opening");
+}
+
 /// Neon: a room started from a player a minute into the episode took the viewer's seek in its
 /// first 3 s for the player's own opening.
 #[tokio::test]
