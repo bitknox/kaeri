@@ -104,6 +104,14 @@ public final class SessionDrive {
             room.start(id: id, episode: number, name: rest.isEmpty ? nil : rest)
             guard await waited(15, { !(room.view?.link ?? "").isEmpty }) else { return fail("no room after 15 s") }
             return ok(room.view?.link ?? "")
+        case "start-closed":
+            // A room started from the title, before the player opens: the player then loads
+            // under the room, which waits for this device while it does.
+            guard !room.inRoom else { return fail("already in a room") }
+            guard !player.isPresented else { return fail("the player is open") }
+            room.start(id: Self.episode.id, episode: Self.episode.number, name: rest.isEmpty ? nil : rest)
+            guard await waited(15, { !(room.view?.link ?? "").isEmpty }) else { return fail("no room after 15 s") }
+            return ok(room.view?.link ?? "")
         case "join":
             let parts = rest.split(separator: " ", maxSplits: 1).map(String.init)
             guard let link = parts.first, !link.isEmpty else { return fail("no invite") }
@@ -203,7 +211,8 @@ public final class SessionDrive {
             let you = room.you.map { "\($0.name) \($0.state)" } ?? "-"
             return ok("room=\(room.inRoom ? "in" : "out") started=\(room.view?.started ?? false) "
                 + "playing=\(room.view?.playing ?? false) members=\(room.members.count) you=\(you) "
-                + "player=\(player.isPresented ? "up" : "closed")")
+                + "player=\(player.isPresented ? "up" : "closed") "
+                + "line=\(room.status(now: Self.now()).title) / \(room.status(now: Self.now()).detail)")
         case "home":
             return ok(home?.path(percentEncoded: false) ?? "")
         #if os(macOS)
