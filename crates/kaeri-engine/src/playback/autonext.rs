@@ -169,7 +169,7 @@ pub fn follow(
                     at: None,
                 }
             }),
-        Event::PlayerPlayEpisode { episode, title } => front.map(|front| Follow {
+        Event::PlayerPlayEpisode { episode, title, .. } => front.map(|front| Follow {
             id: front.id,
             episode: episode.clone(),
             title: front.title.clone(),
@@ -354,8 +354,11 @@ mod tests {
         // Title 0's table is the one held; Title 1 is the one playing.
         let cache = with_table(1, &[]);
         let playing = on_screen(2, "Title 1", "4");
-        let picked =
-            Event::PlayerPlayEpisode { episode: "5".into(), title: Some("Fifth".into()) };
+        let picked = Event::PlayerPlayEpisode {
+            episode: "5".into(),
+            title: Some("Fifth".into()),
+            up_next: false,
+        };
         let (_, next) = follow(&picked, None, Some(&playing), &cache, false);
         let expected = Follow {
             id: AnilistId::new(2),
@@ -367,7 +370,8 @@ mod tests {
         assert_eq!(next, Some(expected));
 
         // Named by nobody, it is left unnamed rather than given the held show's episode 6.
-        let picked = Event::PlayerPlayEpisode { episode: "6".into(), title: None };
+        let picked =
+            Event::PlayerPlayEpisode { episode: "6".into(), title: None, up_next: false };
         let (_, next) = follow(&picked, None, Some(&playing), &cache, false);
         assert_eq!(next.map(|next| next.episode_title), Some(None));
     }
@@ -407,7 +411,8 @@ mod tests {
         let (_, next) = follow(&pick, None, Some(&playing), &cache, false);
         assert_eq!(next.expect("restarted").at, Some(600.0));
         // An episode picked in the player starts where that episode was left.
-        let picked = Event::PlayerPlayEpisode { episode: "5".into(), title: None };
+        let picked =
+            Event::PlayerPlayEpisode { episode: "5".into(), title: None, up_next: false };
         let (_, next) = follow(&picked, None, Some(&playing), &cache, false);
         assert_eq!(next.expect("picked").at, None);
     }
@@ -416,7 +421,8 @@ mod tests {
     fn with_nothing_on_screen_nothing_is_picked_or_restarted() {
         use kaeri_core::media::Translation;
         let cache = with_table(1, &[]);
-        let picked = Event::PlayerPlayEpisode { episode: "5".into(), title: None };
+        let picked =
+            Event::PlayerPlayEpisode { episode: "5".into(), title: None, up_next: false };
         assert_eq!(follow(&picked, None, None, &cache, false).1, None);
         // The choice is in effect all the same, and said.
         let (said, next) =

@@ -207,7 +207,9 @@ who is there before Join the room, and a recent room shows the same before Rejoi
 ### Up next and Skip opening
 
 Both belong to the room; personal auto-next and auto-skip are off in one. Each device sets `ue`
-when its own Up next point arrives. When everyone taking part has, any device writes the count:
+when its own Up next point arrives: its file's end, or its player's own Play now. Picking the next
+episode from Episodes, in the app or the player, puts it on for everyone at once, as any other
+pick does. When everyone taking part has reached the point, any device writes the count:
 10 s from the room's position, the same everywhere. A viewer whose file ends sooner sees "Waiting
 for Ren to finish", with Play next now. Cancel and moving on share one order, so whichever was
 pressed first wins. Skip opening is a seek with its own cause, to the presser's own skip data:

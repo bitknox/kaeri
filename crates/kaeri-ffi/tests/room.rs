@@ -12,7 +12,7 @@ use kaeri_ffi::{FfiDirs, FfiEngine, FfiHost, FfiRoomScene, FfiStart, parse_room_
 use kaeri_model::{
     command::{Command, PlayerCommand},
     event::Event,
-    hosted::{MpvValue, PlayerOp, PlayerReport},
+    hosted::{MpvValue, PlayerChoice, PlayerOp, PlayerReport},
     room::{
         MemberState, OldInvite, RoomCommand, RoomConnection, RoomEpisode, RoomLeftWhy,
         RoomMember, RoomMessageKind, RoomStartKind, RoomView, WaitReason,
@@ -1231,25 +1231,7 @@ fn carry_on_never_carries_on_without_yourself() {
 #[test]
 fn your_players_own_play_next_is_the_rooms_up_next_never_a_play_alone() {
     let (_root, engine) = staged(FfiRoomScene::Watching);
-    let (view, members, read) = until(&engine, |_, _, r| {
-        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
-    });
-    play_like_the_app(&engine, &read);
-    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
-        r.iter().any(|e| loads(e).is_some())
-    });
-    let playback = read.iter().find_map(loads).unwrap();
-    let property = |name: &str, json: String| {
-        let report = PlayerReport::Property { name: name.into(), json };
-        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
-    };
-    assert_eq!(
-        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
-        None
-    );
-    property("duration", "1440.0".into());
-    property("pause", "false".into());
-    property("time-pos", format!("{:.2}", view.position.unwrap_or(0.0)));
+    let (view, members, playback) = seat_a_player(&engine);
     let room_episode = view.room_episode.clone().unwrap();
     assert_eq!(room_episode.episode, "9");
     // The app's Up next countdown ran out in the player.
@@ -1275,6 +1257,87 @@ fn your_players_own_play_next_is_the_rooms_up_next_never_a_play_alone() {
         "{read:?}"
     );
     engine.shutdown();
+}
+
+/// A player of the room's episode, opened as an app opens it on RoomStarted and playing at the
+/// room's place: the room as it was then, and the playback.
+fn seat_a_player(
+    engine: &Arc<FfiEngine>,
+) -> (RoomView, Vec<RoomMember>, kaeri_model::playback::PlaybackId) {
+    let (view, members, read) = until(engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(engine, &read);
+    let (view, members, read) = until_from(engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    property("time-pos", format!("{:.2}", view.position.unwrap_or(0.0)));
+    (view, members, playback)
+}
+
+/// Session F26 (run D1): mid-episode, Ada picked the room's next episode from Episodes. It was
+/// taken for her Up next point: nothing moved, and minutes later, as the last other member left
+/// and she alone was the room's wait, it counted everyone on to it. A pick is a play for
+/// everyone, at once; only the player rolling on (Up next's Play now, its file's end) is its Up
+/// next point. `pick` is the play, given the room's title.
+fn a_pick_of_the_rooms_next_episode_moves_the_room(
+    pick: impl FnOnce(kaeri_core::ids::AnilistId) -> Command,
+) {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = seat_a_player(&engine);
+    let room_episode = view.room_episode.clone().unwrap();
+    assert_eq!(room_episode.episode, "9");
+    engine.send(pick(room_episode.id));
+    // The others leave straight after: nothing of the pick may wait for them to go.
+    room.member_leaves("Mika".into());
+    room.member_leaves("Ren".into());
+    let (view, _, read) = until_from(&engine, (Some(view), members), |v, _, r| {
+        v.room_episode.as_ref().is_some_and(|e| e.episode == "10")
+            && r.iter()
+                .any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    let counted = |v: &RoomView| v.up_next.as_ref().is_some_and(|u| u.ends_at_ms.is_some());
+    assert!(
+        !read.iter().any(|e| matches!(e, Event::RoomState(v) if counted(v))) && !counted(&view),
+        "an Up next count: {read:?}"
+    );
+    assert!(
+        read.iter().any(|e| matches!(e,
+            Event::RoomStarted { episode, kind: RoomStartKind::Start, .. } if episode == "10")),
+        "put on, not moved on to: {read:?}"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+#[test]
+fn your_pick_of_the_rooms_next_episode_from_episodes_puts_it_on_for_everyone() {
+    a_pick_of_the_rooms_next_episode_moves_the_room(|id| Command::Play {
+        id,
+        episode: "10".into(),
+        from_start: false,
+    });
+}
+
+#[test]
+fn your_pick_of_the_rooms_next_episode_in_the_player_puts_it_on_for_everyone() {
+    a_pick_of_the_rooms_next_episode_moves_the_room(|_| {
+        Command::Player(PlayerCommand::Choose(PlayerChoice::Episode("10".into())))
+    });
 }
 
 /// Session F24: the end of the file rolls on to nothing here either; the room's Up next waits
@@ -1326,10 +1389,10 @@ fn your_player_never_rolls_on_alone_and_the_rooms_up_next_moves_everyone() {
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     assert!(room.stage(FfiRoomScene::Watching));
-    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.room_episode.is_some());
-    let id = view.room_episode.clone().unwrap().id;
-    // The player reached its end and asks for the next episode, as an app's own Up next would.
-    engine.send(Command::Play { id, episode: "10".into(), from_start: false });
+    let (view, members, _) = seat_a_player(&engine);
+    // The player's own Up next asks for the next episode (its Play now, or its countdown ran
+    // out).
+    engine.send(Command::Player(PlayerCommand::PlayNext));
     let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, _| {
         v.up_next.as_ref().is_some_and(|u| !u.waiting_for.is_empty())
     });
@@ -1370,10 +1433,10 @@ fn play_next_now_from_a_queued_up_next_plays_exactly_that_episode() {
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     assert!(room.stage(FfiRoomScene::Watching));
-    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.room_episode.is_some());
+    let (view, members, _) = seat_a_player(&engine);
     let id = view.room_episode.clone().unwrap().id;
-    // Up next is queued: this player asked for 10, the others aren't there yet.
-    engine.send(Command::Play { id, episode: "10".into(), from_start: false });
+    // Up next is queued: this player rolled on to 10, the others aren't there yet.
+    engine.send(Command::Player(PlayerCommand::PlayNext));
     let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
         v.up_next.as_ref().is_some_and(|u| !u.waiting_for.is_empty())
     });
