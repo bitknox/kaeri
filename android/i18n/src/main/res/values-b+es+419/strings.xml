@@ -2556,6 +2556,8 @@
     <string name="player_subs_bg_box">Caja</string>
     <string name="player_subs_more">Más en Ajustes…</string>
     <string name="player_sheet_episodes_loading">La lista de episodios está en camino.</string>
+    <string name="player_enter_full_screen">Entrar en pantalla completa</string>
+    <string name="player_exit_full_screen">Salir de pantalla completa</string>
     <string name="private_mode">Modo privado</string>
     <string name="private_mode_detail">Nada de lo que ves o lees se guarda ni se sincroniza hasta que lo desactives o cierres Kaeri.</string>
     <string name="private_mode_limits">Tus fuentes y watch parties siguen viendo lo que abres.</string>

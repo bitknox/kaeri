@@ -2468,6 +2468,8 @@
     <string name="player_subs_bg_box">Ruta</string>
     <string name="player_subs_more">Mer i Inställningar…</string>
     <string name="player_sheet_episodes_loading">Avsnittslistan är på väg.</string>
+    <string name="player_enter_full_screen">Gå till helskärm</string>
+    <string name="player_exit_full_screen">Avsluta helskärm</string>
     <string name="private_mode">Privat läge</string>
     <string name="private_mode_detail">Inget du tittar på eller läser sparas eller synkas förrän du stänger av det eller avslutar Kaeri.</string>
     <string name="private_mode_limits">Dina källor och watch partyn ser fortfarande vad du öppnar.</string>

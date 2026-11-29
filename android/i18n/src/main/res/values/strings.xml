@@ -5149,6 +5149,10 @@
         <item quantity="one">One source has it. Choose it to play.</item>
         <item quantity="other">%1$,d sources have it. Choose the one to play.</item>
     </plurals>
+    <!-- Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room. -->
+    <string name="player_enter_full_screen">Enter full screen</string>
+    <!-- Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright. -->
+    <string name="player_exit_full_screen">Exit full screen</string>
     <!-- The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu. -->
     <string name="private_mode">Private mode</string>
     <!-- The switch's description: the footer on Apple, supporting text on Android and the TV, the SettingsCard description on Windows, the AdwSwitchRow subtitle on Linux. -->
@@ -7025,6 +7029,8 @@
     <string name="room_recent_row_alone">Episode %1$s · %2$s</string>
     <!-- Button on a recent room that joins it again. -->
     <string name="room_rejoin">Rejoin</string>
+    <!-- Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button. -->
+    <string name="room_joining">Joining…</string>
     <!-- Title of the alert when none of an invite's relays answers, and the bold start of the line in the place. -->
     <string name="room_error_unreachable_title">Couldn\'t reach this room\'s relays</string>
     <!-- Line under it, and the next sentence in the place. -->
