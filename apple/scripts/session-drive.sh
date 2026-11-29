@@ -11,7 +11,9 @@
 #   start [name]             (the starter) open episode 7 and start a room; prints the invite
 #   start-closed [name]      the same from the title, before the player opens
 #   join <link> [name]       open the invite in the room's place and Join (name defaults to the
-#                            client: Mac, iPhone, iPad); a failed join prints its reason
+#                            client: Mac, iPhone, iPad); a failed join prints its reason. In a
+#                            started room it returns once the picture is up within 2 s of the
+#                            room's place: OK join <ms> <link> picture=<ms it took> off=<s>
 #   play | pause | seek <s> | dont-wait | carry-on | chat <text> | next | new-invite | leave
 #   pos | status             the player's position (and whether a picture is up), the room as the app holds it
 #   upscaling off|natural|sharp   the player's upscaling (launch turns it off on the Simulators)
@@ -170,14 +172,15 @@ case "$verb" in
     # Upscaling off on the Simulators: their emulated GPU builds and runs its shaders too slowly to
     # keep up, so the player falls behind for the Simulator's sake, not the room's.
     if [[ "$client" != mac ]]; then verb=upscaling; ask upscaling off >/dev/null || exit 1; verb=launch; fi
-    if [[ -n "$join" ]]; then verb=join; ASK_WAIT="${ASK_WAIT:-50}" ask join "$join" "$name"; fi
+    if [[ -n "$join" ]]; then verb=join; ASK_WAIT="${ASK_WAIT:-70}" ask join "$join" "$name"; fi
     ;;
   start) ask start "${1:-Ada}" ;;
   start-closed) ask start-closed "${1:-Ada}" ;;
   join)
     [[ -n "${1:-}" ]] || fail "join needs an invite link"
-    # The invite has 18 s to show, then the join 25 s to be in or to fail.
-    ASK_WAIT="${ASK_WAIT:-50}" ask join "$1" "${2:-$name}"
+    # The invite has 18 s to show, the join 25 s to be in or to fail, then the picture 20 s
+    # to come up within 2 s of the room's place.
+    ASK_WAIT="${ASK_WAIT:-70}" ask join "$1" "${2:-$name}"
     ;;
   upscaling) ask upscaling "${1:-off}" ;;
   size) [[ "$client" == mac ]] || fail "size is for the Mac window"; ask size "${1:-1000x640}" ;;

@@ -139,7 +139,21 @@ public final class SessionDrive {
                 return fail("not in the room 25 s after Join")
             }
             if let failure = room.joinFailure { return fail("the join failed: \(Self.words(failure))") }
-            return ok(room.view?.link ?? "")
+            let joinedLink = room.view?.link ?? ""
+            // In a room already under way, the join is done once this player's picture is up
+            // within 2 s of the room's place: a seek before that lands in its catch-up.
+            guard room.view?.started == true else { return ok("\(joinedLink) picture=- (not started)") }
+            let joined = Self.now()
+            let caughtUp = await waited(20, {
+                player.isPresented && player.hasPicture && abs(player.position - room.position(at: Self.now())) <= 2
+            })
+            let took = Self.now() - joined
+            let off = player.position - room.position(at: Self.now())
+            guard caughtUp else {
+                return fail(String(format: "in the room, but no picture within 2 s of the room's place after %lld ms (player %@, %.3f s off)",
+                                   took, player.isPresented ? (player.hasPicture ? "up" : "no picture") : "closed", off))
+            }
+            return ok(String(format: "%@ picture=%lld off=%.3f", joinedLink, took, off))
         case "play":
             guard room.inRoom else { return fail("not in a room") }
             if room.view?.started == false {
