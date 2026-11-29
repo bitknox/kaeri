@@ -212,3 +212,5 @@ player-subs-bg-shadow = Cień
 player-subs-bg-box = Tło
 player-subs-more = Więcej w Ustawieniach…
 player-sheet-episodes-loading = Lista odcinków właśnie się wczytuje.
+player-enter-full-screen = Przejdź do pełnego ekranu
+player-exit-full-screen = Wyjdź z pełnego ekranu
