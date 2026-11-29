@@ -412,6 +412,12 @@ mod fake {
             self.run(|f| f.relay_refuses(index as usize, &reason));
         }
 
+        /// Whether the device's last Hello said it was ready for the room's wait (`None`: no
+        /// Hello yet).
+        pub fn last_hello_ready(&self) -> Option<bool> {
+            self.run(|f| f.last_hello().map(|st| st.rdy.is_some()))
+        }
+
         /// The room takes chat and sends it to no one: a send is never echoed.
         pub fn swallow_chat(&self, swallow: bool) {
             self.run(|f| f.swallow_chat(swallow));

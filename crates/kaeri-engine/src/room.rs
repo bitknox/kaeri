@@ -2425,7 +2425,9 @@ impl Task {
             self.room.rename_me(&free);
             self.message(RoomMessageKind::Renamed { name: free });
         }
-        self.hello();
+        // Hello after this device's status is set for the room: a rejoin with the player
+        // already up says ready in its Hello, not only in a Status that may never arrive (a
+        // Status lost after the Hello left the others waiting for this device "loading").
         if let Some(head) = self.room.playhead().cloned() {
             self.look_up(head.ep.clone());
             if let Some(next) = &head.next {
@@ -2459,6 +2461,7 @@ impl Task {
                 self.set_status(|s| s.rdy = Some(wseq));
             }
         }
+        self.hello();
         false
     }
 

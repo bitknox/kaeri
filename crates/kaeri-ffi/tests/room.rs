@@ -1414,6 +1414,63 @@ fn a_seek_heard_is_said_from_where_the_room_had_played_to() {
     engine.shutdown();
 }
 
+/// Session F20 (t1b): a rejoin with the player already up sent its Hello before it set
+/// itself ready, so the Hello said "not ready" and the others waited for it, loading, until a
+/// later Status came (and one was lost). The Hello says ready.
+#[test]
+fn a_rejoin_with_the_player_up_says_ready_in_its_hello() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let base = view.position.unwrap_or(0.0);
+    for i in 0..6 {
+        property("time-pos", format!("{:.2}", base + f64::from(i) * 0.25));
+        thread::sleep(Duration::from_millis(250));
+    }
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        m.iter().any(|m| m.you && m.state == MemberState::Watching)
+    });
+    engine.send(Command::Room(RoomCommand::Leave));
+    let (_, _, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomLeft { .. }))
+    });
+    // The player plays on; back into the room.
+    property("time-pos", format!("{:.2}", base + 2.0));
+    engine.send(Command::Room(RoomCommand::LoadRecent));
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomRecent(r) if !r.is_empty()));
+    let kept = read
+        .iter()
+        .find_map(|e| match e {
+            Event::RoomRecent(rooms) => rooms.first().cloned(),
+            _ => None,
+        })
+        .unwrap();
+    engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
+    before_the_room(&engine, |e| matches!(e, Event::RoomJoined(_)));
+    assert_eq!(room.last_hello_ready(), Some(true));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);

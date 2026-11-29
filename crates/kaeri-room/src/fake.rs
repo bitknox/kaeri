@@ -126,6 +126,8 @@ struct BusState {
     relays: Vec<RelayState>,
     /// The room the last move went to, for a scripted member to go along.
     moved_to: Option<Arc<Bus>>,
+    /// The status each Hello from a device carried, in order.
+    hellos: Vec<Status>,
 }
 
 struct Bus {
@@ -206,6 +208,9 @@ impl Bus {
             if let Some(device) = state.devices.get_mut(&id) {
                 device.mid = Some(body.mid.clone());
                 device.session = Some(body.from.clone());
+            }
+            if matches!(body.m, Message::Hello { .. }) {
+                state.hellos.push(body.st.clone());
             }
             if state.swallow_chat && matches!(body.m, Message::Chat { .. }) {
                 return;
@@ -1003,6 +1008,11 @@ impl FakeRoom {
     /// The room takes chat and sends it to no one: a send is never echoed.
     pub fn swallow_chat(&self, swallow: bool) {
         self.bus.lock().swallow_chat = swallow;
+    }
+
+    /// The status the device's last Hello carried.
+    pub fn last_hello(&self) -> Option<Status> {
+        self.bus.lock().hellos.last().cloned()
     }
 
     /// The device's member id, once it said Hello.
