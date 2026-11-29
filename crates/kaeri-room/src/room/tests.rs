@@ -11,7 +11,7 @@ fn ep() -> Ep {
 fn room(others: &[&str]) -> Room {
     let mut room = Room::new("a", "Ada", "pa", 0);
     for mid in others {
-        room.receive(
+        room.hear(
             body(
                 mid,
                 Message::Hello {
@@ -30,6 +30,21 @@ fn room(others: &[&str]) -> Room {
 }
 
 /// A body from `mid`, its counter above every one before it, as a sender's are.
+/// Hearing in these tests: a body made with no time of its own (`t` 0) was written as it is
+/// heard; one with a time keeps it (a late one).
+trait Hear {
+    fn hear(&mut self, body: Body, now: i64) -> Vec<Happening>;
+}
+
+impl Hear for Room {
+    fn hear(&mut self, mut body: Body, now: i64) -> Vec<Happening> {
+        if body.t == 0 {
+            body.t = now;
+        }
+        self.receive(body, now)
+    }
+}
+
 fn body(mid: &str, m: Message, st: Status) -> Body {
     static CTR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let ctr = CTR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -50,7 +65,7 @@ fn loading() -> Status {
 }
 
 fn status(room: &mut Room, mid: &str, st: Status, now: i64) {
-    room.receive(body(mid, Message::Status, st), now);
+    room.hear(body(mid, Message::Status, st), now);
 }
 
 /// Start the room on the episode, playing, ready here.
@@ -132,7 +147,7 @@ fn a_stall_holds_the_room_only_for_the_staller() {
     ren.cause = Cause::Stall;
     ren.wseq = ren.seq;
     ren.by = "r".into();
-    room.receive(
+    room.hear(
         body(
             "r",
             Message::Playhead(ren),
@@ -251,7 +266,7 @@ fn a_late_joiner_starts_at_the_answered_place() {
     mika.settle(3_000);
     let answer = mika.sync_answer("n", 13_000);
     let mut ren = Room::new("r", "Ren", "pr", 13_000);
-    ren.receive(body("a", answer, watching(Some(1))), 13_100);
+    ren.hear(body("a", answer, watching(Some(1))), 13_100);
     assert!(ren.playing());
     assert_eq!(ren.position(13_100), Some(10.0));
     assert!(!ren.before_play());
@@ -264,18 +279,18 @@ fn a_members_older_word_coming_late_changes_nothing_of_theirs() {
     // can arrive after it, and a receiver takes it (it wasn't seen yet).
     let n = 1_000_000;
     let mut room = room(&["m"]);
-    room.receive(numbered("m", Message::Status, watching(Some(1)), n + 2), 100);
-    room.receive(numbered("m", Message::Status, loading(), n + 1), 200);
+    room.hear(numbered("m", Message::Status, watching(Some(1)), n + 2), 100);
+    room.hear(numbered("m", Message::Status, loading(), n + 1), 200);
     assert_eq!(room.member("m").unwrap().status.s, StateCode::Watching);
     // Gone: something said before the Leave doesn't bring them back.
-    room.receive(numbered("m", Message::Leave, watching(Some(1)), n + 4), 300);
-    room.receive(numbered("m", Message::Status, watching(Some(1)), n + 3), 400);
+    room.hear(numbered("m", Message::Leave, watching(Some(1)), n + 4), 300);
+    room.hear(numbered("m", Message::Status, watching(Some(1)), n + 3), 400);
     assert!(room.member("m").unwrap().left_at.is_some());
     // Back with something newer.
-    room.receive(numbered("m", Message::Status, watching(Some(1)), n + 5), 500);
+    room.hear(numbered("m", Message::Status, watching(Some(1)), n + 5), 500);
     assert!(room.member("m").unwrap().left_at.is_none());
     // A restart is a new session, its counter from the start again: newer all the same.
-    room.receive(
+    room.hear(
         Body { from: "pm-again".into(), ..numbered("m", Message::Status, loading(), 1) },
         600,
     );
@@ -290,8 +305,8 @@ fn an_older_answer_coming_late_keeps_the_newer_place() {
     let older = mika.sync_answer("n1", 13_000);
     let newer = mika.sync_answer("n2", 23_000);
     let mut ren = Room::new("r", "Ren", "pr", 23_000);
-    ren.receive(numbered("a", newer, watching(Some(1)), 1_000_002), 23_100);
-    ren.receive(numbered("a", older, watching(Some(1)), 1_000_001), 23_200);
+    ren.hear(numbered("a", newer, watching(Some(1)), 1_000_002), 23_100);
+    ren.hear(numbered("a", older, watching(Some(1)), 1_000_001), 23_200);
     let at = ren.position(23_200).unwrap();
     assert!(at > 19.0, "{at}");
 }
@@ -480,7 +495,7 @@ fn a_stale_sync_answer_never_rewinds_the_room() {
         None,
     )
     .unwrap();
-    ada.receive(body("m", stale, watching(Some(1))), 14_100);
+    ada.hear(body("m", stale, watching(Some(1))), 14_100);
     assert_eq!(ada.position(14_100), Some(900.0));
 }
 
@@ -499,8 +514,107 @@ fn a_sync_request_is_answered_in_turn_when_the_ones_before_stay_quiet() {
     // Someone before Ada answered: she stays quiet.
     ada.will_answer(&nonce, 1_000);
     let answer = Room::new("m", "Mika", "pm", 0).sync_answer(&nonce, 1_100);
-    ada.receive(body("m", answer, watching(None)), 1_100);
+    ada.hear(body("m", answer, watching(None)), 1_100);
     assert!(ada.answers_due(2_000).is_empty());
+}
+
+/// Session F25: a joiner whose relays were still coming up heard five answers at once, all
+/// written 8 to 28 s before (others' joins, held by a relay). Each was anchored where it
+/// arrived, not where it was written, and the oldest left the room 9 s behind for good.
+#[test]
+fn a_sync_answer_heard_late_is_placed_as_of_its_writing() {
+    // Ada's room has played since 0; Kai joins and hears her answers late.
+    let mut ada = room(&[]);
+    start(&mut ada, 0);
+    ada.settle(3_000);
+    let answer = |at: i64| {
+        let mut b = body("a", ada.sync_answer("n", at), watching(None));
+        b.t = at;
+        b
+    };
+    let (fresh, old, older) = (answer(37_000), answer(22_000), answer(9_000));
+    let mut kai = Room::new("k", "Kai", "pk", 45_000);
+    kai.hear(fresh, 45_000);
+    kai.hear(old, 45_050);
+    kai.hear(older, 45_100);
+    let (want, got) = (ada.position(46_000).unwrap(), kai.position(46_000).unwrap());
+    assert!((want - got).abs() < 0.2, "Kai's room at {got}, Ada's at {want}");
+    // An answer whose age makes no sense (a clock far off) moves no place.
+    let mut ren = Room::new("r", "Ren", "pr", 45_000);
+    ren.hear(answer(37_000), 45_000);
+    let mut wild = answer(37_000);
+    wild.t = 45_000 + 120_000;
+    ren.hear(wild, 45_100);
+    let got = ren.position(46_000).unwrap();
+    assert!((ada.position(46_000).unwrap() - got).abs() < 0.2, "Ren's room at {got}");
+}
+
+/// Ada's room plays from 0; Kai has heard her (heartbeats, each `skew` ms off by Kai's clock,
+/// delivered in 50 ms), then hears her play on from 600, written at 30 s, `late` ms after.
+fn heard_late(skew: i64, late: i64) -> (Room, Room) {
+    let mut ada = room(&[]);
+    let wseq = start(&mut ada, 0);
+    ada.settle(3_000);
+    let mut kai = Room::new("k", "Kai", "pk", 0);
+    let mut hello = body(
+        "a",
+        Message::Hello {
+            name: "Ada".into(),
+            app: "0.6".into(),
+            caps: vec![],
+            idpk: String::new(),
+            idsig: String::new(),
+        },
+        watching(Some(wseq)),
+    );
+    hello.t = 5_000 + skew;
+    kai.hear(hello, 5_050);
+    for at in [10_000, 15_000, 20_000, 25_000] {
+        let mut beat = body("a", Message::Heartbeat, watching(Some(wseq)));
+        beat.t = at + skew;
+        kai.hear(beat, at + 50);
+    }
+    let head = ada
+        .write(
+            30_000,
+            30_000,
+            |h| {
+                h.pos = 600.0;
+                h.play = true;
+                h.cause = Cause::Play;
+            },
+            None,
+        )
+        .unwrap();
+    let mut b = body("a", Message::Playhead(head), watching(Some(wseq)));
+    b.t = 30_000 + skew;
+    kai.hear(b, 30_000 + 50 + late);
+    (ada, kai)
+}
+
+/// Session F25 (iPad): frozen 29 s, it heard Ada's play-on from 600 24 s late and anchored it
+/// where it heard it: its room ran 24 s behind everyone's for good.
+#[test]
+fn a_write_heard_late_plays_from_when_it_was_written() {
+    let (ada, kai) = heard_late(0, 24_000);
+    let now = 55_000;
+    let (want, got) = (ada.position(now).unwrap(), kai.position(now).unwrap());
+    assert!((want - got).abs() < 0.2, "Kai's room at {got}, Ada's at {want}");
+}
+
+/// Members whose clocks are a second apart still agree on the room's place, a write heard at
+/// once or late: lateness is judged by each member's own delays.
+#[test]
+fn clocks_a_second_apart_agree_on_the_rooms_place() {
+    for (skew, late) in [(1_000, 0), (-1_000, 0), (1_000, 5_000), (-1_000, 5_000)] {
+        let (ada, kai) = heard_late(skew, late);
+        let now = 40_000;
+        let (want, got) = (ada.position(now).unwrap(), kai.position(now).unwrap());
+        assert!(
+            (want - got).abs() < 0.2,
+            "skew {skew}, late {late}: Kai at {got}, Ada at {want}"
+        );
+    }
 }
 
 #[test]
@@ -528,7 +642,7 @@ fn a_sync_answer_whose_playhead_lost_the_tie_applies_no_place() {
         (h.pos, h.play) = (900.0, true);
         (*now_pos, *playing_now) = (Some(900.0), true);
     }
-    ada.receive(body("m", answer, watching(Some(1))), 14_600);
+    ada.hear(body("m", answer, watching(Some(1))), 14_600);
     assert_eq!(ada.position(15_600), Some(720.0));
     assert!(!ada.playing());
 }
@@ -539,7 +653,7 @@ fn a_sync_answer_never_rebinds_a_member_heard_here() {
     // the one Ren had just said Hello with.
     let mut ada = room(&["r"]);
     let mut mika = Room::new("m", "Mika", "pm", 0);
-    mika.receive(body("r", Message::Heartbeat, Status::default()), 0);
+    mika.hear(body("r", Message::Heartbeat, Status::default()), 0);
     let mut answer = mika.sync_answer("n", 100);
     if let Message::SyncAns { roster, .. } = &mut answer {
         let ren = roster.iter_mut().find(|e| e.mid == "r");
@@ -558,7 +672,7 @@ fn a_sync_answer_never_rebinds_a_member_heard_here() {
             });
         }
     }
-    ada.receive(body("m", answer, Status::default()), 200);
+    ada.hear(body("m", answer, Status::default()), 200);
     assert_eq!(ada.member("r").unwrap().session, "pr");
 }
 
@@ -570,7 +684,7 @@ fn a_newcomer_takes_the_rooms_key_epoch_from_a_sync_answer() {
     ada.take_epoch(3, 50, "pa");
     let answer = ada.sync_answer("n", 100);
     let mut ren = Room::new("r", "Ren", "pr", 0);
-    ren.receive(body("a", answer, Status::default()), 200);
+    ren.hear(body("a", answer, Status::default()), 200);
     assert_eq!(ren.epoch().0, 3);
     // Its own new invite goes past the room's, and the room takes it.
     assert!(ada.take_epoch(ren.epoch().0 + 1, 300, "pr"));
@@ -621,7 +735,7 @@ impl Seat {
 /// Deliver `body` to every seat but its sender.
 fn tell(seats: &mut [Seat], body: &Body, now: i64) {
     for seat in seats.iter_mut().filter(|s| s.room.me() != body.mid) {
-        seat.room.receive(body.clone(), now);
+        seat.room.hear(body.clone(), now);
     }
 }
 
@@ -633,9 +747,9 @@ fn views(seats: &[Seat], now: i64) -> Vec<(bool, Option<f64>)> {
 fn two_seats_playing() -> Vec<Seat> {
     let (mut ada, mut ren) = (Seat::new("a"), Seat::new("r"));
     let hello = ada.hello();
-    ren.room.receive(hello, 0);
+    ren.room.hear(hello, 0);
     let hello = ren.hello();
-    ada.room.receive(hello, 0);
+    ada.room.hear(hello, 0);
     let head = ada
         .room
         .write(
@@ -673,7 +787,7 @@ fn a_rejoiner_whose_ready_status_is_lost_holds_no_one() {
     tell(&mut seats, &req, 20_000);
     let answer = seats[0].room.sync_answer("n1", 20_000);
     let answer = seats[0].body(answer);
-    seats[2].room.receive(answer, 20_000);
+    seats[2].room.hear(answer, 20_000);
     let wseq = seats[2].room.playhead().unwrap().wseq;
     seats[2].room.set_status(watching(None), 20_000);
     let hello = seats[2].hello();

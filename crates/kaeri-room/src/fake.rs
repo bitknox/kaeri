@@ -137,6 +137,9 @@ struct BusState {
     /// The scripted members' clocks run this far from the devices', ms: their bodies' `t` as
     /// the devices hear them.
     members_clock_ms: i64,
+    /// The members' sync answers reach the devices this long after they were written, ms (a
+    /// relay holding them while a joiner's sockets come up): their `t` and place as of then.
+    answers_late_ms: i64,
 }
 
 struct Bus {
@@ -286,6 +289,14 @@ impl Bus {
             let mut heard = body.clone();
             if scripted {
                 heard.t += state.members_clock_ms;
+                if state.answers_late_ms > 0
+                    && let Message::SyncAns { now_pos, playing_now, .. } = &mut heard.m
+                {
+                    heard.t -= state.answers_late_ms;
+                    if *playing_now && let Some(pos) = now_pos.as_mut() {
+                        *pos -= state.answers_late_ms as f64 / 1000.0;
+                    }
+                }
             }
             for device in state.devices.values() {
                 let _ = device.tx.send(Heard::Body(Box::new(heard.clone())));
@@ -1112,6 +1123,17 @@ impl FakeRoom {
         for device in self.bus.lock().devices.values() {
             let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
         }
+    }
+
+    /// The members' sync answers reach the devices `ms` after they were written.
+    pub fn answers_late(&self, ms: i64) {
+        self.bus.lock().answers_late_ms = ms;
+    }
+
+    /// Where `name`'s room is now, by its own view.
+    pub fn member_room_position(&self, name: &str) -> Option<f64> {
+        let now = self.now();
+        self.bus.lock().members.get(name).and_then(|m| m.room.position(now))
     }
 
     /// The members' clocks run `ms` from the devices' (see `BusState::members_clock_ms`).

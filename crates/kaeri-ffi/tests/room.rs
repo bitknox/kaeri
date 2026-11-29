@@ -184,12 +184,14 @@ fn starting_counts_three_once_everyone_is_ready() {
 #[test]
 fn the_room_waits_for_ren_and_carry_on_comes_at_twenty_seconds() {
     let (_root, engine) = staged(FfiRoomScene::WaitCap);
-    // The members list comes in its own event: wait for both to say Ren is waited for.
+    // The members list comes in its own event: wait for both to say Ren is waited for. Mika's
+    // seek and her own word of being ready there are two events: a view between them (under
+    // load) waits for her too, so wait for the room settled on Ren alone.
     let (view, members, _) = until(&engine, |v, m, _| {
-        v.can_carry_on && m.iter().any(|m| m.name == "Ren" && m.waited)
+        v.can_carry_on && v.waiting.len() == 1 && m.iter().any(|m| m.name == "Ren" && m.waited)
     });
     assert!(!view.playing);
-    assert_eq!(view.waiting.len(), 1);
+    assert_eq!(view.waiting.len(), 1, "{:?}", view.waiting);
     assert_eq!(view.waiting[0].name, "Ren");
     assert!(members.iter().find(|m| m.name == "Ren").unwrap().waited);
     engine.send(Command::Room(RoomCommand::CarryOn));
@@ -1963,6 +1965,26 @@ fn up_next_started_on_two_devices_at_once_is_said_once() {
     let said = lines(&read);
     let up_next = said.iter().filter(|k| matches!(k, RoomMessageKind::UpNext { .. })).count();
     assert_eq!(up_next, 1, "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F25: a joiner whose relays were still coming up heard the room's answers 8 to 28 s
+/// after they were written, anchored them where it heard them, and ran 9 s behind everyone.
+#[test]
+fn a_joiner_hearing_old_answers_is_placed_where_the_room_is() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.answers_late(20_000);
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, _, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    let now_ms =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+            as i64;
+    let here = view.position.unwrap() + (now_ms - view.position_at_ms) as f64 / 1000.0;
+    let there = room.member_room_position("Mika".into()).unwrap();
+    assert!((here - there).abs() < 0.5, "this room at {here}, Mika's at {there}");
     std::mem::forget(room);
     engine.shutdown();
 }
