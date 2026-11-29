@@ -259,9 +259,8 @@ fn shown(list: &[&str; 3]) -> Vec<String> {
     #[cfg(feature = "testing")]
     if !session_log() {
         let base = if list == &SPARE_RELAYS { 4 } else { 1 };
-        (base..base + 3).map(|n| format!("wss://relay-{n}.example")).collect()
+        return (base..base + 3).map(|n| format!("wss://relay-{n}.example")).collect();
     }
-    #[cfg(not(feature = "testing"))]
     list.iter().map(|r| (*r).to_owned()).collect()
 }
 
