@@ -17,6 +17,11 @@ public enum StartOverStep
     Key,
     /// <summary>It ended with no key to show: the folder held this PC's own group, which was taken.</summary>
     Ended,
+    /// <summary>
+    /// The sign-in the folder needed first ended without signing in: cancelled, or overtaken by
+    /// another sign-in. Nothing was deleted, and nothing on this PC changed.
+    /// </summary>
+    Stopped,
 }
 
 /// <summary>
@@ -44,6 +49,25 @@ public sealed class StartOver(SyncFolderKind service)
     bool heard;
 
     /// <summary>
+    /// A browser or a code was heard and nothing deleted yet: the start over waits on a sign-in,
+    /// which another sign-in or a cancel can end.
+    /// </summary>
+    bool signingIn;
+
+    /// <summary>
+    /// The app began another sign-in or folder, which ends a sign-in the start over still waits
+    /// on: the engine lets that run go with no step of its own. Says whether it ended this start
+    /// over, which then takes nothing more, so the new sign-in's steps reach its own dialog.
+    /// </summary>
+    public bool Overtaken()
+    {
+        if (!Working || !signingIn)
+            return false;
+        Step = StartOverStep.Stopped;
+        return true;
+    }
+
+    /// <summary>
     /// Takes the engine's event, and says whether it was this start over's: the caller then gives
     /// it to nothing else. Only while <see cref="Working"/>.
     /// </summary>
@@ -55,20 +79,27 @@ public sealed class StartOver(SyncFolderKind service)
         {
             case Event.SyncSignIn { Step: SyncSignInStep.Clearing }:
                 heard = true;
+                signingIn = false;
                 Step = StartOverStep.Clearing;
                 return true;
             case Event.SyncSignIn { Step: SyncSignInStep.Finishing }:
                 heard = true;
+                signingIn = false;
                 Step = StartOverStep.SettingUp;
                 return true;
-            case Event.SyncSignIn { Step: null }:
+            case Event.SyncSignIn { Step: null } end:
+                // While its own sign-in is waiting, its end with nothing deleted is a cancel.
                 // Before a step of its own this is the end of the sign-in that found the other
                 // group, which says nothing about the start over.
-                if (heard)
+                if (signingIn && end.Service == Service)
+                    Step = StartOverStep.Stopped;
+                else if (heard)
                     Step = StartOverStep.Ended;
                 return true;
             case Event.SyncSignIn:
                 // A browser or a code: a sign-in the folder needed first. The dialog stays as it is.
+                if (!heard)
+                    signingIn = true;
                 return true;
             case Event.SyncRecoveryKey recovery:
                 Key = recovery.V1;

@@ -229,6 +229,67 @@ public class SyncTests
     }
 
     [Fact]
+    public void AStartOverWhoseSignInIsCancelledStopsAndLetsLaterEventsGo()
+    {
+        var flow = new StartOver(SyncFolderKind.GoogleDrive);
+        Assert.True(flow.Take(Step(new SyncSignInStep.Browser("https://auth.example"))));
+        Assert.True(flow.Working);
+        // The engine lets a cancelled sign-in go with only the sign-in's end.
+        Assert.True(flow.Take(Step(null)));
+        Assert.Equal(StartOverStep.Stopped, flow.Step);
+        Assert.False(flow.Working);
+        Assert.Null(flow.Failure);
+        // A later sign-in's steps and key belong to its own dialog.
+        Assert.False(flow.Take(Step(new SyncSignInStep.Browser("https://auth.example"))));
+        Assert.False(flow.Take(new Event.SyncRecoveryKey("K7QM4XR9TB2HWN6CP3ZD8FLA")));
+    }
+
+    [Fact]
+    public void AnotherSignInOvertakesAStartOverStillWaitingOnItsOwn()
+    {
+        var flow = new StartOver(SyncFolderKind.Nextcloud);
+        Assert.True(flow.Take(new Event.SyncSignIn(SyncFolderKind.Nextcloud, new SyncSignInStep.Browser("https://cloud.example/login"))));
+        Assert.True(flow.Overtaken());
+        Assert.Equal(StartOverStep.Stopped, flow.Step);
+        Assert.False(flow.Working);
+        // The picker's sign-in to another service is the picker's, step by step.
+        Assert.False(flow.Take(Step(new SyncSignInStep.Browser("https://auth.example"))));
+        Assert.False(flow.Take(Step(new SyncSignInStep.Connecting())));
+        Assert.False(flow.Take(Step(new SyncSignInStep.Finishing())));
+        Assert.False(flow.Take(Step(null)));
+    }
+
+    [Fact]
+    public void AnotherSignInLeavesAStartOverPastItsSignInGoing()
+    {
+        var sent = new StartOver(SyncFolderKind.GoogleDrive);
+        // Nothing heard yet: no sign-in of its own to overtake.
+        Assert.False(sent.Overtaken());
+        Assert.True(sent.Working);
+
+        var clearing = new StartOver(SyncFolderKind.GoogleDrive);
+        clearing.Take(Step(new SyncSignInStep.Browser("https://auth.example")));
+        clearing.Take(Step(new SyncSignInStep.Clearing()));
+        Assert.False(clearing.Overtaken());
+        Assert.Equal(StartOverStep.Clearing, clearing.Step);
+        // Past the sign-in, its end is the start over's end, as before.
+        clearing.Take(Step(new SyncSignInStep.Finishing()));
+        Assert.True(clearing.Take(Step(null)));
+        Assert.Equal(StartOverStep.Ended, clearing.Step);
+    }
+
+    [Fact]
+    public void ASignInEndForAnotherServiceDoesNotStopAStartOver()
+    {
+        var flow = new StartOver(SyncFolderKind.GoogleDrive);
+        flow.Take(Step(new SyncSignInStep.Browser("https://auth.example")));
+        Assert.True(flow.Take(new Event.SyncSignIn(SyncFolderKind.Dropbox, null)));
+        Assert.True(flow.Working);
+        Assert.True(flow.Take(Step(new SyncSignInStep.Clearing())));
+        Assert.Equal(StartOverStep.Clearing, flow.Step);
+    }
+
+    [Fact]
     public void AStartOverOnThisPcsOwnGroupEndsWithNoKey()
     {
         var flow = new StartOver(SyncFolderKind.GoogleDrive);

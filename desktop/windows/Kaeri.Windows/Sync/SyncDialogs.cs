@@ -337,6 +337,7 @@ static partial class SyncDialogs
         changing = false;
         last = service;
         Ctx.Known.SyncTrouble = null;
+        OvertakeStartOver();
         Ctx.Send(new Command.SyncSignIn(service));
         var p = PresentPicker("wait", null);
         StageTo(p, service, Phase.Browser);
@@ -346,10 +347,21 @@ static partial class SyncDialogs
     static void Begin(SyncFolderSpec folder)
     {
         lastSpec = folder;
+        OvertakeStartOver();
         if (changing)
             Ctx.Send(new Command.SyncGroup(new SyncCommand.ChangeSyncFolder(folder)));
         else
             Ctx.Send(new Command.StartSync(TypedName, folder));
+    }
+
+    /// <summary>
+    /// Another sign-in or folder is about to begin, which ends a sign-in a start over still waits
+    /// on: that start over stops here, so it no longer takes the new one's steps.
+    /// </summary>
+    static void OvertakeStartOver()
+    {
+        if (startOver is { } flow && flow.Overtaken())
+            StartOverHeard(flow);
     }
 
     /// <summary>Remove the cloud folder, after asking what stays. It signs out of the service too.</summary>
@@ -1292,6 +1304,11 @@ static partial class SyncDialogs
                 r.Title.Set(T.RkeyTitle);
                 page = "key";
                 break;
+            case StartOverStep.Stopped:
+                // Its sign-in ended with nothing deleted: back to the key field, with Start over under it.
+                startOver = null;
+                r.Pages.Show("enter");
+                return;
             default:
                 // Ended with no key: the folder held this PC's own group, which sync took.
                 startOver = null;
@@ -1321,7 +1338,7 @@ static partial class SyncDialogs
             case StartOverStep.Failed:
                 PresentRestore(flow.Service, flow);
                 break;
-            case StartOverStep.Ended:
+            case StartOverStep.Ended or StartOverStep.Stopped:
                 startOver = null;
                 break;
         }
