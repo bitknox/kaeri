@@ -1,4 +1,4 @@
-CastVolumeRow(cast, shown.level, shown.canMute, shown.cast.muted == true || session.muted == true, CastModel.volumeOf(session, shown), enabled = usable)// The cast controller: the mini over the navigation bar while a TV plays, and the full controller
+// The cast controller: the mini over the navigation bar while a TV plays, and the full controller
 // it grows into. One surface morphs between them on the standard spring (SharedTransitionLayout),
 // and a back swipe seeks it back into the mini. The engine's card says what both read
 // (CastModel); nothing here keeps a state of its own beyond a dragged seek held until the
@@ -997,7 +997,7 @@ private fun CastController(cast: CastModel, shown: CastShown, scope: AnimatedVis
                 CastTrackRow(stringResource(R.string.player_audio), FfiTvTrackKind.AUDIO, now.audio, off = false, cast, enabled = usable)
                 TvDivider()
             }
-            CastVolumeRow(cast, shown.level, shown.canMute, shown.cast.muted == true || session.muted == true, now.volume, enabled = usable)
+            CastVolumeRow(cast, shown.level, shown.canMute, shown.cast.muted == true || session.muted == true, CastModel.volumeOf(session, shown), enabled = usable)
             // The footer: what each state offers in two places that keep their order, then More.
             val notice = shown.cast.notice
             val playHere = stringResource(R.string.cast_play_here)
