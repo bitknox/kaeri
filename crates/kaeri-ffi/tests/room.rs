@@ -747,6 +747,78 @@ fn a_paused_room_resumes_from_its_own_place_on_every_seat() {
     engine.shutdown();
 }
 
+/// Session F1 (Johan's band): a player a second or two off the room is nudged, 5 % faster
+/// behind or slower ahead, never moved. Converging is in `kaeri_room::drift`'s tests.
+#[test]
+fn a_player_a_second_or_so_off_the_room_is_nudged_not_moved() {
+    for (off, rate) in [(-1.5, 1.05), (1.0, 0.95)] {
+        let (_root, engine) = staged(FfiRoomScene::Watching);
+        let (view, members, read) = until(&engine, |_, _, r| {
+            r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+        });
+        play_like_the_app(&engine, &read);
+        let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+            r.iter().any(|e| loads(e).is_some())
+        });
+        let playback = read.iter().find_map(loads).unwrap();
+        let property = |name: &str, json: String| {
+            let report = PlayerReport::Property { name: name.into(), json };
+            assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+        };
+        assert_eq!(
+            engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+            None
+        );
+        property("duration", "1440.0".into());
+        property("pause", "false".into());
+        // At the room's place first (the open's own cue), then off by `off` and playing on.
+        let started = std::time::Instant::now();
+        let base = view.position.unwrap_or(0.0);
+        let room_now = || base + started.elapsed().as_secs_f64();
+        for _ in 0..12 {
+            property("time-pos", format!("{:.2}", room_now()));
+            thread::sleep(Duration::from_millis(250));
+        }
+        for _ in 0..16 {
+            property("time-pos", format!("{:.2}", room_now() + off));
+            thread::sleep(Duration::from_millis(250));
+        }
+        engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+        let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+            r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+        });
+        let ops: Vec<&PlayerOp> = read
+            .iter()
+            .chain(&later)
+            .filter_map(|e| match e {
+                Event::PlayerOps { ops, .. } => Some(ops.iter()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let speeds: Vec<String> = ops
+            .iter()
+            .filter_map(|op| match op {
+                PlayerOp::Set { property, value } if property == "speed" => {
+                    Some(format!("{value:?}"))
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(speeds.iter().any(|v| v.contains(&rate.to_string())), "{off}: {speeds:?}");
+        // The open's own cues seek to where the room was; nothing seeks after the player is off.
+        let seeks: Vec<f64> = ops
+            .iter()
+            .filter_map(|op| match op {
+                PlayerOp::Seek { seconds, .. } => Some(*seconds),
+                _ => None,
+            })
+            .collect();
+        assert!(seeks.iter().all(|s| (s - base).abs() < 1.0), "{off}: moved: {ops:?}");
+        engine.shutdown();
+    }
+}
+
 #[test]
 fn your_own_loading_scene_holds_against_your_players_reports() {
     // Apple's ownwait: the app's real player opened and reported Watching, or followed Mika's

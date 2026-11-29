@@ -152,7 +152,10 @@ The room's position is the playhead's anchor moved on by the time the room has p
 that started late moves its start back to match a peer's `pe`, by up to 15 s. Each device also
 takes the median of the Watching members' positions and moves to it when it is more than 1 s off
 on two statuses running. Drift correction then brings its player along: rewind past 4 s ahead,
-fast-forward past 5 s behind, 0.95× past 1.5 s ahead, with a 2 s settle after a change.
+fast-forward past 5 s behind, and inside those a gentle band: more than 0.5 s off, behind or
+ahead, the player runs at 1.05× or 0.95× until it is within 0.1 s, starting again only past
+0.5 s. A 2 s settle follows any seek. A paused room that plays again moves every player more than
+0.25 s from its place there first, the presser's too.
 
 ### Waits
 

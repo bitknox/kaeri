@@ -2,9 +2,11 @@
 //! the viewer's own), what to ask of the player to stay with the room's position, and whether
 //! this device is Behind. Pure and clocked by the caller, in milliseconds, like [`crate::room`].
 //!
-//! The thresholds are the ones the Syncplay client used, kept: rewind past 4 s ahead,
-//! fast-forward past 5 s behind (landing a quarter second on), 0.95× speed past 1.5 s ahead,
-//! back to normal within 0.1 s, and a 2 s settle after any seek before correcting again.
+//! The jumps are the ones the Syncplay client used, kept: rewind past 4 s ahead, fast-forward
+//! past 5 s behind (landing a quarter second on), and a 2 s settle after any seek before
+//! correcting again. Inside them a gentle band: more than 0.5 s off the room, behind or ahead,
+//! the player runs 5 % faster or slower until it is back within 0.1 s (and starts again only
+//! past 0.5 s, so it never hunts).
 //! Behind: more than 3 s behind the room for 4 s; it ends within 1 s of the room for 2 s.
 
 /// A position that moved this much more than playing explains was moved on purpose, seconds.
@@ -17,12 +19,14 @@ pub const REWIND_THRESHOLD: f64 = 4.0;
 pub const FASTFORWARD_THRESHOLD: f64 = 5.0;
 /// How far past the room a player that fell behind is moved.
 pub const FASTFORWARD_EXTRA: f64 = 0.25;
-/// Ahead by more than this, the player slows down until it is back.
-pub const SLOWDOWN_THRESHOLD: f64 = 1.5;
-/// Within this of the room, a slowed player goes back to normal speed.
-pub const SLOWDOWN_RESET: f64 = 0.1;
+/// Off the room by more than this, behind or ahead, the player is nudged: faster or slower.
+pub const NUDGE_THRESHOLD: f64 = 0.5;
+/// Within this of the room (or past it), a nudged player goes back to normal speed.
+pub const NUDGE_RESET: f64 = 0.1;
 /// How much slower a player that ran ahead plays.
 pub const SLOWDOWN_RATE: f64 = 0.95;
+/// How much faster a player that fell behind plays.
+pub const SPEEDUP_RATE: f64 = 1.05;
 /// No correction this long after a seek, ms.
 pub const SETTLE_MS: i64 = 2_000;
 /// A seek this side asked for is looked for in the samples this long, ms.
@@ -76,7 +80,8 @@ pub struct Drift {
     /// viewer's only then, never a slow decoder's burst or a catch-up.
     viewer_seek_at: Option<i64>,
     settle_until: i64,
-    slowed: bool,
+    /// The rate a nudge set, until the player is back with the room.
+    nudged: Option<f64>,
     behind: bool,
     behind_since: Option<i64>,
     near_since: Option<i64>,
@@ -197,16 +202,21 @@ impl Drift {
             let to = room_pos + FASTFORWARD_EXTRA;
             self.cued_seek(to, now);
             out.push(Act::Seek(to));
-        } else if ahead > SLOWDOWN_THRESHOLD && !self.slowed {
-            self.slowed = true;
-            out.push(Act::Speed(SLOWDOWN_RATE));
+        } else if self.nudged.is_none() && ahead.abs() > NUDGE_THRESHOLD {
+            let rate = if ahead > 0.0 { SLOWDOWN_RATE } else { SPEEDUP_RATE };
+            self.nudged = Some(rate);
+            out.push(Act::Speed(rate));
             return out;
         }
-        // Slowed, and no longer ahead (back with the room, behind it, or moved to it): normal
-        // speed again.
+        // Nudged, and back with the room or past it, or moved to it: normal speed again.
         let moved = matches!(out.last(), Some(Act::Seek(_)));
-        if self.slowed && (moved || ahead <= SLOWDOWN_RESET) {
-            self.slowed = false;
+        let back = match self.nudged {
+            Some(rate) if rate < 1.0 => ahead <= NUDGE_RESET,
+            Some(_) => ahead >= -NUDGE_RESET,
+            None => false,
+        };
+        if self.nudged.is_some() && (moved || back) {
+            self.nudged = None;
             out.push(Act::Speed(1.0));
         }
         out
@@ -298,6 +308,55 @@ mod tests {
         );
     }
 
+    /// A player at `off` seconds from the room, sampled each second for `secs`, playing at
+    /// whatever speed the drift asks for, with `jitter` added to each reported place. The acts,
+    /// and how far off it ended.
+    fn converge(off: f64, secs: i64, jitter: f64) -> (Vec<(i64, Act)>, f64) {
+        let mut drift = Drift::default();
+        let (mut pos, mut speed) = (100.0 + off, 1.0);
+        let mut acts = Vec::new();
+        for s in 0..=secs {
+            let at = s * 1_000;
+            let room = 100.0 + s as f64;
+            let said = pos + if s % 2 == 0 { jitter } else { -jitter };
+            for act in drift.sample(said, false, speed, at, Some((room, true))) {
+                if let Act::Speed(rate) = act {
+                    speed = rate;
+                }
+                acts.push((at, act));
+            }
+            pos += speed;
+        }
+        (acts, pos - (100.0 + (secs + 1) as f64))
+    }
+
+    #[test]
+    fn a_player_a_second_or_two_off_is_nudged_back_without_a_seek() {
+        // Session F1: players sat 1.1 to 1.5 s off the room for six minutes; nothing corrected
+        // inside the jumps' 4 to 5 s.
+        for off in [-1.5, 1.0] {
+            let (acts, left) = converge(off, 30, 0.0);
+            assert!(!acts.iter().any(|(_, a)| matches!(a, Act::Seek(_))), "{off}: {acts:?}");
+            assert!(left.abs() <= 0.15, "{off}: still {left:.2} off: {acts:?}");
+            let rate = if off < 0.0 { SPEEDUP_RATE } else { SLOWDOWN_RATE };
+            assert_eq!(
+                acts.iter().map(|(_, a)| *a).collect::<Vec<_>>(),
+                [Act::Speed(rate), Act::Speed(1.0)],
+                "{off}: one nudge and back"
+            );
+        }
+    }
+
+    #[test]
+    fn a_player_close_to_the_room_is_never_nudged_back_and_forth() {
+        // Reports a few tenths either side of the room, as players' samples wobble: no act.
+        let (acts, _) = converge(0.2, 120, 0.25);
+        assert!(acts.is_empty(), "{acts:?}");
+        // Nudged back from 0.8 s behind, then wobbling: once, and then left alone.
+        let (acts, _) = converge(-0.8, 120, 0.2);
+        assert_eq!(acts.len(), 2, "{acts:?}");
+    }
+
     #[test]
     fn a_slowed_player_that_fell_behind_goes_back_to_normal_speed() {
         // Neon: slowed at +1.7 s, then a short stall put it 0.2 s behind; it stayed at 0.95x.
@@ -310,7 +369,7 @@ mod tests {
             acts.extend(drift.sample(pos, false, SLOWDOWN_RATE, at, room(at)));
             pos += SLOWDOWN_RATE;
         }
-        assert_eq!(acts.last(), Some(&Act::Speed(1.0)), "{acts:?}");
+        assert!(acts.contains(&Act::Speed(1.0)), "{acts:?}");
     }
 
     #[test]
@@ -459,10 +518,10 @@ mod tests {
             run(&mut drift, 0, 5_000, |t| t as f64 / 1000.0, |t| 6.0 + t as f64 / 1000.0);
         assert!(acts.contains(&(0, Act::Seek(6.25))), "{acts:?}");
         let mut drift = Drift::default();
-        // 3.5 s behind: no seek (under 5 s), but Behind after 4 s.
+        // 3.5 s behind: no seek (under 5 s), nudged faster at once, and Behind after 4 s.
         let acts =
             run(&mut drift, 0, 6_000, |t| t as f64 / 1000.0, |t| 3.5 + t as f64 / 1000.0);
-        assert_eq!(acts, vec![(4_000, Act::Behind(true))]);
+        assert_eq!(acts, vec![(0, Act::Speed(SPEEDUP_RATE)), (4_000, Act::Behind(true))]);
         // Caught up within 1 s for 2 s: Behind ends.
         let acts = run(
             &mut drift,
