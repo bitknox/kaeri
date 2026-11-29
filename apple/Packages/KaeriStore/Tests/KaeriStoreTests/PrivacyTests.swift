@@ -7,6 +7,7 @@ import KaeriKit
 import KaeriStrings
 import KaeriWidgetData
 import Foundation
+import Observation
 import Testing
 
 @MainActor
@@ -24,6 +25,24 @@ struct PrivacyTests {
         store.apply(.private(false))
         #expect(!store.privacy.on)
         #expect(!store.privacy.holds(show: id))
+    }
+
+    /// The cast's Now Playing (Lock Screen, Control Center, the Mac's media keys) asks
+    /// `holds(show:)` under observation tracking: turning private mode on or off mid-cast, or
+    /// making the show always private, has it look again at once.
+    @Test func turningPrivateModeOnOrOffMidCastTellsWhatAskedHoldsAtOnce() {
+        let store = AppStore()
+        for event: Event in [.private(true), .private(false), .alwaysPrivate(title: .show(id: id), on: true)] {
+            let told = Told()
+            withObservationTracking {
+                _ = store.privacy.holds(show: id)
+            } onChange: {
+                told.set()
+            }
+            store.apply(event)
+            #expect(told.value, "\(event)")
+        }
+        #expect(store.privacy.holds(show: id))
     }
 
     @Test func theLineFollowsTheModeAsItIsNow() {
@@ -167,4 +186,12 @@ struct PrivacyTests {
         feed.downloadsChanged(model, titles: TitleCache(), artwork: nil)
         #expect(host.calls.isEmpty)
     }
+}
+
+/// Whether an observation's change was told, from whichever thread tells it.
+private final class Told: @unchecked Sendable {
+    private let lock = NSLock()
+    private var told = false
+    func set() { lock.withLock { told = true } }
+    var value: Bool { lock.withLock { told } }
 }
