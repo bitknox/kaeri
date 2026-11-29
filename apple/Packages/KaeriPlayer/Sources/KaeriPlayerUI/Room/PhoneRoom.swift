@@ -174,6 +174,12 @@ struct PhoneRoomUpright: View {
                 TextField("", text: Binding(get: { room.draft }, set: { room.draft = $0 }), prompt: Text(RoomCopy.saySomething).foregroundStyle(.haze))
                     .font(.system(size: 16))
                     .focused($fieldFocus)
+                    // A hardware keyboard's C, upright: this field takes it.
+                    .onChange(of: room.chatWanted, initial: true) { _, wanted in
+                        guard wanted else { return }
+                        room.chatWanted = false
+                        fieldFocus = true
+                    }
                     .submitLabel(.send)
                     .onSubmit { room.say() }
                 RoomSendWait(room: room, size: 15)
@@ -380,6 +386,7 @@ struct PhoneRoomVideoPanel: View {
                         .padding(.top, 8)
                     Button(RoomCopy.playInTheRoom) { room.playChosen() }
                         .buttonStyle(RoomButtonStyle(kind: .primary, height: 44, size: 15, padding: 18))
+                        .disabled(room.chosen == nil)
                         .padding(.top, 8)
                 }
                 .padding(.leading, 56)

@@ -21,7 +21,6 @@ struct RoomPlace: View {
     #else
     private let compact = false
     #endif
-
     var body: some View {
         let room = store.room
         ScrollView {
@@ -50,6 +49,12 @@ struct RoomPlace: View {
         #endif
         .animation(.standard, value: room.active)
         .onAppear { room.loadRecent() }
+        .alert(RoomCopy.leaveTheRoom, isPresented: Binding(get: { room.afterLeaving != nil }, set: { if !$0 { room.afterLeaving = nil } })) {
+            Button(RoomCopy.cancel, role: .cancel) { room.afterLeaving = nil }
+            Button(RoomCopy.leave, role: .destructive) { room.leaveAndGo() }
+        } message: {
+            Text(RoomCopy.othersKeepWatching)
+        }
     }
 
     // MARK: Join a room
@@ -71,19 +76,19 @@ struct RoomPlace: View {
                 )
                     .textFieldStyle(.plain)
                     .font(compact ? .ui(15, design: room.joinText.isEmpty ? .default : .monospaced) : .mac(13, design: room.joinText.isEmpty ? .default : .monospaced))
-                    .onSubmit { room.join() }
+                    .onSubmit { room.leavingFirst(.join) }
                 }
                 .padding(.horizontal, 12)
                 .frame(height: height)
                 .background(Palette.silk.opacity(0.08), in: .rect(cornerRadius: compact ? 12 : 8))
                 .overlay(RoundedRectangle(cornerRadius: compact ? 12 : 8).strokeBorder(Palette.glassEdge, lineWidth: 1))
                 if failed {
-                    Button(RoomCopy.tryAgain) { room.join() }
+                    Button(RoomCopy.tryAgain) { room.leavingFirst(.join) }
                         .buttonStyle(RoomButtonStyle(kind: .secondary, height: height, size: compact ? 15 : 13))
                 } else {
                     Button(RoomCopy.paste) { paste(room) }
                         .buttonStyle(RoomButtonStyle(kind: .secondary, height: height, size: compact ? 15 : 13))
-                    Button(RoomCopy.join) { room.join() }
+                    Button(RoomCopy.join) { room.leavingFirst(.join) }
                         .buttonStyle(RoomButtonStyle(kind: .secondary, height: height, size: compact ? 15 : 13))
                         .disabled(room.joinText.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
@@ -158,7 +163,7 @@ struct RoomPlace: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        Button(recent.quiet ? RoomCopy.tryAgain : RoomCopy.rejoin) { room.rejoin(recent) }
+                        Button(recent.quiet ? RoomCopy.tryAgain : RoomCopy.rejoin) { room.leavingFirst(.rejoin(recent)) }
                             .buttonStyle(RoomButtonStyle(kind: .secondary, height: compact ? 36 : 28, size: compact ? 15 : 12, padding: 12))
                     }
                     // On a phone Try again leaves the failure too narrow beside it: it goes under the

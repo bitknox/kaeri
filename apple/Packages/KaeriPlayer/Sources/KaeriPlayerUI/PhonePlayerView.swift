@@ -140,9 +140,14 @@ public struct PhonePlayerView: View {
             .overlay {
                 if let ask = store.room.leaving {
                     RoomLeaveDialog(room: store.room, ask: ask, touch: true)
+                } else if beside, store.room.moving {
+                    // Move to a new room, with the Mac's column beside the video: the Mac's
+                    // dialog, as the column is the Mac's (upright, the room's own sheet).
+                    RoomMoveDialog(room: store.room)
                 }
             }
             .animation(.fadeIn, value: store.room.leaving)
+            .animation(.fadeIn, value: store.room.moving)
         }
         // Measured on the whole screen: the upright room's video is wider than tall too.
         .onGeometryChange(for: Bool.self, of: Self.isSideways) { sideways = $0 }
@@ -354,7 +359,7 @@ public struct PhonePlayerView: View {
             guard store.room.inRoom, !store.room.chatOff else { return }
             // Sideways the field opens over the video; with the column beside, or upright under
             // the player, the room's own field takes the keys.
-            if sideways { store.room.writing = true } else { store.room.chatAsked += 1 }
+            if sideways { store.room.writing = true } else { store.room.chatWanted = true }
         }
         .background {
             // A hardware keyboard's C opens the room's field, as on the Mac (iPad).
@@ -383,7 +388,11 @@ public struct PhonePlayerView: View {
     private var chrome: some View {
         ZStack {
             VStack(spacing: 0) {
-                header
+                // Upright in a room on a phone the header sits under the status bar, past the
+                // video's clip, and the room's own chevron and rows stand in for it (the room
+                // board). Out of the layout there, as its buttons are wider than the screen and
+                // would push the bar past the trailing edge.
+                if !uprightRoomBar { header }
                 Spacer(minLength: 0)
                 bottomBar
             }
@@ -507,6 +516,11 @@ public struct PhonePlayerView: View {
 
 
 
+    /// The bar upright in a room on a phone: the full screen button at its end.
+    private var uprightRoomBar: Bool {
+        store.room.inRoom && roomUpright && UIDevice.current.userInterfaceIdiom == .phone
+    }
+
     private var bottomBar: some View {
         HStack(spacing: 4) {
             barButton("gobackward.10", L.playerBack10) { model.seek(by: -10) }
@@ -521,12 +535,21 @@ public struct PhonePlayerView: View {
                 .padding(.horizontal, 8)
             PlayerTime(seconds: max(0, (model.duration ?? 0) - model.position), remaining: true, metrics: metrics)
                 .frame(width: 52, alignment: .trailing)
+            // Upright in a room on a phone: turning it is full screen, and under the rotation lock
+            // this button turns it (the room board).
+            if uprightRoomBar {
+                barButton("arrow.up.left.and.arrow.down.right", L.playerEnterFullScreen) {
+                    PhoneOrientation.turnSideways()
+                }
+            }
         }
         .frame(height: 44)
-        .padding(.leading, 56)
+        // Upright in a room the video has no rounded corners beside it: the row takes more of the
+        // width, so the seek line keeps its length beside the full screen button.
+        .padding(.leading, uprightRoomBar ? 16 : 56)
         // The iPhone's marking panel takes the trailing edge: the seek row stops short of it, so
         // the marked stretch stays in view.
-        .padding(.trailing, model.skipMark != nil && !(width >= 700 && height >= 600) ? 56 + 320 + 16 : 56)
+        .padding(.trailing, model.skipMark != nil && !(width >= 700 && height >= 600) ? 56 + 320 + 16 : uprightRoomBar ? 16 : 56)
         .animation(.standard, value: model.skipMark != nil)
         .padding(.bottom, 26)
     }
