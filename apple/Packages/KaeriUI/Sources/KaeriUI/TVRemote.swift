@@ -1051,13 +1051,14 @@ struct PhoneTVPicker: View {
             } footer: {
                 Text(TVWords.pickerLine(tv.request))
             }
-            if !tv.cast.localNetworkDenied, tv.request != nil, !tv.cast.rows.isEmpty {
+            // The section stays for its reason after the TV it names has left with the last row.
+            if !tv.cast.localNetworkDenied, tv.request != nil, !tv.cast.rows.isEmpty || tv.cast.problem != nil {
                 Section {
                     ForEach(tv.cast.rows) { shown in
                         CastPickerRow(shown: shown, phone: true).listRowBackground(Palette.raised)
                     }
                 } header: {
-                    PhoneSectionHeader(L.castChromecast)
+                    if !tv.cast.rows.isEmpty { PhoneSectionHeader(L.castChromecast) }
                 } footer: {
                     // A row picked that couldn't connect: the player stays, and this says why.
                     if let problem = tv.cast.problem { TVProblemLine(text: problem, touch: true) }
