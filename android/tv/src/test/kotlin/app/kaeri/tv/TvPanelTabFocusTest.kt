@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -102,8 +103,13 @@ class TvPanelTabFocusTest {
         }
     }
 
-    /** The tab change reaches composition, and frames run [ms] into the crossfade. */
+    /**
+     * The tab change reaches composition, and frames run [ms] into the crossfade. The apply notice
+     * is sent here, not left to the main looper: a test failing mid-fade before this one can leave
+     * the looper's own notice undelivered.
+     */
     private fun into(ms: Long) {
+        compose.runOnUiThread { Snapshot.sendApplyNotifications() }
         shadowOf(Looper.getMainLooper()).idle()
         compose.mainClock.advanceTimeBy(ms)
     }
