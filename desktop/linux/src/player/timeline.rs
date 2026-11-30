@@ -399,8 +399,8 @@ impl Marked {
         }
     }
 
-    /// The tick within 6 px of `seconds` on a line `duration` long, as its label: "12:04 · Ren".
-    pub fn tick_label(&self, seconds: f64, duration: f64) -> Option<String> {
+    /// The tick within 6 px of `seconds` on a line `duration` long.
+    pub fn tick_near(&self, seconds: f64, duration: f64) -> Option<Tick> {
         let width = self.drawn_width.get();
         if duration <= 0.0 || width <= 0.0 {
             return None;
@@ -408,9 +408,19 @@ impl Marked {
         ticks(&self.reactions.borrow(), duration, width, 4.0)
             .into_iter()
             .find(|tick| (tick.at - seconds).abs() / duration * width <= 6.0)
-            .map(|tick| tick.label())
     }
+}
 
+/// What the seek preview shows for the pointer at `seconds`: near a tick, the tick's own moment
+/// and its label ("0:05 · You"), so the frame is the one the label names; else the pointer's.
+pub fn preview_at(seconds: f64, tick: Option<&Tick>) -> (f64, Option<String>) {
+    match tick {
+        Some(tick) => (tick.at, Some(tick.label())),
+        None => (seconds, None),
+    }
+}
+
+impl Marked {
     /// Draw the stretch being marked, or nothing.
     pub fn set_provisional(&self, stretch: Option<(f64, f64)>) {
         if self.provisional.replace(stretch) != stretch {
@@ -675,6 +685,16 @@ mod tests {
         assert_eq!(found[2].label(), "12:04 \u{b7} Ren and Mika");
         let apart = ticks(&marks, 1440.0, 960.0, 0.5);
         assert_eq!(apart.len(), 4);
+    }
+
+    #[test]
+    fn near_a_tick_the_preview_shows_the_tick_s_own_moment() {
+        use super::{Tick, preview_at};
+        let tick = Tick { at: 5.0, clock: "0:05".into(), names: vec!["Ren".into()] };
+        let (at, label) = preview_at(12.0, Some(&tick));
+        assert_eq!(at, 5.0, "the frame the label names, not the pointer's");
+        assert_eq!(label, Some(tick.label()));
+        assert_eq!(preview_at(12.0, None), (12.0, None));
     }
 
     #[test]
