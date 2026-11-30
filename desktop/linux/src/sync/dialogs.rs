@@ -2648,8 +2648,12 @@ mod tests {
         });
     }
 
-    /// A start over whose sign-in is cancelled, before or after the old data goes, ends on the
-    /// stop page with Try again, never on "Deleting old sync data" for ever.
+    /// A start over whose sign-in is cancelled ends on the stop page with Try again, never on
+    /// "Deleting old sync data" for ever; so does one whose clear fails. A contract test: the app
+    /// already ended a start over on any problem (round 1 found no fault here), and this holds it
+    /// to the events the engine sends, in its order (`clear_and_start_in` and `fail`): the
+    /// problem, the status, and for a cancelled sign-in the sign-in's own end after them, which
+    /// must leave the stop page alone.
     #[test]
     fn a_start_over_with_a_cancelled_sign_in_stops_with_try_again() {
         run(|| {
@@ -2658,28 +2662,43 @@ mod tests {
             let ctx = ready(dir.path(), &runtime, 2);
             restore(&ctx, &DRIVE);
             let r = open();
+            let status = || {
+                Event::SyncStatus(SyncStatus { restore_devices: 2, ..SyncStatus::default() })
+            };
             for cleared in [false, true] {
                 send_start_over(&ctx, &r);
-                ctx.hub.take(vec![step(Some(SyncSignInStep::Browser {
-                    url: "https://accounts.example/sign-in".into(),
-                }))]);
-                if cleared {
+                let problem = if cleared {
+                    // Signed in, the old data's deletion starts, and the service is out of reach.
                     ctx.hub.take(vec![step(Some(SyncSignInStep::Clearing))]);
                     pump(700);
                     assert_eq!(r.stage.get(), Over::Clearing);
-                }
-                // What the engine sends for a cancelled start over.
-                ctx.hub.take(vec![Event::SyncProblem(SyncProblem::SignInDenied {
-                    service: DRIVE,
-                })]);
+                    ctx.hub.take(vec![Event::SyncProblem(SyncProblem::Unreachable), status()]);
+                    SyncProblem::Unreachable
+                } else {
+                    // The sign-in waits in the browser and is cancelled.
+                    ctx.hub.take(vec![step(Some(SyncSignInStep::Browser {
+                        url: "https://accounts.example/sign-in".into(),
+                    }))]);
+                    let denied = SyncProblem::SignInDenied { service: DRIVE };
+                    ctx.hub.take(vec![
+                        Event::SyncProblem(denied.clone()),
+                        status(),
+                        step(None),
+                    ]);
+                    denied
+                };
                 pump(450);
                 assert_eq!(r.stage.get(), Over::Error, "cleared first: {cleared}");
                 assert_eq!(r.body.visible_child_name().as_deref(), Some("failed"));
-                assert_eq!(r.fail_line.label(), t::cloud_err_denied("Google Drive"));
+                assert_eq!(r.fail_line.label(), start_over_error(&problem, &DRIVE));
+                if !cleared {
+                    assert_eq!(r.fail_line.label(), t::cloud_err_denied("Google Drive"));
+                }
                 assert!(
                     r.end.is_sensitive() && r.end.label() == Some(t::action_try_again().into())
                 );
                 assert!(with(|u| u.over.is_none()), "the start over is over");
+                assert!(with(|u| u.restore.is_some()), "the dialog stays open");
                 r.start.emit_clicked();
                 pump(450);
                 assert_eq!(r.stage.get(), Over::Enter);
