@@ -228,43 +228,113 @@ public class SyncTests
         Assert.False(flow.Take(new Event.SyncProblem(new SyncProblem.Unreachable())));
     }
 
+    static Event SignIn(SyncFolderKind service, SyncSignInStep? step) => new Event.SyncSignIn(service, step);
+
+    static Event Denied(SyncFolderKind service) => new Event.SyncProblem(new SyncProblem.SignInDenied(service));
+
+    // A contract test: it passes on the shipped app too. With the engine's ClearFolderAndStart, a
+    // start over whose sign-in is cancelled ends on SignInDenied, which the shipped flow already
+    // turns into the stop page. It holds the app to the engine's order, the trailing end included.
     [Fact]
     public void AStartOverWhoseSignInIsCancelledStopsWithTryAgain()
     {
         var flow = new StartOver(SyncFolderKind.GoogleDrive);
-        Assert.True(flow.Take(Step(new SyncSignInStep.Browser("https://auth.example"))));
-        // The end of another sign-in says nothing about this one.
+        // The end of the sign-in that found the other group, then the start over's own browser.
         Assert.True(flow.Take(Step(null)));
+        Assert.True(flow.Take(Step(new SyncSignInStep.Browser("https://auth.example"))));
         Assert.True(flow.Working);
-        // The engine ends a cancelled start over with SignInDenied: the stop page, with Try again.
-        Assert.True(flow.Take(new Event.SyncProblem(new SyncProblem.SignInDenied(SyncFolderKind.GoogleDrive))));
+        // clear_and_start_in on Ended::Cancelled: fail(SignInDenied) is the problem and the status.
+        Assert.True(flow.Take(Denied(SyncFolderKind.GoogleDrive)));
         Assert.Equal(StartOverStep.Failed, flow.Step);
+        Assert.False(flow.Take(new Event.SyncStatus(Status(kind: SyncFolderKind.GoogleDrive))));
         Assert.IsType<SyncProblem.SignInDenied>(flow.Failure);
         Assert.False(flow.Working);
         Assert.Equal(T.CloudErrDenied("Google Drive"), SyncWords.StartOverError(flow.Failure!, SyncFolderKind.GoogleDrive, ""));
+        // Then cloud::ended: the sign-in's end, which only closes a picker still waiting.
+        Assert.False(flow.Take(Step(null)));
+        Assert.Equal(StartOverStep.Failed, flow.Step);
         // A later sign-in's steps and key belong to its own dialog.
         Assert.False(flow.Take(Step(new SyncSignInStep.Browser("https://auth.example"))));
         Assert.False(flow.Take(new Event.SyncRecoveryKey("K7QM4XR9TB2HWN6CP3ZD8FLA")));
     }
 
     [Fact]
-    public void AnotherSignInOvertakesAStartOverStillWaitingOnItsOwn()
+    public void ASignInToAnotherServiceCancelsAStartOverStillWaitingOnItsOwn()
     {
         var flow = new StartOver(SyncFolderKind.Nextcloud);
-        Assert.True(flow.Take(new Event.SyncSignIn(SyncFolderKind.Nextcloud, new SyncSignInStep.Browser("https://cloud.example/login"))));
-        Assert.True(flow.Overtaken());
+        Assert.True(flow.Take(SignIn(SyncFolderKind.Nextcloud, new SyncSignInStep.Browser("https://cloud.example/login"))));
+        Assert.Equal(Overtake.Cancel, flow.Overtaken(SyncFolderKind.GoogleDrive));
         Assert.Equal(StartOverStep.Stopped, flow.Step);
         Assert.False(flow.Working);
-        // The picker's sign-in to another service is the picker's, step by step.
+        // The picker's sign-in to Google Drive is the picker's, step by step, while the engine ends
+        // the cancelled run: SignInDenied for Nextcloud, the status, then Nextcloud's sign-in end.
         Assert.False(flow.Take(Step(new SyncSignInStep.Browser("https://auth.example"))));
-        // The engine's end of the cancelled run is the start over's, taken quietly, once.
-        Assert.True(flow.Take(new Event.SyncProblem(new SyncProblem.Unreachable())));
+        Assert.True(flow.Take(Denied(SyncFolderKind.Nextcloud)));
+        Assert.False(flow.Take(new Event.SyncStatus(Status(kind: SyncFolderKind.Nextcloud))));
+        Assert.True(flow.Take(SignIn(SyncFolderKind.Nextcloud, null)));
         Assert.Equal(StartOverStep.Stopped, flow.Step);
+        // Each once: everything after is the new flow's, its own refusal and end too.
         Assert.False(flow.Take(Step(new SyncSignInStep.Connecting())));
         Assert.False(flow.Take(Step(new SyncSignInStep.Finishing())));
-        Assert.False(flow.Take(new Event.SyncProblem(new SyncProblem.Unreachable())));
+        Assert.False(flow.Take(Denied(SyncFolderKind.Nextcloud)));
+        Assert.False(flow.Take(Denied(SyncFolderKind.GoogleDrive)));
+        Assert.False(flow.Take(new Event.SyncProblem(new SyncProblem.GroupExists())));
         Assert.False(flow.Take(Step(null)));
-        Assert.False(flow.Overtaken());
+        Assert.Equal(Overtake.None, flow.Overtaken(SyncFolderKind.Dropbox));
+    }
+
+    [Fact]
+    public void ASignInToTheSameServiceTakesAStartOversPlaceAndItsProblemsReachTheNewFlow()
+    {
+        var flow = new StartOver(SyncFolderKind.GoogleDrive);
+        Assert.True(flow.Take(Step(new SyncSignInStep.Browser("https://auth.example/1"))));
+        Assert.Equal(Overtake.TakenOver, flow.Overtaken(SyncFolderKind.GoogleDrive));
+        Assert.Equal(StartOverStep.Stopped, flow.Step);
+        // The engine: the new begin is under way, so the cancelled run says only its status and
+        // no end. The new flow's browser, its finding the other group and its end are all its own.
+        Assert.False(flow.Take(new Event.SyncStatus(Status(kind: SyncFolderKind.GoogleDrive))));
+        Assert.False(flow.Take(Step(new SyncSignInStep.Browser("https://auth.example/2"))));
+        Assert.False(flow.Take(Step(new SyncSignInStep.Finishing())));
+        Assert.False(flow.Take(new Event.SyncProblem(new SyncProblem.GroupExists())));
+        Assert.False(flow.Take(new Event.SyncStatus(Status(kind: SyncFolderKind.GoogleDrive))));
+        Assert.False(flow.Take(Step(null)));
+        // A refusal of the new sign-in is the new flow's too.
+        Assert.False(flow.Take(Denied(SyncFolderKind.GoogleDrive)));
+    }
+
+    [Fact]
+    public void AFolderBegunOverAStartOverCancelsItsSignInFirst()
+    {
+        // A folder (or WebDAV, or a drive signed in already) never begins a sign-in, so it never
+        // ends the start over's: the app cancels it, and the engine ends the run as cancelled.
+        var flow = new StartOver(SyncFolderKind.GoogleDrive);
+        Assert.True(flow.Take(Step(new SyncSignInStep.Browser("https://auth.example"))));
+        Assert.Equal(Overtake.Cancel, flow.Overtaken(SyncFolderKind.Directory));
+        Assert.Equal(StartOverStep.Stopped, flow.Step);
+        // The folder's own problem, in between, is the folder's.
+        Assert.False(flow.Take(new Event.SyncProblem(new SyncProblem.GroupExists())));
+        Assert.True(flow.Take(Denied(SyncFolderKind.GoogleDrive)));
+        Assert.False(flow.Take(new Event.SyncStatus(Status(kind: SyncFolderKind.GoogleDrive))));
+        Assert.True(flow.Take(Step(null)));
+        Assert.False(flow.Take(new Event.SyncProblem(new SyncProblem.Unreachable())));
+    }
+
+    [Fact]
+    public void AStartOverBegunAgainTakesTheStoppedOnesEndBeforeItsOwn()
+    {
+        var stopped = new StartOver(SyncFolderKind.GoogleDrive);
+        stopped.Take(Step(new SyncSignInStep.Browser("https://auth.example")));
+        Assert.Equal(Overtake.Cancel, stopped.Overtaken(SyncFolderKind.Dropbox));
+        // Delete and start over again before the engine's end of the cancelled run came.
+        var again = new StartOver(SyncFolderKind.GoogleDrive, stopped);
+        Assert.True(again.Take(Denied(SyncFolderKind.GoogleDrive)));
+        Assert.True(again.Take(Step(null)));
+        Assert.Equal(StartOverStep.Sent, again.Step);
+        Assert.True(again.Working);
+        // Its own refusal, after, is its own stop.
+        Assert.True(again.Take(Step(new SyncSignInStep.Browser("https://auth.example"))));
+        Assert.True(again.Take(Denied(SyncFolderKind.GoogleDrive)));
+        Assert.Equal(StartOverStep.Failed, again.Step);
     }
 
     [Fact]
@@ -272,13 +342,13 @@ public class SyncTests
     {
         var sent = new StartOver(SyncFolderKind.GoogleDrive);
         // Nothing heard yet: no sign-in of its own to overtake.
-        Assert.False(sent.Overtaken());
+        Assert.Equal(Overtake.None, sent.Overtaken(SyncFolderKind.Dropbox));
         Assert.True(sent.Working);
 
         var clearing = new StartOver(SyncFolderKind.GoogleDrive);
         clearing.Take(Step(new SyncSignInStep.Browser("https://auth.example")));
         clearing.Take(Step(new SyncSignInStep.Clearing()));
-        Assert.False(clearing.Overtaken());
+        Assert.Equal(Overtake.None, clearing.Overtaken(SyncFolderKind.Dropbox));
         Assert.Equal(StartOverStep.Clearing, clearing.Step);
         // Past the sign-in, its end is the start over's end, as before.
         clearing.Take(Step(new SyncSignInStep.Finishing()));

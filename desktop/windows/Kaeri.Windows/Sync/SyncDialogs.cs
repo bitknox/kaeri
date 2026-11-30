@@ -337,7 +337,7 @@ static partial class SyncDialogs
         changing = false;
         last = service;
         Ctx.Known.SyncTrouble = null;
-        OvertakeStartOver();
+        OvertakeStartOver(service);
         Ctx.Send(new Command.SyncSignIn(service));
         var p = PresentPicker("wait", null);
         StageTo(p, service, Phase.Browser);
@@ -347,7 +347,7 @@ static partial class SyncDialogs
     static void Begin(SyncFolderSpec folder)
     {
         lastSpec = folder;
-        OvertakeStartOver();
+        OvertakeStartOver(folder.Kind);
         if (changing)
             Ctx.Send(new Command.SyncGroup(new SyncCommand.ChangeSyncFolder(folder)));
         else
@@ -355,13 +355,24 @@ static partial class SyncDialogs
     }
 
     /// <summary>
-    /// Another sign-in or folder is about to begin, which ends a sign-in a start over still waits
-    /// on: that start over stops here, so it no longer takes the new one's steps.
+    /// Another sign-in or folder, for <paramref name="next"/>, is about to begin while a start over
+    /// still waits on its own sign-in: that start over stops here, so it no longer takes the new
+    /// one's steps. A sign-in to its own service takes its place in the engine; anything else
+    /// cancels it first, which a folder or a signed-in drive would not.
     /// </summary>
-    static void OvertakeStartOver()
+    static void OvertakeStartOver(SyncFolderKind next)
     {
-        if (startOver is { } flow && flow.Overtaken())
-            StartOverHeard(flow);
+        if (startOver is not { } flow)
+            return;
+        switch (flow.Overtaken(next))
+        {
+            case Overtake.None:
+                return;
+            case Overtake.Cancel:
+                Ctx.Send(new Command.CancelSyncSignIn());
+                break;
+        }
+        StartOverHeard(flow);
     }
 
     /// <summary>Remove the cloud folder, after asking what stays. It signs out of the service too.</summary>
@@ -1223,7 +1234,8 @@ static partial class SyncDialogs
     {
         if (startOver is { Working: true })
             return;
-        var flow = startOver = new StartOver(r.Service);
+        // A start over stopped for another flow may still owe the engine's end of its run.
+        var flow = startOver = new StartOver(r.Service, startOver);
         r.Pressed = DateTime.UtcNow;
         r.Shown = null;
         Ctx.Known.SyncTrouble = null;
