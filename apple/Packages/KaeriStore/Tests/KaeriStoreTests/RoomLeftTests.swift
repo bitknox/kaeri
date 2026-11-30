@@ -90,6 +90,35 @@ struct RoomLeftTests {
         #expect(RoomJoinFailure(.left) == nil)
     }
 
+    @Test func aFailedJoinIsSaidOverThePlayerUntilRead() {
+        // The player covers Watch together's page, so a join's failure is also kept to say over
+        // the player: once, gone when read or when the next join starts, while the page keeps it.
+        let link = "kaeri://room#invite.example"
+        let room = RoomModel()
+        room.open(invite: link)
+        room.apply(.roomGlimpse(RoomGlimpse(by: "Ren", invite: link)))
+        room.accept()
+        room.apply(.roomLeft(why: .failed(reason: .roomLookReplaced)))
+        #expect(room.failureNotice == .replaced)
+        room.noticeRead()
+        #expect(room.failureNotice == nil)
+        #expect(room.joinFailure == .replaced, "the page still says it")
+        room.join()
+        room.apply(.roomLeft(why: .failed(reason: .roomLookNoAnswer)))
+        #expect(room.failureNotice == .noAnswer)
+        room.join()
+        #expect(room.failureNotice == nil, "the next join starts clean")
+        // An opened invite that finds nothing is said the same way.
+        room.apply(.roomLeft(why: .left))
+        room.open(invite: link)
+        room.apply(.roomLookFailed(roomId: "", reason: .roomLookUnreachable, invite: link, why: .unreachable))
+        #expect(room.failureNotice == .unreachable)
+        // A screenshot's staged failure is the page's alone.
+        let staged = RoomModel()
+        staged.stage(recent: [], joinFailed: link)
+        #expect(staged.failureNotice == nil)
+    }
+
     @Test func leavingARoomJoinedByInviteShowsNoFailure() {
         let link = "kaeri://room#invite.example"
         let room = RoomModel()

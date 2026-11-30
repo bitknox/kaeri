@@ -153,6 +153,9 @@ public struct PhonePlayerView: View {
             .overlay {
                 if let ask = store.room.leaving {
                     RoomLeaveDialog(room: store.room, ask: ask, touch: true)
+                } else if let failure = store.room.failureNotice {
+                    // A Join that failed while the player covers Watch together's page.
+                    RoomFailureDialog(room: store.room, failure: failure, touch: true)
                 } else if beside, store.room.moving {
                     // Move to a new room, with the Mac's column beside the video: the Mac's
                     // dialog, as the column is the Mac's (upright, the room's own sheet).
@@ -160,6 +163,7 @@ public struct PhonePlayerView: View {
                 }
             }
             .animation(.fadeIn, value: store.room.leaving)
+            .animation(.fadeIn, value: store.room.failureNotice)
             .animation(.fadeIn, value: store.room.moving)
         }
         // Measured on the whole screen: the upright room's video is wider than tall too.
@@ -167,6 +171,8 @@ public struct PhonePlayerView: View {
         .onChange(of: store.room.active, initial: true) { _, active in PhoneOrientation.room(active) }
         .onAppear {
             store.room.playerShown = true
+            // A failure from before the player came up was said on Watch together's page.
+            store.room.noticeRead()
             store.room.closesPlayer = { [model] in model.viewerClosed() }
         }
         .onChange(of: store.room.changedAt) { freshenStrip() }

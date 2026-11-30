@@ -117,6 +117,12 @@ public final class RoomModel {
     /// A pasted link that led nowhere, and why.
     public internal(set) var joinFailed: String?
     public internal(set) var joinFailure: RoomJoinFailure?
+    /// That failure again, to say over the player while it covers Watch together's page: set
+    /// when a Join or an opened invite fails, and gone once read or when the next one starts.
+    public internal(set) var failureNotice: RoomJoinFailure?
+
+    /// The failure said over the player was read (Done), or the player opened after it.
+    public func noticeRead() { failureNotice = nil }
     /// How many sources this device looked in for the room's episode.
     public var sourceCount: Int { countSources() }
     /// The room is in the episode's opening: Skip opening shows for everyone, and skips to here.
@@ -585,6 +591,7 @@ public final class RoomModel {
         guard !link.isEmpty else { return }
         joinFailed = nil
         joinFailure = nil
+        failureNotice = nil
         // Asked first (Leave the room?): the room is left even when the link turns out to be
         // no room's, so the engine and the screen agree.
         if inRoom { act(.leave) }
@@ -599,11 +606,13 @@ public final class RoomModel {
             joinText = link
             joinFailed = nil
             joinFailure = nil
+            failureNotice = nil
             return
         }
         peeked = link
         joinFailed = nil
         joinFailure = nil
+        failureNotice = nil
         send(.room(.peekInvite(invite: link)))
     }
 
@@ -767,6 +776,7 @@ public final class RoomModel {
             rejoining = nil
             joinFailed = nil
             joinFailure = nil
+            failureNotice = nil
             joinText = ""
             changed()
         case .roomState(let view):
@@ -827,6 +837,7 @@ public final class RoomModel {
                 joinFailed = invite
                 joinText = invite
                 joinFailure = why.flatMap(RoomJoinFailure.init) ?? .unreachable
+                failureNotice = joinFailure
             } else {
                 guard roomId == rejoining || roomId == lookingIn else { return }
                 quiet.insert(roomId)
@@ -867,6 +878,7 @@ public final class RoomModel {
         } else if let link = joining ?? joinedBy, let failed {
             joinFailed = link
             joinFailure = failed
+            failureNotice = failed
             joinText = link
         }
         joining = attempt.0

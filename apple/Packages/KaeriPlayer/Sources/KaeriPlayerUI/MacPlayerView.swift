@@ -135,6 +135,7 @@ public struct MacPlayerView: View {
         // A source picked for the room starts: the panel gives way to the starting screen.
         .onChange(of: model.roomNeedsSource) { _, needs in if !needs, sidePanel { closeSidePanel() } }
         .animation(.fadeIn, value: store.room.leaving)
+        .animation(.fadeIn, value: store.room.failureNotice)
         .animation(.fadeIn, value: store.room.moving)
         .animation(.fadeIn, value: store.room.videoPanel)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { note in
@@ -192,6 +193,9 @@ public struct MacPlayerView: View {
         let room = store.room
         if let ask = room.leaving {
             RoomLeaveDialog(room: room, ask: ask)
+        } else if let failure = room.failureNotice {
+            // A Join that failed while the player covers Watch together's page.
+            RoomFailureDialog(room: room, failure: failure)
         }
         if room.moving {
             RoomMoveDialog(room: room)
@@ -318,6 +322,8 @@ public struct MacPlayerView: View {
             // From the banner's frame to the window's, on the standard spring.
             withAnimation(.standard) { grown = true }
             store.room.playerShown = true
+            // A failure from before the player came up was said on Watch together's page.
+            store.room.noticeRead()
             store.room.closesPlayer = { back() }
             model.asksBeforeStopping = { store.room.asksBeforeClosing() }
         }
