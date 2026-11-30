@@ -48,6 +48,24 @@ public class ChatTests
         Assert.Equal("You", Chat.Who(Said(6, "Ada", "hi", you: true)));
     }
 
+    /// <summary>Your own reaction, echoed back by a relay, reads as yours: in its own words, and "You" on its tick.</summary>
+    [Fact]
+    public void YourOwnReactionIsYoursOnItsLineAndItsTick()
+    {
+        RoomChatLine Yours(Reaction reaction) => new(7, "Ada", true, new RoomChatBody.Reacted(reaction, 724, []), false);
+        Assert.Equal("You laughed at 12:04", Chat.ReactionLine(Yours(Reaction.Laugh)));
+        Assert.Equal("You gasped at 12:04", Chat.ReactionLine(Yours(Reaction.Gasp)));
+        Assert.Equal("You clapped at 12:04", Chat.ReactionLine(Yours(Reaction.Clap)));
+        Assert.Equal("You cried at 12:04", Chat.ReactionLine(Yours(Reaction.Cry)));
+        // Someone else's line is as ever, even by a name like yours.
+        Assert.Equal("Ada laughed at 12:04", Chat.ReactionLine(Reacted(8, "Ada", Reaction.Laugh, 724)));
+
+        RoomReactionMark[] marks = [new(100, "Ada", Reaction.Laugh), new(102, "Mika", Reaction.Laugh)];
+        var ticks = Chat.Ticks(marks, 600, 600, 4, you: "Ada");
+        Assert.Equal("1:40 · You and Mika", ticks.Single().Label());
+        Assert.Equal("1:40 · Ada and Mika", Chat.Ticks(marks, 600, 600, 4).Single().Label());
+    }
+
     [Fact]
     public void MarksCloseTogetherShareATick()
     {

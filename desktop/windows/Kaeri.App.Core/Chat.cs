@@ -59,9 +59,23 @@ public static class Chat
     /// <summary>Who a line is from, as it reads: "You" for this device's own.</summary>
     public static string Who(RoomChatLine line) => line.You ? T.RoomYou : line.From;
 
-    /// <summary>A reaction line as the conversation says it: "Ren and Mika laughed at 12:04".</summary>
-    public static string? ReactionLine(RoomChatLine line) =>
-        line.Body is RoomChatBody.Reacted r ? Reacted(Names(Who(line), r.With), r.Reaction, Time(r.At)) : null;
+    /// <summary>A reaction line as the conversation says it: "Ren and Mika laughed at 12:04", or
+    /// your own, which the engine never joins with anyone's: "You laughed at 12:04".</summary>
+    public static string? ReactionLine(RoomChatLine line) => line.Body switch
+    {
+        RoomChatBody.Reacted r when line.You && r.With.Length == 0 => ReactedYou(r.Reaction, Time(r.At)),
+        RoomChatBody.Reacted r => Reacted(Names(Who(line), r.With), r.Reaction, Time(r.At)),
+        _ => null,
+    };
+
+    /// <summary>Your own reaction, at a moment: "You laughed at 12:04".</summary>
+    public static string ReactedYou(Reaction reaction, string at) => reaction switch
+    {
+        Reaction.Laugh => T.RoomReactedYouLaugh(at),
+        Reaction.Gasp => T.RoomReactedYouGasp(at),
+        Reaction.Clap => T.RoomReactedYouClap(at),
+        _ => T.RoomReactedYouCry(at),
+    };
 
     /// <summary>How long a line holds on the video: 4 s, and 1 s for every 10 words past 12, as notices do.</summary>
     public static TimeSpan Hold(string text)
@@ -82,20 +96,22 @@ public static class Chat
     /// <paramref name="duration"/> long: marks within <paramref name="near"/> of the tick before
     /// them share it.
     /// </summary>
-    public static IReadOnlyList<Tick> Ticks(IEnumerable<RoomReactionMark> marks, double duration, double width, double near)
+    /// <remarks><paramref name="you"/>: this device's name in the room, which the tick says as "You".</remarks>
+    public static IReadOnlyList<Tick> Ticks(IEnumerable<RoomReactionMark> marks, double duration, double width, double near, string? you = null)
     {
         var ticks = new List<(double At, List<string> Who)>();
         if (duration <= 0 || width <= 0)
             return [];
         foreach (var mark in marks.OrderBy(m => m.At))
         {
+            var from = you is not null && mark.From == you ? T.RoomYou : mark.From;
             if (ticks.Count > 0 && (mark.At - ticks[^1].At) / duration * width <= near)
             {
-                if (!ticks[^1].Who.Contains(mark.From))
-                    ticks[^1].Who.Add(mark.From);
+                if (!ticks[^1].Who.Contains(from))
+                    ticks[^1].Who.Add(from);
             }
             else
-                ticks.Add((mark.At, [mark.From]));
+                ticks.Add((mark.At, [from]));
         }
         return ticks.Select(t => new Tick(t.At, t.Who)).ToList();
     }
