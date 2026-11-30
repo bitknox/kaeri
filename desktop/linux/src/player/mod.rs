@@ -3384,7 +3384,14 @@ impl PlayerView {
                     W::Left | W::Moved | W::Unreachable => None,
                     W::Full => Some(kaeri_i18n::t::room_error_full()),
                     W::OldInvite => Some(kaeri_i18n::t::room_error_old_invite()),
-                    W::Failed { reason } => Some(crate::say::msg(reason)),
+                    // The invite replaced, or no one answered: an alert with a title by reason.
+                    W::Failed { reason } => match crate::room::dialogs::join_failure(reason) {
+                        Some(said) => {
+                            crate::room::dialogs::join_failed(&self.ctx.window, said);
+                            None
+                        }
+                        None => Some(crate::say::msg(reason)),
+                    },
                 };
                 let ended = said.is_some();
                 if let Some(said) = said {
