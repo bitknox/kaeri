@@ -225,6 +225,23 @@ public final class SessionDrive {
                 return fail("refused, Send waits \(room.sendWait()) s, the line is back in the field")
             }
             return ok()
+        case "react":
+            // laugh, gasp, clap or cry: as the reaction buttons, then the line your own gets
+            // once a relay echoes it ("You laughed at 12:04").
+            guard room.inRoom else { return fail("not in a room") }
+            guard let reaction: Reaction = ["laugh": .laugh, "gasp": .gasp, "clap": .clap, "cry": .cry][rest] else {
+                return fail("laugh, gasp, clap or cry")
+            }
+            let before = room.lines.count
+            room.react(reaction)
+            func own() -> String? {
+                for line in room.lines.dropFirst(before) {
+                    if case .reaction(let from, let kind, let at, true) = line.kind { return RoomCopy.reacted(from, kind, at, you: true) }
+                }
+                return nil
+            }
+            guard await waited(5, { own() != nil }), let said = own() else { return fail("no line of your own in 5 s") }
+            return ok("\(said) · ticks \(room.marks.count)")
         case "next":
             guard room.inRoom else { return fail("not in a room") }
             if room.view?.upNext != nil {
