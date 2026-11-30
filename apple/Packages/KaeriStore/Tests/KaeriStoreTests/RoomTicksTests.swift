@@ -237,6 +237,26 @@ struct RoomTicksTests {
         #expect(room.invitation?.link == invite)
     }
 
+    @Test func anInvitationNeverShowsOverARoomSoItsPageHasNoLeave() {
+        // The header's Invite, Details and Leave stand on `inRoom` (PhoneRoom's title row,
+        // RoomColumn's header), so the invite page offers none of them (F39) as long as no
+        // invitation shows over a joined room, and a join puts the invitation away.
+        let invited = RoomModel()
+        invited.open(invite: invite)
+        invited.apply(.roomGlimpse(RoomGlimpse(by: "Mika", invite: invite)))
+        #expect(invited.invitation != nil)
+        #expect(!invited.inRoom, "the invite page: no Leave")
+
+        let room = joined()
+        room.open(invite: invite)
+        room.apply(.roomGlimpse(RoomGlimpse(by: "Mika", invite: invite)))
+        #expect(room.invitation == nil, "no invite page over the room this device is in")
+        #expect(room.inRoom)
+
+        invited.apply(.roomJoined(room.view!))
+        #expect(invited.invitation == nil, "joined: the room's page, with its Leave")
+    }
+
     @Test func anInviteLookThatFailsSaysWhy() {
         let room = RoomModel()
         room.open(invite: invite)
