@@ -62,7 +62,8 @@ public struct RoomLine: Identifiable, Equatable, Sendable {
         /// "Ren paused at 3:10": the room says it.
         case system(String)
         case chat(from: String, text: String, you: Bool)
-        case reaction(from: String, reaction: Reaction, at: String)
+        /// "Ren laughed at 11:52", or "You laughed at 11:52" for your own.
+        case reaction(from: String, reaction: Reaction, at: String, you: Bool = false)
     }
 
     public var id: UInt64
@@ -79,7 +80,7 @@ public struct RoomLine: Identifiable, Equatable, Sendable {
         id = line.id
         switch line.body {
         case .said(let text): kind = .chat(from: line.from, text: text, you: line.you)
-        case .reacted(let reaction, let at, _): kind = .reaction(from: line.from, reaction: reaction, at: RoomModel.clock(at))
+        case .reacted(let reaction, let at, _): kind = .reaction(from: line.from, reaction: reaction, at: RoomModel.clock(at), you: line.you)
         case .room(let message): kind = .system(message.text)
         }
     }

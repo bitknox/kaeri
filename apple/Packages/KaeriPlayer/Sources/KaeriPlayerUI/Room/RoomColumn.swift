@@ -322,10 +322,10 @@ struct RoomConversation: View {
                 .font(.system(size: size))
                 .lineSpacing(lineHeight - size - 3)
                 .fixedSize(horizontal: false, vertical: true)
-        case .reaction(let from, let reaction, let at):
+        case .reaction(let from, let reaction, let at, let you):
             HStack(spacing: 6) {
                 ReactionGlyphView(ReactionGlyphKind(reaction), size: size + 3, weight: 1.6)
-                Text(RoomCopy.reacted(from, reaction, at))
+                Text(RoomCopy.reacted(from, reaction, at, you: you))
             }
             .font(.system(size: size - 1))
             .foregroundStyle(.haze)
