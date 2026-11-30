@@ -200,6 +200,47 @@ class PlayerScreenTest {
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, orientation)
     }
 
+    /** What the screens asked of the engine: with none in a test, the store keeps it for later. */
+    @Suppress("UNCHECKED_CAST")
+    private fun sent(store: AppStore): List<app.kaeri.engine.model.Command> =
+        AppStore::class.java.getDeclaredField("early").apply { isAccessible = true }.get(store) as List<app.kaeri.engine.model.Command>
+
+    // Apple's call 4: with no source here the room's No source covers the video, a tap brings the
+    // controls up over it, and their Episodes opens the panel on Sources, which the room hears.
+    @Test
+    fun inARoomWithNoSourceATapBringsTheControlsAndEpisodesOpensSourcesWhichSaysChoosing() {
+        compose.runOnUiThread {
+            model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
+            model.apply(Event.PlaybackEnded(false, Ending.Failed, false))
+        }
+        val store = inARoom()
+        store.room.show(
+            store.room.view.value,
+            listOf(app.kaeri.engine.model.RoomMember("me", "Ada", you = true, state = app.kaeri.engine.model.MemberState.NO_SOURCE)),
+        )
+        shown(store)
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithContentDescription("Episodes").assertDoesNotExist()
+
+        // A tap on the panel's words, which take none: the controls come up, the top bar alone.
+        compose.onNodeWithText("Open sources").assertIsDisplayed()
+        compose.onNodeWithText("None of your sources", substring = true).performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithContentDescription("Episodes").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Enter full screen").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Episodes").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue(model.panelOpen)
+        assertEquals(PanelTab.Sources, model.panelTab)
+        // Upright, the panel turns the phone sideways for it, as full screen does.
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, orientation)
+        val choosing = sent(store).filterIsInstance<app.kaeri.engine.model.Command.Room>().map { it.v1 }
+            .filterIsInstance<app.kaeri.engine.model.RoomCommand.ChoosingSource>().map { it.open }
+        assertEquals(listOf(true), choosing.dropWhile { !it })
+    }
+
     @Test
     fun outsideARoomThereIsNoFullScreenButton() {
         compose.runOnUiThread {

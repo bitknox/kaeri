@@ -172,17 +172,26 @@ fun InvitedPanel(title: String, episodeLine: String, modifier: Modifier = Modifi
     }
 }
 
-/** No source for the room's episode: the words, Open sources and Search titles. */
+/**
+ * No source for the room's episode: the words, Open sources and Search titles. While [quiet], the
+ * player's controls are up over it, and only its ground stays.
+ */
 @Composable
-fun NoSourcePanel(episode: String, modifier: Modifier = Modifier, onSources: () -> Unit = {}, onSearch: () -> Unit = {}) {
+fun NoSourcePanel(episode: String, modifier: Modifier = Modifier, quiet: Boolean = false, onSources: () -> Unit = {}, onSearch: () -> Unit = {}) {
     val c = roomCopy()
     Box(modifier) {
         // Opaque: with no source there is no picture, only the player's own failure to cover.
         Scrim(1f) {
+            androidx.compose.animation.AnimatedVisibility(
+                !quiet,
+                enter = androidx.compose.animation.fadeIn(app.kaeri.design.Motion.fadeIn()),
+                exit = androidx.compose.animation.fadeOut(app.kaeri.design.Motion.fadeOut()),
+            ) {
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 52.dp)) {
                 Text(c.noneHas(episode), fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = ObiSilk.Silk)
                 Text(c.STAY_IN_ROOM, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 4.dp))
                 Box(Modifier.padding(top = 14.dp)) { PairButtons(c.OPEN_SOURCES, c.SEARCH_TITLES, onSources, onSearch) }
+            }
             }
         }
     }
@@ -314,12 +323,29 @@ fun RoomStripOver(room: RoomModel, positionS: Double, controls: Boolean, modifie
     }
 }
 
+/** [RoomModel.needsSource], read so the answer follows this device's state as the room says it. */
+@Composable
+fun rememberNeedsSource(room: RoomModel): Boolean {
+    room.view.collectAsStateWithLifecycle().value
+    room.members.collectAsStateWithLifecycle().value
+    room.noSource.collectAsStateWithLifecycle().value
+    return room.needsSource
+}
+
+/** Whether [RoomPanel] has anything over the video for this device. */
+@Composable
+fun rememberRoomPanelUp(room: RoomModel): Boolean {
+    val needs = rememberNeedsSource(room)
+    val v = room.view.collectAsStateWithLifecycle().value ?: return false
+    return v.beforePlay || needs || v.waiting.any { it.you }
+}
+
 /**
  * What lies over the room's video for this device, if anything: before play, its own No source,
  * or its own loading with Don't wait for me. Choosing a source is the app's source sheet.
  */
 @Composable
-fun RoomPanel(room: RoomModel, modifier: Modifier = Modifier, onSources: () -> Unit = {}, onSearch: () -> Unit = {}) {
+fun RoomPanel(room: RoomModel, modifier: Modifier = Modifier, quiet: Boolean = false, onSources: () -> Unit = {}, onSearch: () -> Unit = {}) {
     val view by room.view.collectAsStateWithLifecycle()
     val members by room.members.collectAsStateWithLifecycle()
     val failed by room.noSource.collectAsStateWithLifecycle()
@@ -328,7 +354,7 @@ fun RoomPanel(room: RoomModel, modifier: Modifier = Modifier, onSources: () -> U
     val you = members.firstOrNull { it.you }
     when {
         v.beforePlay -> BeforePlayPanel(started = v.startsAtMs != null || v.waiting.isNotEmpty(), modifier = modifier) { room.send(RoomCommand.Play(true)) }
-        you?.state == MemberState.NO_SOURCE || (failed != null && failed == v.episode?.episode) -> NoSourcePanel(v.episode?.episode ?: "", modifier, onSources, onSearch)
+        you?.state == MemberState.NO_SOURCE || (failed != null && failed == v.episode?.episode) -> NoSourcePanel(v.episode?.episode ?: "", modifier, quiet, onSources, onSearch)
         v.waiting.any { it.you } -> LoadingPanel(RoomWords.waitSeconds(v, now), v.canDontWait, modifier) { room.send(RoomCommand.DontWait) }
         else -> Unit
     }
@@ -343,8 +369,6 @@ fun RoomPanel(room: RoomModel, modifier: Modifier = Modifier, onSources: () -> U
 @Composable
 fun ReportChoosing(room: RoomModel, sheet: Boolean, sourcesTab: Boolean) {
     val inRoom = room.view.collectAsStateWithLifecycle().value != null
-    // Read so the answer follows this device's state as the room says it.
-    room.members.collectAsStateWithLifecycle().value
-    val choosing = inRoom && (sheet || sourcesTab && room.needsSource)
+    val choosing = inRoom && (sheet || sourcesTab && rememberNeedsSource(room))
     LaunchedEffect(choosing) { if (inRoom) room.send(app.kaeri.engine.model.RoomCommand.ChoosingSource(choosing)) }
 }

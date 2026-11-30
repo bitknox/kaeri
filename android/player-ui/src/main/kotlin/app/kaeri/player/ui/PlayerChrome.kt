@@ -142,6 +142,8 @@ fun PlayerChrome(
     ticks: List<Double> = emptyList(),
     /** Full screen in a room on a phone; null elsewhere. */
     fullScreen: FullScreenButton? = null,
+    /** False with nothing to seek in (no source in a room): the top bar alone. */
+    seekable: Boolean = true,
 ) {
     // Upright in a room the seek row takes more of the video's width, so the seek line keeps its
     // length beside the full screen button.
@@ -153,7 +155,7 @@ fun PlayerChrome(
             Modifier.align(Alignment.TopStart).padding(start = 48.dp, end = 48.dp, top = 16.dp).fillMaxWidth().heightIn(min = 48.dp),
             onPeople,
         )
-        BottomBar(
+        if (seekable) BottomBar(
             model,
             preview,
             ticks,

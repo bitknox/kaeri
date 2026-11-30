@@ -432,8 +432,12 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
 
     /** Whether no source plays for this device in the room: it found none, or is choosing one. */
     val needsSource: Boolean
-        get() = _view.value != null && members.value.firstOrNull { it.you }?.state.let {
-            it == app.kaeri.engine.model.MemberState.NO_SOURCE || it == app.kaeri.engine.model.MemberState.CHOOSING
+        get() {
+            val view = _view.value ?: return false
+            val none = _noSource.value
+            return (none != null && none == view.episode?.episode) || members.value.firstOrNull { it.you }?.state.let {
+                it == app.kaeri.engine.model.MemberState.NO_SOURCE || it == app.kaeri.engine.model.MemberState.CHOOSING
+            }
         }
 
     private companion object {
