@@ -304,8 +304,11 @@ struct PanelEpisodeRow: View {
     }
 
     /// The playing row's line: "Playing" and the time left, from mpv's length, else the table's.
+    /// With neither known it claims no time left: "Playing now" alone.
     static func playing(_ row: EpisodeRow, position: Double, duration: Double?) -> String {
-        let length = duration ?? row.seconds ?? 0
+        guard let length = [duration, row.seconds].compactMap({ $0 }).first(where: { $0 > 0 }) else {
+            return L.playerPanelPlayingNow
+        }
         let left = max(1, Int(((length - position) / 60).rounded()))
         return L.episodeRowPlaying(left: L.timeMinutesLeft(minutes: left))
     }
