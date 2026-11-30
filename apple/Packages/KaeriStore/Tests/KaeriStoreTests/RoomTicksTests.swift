@@ -65,6 +65,25 @@ struct RoomTicksTests {
         #expect(ticks.first?.x == 670.9)
     }
 
+    /// Your own reaction's tick names you "You", first, whoever reacted before you in the same
+    /// tick (call 19): "12:04 · You", "12:04 · You and Ren".
+    @Test func yourOwnTickNamesYouFirst() {
+        let room = joined()
+        room.apply(.roomChat(RoomConversation(
+            lines: [],
+            marks: [
+                RoomReactionMark(at: 724, from: "Ada", reaction: .laugh, clock: "12:04", you: true),
+                RoomReactionMark(at: 900, from: "Ren", reaction: .gasp, clock: "15:00"),
+                RoomReactionMark(at: 900.2, from: "Ada", reaction: .clap, clock: "15:00", you: true),
+            ],
+            failed: nil)))
+        let ticks = room.ticks(duration: 1440, width: 1440)
+        #expect(ticks.map(\.names) == [[RoomCopy.you], [RoomCopy.you, "Ren"]])
+        #expect(ticks[0].label.hasPrefix("12:04"))
+        #expect(ticks[0].label.contains("You") && !ticks[0].label.contains("Ada"))
+        #expect(ticks[1].label.contains("You") && ticks[1].label.contains("Ren"))
+    }
+
     @Test func noTicksWithChatHiddenOrOutsideARoom() {
         let room = joined()
         reacted(room, [(8, "Mika")])
