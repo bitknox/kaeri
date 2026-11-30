@@ -3,9 +3,9 @@ using Kaeri.Engine.Model;
 namespace Kaeri.App;
 
 /// <summary>
-/// The party's conversation, in words: a reaction line, a tick's names, how long a line holds
+/// The room's conversation, in words: a reaction line, a tick's names, how long a line holds
 /// on the video, and which lines are new. The conversation itself is the engine's, in memory for
-/// the party only, and arrives whole after every change.
+/// the room only, and arrives whole after every change.
 /// </summary>
 public static class Chat
 {
@@ -39,14 +39,6 @@ public static class Chat
         _ => T.RoomReactedCry(names, at),
     };
 
-    /// <summary>A moment in the episode: <c>m:ss</c>, or <c>h:mm:ss</c> from the first hour.</summary>
-    public static string Time(double at)
-    {
-        var total = (long)Math.Round(Math.Max(0, at), MidpointRounding.AwayFromZero);
-        var (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60);
-        return hours > 0 ? $"{hours}:{minutes:00}:{seconds:00}" : $"{minutes}:{seconds:00}";
-    }
-
     /// <summary>Members named together: "Ren", "Ren and Mika", "Ren, Mika and Sol", "Ren, Mika and 2 others".</summary>
     public static string Names(string first, IReadOnlyList<string> with) => with.Count switch
     {
@@ -60,11 +52,12 @@ public static class Chat
     public static string Who(RoomChatLine line) => line.You ? T.RoomYou : line.From;
 
     /// <summary>A reaction line as the conversation says it: "Ren and Mika laughed at 12:04", or
-    /// your own, which the engine never joins with anyone's: "You laughed at 12:04".</summary>
+    /// your own, which the engine never joins with anyone's: "You laughed at 12:04". The moment is
+    /// the engine's, <see cref="RoomChatLine.Clock"/>, so every device says the same second.</summary>
     public static string? ReactionLine(RoomChatLine line) => line.Body switch
     {
-        RoomChatBody.Reacted r when line.You && r.With.Length == 0 => ReactedYou(r.Reaction, Time(r.At)),
-        RoomChatBody.Reacted r => Reacted(Names(Who(line), r.With), r.Reaction, Time(r.At)),
+        RoomChatBody.Reacted r when line.You && r.With.Length == 0 => ReactedYou(r.Reaction, line.Clock ?? ""),
+        RoomChatBody.Reacted r => Reacted(Names(Who(line), r.With), r.Reaction, line.Clock ?? ""),
         _ => null,
     };
 
@@ -84,11 +77,12 @@ public static class Chat
         return TimeSpan.FromSeconds(4 + Math.Max(0, words - 12) / 10.0);
     }
 
-    /// <summary>One tick on the seek bar: where it is and who reacted there.</summary>
-    public sealed record Tick(double At, IReadOnlyList<string> Who)
+    /// <summary>One tick on the seek bar: where it is, its first mark's moment as the engine says
+    /// it (<see cref="RoomReactionMark.Clock"/>), and who reacted there.</summary>
+    public sealed record Tick(double At, string Clock, IReadOnlyList<string> Who)
     {
         /// <summary>The seek bar's label near it: "12:04 · Ren and Mika".</summary>
-        public string Label() => T.RoomTickLabel(Time(At), Who.Count == 0 ? "" : Names(Who[0], Who.Skip(1).ToList()));
+        public string Label() => T.RoomTickLabel(Clock, Who.Count == 0 ? "" : Names(Who[0], Who.Skip(1).ToList()));
     }
 
     /// <summary>
@@ -99,7 +93,7 @@ public static class Chat
     /// <remarks><paramref name="you"/>: this device's name in the room, which the tick says as "You".</remarks>
     public static IReadOnlyList<Tick> Ticks(IEnumerable<RoomReactionMark> marks, double duration, double width, double near, string? you = null)
     {
-        var ticks = new List<(double At, List<string> Who)>();
+        var ticks = new List<(double At, string Clock, List<string> Who)>();
         if (duration <= 0 || width <= 0)
             return [];
         foreach (var mark in marks.OrderBy(m => m.At))
@@ -111,9 +105,9 @@ public static class Chat
                     ticks[^1].Who.Add(from);
             }
             else
-                ticks.Add((mark.At, [from]));
+                ticks.Add((mark.At, mark.Clock, [from]));
         }
-        return ticks.Select(t => new Tick(t.At, t.Who)).ToList();
+        return ticks.Select(t => new Tick(t.At, t.Clock, t.Who)).ToList();
     }
 
     /// <summary>The typed, unmuted lines new since <paramref name="seen"/>, and the newest id.</summary>
