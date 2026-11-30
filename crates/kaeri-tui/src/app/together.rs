@@ -431,7 +431,8 @@ mod tests {
                 [Command::Play {
                     id: AnilistId::new(900_001),
                     episode: "9".into(),
-                    from_start: true
+                    from_start: true,
+                    translation: None,
                 }],
                 "{at:?}"
             );

@@ -19705,6 +19705,26 @@ pub fn room_reacted_cry(name: &str, at: &str) -> String {
     text("room-reacted-cry", &[("name", Arg::Text(name)), ("at", Arg::Text(at))])
 }
 
+/// Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line.
+pub fn room_reacted_you_laugh(at: &str) -> String {
+    text("room-reacted-you-laugh", &[("at", Arg::Text(at))])
+}
+
+/// Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line.
+pub fn room_reacted_you_gasp(at: &str) -> String {
+    text("room-reacted-you-gasp", &[("at", Arg::Text(at))])
+}
+
+/// Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line.
+pub fn room_reacted_you_clap(at: &str) -> String {
+    text("room-reacted-you-clap", &[("at", Arg::Text(at))])
+}
+
+/// Chat line: you cried, at a place in the episode. Your own reaction, alone on its line.
+pub fn room_reacted_you_cry(at: &str) -> String {
+    text("room-reacted-you-cry", &[("at", Arg::Text(at))])
+}
+
 /// Line under the video on the TV rail: what the remote's buttons do.
 pub fn room_tv_keys() -> String {
     text("room-tv-keys", &[])

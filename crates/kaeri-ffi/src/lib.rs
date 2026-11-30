@@ -1116,6 +1116,7 @@ mod tests {
                 refresh_hz: Some(120.0),
                 edr_headroom: Some(16.0),
                 compute: true,
+                software: true,
             },
             PlayerReport::HookDisabled { hook: "AniSD (luma)".into() },
             PlayerReport::Power { on_battery: true, low_power: false },

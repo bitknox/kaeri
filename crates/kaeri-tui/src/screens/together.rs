@@ -544,6 +544,16 @@ fn render_detail(buf: &mut Buffer, app: &App, area: Rect) {
 /// A reaction line as the conversation says it: "Ren and Mika laughed at 12:04".
 fn reaction_line(line: &RoomChatLine, who: &str) -> Option<String> {
     let RoomChatBody::Reacted { reaction, at, with } = &line.body else { return None };
+    // Your own reaction is a line of its own: "You laughed at 12:04".
+    if line.you {
+        let at = clock(*at);
+        return Some(match reaction {
+            Reaction::Laugh => t::room_reacted_you_laugh(&at),
+            Reaction::Gasp => t::room_reacted_you_gasp(&at),
+            Reaction::Clap => t::room_reacted_you_clap(&at),
+            Reaction::Cry => t::room_reacted_you_cry(&at),
+        });
+    }
     let mut list = vec![who];
     list.extend(with.iter().map(String::as_str));
     let who = names(&list);

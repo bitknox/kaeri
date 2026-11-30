@@ -68,6 +68,7 @@ fn opening(chapters: &[(&str, f64)]) -> Vec<PlaybackEvent> {
             compute: true,
             refresh_hz: None,
             edr_headroom: None,
+            software: false,
         },
     ]
 }
@@ -597,7 +598,7 @@ async fn a_player_that_will_not_open_fails_the_playback_in_words() {
 /// The chain the session should settle on for a 720p source on a 1080p display.
 fn chain_for(on_battery: bool, dir: &std::path::Path) -> Vec<String> {
     let source = Source { width: 1280, height: 720, hdr: None, planar: true };
-    let display = Display { width: 1920, height: 1080, compute: true };
+    let display = Display { width: 1920, height: 1080, compute: true, software: false };
     let chain =
         shaders::choose(Look::Natural, &source, Some(display), Budget { on_battery, eased: 0 });
     shaders::paths(&chain, dir)
@@ -694,7 +695,7 @@ fn chosen(
     dir: &std::path::Path,
 ) -> Vec<String> {
     let source = Source { width: size.0, height: size.1, hdr: None, planar };
-    let display = Display { width: 1920, height: 1080, compute };
+    let display = Display { width: 1920, height: 1080, compute, software: false };
     let budget = Budget { on_battery: false, eased };
     shaders::paths(&shaders::choose(Look::Natural, &source, Some(display), budget), dir)
 }
@@ -707,6 +708,7 @@ fn display(compute: bool) -> PlaybackEvent {
         compute,
         refresh_hz: None,
         edr_headroom: None,
+        software: false,
     }
 }
 
@@ -716,6 +718,30 @@ async fn a_renderer_without_compute_gets_no_artcnn() {
     let settled = chain_after(display(false), vec![params(P720, "yuv420p")], dir.path()).await;
     assert_eq!(settled, Some(chosen(P720, true, false, 0, dir.path())));
     assert_ne!(settled, Some(chosen(P720, true, true, 0, dir.path())), "ArtCNN is left out");
+}
+
+#[tokio::test]
+async fn a_software_renderer_gets_no_shaders_at_all() {
+    // F27: a VM's WARP, told by the app. A 480p picture would have AniSD and KrigBilateral.
+    let dir = tempfile::tempdir().unwrap();
+    let warp = match display(true) {
+        PlaybackEvent::Display { width, height, compute, refresh_hz, edr_headroom, .. } => {
+            PlaybackEvent::Display {
+                width,
+                height,
+                compute,
+                refresh_hz,
+                edr_headroom,
+                software: true,
+            }
+        }
+        _ => unreachable!(),
+    };
+    let settled = chain_after(warp, vec![params(P480, "yuv420p")], dir.path()).await;
+    // No chain is ever set: nothing, or an empty one.
+    assert!(settled.unwrap_or_default().is_empty(), "no chain on a software renderer");
+    let gpu = chain_after(display(true), vec![params(P480, "yuv420p")], dir.path()).await;
+    assert!(!gpu.unwrap_or_default().is_empty(), "the same picture with a GPU runs one");
 }
 
 #[tokio::test]

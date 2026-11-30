@@ -12240,6 +12240,22 @@
     <value>[{name} çŕîéð àţ {at}~~~~~]</value>
     <comment>Chat line: someone cried, at a place in the episode.</comment>
   </data>
+  <data name="RoomReactedYouLaugh" xml:space="preserve">
+    <value>[Ýöü ļàüĝĥéð àţ {at}~~~~~~]</value>
+    <comment>Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line.</comment>
+  </data>
+  <data name="RoomReactedYouGasp" xml:space="preserve">
+    <value>[Ýöü ĝàšþéð àţ {at}~~~~~~]</value>
+    <comment>Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line.</comment>
+  </data>
+  <data name="RoomReactedYouClap" xml:space="preserve">
+    <value>[Ýöü çļàþþéð àţ {at}~~~~~~]</value>
+    <comment>Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line.</comment>
+  </data>
+  <data name="RoomReactedYouCry" xml:space="preserve">
+    <value>[Ýöü çŕîéð àţ {at}~~~~~]</value>
+    <comment>Chat line: you cried, at a place in the episode. Your own reaction, alone on its line.</comment>
+  </data>
   <data name="RoomTvKeys" xml:space="preserve">
     <value>[ÖĶ ƒöŕ ţĥé çöñţŕöļš · Ɓàçķ çļöšéš ţĥé ŕööɱ~~~~~~~~~~~~~]</value>
     <comment>Line under the video on the TV rail: what the remote's buttons do.</comment>
