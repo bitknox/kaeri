@@ -440,7 +440,7 @@ fn play_like_the_app(engine: &Arc<FfiEngine>, read: &[Event]) {
             _ => None,
         })
         .expect("the room started here");
-    engine.send(Command::Play { id, episode, from_start: false });
+    engine.send(Command::Play { id, episode, from_start: false, translation: None });
 }
 
 #[test]
@@ -565,7 +565,12 @@ fn a_room_started_from_a_playing_player_keeps_playing_and_says_no_resume() {
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     let id = kaeri_core::ids::AnilistId::new(900_001);
-    engine.send(Command::Play { id, episode: "9".into(), from_start: false });
+    engine.send(Command::Play {
+        id,
+        episode: "9".into(),
+        from_start: false,
+        translation: None,
+    });
     let read = before_the_room(&engine, |e| loads(e).is_some());
     let playback = read.iter().find_map(loads).unwrap();
     let report = {
@@ -1628,6 +1633,7 @@ fn your_pick_of_the_rooms_next_episode_from_episodes_puts_it_on_for_everyone() {
         id,
         episode: "10".into(),
         from_start: false,
+        translation: None,
     });
 }
 
@@ -1740,7 +1746,12 @@ fn play_next_now_from_a_queued_up_next_plays_exactly_that_episode() {
     });
     // Play next now, and the app's play of the room's new episode straight after.
     engine.send(Command::Room(RoomCommand::PlayNextNow));
-    engine.send(Command::Play { id, episode: "10".into(), from_start: false });
+    engine.send(Command::Play {
+        id,
+        episode: "10".into(),
+        from_start: false,
+        translation: None,
+    });
     let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
         v.room_episode.as_ref().is_some_and(|e| e.episode == "10")
     });

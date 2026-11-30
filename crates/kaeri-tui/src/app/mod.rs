@@ -741,7 +741,12 @@ impl App {
             // start, never this device's own resume point, and the room moves the player to its
             // place.
             Event::RoomStarted { id, episode, .. } => {
-                self.commands.push(Command::Play { id, episode, from_start: true });
+                self.commands.push(Command::Play {
+                    id,
+                    episode,
+                    from_start: true,
+                    translation: None,
+                });
             }
             // The room's own words are already lines in its chat; a reaction shows there too.
             // A look into a room, a move to a new one and the relay settings are a native app's.

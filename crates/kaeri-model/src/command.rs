@@ -18,7 +18,7 @@ impl Command {
     /// Play `episode` of `id` from where it was left, or the start when it was not: see
     /// [`Command::Play`].
     pub fn play(id: AnilistId, episode: impl Into<String>) -> Self {
-        Self::Play { id, episode: episode.into(), from_start: false }
+        Self::Play { id, episode: episode.into(), from_start: false, translation: None }
     }
 
     /// What to call this in the activity row, or `None` for work nobody waits on: writes that
@@ -450,11 +450,19 @@ pub enum Command {
     /// [`Event::Resumed`](crate::event::Event::Resumed), unless `from_start`: then it opens at
     /// the beginning, as "Play from the beginning" asks, and says nothing of where it was left.
     /// Either way the stored position follows the playback from there, as it plays.
+    ///
+    /// `translation` is sub or dub for this play, as the viewer chose it after a start that
+    /// failed: it goes for this title as a pick in the player does (the episodes it rolls on
+    /// to, and the player's Sources), over the show's own setting, until another is picked.
+    /// Nothing session-wide changes: Settings keep theirs, and every other title plays by
+    /// them. `None` plays as the title would.
     Play {
         id: AnilistId,
         episode: String,
         #[cfg_attr(feature = "ffi", uniffi(default))]
         from_start: bool,
+        #[cfg_attr(feature = "ffi", uniffi(default))]
+        translation: Option<kaeri_core::media::Translation>,
     },
     /// Cast an episode to a TV with Chromecast built in, as a play does: the streams are found
     /// here, and the TV plays what this device serves it or fetches by itself. `device` is the
