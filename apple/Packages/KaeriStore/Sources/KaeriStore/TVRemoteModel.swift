@@ -246,21 +246,21 @@ public final class TVRemoteModel {
     public func choose(cast row: FfiCastRow) {
         if cast.link != nil {
             // The session holds the TV: the request moves there, and this sheet goes. A TV that
-            // can't be reached keeps both, and the picker says why.
-            if connected != nil { disconnect() }
+            // can't be reached keeps both, and the Kaeri TV driven here, and the picker says why.
             let request = request
             cast.connect(row, play: request)
             guard cast.problem == nil else { return }
+            if connected != nil { disconnect() }
             self.request = nil
             sheet = nil
             if request?.fromPlayer == true { handedOff?() }
             return
         }
         guard let request else { return }
-        if connected != nil { disconnect() }
         if cast.active { cast.stop() }
         cast.cast(row.key, name: row.name, request: request)
         guard cast.active else { return }
+        if connected != nil { disconnect() }
         self.request = nil
         sheet = .remote
         if request.fromPlayer { handedOff?() }
