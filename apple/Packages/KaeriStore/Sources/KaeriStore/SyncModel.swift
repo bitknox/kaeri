@@ -470,6 +470,18 @@ public final class SyncModel {
     /// The sheet whose steps `cloudStep` shows: the picker, or the restore screen starting over.
     private var stepsSheet: Bool { sheet == .picker || isRestore(sheet) }
 
+    /// Whether word of `service`'s sign-in is from one this sheet no longer waits on: its own
+    /// step under way is another service's.
+    private func leftBehind(_ service: SyncFolderKind) -> Bool {
+        guard stepsSheet else { return false }
+        switch cloudTarget {
+        case .waiting(let kind)?, .connecting(let kind)?, .settingUp(let kind)?, .clearing(let kind)?:
+            return kind != service
+        default:
+            return false
+        }
+    }
+
     public func cancelSignIn() {
         send(.cancelSyncSignIn)
         signIn = nil
@@ -637,6 +649,12 @@ public final class SyncModel {
             } else {
                 sheet = .recoveryKey
             }
+        case .syncSignIn(let service, nil) where leftBehind(service):
+            // The end of a sign-in the engine ended for a newer one to another service (a start
+            // over whose sheet was swiped away): the sheet waits on its own sign-in still.
+            if signIn?.service == service { signIn = nil }
+        case .syncProblem(.signInDenied(let service)) where leftBehind(service):
+            break
         case .syncSignIn(let service, let step):
             lastService = service
             if let step {
