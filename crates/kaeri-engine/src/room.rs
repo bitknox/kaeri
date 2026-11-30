@@ -253,6 +253,10 @@ const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
 /// An unanswered join by a link asks the room again this often while it waits.
 const SYNC_ASK_AGAIN_MS: i64 = 5_000;
 
+/// Up next's count is taken to have run out within this of its end, seconds: a device's 500 ms
+/// tick ends it a little early or late.
+const COUNT_SLACK_SECONDS: f64 = 1.0;
+
 /// A jump the player makes this soon after this seat applied someone's write, or wrote one
 /// itself, is the player settling on it, never the viewer's seek (unless the app's controls
 /// asked for a seek after that write), ms.
@@ -1002,7 +1006,17 @@ impl Task {
                         && matches!(o.cause, Cause::Episode | Cause::MoveOn)
                         && (o.pos - new.pos).abs() <= kaeri_room::drift::LANDED
                 });
-                (!again)
+                // Up next's count ran out: nobody put the episode on ("Linux put on episode 8"
+                // for the device whose count ended first); "Up next: … for everyone" said it.
+                let counted = new.cause == Cause::MoveOn
+                    && old.is_some_and(|o| match o.up {
+                        Up::Counting { from_pos } => seek_from.is_some_and(|at| {
+                            at >= from_pos + kaeri_room::room::UP_NEXT_SECONDS
+                                - COUNT_SLACK_SECONDS
+                        }),
+                        _ => false,
+                    });
+                (!again && !counted)
                     .then(|| RoomMessageKind::EpisodeChanged { by, episode: new.ep.1.clone() })
             }
             Cause::CarryOn => {
@@ -1508,6 +1522,11 @@ impl Task {
         let now = self.now();
         self.ran(now);
         self.room.settle(now);
+        // Gone silent until Left (died, or a ghost): said as any leaving is.
+        for mid in self.room.take_expired() {
+            let name = self.name_of(&mid);
+            self.message(RoomMessageKind::Left { name });
+        }
         if self.joined {
             self.up_next(now);
             self.stall(now);

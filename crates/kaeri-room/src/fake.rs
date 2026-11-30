@@ -885,6 +885,21 @@ impl FakeRoom {
         }
     }
 
+    /// `name`'s device went silent long enough ago to be Left now (past [`crate::room::LEFT_AFTER`]),
+    /// with no word: a member who died, or a ghost.
+    pub fn member_dies(&self, name: &str) {
+        let mut state = self.bus.lock();
+        let Some(m) = state.members.get_mut(name) else { return };
+        m.silent = true;
+        let mid = m.mid.clone();
+        for device in state.devices.values() {
+            let _ = device.tx.send(Heard::Backdate {
+                mid: mid.clone(),
+                ms: crate::room::LEFT_AFTER + 1_000,
+            });
+        }
+    }
+
     /// `name` comes back after a drop.
     pub fn member_returns(&self, name: &str) {
         if let Some(m) = self.bus.lock().members.get_mut(name) {
