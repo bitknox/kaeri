@@ -82,6 +82,17 @@ impl Default for PictureState {
     }
 }
 
+impl PictureState {
+    /// One second's sample for the governor while a chain runs: mpv's drop count, and the
+    /// position, since a frozen picture drops nothing (see [`Governor::progress`]). Whether
+    /// the chain should be chosen again.
+    pub(super) fn watch(&mut self, time: f64, drops: u64, held: bool, position: f64) -> bool {
+        let dropped = self.governor.sample(time, drops, held).is_some();
+        let stopped = self.governor.progress(time, position, held).is_some();
+        dropped || stopped
+    }
+}
+
 /// The picture's size and kind, from `video-params` — `dw`/`dh`, the size after aspect
 /// correction, which is what is actually shown.
 pub(super) fn read_source(

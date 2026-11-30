@@ -2106,6 +2106,8 @@ impl PlayerView {
             scale,
             (refresh > 0).then(|| f64::from(refresh) / 1000.0),
             compute,
+            // GL on llvmpipe draws in software too; not told apart here yet.
+            false,
         );
     }
 
