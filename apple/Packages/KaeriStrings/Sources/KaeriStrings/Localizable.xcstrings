@@ -257847,6 +257847,18 @@
         }
       }
     },
+    "room-invitation" : {
+      "comment" : "Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invitation"
+          }
+        }
+      }
+    },
     "room-invite" : {
       "comment" : "Button and accessibility label that opens the invite.",
       "extractionState" : "manual",

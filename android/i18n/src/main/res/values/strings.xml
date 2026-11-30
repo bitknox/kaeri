@@ -6753,6 +6753,8 @@
     <string name="room_waiting_first_frames">Waiting for everyone\'s first frame</string>
     <!-- Line under the play button after Play was pressed, on a phone. -->
     <string name="room_waiting_first_frames_short">Waiting for first frames</string>
+    <!-- Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together. -->
+    <string name="room_invitation">Invitation</string>
     <!-- First line of the room when an invite link opened it. -->
     <string name="room_invited_by">%1$s invited you</string>
     <!-- Second line when an invite link opened the room: the show and the episode. -->
