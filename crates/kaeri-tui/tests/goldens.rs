@@ -2987,6 +2987,7 @@ fn together_chat(s: &mut Screen) {
         you: from == "Ada",
         body: RoomChatBody::Said { text: text.into() },
         muted: from == "Sol",
+        clock: None,
     };
     s.apply(Event::RoomChat(RoomConversation {
         lines: vec![
@@ -3002,6 +3003,7 @@ fn together_chat(s: &mut Screen) {
                     },
                 },
                 muted: false,
+                clock: None,
             },
             said(3, "Ren", "the handoff in the rain, I knew it"),
             RoomChatLine {
@@ -3014,6 +3016,7 @@ fn together_chat(s: &mut Screen) {
                     with: vec!["Mika".into()],
                 },
                 muted: false,
+                clock: Some("12:04".into()),
             },
             said(5, "Sol", "wait, who is the new runner"),
             said(6, "Ada", "back in 2, pause if it gets good"),

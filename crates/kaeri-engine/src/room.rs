@@ -15,7 +15,7 @@ use kaeri_model::{
         RelayHealth, RoomCarriedOn, RoomCommand, RoomConnection, RoomEpisode, RoomEpisodeInfo,
         RoomGlimpse, RoomLeftWhy, RoomMember, RoomMessage, RoomMessageKind, RoomMoveOffer,
         RoomMoved, RoomRecent, RoomRelaySettings, RoomShare, RoomStartKind, RoomUpNext,
-        RoomView, SPARE_RELAYS, WaitReason, base64url, unbase64url,
+        RoomView, SPARE_RELAYS, WaitReason, base64url, clock, unbase64url,
     },
 };
 use kaeri_room::{
@@ -2814,13 +2814,6 @@ fn to_wire(reaction: Reaction) -> wire::Reaction {
         Reaction::Clap => wire::Reaction::Clap,
         Reaction::Cry => wire::Reaction::Cry,
     }
-}
-
-/// `m:ss`, or `h:mm:ss`.
-fn clock(seconds: f64) -> String {
-    let total = if seconds.is_finite() && seconds > 0.0 { seconds as u64 } else { 0 };
-    let (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
 /// "Mika and Ren", "Mika, Ren and Sol", in the app's language.
