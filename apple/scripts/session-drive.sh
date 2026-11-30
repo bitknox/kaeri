@@ -26,6 +26,7 @@
 #   panel sources|episodes   the player's Episodes and Sources panel, open on that tab
 #   place-rejoin             Rejoin on the first recent room; asked=yes when it asks to leave first
 #   controls [off]           the player's controls held up, or let go
+#   open-link <link>         an invite opened from outside: looked into, Watch together up, not joined
 #   place-fill <link>        Watch together with the link in Join a room's field, not pressed
 #   type <text>              text inserted where the keys go now; prints the room's draft
 #   popover invite|details|relays|none    a column popover; column on|off  the bar's room button
@@ -205,6 +206,7 @@ case "$verb" in
   place-rejoin) ASK_WAIT="${ASK_WAIT:-10}" ask place-rejoin ;;
   place-join) [[ -n "${1:-}" ]] || fail "place-join needs a link"; ask place-join "$1" ;;
   place-fill) [[ -n "${1:-}" ]] || fail "place-fill needs a link"; ask place-fill "$1" ;;
+  open-link) [[ -n "${1:-}" ]] || fail "open-link needs a link"; ask open-link "$1" ;;
   type) [[ -n "${1:-}" ]] || fail "type needs text"; ask type "$1" ;;
   open-invite) [[ -n "${1:-}" ]] || fail "open-invite needs a link"; ask open-invite "$1" ;;
   answer-leave) ASK_WAIT="${ASK_WAIT:-35}" ask answer-leave ;;
