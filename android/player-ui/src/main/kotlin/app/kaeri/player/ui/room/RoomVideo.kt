@@ -165,8 +165,9 @@ fun InvitedPanel(title: String, episodeLine: String, modifier: Modifier = Modifi
     Box(modifier) {
         Scrim(0.5f) {
             Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 14.dp)) {
-                Text(title, style = ShowTitle.page.copy(fontSize = 20.sp, lineHeight = 26.sp), color = ObiSilk.Silk)
-                Text(episodeLine, fontSize = 13.sp, color = ObiSilk.Silk)
+                // A link that names neither leaves the still bare rather than an empty line.
+                if (title.isNotBlank()) Text(title, style = ShowTitle.page.copy(fontSize = 20.sp, lineHeight = 26.sp), color = ObiSilk.Silk)
+                if (episodeLine.isNotBlank()) Text(episodeLine, fontSize = 13.sp, color = ObiSilk.Silk)
             }
         }
     }

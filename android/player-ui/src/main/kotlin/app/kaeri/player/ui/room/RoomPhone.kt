@@ -629,7 +629,12 @@ fun RoomInvitedScreen(room: RoomModel, invited: RoomInvited, onClose: () -> Unit
         glimpse,
         positionS = 0.0,
         video = { m -> app.kaeri.ui.ArtworkImage(art, ObiSilk.Raised, app.kaeri.ui.pixels(RoomVideoHeight * 2), m) },
-        panel = { m -> InvitedPanel(invited.title, c.invitedEpisode(invited.episode, invited.glimpse?.roomEpisode?.name), m) },
+        // The room's own show and episode once it answered, the link's own while it is silent; never
+        // the link's number with the room's episode name, and no "Episode" with nothing after it.
+        panel = { m ->
+            val info = invited.asView().roomEpisode
+            InvitedPanel(info?.title.orEmpty(), info?.episode?.takeIf { it.isNotBlank() }?.let { c.invitedEpisode(it, info.name) }.orEmpty(), m)
+        },
         onBack = onClose,
         joinOnTv = joinOnTv,
         invited = invited,

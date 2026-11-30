@@ -68,6 +68,34 @@ class RoomInvitedScreenTest {
         compose.onNodeWithContentDescription("Mika invited you").assertExists()
     }
 
+    // F32: a room no one answered in has a glimpse with no episode and no one in it.
+    private fun silent(link: String = this.link) = app.kaeri.engine.model.RoomGlimpse(
+        roomId = null, by = null, members = emptyList(), roomEpisode = null, playing = false, full = false, invite = link,
+    )
+
+    @Test
+    fun aSilentRoomsCardTakesTheLinksOwnShowAndEpisodeWithNoCount() {
+        shown(RoomInvited(link, "Mika", "Stardust Wayfarer", "9", glimpse = silent()))
+        compose.onNodeWithText("Stardust Wayfarer", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Episode 9", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText("0 in the room", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun aRoomThatAnsweredKeepsItsOwnEpisodeNotTheLinksNumberWithItsName() {
+        val moved = app.kaeri.engine.model.RoomEpisodeInfo(900_001u, "10", "Stardust Wayfarer", "The Last Lamplighter", null, null)
+        shown(RoomInvited(link, "Mika", "Stardust Wayfarer", "9", glimpse = silent().copy(roomEpisode = moved)))
+        compose.onNodeWithText("Episode 10 · The Last Lamplighter", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText("Episode 9", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun aSilentRoomFromALinkThatNamesNeitherLeavesTheStillBare() {
+        shown(RoomInvited(link, "Mika", "", "", glimpse = silent()))
+        compose.onAllNodesWithText("Episode", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithContentDescription("Mika invited you").assertExists()
+    }
+
     @Test
     fun pastTheCapTheLineUnderWhoAskedStillSaysSo() {
         val ten = listOf("Mika", "Ren", "Sora", "Kenji", "Noa", "Yui", "Taro", "Hana", "Kai", "Rio")
