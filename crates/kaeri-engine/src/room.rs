@@ -254,8 +254,8 @@ const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
 const SYNC_ASK_AGAIN_MS: i64 = 5_000;
 
 /// A jump the player makes this soon after this seat applied someone's write, or wrote one
-/// itself with no seek said for the jump, is the player settling on it, never the viewer's
-/// seek, ms.
+/// itself, is the player settling on it, never the viewer's seek (unless the app's controls
+/// asked for a seek after that write), ms.
 const SETTLING_MS: i64 = 1_000;
 
 /// A paused room resuming moves a player held further than this from its place, seconds.
@@ -2117,13 +2117,16 @@ impl Task {
         // A jump right after this seat applied someone's write is the player settling on it
         // (Linux's jumped 2.25 s within 0.2 s of a resume, and said it seeked): never the
         // viewer's seek for the room. Drift brings it in like any other.
-        // A seek asked for in the app's own controls is the viewer's whenever it comes.
-        let asked =
-            self.asked_at.is_some_and(|at| now - at <= kaeri_room::drift::VIEWER_SEEK_MS);
+        // Settling: within 1 s of this seat applying someone's write or writing one itself
+        // (its own resume: Linux's player jumped 2.58 s 200 ms after each, while the seek said
+        // twice before it still held drift's window open). Only a seek asked for in the app's
+        // own controls after that write is the viewer's.
         let soon = |at: Option<i64>| at.is_some_and(|at| now - at <= SETTLING_MS);
-        // After this seat's own write too (its own resume: Linux's player jumped 2.5 s 200 ms
-        // after each), unless the player said a seek for this very jump.
-        let settling = soon(self.applied_at) || (soon(self.wrote_at) && !seeked);
+        let settling = soon(self.applied_at) || soon(self.wrote_at);
+        let written = self.applied_at.max(self.wrote_at);
+        let asked = self.asked_at.is_some_and(|at| {
+            now - at <= kaeri_room::drift::VIEWER_SEEK_MS && written.is_none_or(|w| at > w)
+        });
         if !asked && settling {
             acts.retain(|act| {
                 let settling = matches!(act, kaeri_room::drift::Act::ViewerSeek(_));
