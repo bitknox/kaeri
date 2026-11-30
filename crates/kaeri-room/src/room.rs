@@ -861,6 +861,13 @@ impl Room {
             }
         }
         let known = self.members.contains_key(&body.mid);
+        // A goodbye's Hello: its session is bound at the gate for the Leave after it, and here it
+        // changes nothing: not who is present, not when they were heard, and no "joined".
+        if let Message::Hello { caps, .. } = &body.m
+            && caps.iter().any(|c| c == crate::wire::CAP_BYE)
+        {
+            return out;
+        }
         match &body.m {
             Message::Hello { name, idpk, idsig, .. } if !late => {
                 let back = self.members.get(&body.mid).is_some_and(|m| m.left_at.is_some());
@@ -914,10 +921,15 @@ impl Room {
         }
         match body.m {
             Message::Leave if !late => {
+                // Gone already (a goodbye from a later launch after the silence said Left): no
+                // second "left".
+                let was_left = self.members.get(&body.mid).is_some_and(|m| m.left_at.is_some());
                 if let Some(m) = self.members.get_mut(&body.mid) {
-                    m.left_at = Some(now);
+                    m.left_at.get_or_insert(now);
                 }
-                out.push(Happening::Left { mid: body.mid });
+                if !was_left {
+                    out.push(Happening::Left { mid: body.mid });
+                }
             }
             Message::Playhead(mut head) => {
                 head.pk = body.from;

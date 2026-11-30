@@ -1174,6 +1174,14 @@ impl FakeRoom {
         self.bus.lock().members.get(name).and_then(|m| m.room.position(now))
     }
 
+    /// What `name`'s room reads for member `mid` now (`None`: not a member there).
+    pub fn member_sees(&self, name: &str, mid: &str) -> Option<crate::Word> {
+        let now = self.now();
+        let state = self.bus.lock();
+        let room = &state.members.get(name)?.room;
+        room.member(mid).map(|m| room.word(m, now))
+    }
+
     /// The members' clocks run `ms` from the devices' (see `BusState::members_clock_ms`).
     pub fn members_clock(&self, ms: i64) {
         self.bus.lock().members_clock_ms = ms;

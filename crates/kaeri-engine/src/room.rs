@@ -293,6 +293,178 @@ pub fn leave(engine: &mut EngineState) {
     }
 }
 
+/// How long a farewell waits for a relay, and then for one to take the Leave.
+const FAREWELL_WAIT: Duration = Duration::from_secs(10);
+/// Whether the farewell's timings are a test's: a testing build on the fake room, never one on
+/// the public relays (the Fixtures apps' cross-device session), which keeps a release's.
+fn short_timings() -> bool {
+    cfg!(feature = "testing") && !session_log()
+}
+
+/// How often a room this device is in stamps itself alive in the kept row (see
+/// [`kaeri_store::Store::room_alive`]): a heartbeat's period; a second on the fake room, so a
+/// test sees a stamp lapse in seconds.
+fn alive_every_ms() -> i64 {
+    if short_timings() { 1_000 } else { 15_000 }
+}
+
+/// A stamp this old is a room nobody keeps alive any more: four stamps missed.
+fn alive_lapsed_ms() -> i64 {
+    4 * alive_every_ms()
+}
+
+/// After launch, how long a farewell holds: an app that rejoins at once calls it off first.
+fn farewell_hold() -> Duration {
+    Duration::from_secs(if short_timings() { 1 } else { 5 })
+}
+
+/// A farewell under way, for [`begin`] to call off: its task, and a flag it reads before each
+/// thing it sends (an abort can't take back what is already queued on the link).
+pub struct Farewell {
+    task: tokio::task::AbortHandle,
+    off: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Farewell {
+    fn call_off(&self) {
+        self.off.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.task.abort();
+    }
+}
+
+/// Session F5: the kept rooms this device was still in when the app last ran, the system having
+/// ended it without a word, are told now that it left, so the others see it go at once and not
+/// after 3 or 10 minutes of silence.
+///
+/// A room is still in use while its stamp is fresh: another launch on the same data (the
+/// terminal app beside the desktop one, a second Fixtures build) may be in it now, so a room is
+/// told only once its stamp has lapsed ([`alive_lapsed_ms`]), looked at again just before. A
+/// stamp older than the backstop (a background member's 10 minutes) needs no word: the others
+/// read Left already, so the mark just goes. Told as the same member (the kept identity), by a
+/// Hello that proves it and only binds its session ("bye") and a Leave. A room no relay could be
+/// told keeps its mark, for the next launch. Joining one again calls its farewell off.
+pub fn farewell(engine: &mut EngineState, services: &Services) {
+    let rooms = match services.store.seated_rooms() {
+        Ok(rooms) => rooms,
+        Err(e) => {
+            tracing::warn!(error = %e, "room: couldn't read the rooms left without a word");
+            return;
+        }
+    };
+    for (kept, alive_at) in rooms {
+        let room_id = kept.room_id.clone();
+        if now_ms() - alive_at > kaeri_room::room::LEFT_AFTER_BACKGROUND {
+            let _ = services.store.left_room_since(&room_id, alive_at);
+            continue;
+        }
+        let (Some((target, name)), Some(identity)) =
+            (recent(&room_id, services), Identity::from_secret_hex(&kept.identity))
+        else {
+            let _ = services.store.left_room_since(&room_id, alive_at);
+            continue;
+        };
+        let store = services.store.clone();
+        let spares = spares(engine);
+        let id = room_id.clone();
+        let off = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let called_off = std::sync::Arc::clone(&off);
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(farewell_hold()).await;
+            let Some(at) = lapsed(&store, &id).await else { return };
+            let Some(link) = room_up(target, spares).await else { return };
+            // Still to be told, right before each send: not called off (a rejoin here), and not
+            // alive again (a rejoin, or another launch on the same data, stamps it).
+            let still = || {
+                !called_off.load(std::sync::atomic::Ordering::SeqCst)
+                    && store.room_alive_at(&id).ok().flatten() == Some(at)
+            };
+            if say_left(link, &identity, name, still).await {
+                let _ = store.left_room_since(&id, at);
+            }
+        });
+        engine.room_farewells.insert(room_id, Farewell { task: task.abort_handle(), off });
+    }
+}
+
+/// Wait until room `id`'s stamp has lapsed, and say it; `None` when the room is left, gone or
+/// past the backstop meanwhile (its mark then cleared).
+async fn lapsed(store: &kaeri_store::Store, id: &str) -> Option<i64> {
+    loop {
+        let at = store.room_alive_at(id).ok().flatten()?;
+        // A clock set back since the stamp reads as no time at all, never as a long wait.
+        let age = (now_ms() - at).max(0);
+        if age > kaeri_room::room::LEFT_AFTER_BACKGROUND {
+            let _ = store.left_room_since(id, at);
+            return None;
+        }
+        if age > alive_lapsed_ms() {
+            return Some(at);
+        }
+        let left = (alive_lapsed_ms() - age).clamp(0, alive_lapsed_ms()) as u64 + 100;
+        tokio::time::sleep(Duration::from_millis(left)).await;
+    }
+}
+
+/// A link to `target`'s room with a relay up, or `None`.
+async fn room_up(target: Target, spares: Vec<String>) -> Option<Link> {
+    let mut link = link::open(target.secret, target.relays.clone(), spares).await.ok()?;
+    let up = tokio::time::timeout(FAREWELL_WAIT, async {
+        loop {
+            match link.heard.recv().await {
+                Some(Heard::Up { relays_up }) if relays_up > 0 => return true,
+                Some(_) => {}
+                None => return false,
+            }
+        }
+    });
+    matches!(up.await, Ok(true)).then_some(link)
+}
+
+/// How long the link is kept open after the Leave, for its relays to take it.
+const FAREWELL_SENT: Duration = Duration::from_secs(2);
+
+/// Tell the room on `link` that `identity`'s member left, each send only while `still` holds:
+/// whether the Leave went out.
+async fn say_left(
+    link: Link,
+    identity: &Identity,
+    name: String,
+    still: impl Fn() -> bool,
+) -> bool {
+    let session = link.session.pubkey();
+    let me = identity.mid();
+    let st = Status { s: StateCode::PlayerClosed, ..Status::default() };
+    let t = link.corrected(now_ms());
+    let body = |ctr: u64, m: Message| Body {
+        v: wire::VERSION,
+        from: session.clone(),
+        mid: me.clone(),
+        ctr,
+        t,
+        st: st.clone(),
+        m,
+    };
+    // The room admits nothing from a session it hasn't bound to a member: a Hello proves this
+    // one is the kept identity's, and "bye" says it brings nobody back.
+    let idpk = identity.pubkey();
+    let idsig = identity.prove(&session, &link.room_id);
+    let caps = vec![wire::CAP_BYE.to_owned()];
+    let hello = Message::Hello { name, app: APP.into(), caps, idpk, idsig };
+    if !still() {
+        return false;
+    }
+    let _ = link.out.send(Out::Body(body(1, hello)));
+    if !still() {
+        return false;
+    }
+    // Not a flush: a plain body, the last thing this link sends. The relays take it in their own
+    // time, so the link stays a moment before it goes.
+    let _ = link.out.send(Out::Body(body(2, Message::Leave)));
+    tokio::time::sleep(FAREWELL_SENT).await;
+    drop(link);
+    true
+}
+
 /// Where a play in a room came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Play {
@@ -494,6 +666,15 @@ fn begin(
     tx: &Outbox,
 ) {
     leave(engine);
+    // Back in a room the last launch ended in: it is not to be told this device left. Stamped
+    // alive at once, for a farewell waiting in another launch on the same data too.
+    let room_id = RoomKeys::new(target.secret).room_id_hex();
+    if let Some(farewell) = engine.room_farewells.remove(&room_id) {
+        farewell.call_off();
+    }
+    if let Err(e) = services.store.room_alive(&room_id, now_ms()) {
+        tracing::warn!(error = %e, "room: couldn't stamp the room alive");
+    }
     let name = name
         .map(|n| n.trim().to_owned())
         .filter(|n| !n.is_empty())
@@ -805,6 +986,8 @@ struct Task {
     synced: bool,
     /// When the tick or a player sample last ran: a gap past [`ASLEEP_AFTER_MS`] is a sleep.
     ran_at: Option<i64>,
+    /// When this room was last stamped alive in its kept row (see [`alive_every_ms`]).
+    alive_stamped: i64,
     /// While unanswered, what the relays replayed from before this device came, held: taken
     /// (oldest first) once the room answers, dropped if no one does. A replaced invite's room
     /// otherwise listed members who had long left.
@@ -859,6 +1042,26 @@ impl Task {
             t: self.link.corrected(now),
             st,
             m,
+        }
+    }
+
+    /// This device is in the room now: its kept row says so, for [`farewell`] in any launch on
+    /// the same data.
+    fn stamp_alive(&mut self) {
+        self.alive_stamped = self.now();
+        let room_id = RoomKeys::new(self.target.secret).room_id_hex();
+        if let Err(e) = self.env.store.room_alive(&room_id, now_ms()) {
+            tracing::warn!(error = %e, "room: couldn't stamp the room alive");
+        }
+    }
+
+    /// Say this device leaves the room, and keep the room as left: nothing to tell at the next
+    /// launch (see [`farewell`]).
+    fn leave_room(&mut self) {
+        self.send(Message::Leave);
+        let room_id = RoomKeys::new(self.target.secret).room_id_hex();
+        if let Err(e) = self.env.store.left_room(&room_id) {
+            tracing::warn!(error = %e, "room: couldn't keep the room as left");
         }
     }
 
@@ -1392,7 +1595,10 @@ impl Task {
             last_at: self.now() / 1000,
         };
         match self.env.store.remember_room(&row) {
-            Ok(()) => self.remembered = Some(key),
+            Ok(()) => {
+                self.remembered = Some(key);
+                self.stamp_alive();
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "room: couldn't keep the room in recent rooms")
             }
@@ -1464,7 +1670,7 @@ impl Task {
     /// End a join no one answered, with why.
     fn leave_unanswered(&mut self, reason: Msg) {
         self.replays.clear();
-        self.send(Message::Leave);
+        self.leave_room();
         self.say(Event::RoomLeft { why: RoomLeftWhy::Failed { reason } });
     }
 
@@ -1524,6 +1730,9 @@ impl Task {
         };
         if self.joined && now - self.last_sent >= period {
             self.send(Message::Heartbeat);
+        }
+        if self.joined && now - self.alive_stamped >= alive_every_ms() {
+            self.stamp_alive();
         }
         if self.chat.tick(now) {
             self.say(Event::RoomChat(self.chat.conversation()));
@@ -2302,7 +2511,7 @@ impl Task {
         }
         match command {
             RoomCommand::Leave => {
-                self.send(Message::Leave);
+                self.leave_room();
                 self.say(Event::RoomLeft { why: RoomLeftWhy::Left });
                 return true;
             }
@@ -2568,7 +2777,7 @@ impl Task {
 
     /// Leave this room with an ordinary Leave and join `target`, keeping the player.
     async fn switch(&mut self, target: Target, start: Start) -> bool {
-        self.send(Message::Leave);
+        self.leave_room();
         let spares = self.env.spares.clone();
         let link = match link::open(target.secret, target.relays.clone(), spares).await {
             Ok(link) => link,
@@ -2725,6 +2934,12 @@ impl Task {
     /// A new invite's key: this device proves itself for the new room id and says Hello again,
     /// so the others answer a newcomer by the new link with proofs it can check.
     fn reprove(&mut self, secret: [u8; 16]) {
+        // The kept row goes by the room's id, which the key gives: the old row is no longer
+        // this room's, and the new one is stamped once kept.
+        let old = RoomKeys::new(self.target.secret).room_id_hex();
+        if let Err(e) = self.env.store.left_room(&old) {
+            tracing::warn!(error = %e, "room: couldn't keep the old key's room as left");
+        }
         self.target.secret = secret;
         self.link.room_id = RoomKeys::new(secret).room_id();
         if self.joined {
@@ -2964,6 +3179,7 @@ async fn run(
         replaced: false,
         synced: false,
         ran_at: None,
+        alive_stamped: 0,
         replays: Vec::new(),
         episodes,
         remembered: None,
@@ -3011,7 +3227,7 @@ async fn run(
                 }
                 // The hub was opened for another room, or the engine is gone.
                 None => {
-                    task.send(Message::Leave);
+                    task.leave_room();
                     return;
                 }
             },
@@ -3046,7 +3262,7 @@ async fn run(
                     task.refresh();
                 }
                 None => {
-                    task.send(Message::Leave);
+                    task.leave_room();
                     return;
                 }
             },
@@ -3393,5 +3609,71 @@ mod relay_tests {
                 "{url:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod farewell_tests {
+    use std::{cell::Cell, sync::Arc};
+
+    use kaeri_room::{Word, fake::FakeRoom};
+
+    use super::*;
+
+    /// Ada in Mika's room as any member is: a Hello from her first launch.
+    async fn ada_in(room: &FakeRoom, identity: &Identity) -> Mid {
+        let link =
+            link::open(room.secret(), room.relays(), Vec::new()).await.expect("the room");
+        let session = link.session.pubkey();
+        let idsig = identity.prove(&session, &link.room_id);
+        let hello = Message::Hello {
+            name: "Ada".into(),
+            app: APP.into(),
+            caps: Vec::new(),
+            idpk: identity.pubkey(),
+            idsig,
+        };
+        let body = Body {
+            v: wire::VERSION,
+            from: session,
+            mid: identity.mid(),
+            ctr: 1,
+            t: link.corrected(now_ms()),
+            st: Status::default(),
+            m: hello,
+        };
+        let _ = link.out.send(Out::Body(body));
+        for _ in 0..50 {
+            if room.member_sees("Mika", &identity.mid()).is_some() {
+                return identity.mid();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("Mika never heard Ada");
+    }
+
+    /// F5's review: a rejoin between the farewell's last look and its sends (the Hello queued,
+    /// the Leave not yet) stops the Leave: nothing queued after it is called off goes out.
+    #[tokio::test]
+    async fn a_rejoin_after_the_last_look_stops_the_leave() {
+        let room = FakeRoom::start(Arc::new(now_ms));
+        room.add_member("Mika");
+        let identity = Identity::new();
+        let ada = ada_in(&room, &identity).await;
+        let link = link::open(room.secret(), room.relays(), Vec::new()).await.unwrap();
+        // Still to be told for the Hello, called off before the Leave.
+        let looks = Cell::new(0);
+        let still = || {
+            looks.set(looks.get() + 1);
+            looks.get() == 1
+        };
+        assert!(!say_left(link, &identity, "Ada".into(), still).await, "said it left");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_ne!(room.member_sees("Mika", &ada), Some(Word::Left), "Ada read as Left");
+
+        // Not called off: the same goodbye says it.
+        let link = link::open(room.secret(), room.relays(), Vec::new()).await.unwrap();
+        assert!(say_left(link, &identity, "Ada".into(), || true).await);
+        assert_eq!(room.member_sees("Mika", &ada), Some(Word::Left));
     }
 }

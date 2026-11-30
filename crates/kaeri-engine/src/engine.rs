@@ -1055,6 +1055,9 @@ impl Actor {
     /// it is sent, as the loop dispatched it in the same pass that produced it, and what a
     /// bring-up says on its way up is in the inbox before its arrival is.
     async fn run(mut self) {
+        // The rooms the last launch was ended in without a word hear that this device left.
+        #[cfg(feature = "room")]
+        crate::room::farewell(&mut self.state, &self.services);
         loop {
             // Each pass follows one thing done, so this is said once each time the engine
             // falls idle.

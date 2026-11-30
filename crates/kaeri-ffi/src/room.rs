@@ -443,6 +443,16 @@ mod fake {
             self.run(|f| f.member_room_position(&name))
         }
 
+        /// The device's member id in the room, once it said Hello.
+        pub fn device_member_id(&self) -> Option<String> {
+            self.run(FakeRoom::you)
+        }
+
+        /// Whether `name`'s room reads member `member_id` as Left.
+        pub fn member_sees_left(&self, name: String, member_id: String) -> bool {
+            self.run(|f| f.member_sees(&name, &member_id)) == Some(kaeri_room::Word::Left)
+        }
+
         /// The members' clocks run `ms` from the device's.
         pub fn members_clock(&self, ms: i64) {
             self.run(|f| f.members_clock(ms));

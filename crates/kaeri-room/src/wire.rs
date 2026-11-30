@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 
 /// The protocol version a body carries.
 pub const VERSION: u8 = 1;
+/// A Hello's cap saying it only binds its session for the Leave that follows: a later launch of an
+/// app the system ended, telling the room it left (session F5). It brings nobody back.
+pub const CAP_BYE: &str = "bye";
 
 /// A member's id in a room: the first 8 bytes of SHA-256 of its identity key, as hex.
 pub type Mid = String;
