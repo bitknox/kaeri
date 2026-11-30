@@ -534,8 +534,10 @@ class PlayerModel(
                 sourceChoicesFailed = null
                 verdictPending = false
                 // A play staged anew, as the episode started again in the other version is when
-                // nothing played yet: no switch of it is on its way.
+                // nothing played yet: no switch of it is on its way. The engine finds a switch
+                // for one playback, and says nothing more of it once another starts.
                 versionSwitch = null
+                endPendingRelease()
                 if (staged?.id != event.id || staged?.episode != event.episode) panelEpisodeChanged()
                 staged = StagedPlayback(event.id, event.title, event.episode, event.episodeTitle)
                 stagedAlwaysPrivate = event.alwaysPrivate
@@ -781,8 +783,15 @@ class PlayerModel(
     /** The engine speaks of [playback]: a newer one starts with none of the last one's cards. */
     private fun enter(playback: ULong) {
         if (this.playback?.let { playback > it } == false) return
-        // A switch of the playback before ends with it: no frozen frame or playhead carries over.
-        if (this.playback != null) releaseHold(fade = false)
+        // A switch of the playback before ends with it: no frozen frame or playhead carries over,
+        // and no row waits on it. One picked since this playback was staged is this one's.
+        if (this.playback != null) {
+            releaseHold(fade = false)
+            if (!stagedAhead) {
+                endPendingRelease()
+                endPendingVersion()
+            }
+        }
         this.playback = playback
         stagedAhead = false
         skip = null
@@ -1046,6 +1055,9 @@ class PlayerModel(
 
     private fun teardown(awaitingVerdict: Boolean = false, showing: Boolean = false) {
         stopMpv()
+        // No new picture comes with mpv gone: the starting screen or the failure card shows, not
+        // the frame a switch held.
+        releaseHold(fade = false)
         closedThrough = listOfNotNull(playback, current, opened, loads.maxOfOrNull { it.playback }).maxOrNull()
         opened = null
         current = null
