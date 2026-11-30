@@ -88,6 +88,21 @@ async fn run(shell: &Rc<Shell>, verb: &str, arg: &str) -> Result<String, String>
             }
             Ok(p.room.link().unwrap_or_default())
         }
+        // The episode on its own, outside any room: Play on the title's page.
+        "watch" => {
+            if p.room.in_room() {
+                return Err("in a room".into()); // i18n-skip
+            }
+            shell.ctx.hub.send(kaeri_model::command::Command::Play {
+                id: AnilistId::new(TITLE),
+                episode: EPISODE.into(),
+                from_start: true,
+            });
+            if !until(20, || p.state.borrow().position.is_some()).await {
+                return Err("nothing playing after 20 s".into()); // i18n-skip
+            }
+            Ok(position(p))
+        }
         // The invite as the system hands a link over, then Join the room.
         "join" => {
             if arg.is_empty() {
@@ -247,9 +262,24 @@ fn position(p: &super::PlayerView) -> String {
     // mpv's own mute, as the session starts it (`--muted`): heard by nobody, the audio running.
     let muted = p.player.as_ref().and_then(|pl| pl.mpv().get("mute")).map(|v| format!("{v:?}"));
     let muted = muted.as_deref().unwrap_or("-");
+    // mpv's own clocks, for a player that runs off the room (F29).
+    let prop = |name: &str| {
+        p.player
+            .as_ref()
+            .and_then(|pl| pl.mpv().get(name))
+            .map_or("-".to_owned(), |v| format!("{v:?}"))
+    };
+    let clocks = format!(
+        "time-pos={} audio-pts={} avsync={}",
+        prop("time-pos"),
+        prop("audio-pts"),
+        prop("avsync")
+    ); // i18n-skip
     match s.position {
-        Some(at) => format!("pos={at:.3} paused={} room={room} mute={muted}", s.paused), // i18n-skip
-        None => format!("pos=- paused={} room={room} mute={muted}", s.paused), // i18n-skip
+        Some(at) => {
+            format!("pos={at:.3} paused={} room={room} mute={muted} {clocks}", s.paused)
+        } // i18n-skip
+        None => format!("pos=- paused={} room={room} mute={muted} {clocks}", s.paused), // i18n-skip
     }
 }
 
