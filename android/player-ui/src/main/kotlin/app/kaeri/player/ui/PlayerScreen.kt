@@ -543,6 +543,8 @@ fun PlayerScreen(
                 roomFull -> FullScreenButton(on = true) { roomFull = false; uprightHeld = true }
                 else -> null
             }
+            val conversation by appRoom.conversation.collectAsStateWithLifecycle()
+            val reactionTicks = remember(conversation, roomed) { if (roomed) conversation?.marks?.map { it.at }.orEmpty() else emptyList() }
             // "Still watching?" is the only thing a screen reader reaches while it shows.
             AnimatedVisibility(
                 chromeVisible,
@@ -576,6 +578,8 @@ fun PlayerScreen(
                     fullScreen = fullScreen,
                     // Nothing plays to seek in, with no source in the room.
                     seekable = !roomNeedsSource,
+                    // In a room, where somebody reacted, your own reactions with them.
+                    ticks = reactionTicks,
                 )
             }
 

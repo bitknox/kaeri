@@ -235,13 +235,26 @@ class RoomCopy(private val context: Context) {
         Reaction.CRY -> Strings.roomReactedCry(x, names, at)
     }
 
+    /** Your own reaction, alone on its line: "You laughed at 12:04". */
+    fun reactedYou(reaction: Reaction, at: String) = when (reaction) {
+        Reaction.LAUGH -> Strings.roomReactedYouLaugh(x, at)
+        Reaction.GASP -> Strings.roomReactedYouGasp(x, at)
+        Reaction.CLAP -> Strings.roomReactedYouClap(x, at)
+        Reaction.CRY -> Strings.roomReactedYouCry(x, at)
+    }
+
     /** A chat line's name: "You" for this device's own. */
     fun chatName(line: RoomChatLine) = if (line.you) YOU else line.from
 
     /** A reaction or the room's own words, as one haze sentence; null for a typed line. */
     fun chatSentence(line: RoomChatLine): String? = when (val body = line.body) {
         is RoomChatBody.Said -> null
-        is RoomChatBody.Reacted -> reacted(body.reaction, list(listOf(chatName(line)) + body.with), RoomWords.clock(body.at))
+        // Your own is never joined with others': the engine gives it a line of its own.
+        is RoomChatBody.Reacted -> if (line.you) {
+            reactedYou(body.reaction, RoomWords.clock(body.at))
+        } else {
+            reacted(body.reaction, list(listOf(chatName(line)) + body.with), RoomWords.clock(body.at))
+        }
         is RoomChatBody.Room -> body.message.text
     }
 }

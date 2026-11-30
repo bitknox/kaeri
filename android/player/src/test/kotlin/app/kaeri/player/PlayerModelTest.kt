@@ -421,15 +421,16 @@ class ClosingTest {
     }
 
     @Test
-    fun theOtherTranslationAfterAFailureAsksForTheEpisodeAgain() = runTest {
+    fun theOtherTranslationAfterAFailureAsksForTheEpisodeAgainForThisPlayOnly() = runTest {
         val rig = Rig(this)
         staged(rig, "7")
         rig.model.apply(Event.PlaybackEnded(false, Ending.Failed, false))
         assertNotNull(rig.model.failure)
         rig.sent.clear()
         rig.model.chooseTranslation(app.kaeri.engine.core.Translation.DUB)
+        // The play carries it; the session's translation (Settings) is never set.
         assertEquals(
-            listOf(Command.SetTranslation(app.kaeri.engine.core.Translation.DUB), Command.Play(900_001u, "7", false)),
+            listOf(Command.Play(900_001u, "7", false, app.kaeri.engine.core.Translation.DUB)),
             rig.sent,
         )
     }
