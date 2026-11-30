@@ -4354,12 +4354,21 @@ mod tests {
                 }));
                 assert_eq!(phone.problem().await, SyncProblem::GroupExists);
                 phone.join(theirs.bare(), &key);
-                let seen = phone.synced().await;
-                let label = seen.iter().rev().find_map(|e| match e {
-                    Event::SyncStatus(s) => s.folder.as_ref().map(|f| f.label.clone()),
-                    _ => None,
-                });
-                assert_eq!(label, theirs.given().address);
+                // A pass through the folder joined, or a problem: what the phone's own folder
+                // still says on the way is passed over.
+                let joined = theirs.given().address;
+                let seen = phone
+                    .watch
+                    .until(|e| {
+                        matches!(e, Event::SyncProblem(_))
+                            || matches!(e, Event::SyncStatus(s)
+                                if s.last_synced.is_some()
+                                    && s.problem.is_none()
+                                    && !s.syncing
+                                    && s.folder.as_ref().map(|f| &f.label) == joined.as_ref())
+                    })
+                    .await;
+                assert!(problems(&seen).is_empty(), "{:?}", problems(&seen));
             }
         }
     }
