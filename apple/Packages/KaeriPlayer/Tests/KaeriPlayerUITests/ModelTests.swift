@@ -842,6 +842,31 @@ struct ViewerTests {
         #expect(rig.controls == [.speedTo(1.5), .speedTo(1)])
     }
 
+    @Test func aRoomsNudgeIsNotTheViewersSpeed() async throws {
+        let rig = Rig()
+        try await rig.opened()
+        rig.model.inRoom = true
+        rig.mpv.emit(.property(name: "speed", value: .double(1)))
+        try await until("normal speed") { rig.model.rate == 1 }
+        // The room speeds this member up to catch up: it plays faster, the button still says 1×.
+        rig.mpv.emit(.property(name: "speed", value: .double(1.05)))
+        try await until("the nudge plays") { rig.model.rate == 1.05 }
+        #expect(rig.model.speed == 1)
+        rig.mpv.emit(.property(name: "speed", value: .double(0.95)))
+        try await until("the slow nudge plays") { rig.model.rate == 0.95 }
+        #expect(rig.model.speed == 1)
+        // A speed the viewer picks shows, a nudge rate too, and one outside the band does.
+        rig.model.setSpeed(1.05)
+        rig.mpv.emit(.property(name: "speed", value: .double(1.05)))
+        try await until("the pick shows") { rig.model.speed == 1.05 }
+        rig.mpv.emit(.property(name: "speed", value: .double(1.5)))
+        try await until("1.5 shows") { rig.model.speed == 1.5 }
+        // Out of a room, the speed is whatever plays.
+        rig.model.inRoom = false
+        rig.mpv.emit(.property(name: "speed", value: .double(0.95)))
+        try await until("0.95 out of a room") { rig.model.speed == 0.95 }
+    }
+
     @Test func scrubbingSeeksByKeyframesThenExactlyOnRelease() async throws {
         let rig = Rig()
         try await rig.opened()

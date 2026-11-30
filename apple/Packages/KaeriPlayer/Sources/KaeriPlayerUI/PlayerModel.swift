@@ -321,7 +321,18 @@ public final class PlayerModel {
     @ObservationIgnored var holdsPanelAsk = false
     #endif
     @ObservationIgnored public var skipFindPause: @MainActor () -> SkipFindPause? = { nil }
+    /// The viewer's speed, as the speed button, menus and keys show and step it. A room's nudge
+    /// (`roomNudges`) is not the viewer's choice and leaves it as it was.
     public private(set) var speed: Double = 1
+    /// The speed mpv plays at now, a room's nudge included: what the system's media controls
+    /// count the playhead on with.
+    public private(set) var rate: Double = 1
+    /// The speeds a room's drift band plays a member at while it closes a gap: kaeri-room's
+    /// `SPEEDUP_RATE` and `SLOWDOWN_RATE`, 1 ± its `NUDGE_STEP` of 0.05.
+    nonisolated static let roomNudges: [Double] = [1.05, 0.95]
+    /// A speed the viewer picked in a room, until mpv plays at it: a pick that is a nudge rate
+    /// shows all the same.
+    @ObservationIgnored private var speedAsked: Double?
     /// The volume as mpv last reported it.
     public private(set) var volume: Double = 100
     /// The volume the viewer last asked for, until mpv reports it: the line moves on the step
@@ -1239,7 +1250,13 @@ public final class PlayerModel {
             awake.update(playing: !paused)
             nowPlaying.update()
         case "speed":
-            speed = value.double ?? speed
+            guard let now = value.double else { break }
+            rate = now
+            let asked = speedAsked.map { abs($0 - now) < 0.001 } ?? false
+            if asked || !inRoom || !Self.roomNudges.contains(where: { abs($0 - now) < 0.001 }) {
+                speed = now
+                speedAsked = nil
+            }
             nowPlaying.update()
         case "volume":
             volume = value.double ?? volume
@@ -1993,6 +2010,7 @@ public final class PlayerModel {
     public func setSpeed(_ target: Double) {
         input()
         guard target > 0 else { return }
+        speedAsked = target
         control(.speedTo(target))
     }
 
