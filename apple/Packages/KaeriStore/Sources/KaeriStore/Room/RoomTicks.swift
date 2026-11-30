@@ -9,10 +9,12 @@ public struct ReactionTick: Equatable, Sendable {
     public var at: Double
     public var x: Double
     public var names: [String]
+    /// Its first reaction's moment as the engine says it on every platform: "12:04".
+    public var clock: String
 
     /// "12:04 · Ren and Mika", for the seek bar's time label.
     @MainActor public var label: String {
-        L.roomTickLabel(time: RoomModel.clock(at), names: RoomCopy.reactors(names))
+        L.roomTickLabel(time: clock, names: RoomCopy.reactors(names))
     }
 }
 
@@ -28,7 +30,7 @@ extension RoomModel {
                 if !last.names.contains(mark.from) { last.names.append(mark.from) }
                 ticks[ticks.count - 1] = last
             } else {
-                ticks.append(ReactionTick(at: mark.at, x: x, names: [mark.from]))
+                ticks.append(ReactionTick(at: mark.at, x: x, names: [mark.from], clock: mark.clock))
             }
         }
         return ticks

@@ -16,7 +16,7 @@ struct RoomTicksTests {
 
     private func reacted(_ room: RoomModel, _ marks: [(Double, String)]) {
         room.apply(.roomChat(RoomConversation(
-            lines: [], marks: marks.map { RoomReactionMark(at: $0.0, from: $0.1, reaction: .laugh) }, failed: nil)))
+            lines: [], marks: marks.map { RoomReactionMark(at: $0.0, from: $0.1, reaction: .laugh, clock: RoomModel.clock($0.0)) }, failed: nil)))
     }
 
     @Test func reactionsCloseTogetherShareATick() {
@@ -36,11 +36,11 @@ struct RoomTicksTests {
         room.apply(.roomChat(RoomConversation(
             lines: [
                 RoomChatLine(id: 1, from: "Ada", you: true,
-                             body: .reacted(reaction: .laugh, at: 724, with: []), muted: false),
+                             body: .reacted(reaction: .laugh, at: 724, with: []), muted: false, clock: "12:04"),
                 RoomChatLine(id: 2, from: "Mika", you: false,
-                             body: .reacted(reaction: .gasp, at: 730, with: []), muted: false),
+                             body: .reacted(reaction: .gasp, at: 730, with: []), muted: false, clock: "12:10"),
             ],
-            marks: [RoomReactionMark(at: 724, from: "Ada", reaction: .laugh)], failed: nil)))
+            marks: [RoomReactionMark(at: 724, from: "Ada", reaction: .laugh, clock: "12:04")], failed: nil)))
         #expect(room.lines.map(\.kind) == [
             .reaction(from: "Ada", reaction: .laugh, at: "12:04", you: true),
             .reaction(from: "Mika", reaction: .gasp, at: "12:10", you: false),
@@ -48,6 +48,21 @@ struct RoomTicksTests {
         #expect(RoomCopy.reacted("Ada", .laugh, "12:04", you: true) == "You laughed at 12:04")
         #expect(RoomCopy.reacted("Mika", .gasp, "12:10") == "Mika gasped at 12:10")
         #expect(room.ticks(duration: 1440, width: 600).map(\.at) == [724])
+    }
+
+    /// A reaction's moment is the engine's, the same on every platform (F34): the line and the
+    /// tick's label say it as given, and `at` only places the tick.
+    @Test func aReactionsMomentIsTheEnginesOnTheLineAndTheTick() {
+        let room = joined()
+        room.apply(.roomChat(RoomConversation(
+            lines: [RoomChatLine(id: 1, from: "Mika", you: false,
+                                 body: .reacted(reaction: .clap, at: 670.9, with: []), muted: false, clock: "11:10")],
+            marks: [RoomReactionMark(at: 670.9, from: "Mika", reaction: .clap, clock: "11:10")], failed: nil)))
+        #expect(room.lines.map(\.kind) == [.reaction(from: "Mika", reaction: .clap, at: "11:10")])
+        let ticks = room.ticks(duration: 1440, width: 1440)
+        #expect(ticks.map(\.clock) == ["11:10"])
+        #expect(ticks.first?.label.hasPrefix("11:10") == true)
+        #expect(ticks.first?.x == 670.9)
     }
 
     @Test func noTicksWithChatHiddenOrOutsideARoom() {
@@ -72,7 +87,7 @@ struct RoomTicksTests {
         #expect(RoomCopy.reactors(["Ren"]) == "Ren")
         #expect(RoomCopy.reactors(["Ren", "Mika"]).contains("Mika"))
         #expect(RoomCopy.reactors(["Ren", "Mika", "Sora", "Noa"]).contains("2"))
-        let tick = ReactionTick(at: 724, x: 0, names: ["Ren", "Mika"])
+        let tick = ReactionTick(at: 724, x: 0, names: ["Ren", "Mika"], clock: "12:04")
         #expect(tick.label.hasPrefix("12:04"))
     }
 
