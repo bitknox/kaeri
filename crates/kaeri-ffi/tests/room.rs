@@ -872,6 +872,86 @@ fn a_player_a_second_or_so_off_the_room_is_nudged_not_moved() {
     }
 }
 
+/// Session F25b (iPad back from a 26 s freeze): the writes heard together were each cued in
+/// turn (pause, play, pause, play within 170 ms), and the resume's seek went to the play's own
+/// place, which the room had left 10 s before. A burst cues the player once, where it ends: the
+/// room's place now.
+#[test]
+fn writes_heard_together_late_cue_the_player_once_at_the_rooms_place() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..8 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // The opening's own cues out of the way first.
+    engine.send(Command::Room(RoomCommand::Say { text: "before".into() }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    // Mika paused and played again 10 s ago; this device hears both only now.
+    room.writes_late(10_000);
+    let played_from = room_now();
+    room.member_pauses_and_plays("Mika".into());
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::Resumed { .. })))
+    });
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let ops: Vec<&PlayerOp> = read
+        .iter()
+        .chain(&later)
+        .filter_map(|e| match e {
+            Event::PlayerOps { ops, .. } => Some(ops.iter()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let pauses = ops
+        .iter()
+        .filter(|op| matches!(op, PlayerOp::Set { property, .. } if property == "pause"))
+        .count();
+    assert!(pauses <= 1, "the player was told each step in turn: {ops:?}");
+    let seek = ops.iter().rev().find_map(|op| match op {
+        PlayerOp::Seek { seconds, .. } => Some(*seconds),
+        _ => None,
+    });
+    let seek = seek.unwrap_or_else(|| panic!("no seek to the room's place: {ops:?}"));
+    assert!(
+        seek > played_from + 8.0,
+        "seeked to {seek}, the write's own place {played_from}, the room near {}",
+        played_from + 10.0
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn your_own_loading_scene_holds_against_your_players_reports() {
     // Apple's ownwait: the app's real player opened and reported Watching, or followed Mika's

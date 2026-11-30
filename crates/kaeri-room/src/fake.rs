@@ -140,6 +140,9 @@ struct BusState {
     /// The members' sync answers reach the devices this long after they were written, ms (a
     /// relay holding them while a joiner's sockets come up): their `t` and place as of then.
     answers_late_ms: i64,
+    /// The members' playhead writes reach the devices this long after they were written, ms
+    /// (a phone back from a freeze hears them together): their `t` as of then.
+    writes_late_ms: i64,
 }
 
 struct Bus {
@@ -289,6 +292,9 @@ impl Bus {
             let mut heard = body.clone();
             if scripted {
                 heard.t += state.members_clock_ms;
+                if state.writes_late_ms > 0 && matches!(heard.m, Message::Playhead(_)) {
+                    heard.t -= state.writes_late_ms;
+                }
                 if state.answers_late_ms > 0
                     && let Message::SyncAns { now_pos, playing_now, .. } = &mut heard.m
                 {
@@ -1109,6 +1115,17 @@ impl FakeRoom {
         for device in self.bus.lock().devices.values() {
             let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
         }
+    }
+
+    /// The members' playhead writes reach the devices `ms` after they were written.
+    pub fn writes_late(&self, ms: i64) {
+        self.bus.lock().writes_late_ms = ms;
+    }
+
+    /// `name` pauses and plays again at once: both heard together.
+    pub fn member_pauses_and_plays(&self, name: &str) {
+        self.member_pauses(name);
+        self.member_plays(name);
     }
 
     /// The members' sync answers reach the devices `ms` after they were written.

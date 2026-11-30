@@ -709,6 +709,9 @@ struct Task {
     muted: HashMap<Mid, bool>,
     /// Where cues go: the playback seated last.
     cues: Option<mpsc::UnboundedSender<SeatCue>>,
+    /// While a burst of what was heard together is applied: the pause and seek it cued, held
+    /// for its end ([`Task::release_cues`]).
+    held_cues: std::cell::RefCell<Option<HeldCues>>,
     /// What this device's player says it is doing.
     status: Status,
     status_at: i64,
@@ -1019,20 +1022,26 @@ impl Task {
             self.cue(SeatCue::Seek { to: new.pos, cue: Some(new.wseq) });
         } else if new.cause == Cause::CarryOn {
             let now = self.now();
-            self.drift.cued_seek(new.pos, now);
-            self.cue(SeatCue::Seek { to: new.pos, cue: None });
+            let to = self.room_place(now).unwrap_or(new.pos);
+            self.drift.cued_seek(to, now);
+            self.cue(SeatCue::Seek { to, cue: None });
         } else if !new_episode
             && new.play
             && old.as_ref().is_some_and(|o| !o.play)
             && self.status.ep.as_ref() == Some(&new.ep)
-            && self.status.pos.is_some_and(|p| (p - new.pos).abs() > RESUME_ALIGN_SECONDS)
+            && self.status.pos.is_some_and(|p| {
+                (p - self.room_place(self.now()).unwrap_or(new.pos)).abs()
+                    > RESUME_ALIGN_SECONDS
+            })
         {
             // A paused room resumes from its own place on every seat, the presser's too: a
             // player that paused late or stalled holds a place of its own, and playing on from
             // it would keep it that far off the room for good (nothing corrects under 1.5 s).
+            // Heard late, the room has played on since: its place now, not the write's.
             let now = self.now();
-            self.drift.cued_seek(new.pos, now);
-            self.cue(SeatCue::Seek { to: new.pos, cue: None });
+            let to = self.room_place(now).unwrap_or(new.pos);
+            self.drift.cued_seek(to, now);
+            self.cue(SeatCue::Seek { to, cue: None });
         }
         self.cue_play();
     }
@@ -1045,9 +1054,50 @@ impl Task {
         self.say(Event::RoomChat(self.chat.conversation()));
     }
 
+    /// Where the room is now while it plays (`None` paused or waiting): a seek it cues goes
+    /// there, not to the write's own place, which a write heard late has long left.
+    fn room_place(&self, now: i64) -> Option<f64> {
+        self.room.playing().then(|| self.room.position(now)).flatten()
+    }
+
     fn cue(&self, cue: SeatCue) {
+        // Within a burst of what was heard together, the player's pause and place wait for the
+        // burst's end: one of each, the last, not every stale step in turn.
+        if let Some(held) = self.held_cues.borrow_mut().as_mut() {
+            match cue {
+                SeatCue::Pause(p) => {
+                    held.pause = Some(p);
+                    return;
+                }
+                SeatCue::Seek { .. } => {
+                    held.seek = Some(cue);
+                    return;
+                }
+                _ => {}
+            }
+        }
         if let Some(cues) = &self.cues {
             let _ = cues.send(cue);
+        }
+    }
+
+    /// Hold the player's pause and seek cues until [`Task::release_cues`].
+    fn hold_cues(&self) {
+        *self.held_cues.borrow_mut() = Some(HeldCues::default());
+    }
+
+    /// The burst is over: its last seek (to the room's place now, while the room plays) and its
+    /// last pause go to the player.
+    fn release_cues(&mut self) {
+        let Some(held) = self.held_cues.borrow_mut().take() else { return };
+        if let Some(SeatCue::Seek { to, cue }) = held.seek {
+            let now = self.now();
+            let to = if cue.is_none() { self.room_place(now).unwrap_or(to) } else { to };
+            self.drift.cued_seek(to, now);
+            self.cue(SeatCue::Seek { to, cue });
+        }
+        if let Some(paused) = held.pause {
+            self.cue(SeatCue::Pause(paused));
         }
     }
 
@@ -2782,6 +2832,7 @@ async fn run(
         chat: Chat::new(hidden),
         muted: HashMap::new(),
         cues: None,
+        held_cues: std::cell::RefCell::new(None),
         status: Status::default(),
         status_at: now,
         infos: HashMap::new(),
@@ -2839,7 +2890,14 @@ async fn run(
         tokio::select! {
             heard = task.link.heard.recv() => match heard {
                 Some(heard) => {
+                    // Everything already heard goes in at once (a phone back from a freeze hears
+                    // a minute's writes together): the player is told only where it ends.
+                    task.hold_cues();
                     task.on_heard(heard);
+                    while let Ok(more) = task.link.heard.try_recv() {
+                        task.on_heard(more);
+                    }
+                    task.release_cues();
                     task.refresh();
                 }
                 None => {
@@ -2959,6 +3017,13 @@ const PRESSED_FOR_MS: i64 = 3_000;
 /// After the player shows the told state, a contrary sample this soon is an older report
 /// arriving late, not a press.
 const SETTLE_MS: i64 = 1_000;
+
+/// The pause and seek cued within a burst, held for its end.
+#[derive(Default)]
+struct HeldCues {
+    pause: Option<bool>,
+    seek: Option<SeatCue>,
+}
 
 impl PlayerPause {
     /// The room wants `paused`: `true` when the player must be told.
