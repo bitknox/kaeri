@@ -5,7 +5,6 @@
 
 package app.kaeri.tv.player.room
 
-import app.kaeri.store.text
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -426,15 +425,7 @@ fun TvLeaveDialog(onLeave: () -> Unit, onKeep: () -> Unit, keep: String? = null)
  */
 @Composable
 fun TvRoomLeftAlert(why: app.kaeri.engine.model.RoomLeftWhy, onClose: () -> Unit) {
-    val c = tvRoomCopy()
-    val context = LocalContext.current
-    val (title, body) = when (why) {
-        is app.kaeri.engine.model.RoomLeftWhy.Unreachable -> c.UNREACHABLE_TITLE to c.UNREACHABLE_BODY
-        is app.kaeri.engine.model.RoomLeftWhy.Full -> c.FULL to ""
-        is app.kaeri.engine.model.RoomLeftWhy.OldInvite -> c.OLD_INVITE to ""
-        is app.kaeri.engine.model.RoomLeftWhy.Failed -> c.UNREACHABLE_TITLE to why.reason.text(context)
-        else -> return
-    }
+    val (title, body) = tvRoomCopy().leftAlert(why) ?: return
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     androidx.activity.compose.BackHandler(onBack = onClose)

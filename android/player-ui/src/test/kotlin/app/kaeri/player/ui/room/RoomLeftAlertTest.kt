@@ -1,4 +1,5 @@
-// A join the room turned away says why: the engine's reason is the alert's words.
+// A join the room turned away says why: the reason is the alert's title, with the advice under
+// it, and Couldn't reach is only for relays that couldn't be reached.
 
 package app.kaeri.player.ui.room
 
@@ -38,7 +39,10 @@ class RoomLeftAlertTest {
         room.apply(Event.RoomLeft(RoomLeftWhy.Failed(Msg.RoomLookReplaced)))
         assertEquals(RoomLeftWhy.Failed(Msg.RoomLookReplaced), room.left.value)
         compose.setContent { room.left.value?.let { RoomLeftAlert(room, it) } }
-        compose.onNodeWithText("This invite was replaced", substring = true).assertIsDisplayed()
+        // The reason is the title, with the advice under it; nothing says the relays were out of reach.
+        compose.onNodeWithText("This invite was replaced").assertIsDisplayed()
+        compose.onNodeWithText("Ask whoever sent it for a new invite.").assertIsDisplayed()
+        compose.onNodeWithText("Couldn't reach", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -46,7 +50,17 @@ class RoomLeftAlertTest {
         val room = joinedByInvite()
         room.apply(Event.RoomLeft(RoomLeftWhy.Failed(Msg.RoomLookNoAnswer)))
         compose.setContent { room.left.value?.let { RoomLeftAlert(room, it) } }
-        compose.onNodeWithText("No one in this room answered", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("No one answered").assertIsDisplayed()
+        compose.onNodeWithText("If someone made a new invite", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Couldn't reach", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun onlyRelaysOutOfReachSayCouldntReach() {
+        val room = joinedByInvite()
+        room.apply(Event.RoomLeft(RoomLeftWhy.Unreachable))
+        compose.setContent { room.left.value?.let { RoomLeftAlert(room, it) } }
+        compose.onNodeWithText("Couldn't reach this room's relays").assertIsDisplayed()
     }
 
     @Test

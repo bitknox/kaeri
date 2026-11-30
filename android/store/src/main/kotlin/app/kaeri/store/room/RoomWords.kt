@@ -14,6 +14,7 @@ import app.kaeri.engine.model.RoomMember
 import app.kaeri.engine.model.RoomView
 import app.kaeri.engine.model.WaitReason
 import app.kaeri.i18n.Strings
+import app.kaeri.store.text
 
 /** Carry on comes forward when the room has waited this long. */
 const val CARRY_ON_AFTER_S = 20
@@ -109,6 +110,24 @@ class RoomCopy(private val context: Context) {
     val QUIET_BODY get() = Strings.roomErrorNobodyAnsweredLine(x)
     val FULL get() = Strings.roomErrorFull(x)
     val OLD_INVITE get() = Strings.roomErrorOldInvite(x)
+
+    /**
+     * A join's end as an alert: its title and the line under it ("" for none), or null for an end
+     * that isn't one (Left, Moved). The title goes by the reason: a replaced invite and a room no
+     * one answered have their own, and Couldn't reach is said only when the relays couldn't be
+     * reached. Any other reason the room gives is the title on its own.
+     */
+    fun leftAlert(why: app.kaeri.engine.model.RoomLeftWhy): Pair<String, String>? = when (why) {
+        is app.kaeri.engine.model.RoomLeftWhy.Unreachable -> UNREACHABLE_TITLE to UNREACHABLE_BODY
+        is app.kaeri.engine.model.RoomLeftWhy.Full -> FULL to ""
+        is app.kaeri.engine.model.RoomLeftWhy.OldInvite -> OLD_INVITE to ""
+        is app.kaeri.engine.model.RoomLeftWhy.Failed -> when (why.reason) {
+            is app.kaeri.engine.model.Msg.RoomLookReplaced -> Strings.roomErrorReplacedTitle(x) to Strings.roomErrorReplacedLine(x)
+            is app.kaeri.engine.model.Msg.RoomLookNoAnswer -> Strings.roomErrorNoAnswerTitle(x) to QUIET_BODY
+            else -> why.reason.text(x) to ""
+        }
+        else -> null
+    }
     val TRY_AGAIN get() = Strings.actionTryAgain(x)
     val CLOSE get() = Strings.actionClose(x)
     val UP_NEXT get() = Strings.roomUpNext(x)
