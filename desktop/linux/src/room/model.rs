@@ -111,15 +111,21 @@ impl RoomView {
     /// The room an invite opens, before joining it: who invited, and who is in it.
     pub fn from_glimpse(glimpse: &RoomGlimpse) -> Self {
         let room = glimpse.room_episode.as_ref();
+        // A room nobody answered for has no episode in the look: the card says the invite's
+        // own title and episode, as the link carries them.
+        let link = glimpse.invite.as_deref().and_then(kaeri_model::room::RoomTarget::parse);
+        let link_title = link.as_ref().and_then(|l| l.title.clone());
+        let link_episode = link.as_ref().and_then(|l| l.episode.clone());
+        let link_by = link.and_then(|l| l.by);
         Self {
             room_id: glimpse.room_id.clone().unwrap_or_default(),
-            title: room.map(|r| r.title.clone()).unwrap_or_default(),
-            episode: room.map(|r| r.episode.clone()).unwrap_or_default(),
+            title: room.map(|r| r.title.clone()).or(link_title).unwrap_or_default(),
+            episode: room.map(|r| r.episode.clone()).or(link_episode).unwrap_or_default(),
             episode_title: room.and_then(|r| r.name.clone()),
             members: glimpse.members.iter().filter(|m| !m.you).cloned().collect(),
             playing: glimpse.playing,
             connection: RoomConnection::Connected,
-            invited_by: Some(glimpse.by.clone().unwrap_or_default()),
+            invited_by: Some(glimpse.by.clone().or(link_by).unwrap_or_default()),
             over_cap: glimpse.full,
             ..Self::default()
         }
@@ -259,5 +265,33 @@ mod reaction_tests {
             lines(vec![line]),
             [ConvLine::System(kaeri_i18n::t::room_reacted_laugh("Ren", "1:02:07"))]
         );
+    }
+}
+
+#[cfg(test)]
+mod glimpse_tests {
+    use kaeri_model::room::RoomGlimpse;
+
+    use super::RoomView;
+
+    const LINK: &str =
+        "https://kaeri.app/room#v=3&k=FrCoj4tZCTY5FHxkHY08Fg&by=Mika&n=Made-up%20Show&e=7";
+
+    #[test]
+    fn a_silent_room_s_card_says_the_invite_s_own_title_and_episode() {
+        let glimpse = RoomGlimpse {
+            room_id: None,
+            by: None,
+            members: Vec::new(),
+            room_episode: None,
+            playing: false,
+            full: false,
+            invite: Some(LINK.into()),
+        };
+        let view = RoomView::from_glimpse(&glimpse);
+        assert_eq!(view.title, "Made-up Show");
+        assert_eq!(view.episode, "7");
+        assert_eq!(view.invited_by.as_deref(), Some("Mika"));
+        assert!(view.members.is_empty(), "no one counted");
     }
 }
