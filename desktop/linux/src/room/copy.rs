@@ -452,6 +452,16 @@ pub fn reacted(reaction: Reaction, name: &str, at: f64) -> String {
         Reaction::Cry => t::room_reacted_cry(name, &at),
     }
 }
+/// Your own reaction, once a relay has it.
+pub fn reacted_you(reaction: Reaction, at: f64) -> String {
+    let at = super::words::mmss(at);
+    match reaction {
+        Reaction::Laugh => t::room_reacted_you_laugh(&at),
+        Reaction::Gasp => t::room_reacted_you_gasp(&at),
+        Reaction::Clap => t::room_reacted_you_clap(&at),
+        Reaction::Cry => t::room_reacted_you_cry(&at),
+    }
+}
 pub fn more() -> String {
     t::action_more()
 }

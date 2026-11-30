@@ -97,6 +97,7 @@ async fn run(shell: &Rc<Shell>, verb: &str, arg: &str) -> Result<String, String>
                 id: AnilistId::new(TITLE),
                 episode: EPISODE.into(),
                 from_start: true,
+                translation: None,
             });
             if !until(20, || p.state.borrow().position.is_some()).await {
                 return Err("nothing playing after 20 s".into()); // i18n-skip

@@ -1332,10 +1332,10 @@ impl PlayerView {
         self.open();
     }
 
-    /// What a button on the starting screen does.
     /// Sub or Dub picked on the starting screen. A playback that found its source switches
     /// itself. Before that, and after a failure, there is no playback to hear it, so the play
-    /// starts again looking for the other translation, for this session only.
+    /// starts again looking for the other translation: for this play and its title only, never
+    /// Settings or another title.
     fn start_translation(&self, translation: Translation) {
         let again = {
             let mut start = self.start.borrow_mut();
@@ -1352,8 +1352,12 @@ impl PlayerView {
             None => self.send(PlayerCommand::Choose(PlayerChoice::Translation(translation))),
             Some((id, episode, from_start)) => {
                 self.start_wanted.set(Some(translation));
-                self.ctx.hub.send(Command::SetTranslation { translation });
-                self.ctx.hub.send(Command::Play { id, episode, from_start });
+                self.ctx.hub.send(Command::Play {
+                    id,
+                    episode,
+                    from_start,
+                    translation: Some(translation),
+                });
             }
         }
     }
@@ -1401,7 +1405,7 @@ impl PlayerView {
                 self.ctx.hub.send(if self.room.in_room() {
                     room_play(id, episode)
                 } else {
-                    Command::Play { id, episode, from_start: false }
+                    Command::Play { id, episode, from_start: false, translation: None }
                 });
             }
             A::FixMatch => {
@@ -4198,6 +4202,7 @@ impl PlayerView {
                             id,
                             episode: number,
                             from_start: true,
+                            translation: None,
                         }),
                         None => self.send(PlayerCommand::Choose(PlayerChoice::Episode(number))),
                     },
@@ -4864,7 +4869,7 @@ fn resume_note_ends(from: f64, position: f64, reached: &mut bool) -> bool {
 /// A room's episode opens at the start: the room moves the player to its place from there, so
 /// this device's own resume point never shows in a room (Neon, the engine's second pass).
 fn room_play(id: AnilistId, episode: String) -> Command {
-    Command::Play { id, episode, from_start: true }
+    Command::Play { id, episode, from_start: true, translation: None }
 }
 
 #[cfg(test)]
