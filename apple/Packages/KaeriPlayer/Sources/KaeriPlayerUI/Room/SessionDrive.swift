@@ -5,6 +5,7 @@
 
 #if FIXTURES
 import Foundation
+import KaeriDesign
 import KaeriKit
 import KaeriStore
 #if os(macOS)
@@ -296,10 +297,7 @@ public final class SessionDrive {
             // sideways or upright: what the room's full screen buttons ask for (iPhone).
             #if os(iOS)
             guard rest == "sideways" || rest == "upright" else { return fail("sideways or upright") }
-            guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
-                return fail("no scene")
-            }
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: rest == "sideways" ? .landscapeRight : .portrait)) { _ in }
+            if rest == "sideways" { PhoneOrientation.turnSideways() } else { PhoneOrientation.turnUpright() }
             try? await Task.sleep(for: .seconds(1))
             return ok(rest)
             #else
