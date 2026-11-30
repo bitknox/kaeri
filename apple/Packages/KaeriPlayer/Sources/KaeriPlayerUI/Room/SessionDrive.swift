@@ -139,6 +139,15 @@ public final class SessionDrive {
             }
             if let failure = room.joinFailure { return ok("failed: \(Self.words(failure))") }
             return ok(room.invitation != nil ? "invited" : "in-room")
+        case "accept":
+            // Join the room, on the invitation an opened link showed.
+            guard room.invitation != nil else { return fail("no invitation") }
+            room.accept()
+            guard await waited(25, { room.inRoom || room.joinFailure != nil }) else {
+                return fail("not in the room 25 s after Join the room")
+            }
+            if let failure = room.joinFailure { return ok("failed: \(Self.words(failure))") }
+            return ok("in-room")
         case "join":
             let parts = rest.split(separator: " ", maxSplits: 1).map(String.init)
             guard let link = parts.first, !link.isEmpty else { return fail("no invite") }
