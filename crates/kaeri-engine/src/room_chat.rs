@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, VecDeque};
 use kaeri_model::{
     room::{
         CHAT_MAX_LENGTH, Reaction, RoomChatBody, RoomChatLine, RoomChatRefusal, RoomChatState,
-        RoomConversation, RoomMessage, RoomReactionMark,
+        RoomConversation, RoomMessage, RoomReactionMark, clock,
     },
     room::{CONVERSATION_LINES, ECHO_WAIT_SECONDS, REACTION_MARKS},
 };
@@ -65,7 +65,12 @@ impl Chat {
     }
 
     fn push(&mut self, mid: &str, from: &str, you: bool, body: RoomChatBody) {
+        let clock = match &body {
+            RoomChatBody::Reacted { at, .. } => Some(clock(*at)),
+            _ => None,
+        };
         let line = RoomChatLine {
+            clock,
             id: self.next_id,
             from: from.to_owned(),
             you,
@@ -171,7 +176,7 @@ impl Chat {
     fn mark(&mut self, mid: &str, from: &str, reaction: Reaction, at: f64) {
         self.marks.push_back((
             mid.to_owned(),
-            RoomReactionMark { at, from: from.to_owned(), reaction },
+            RoomReactionMark { at, from: from.to_owned(), reaction, clock: clock(at) },
         ));
         while self.marks.len() > REACTION_MARKS {
             self.marks.pop_front();
@@ -343,7 +348,12 @@ mod tests {
         );
         assert_eq!(
             conversation.marks,
-            [RoomReactionMark { at, from: "Ada".into(), reaction: Reaction::Laugh }]
+            [RoomReactionMark {
+                at,
+                from: "Ada".into(),
+                reaction: Reaction::Laugh,
+                clock: clock(at)
+            }]
         );
         // Someone else's same reaction in that second is a line of its own.
         chat.heard_reaction("m", "1", "Mika", Reaction::Laugh, 12.6, false);
@@ -351,6 +361,27 @@ mod tests {
             reacted(&chat.conversation()),
             [line("Ada", &[], false), line("Mika", &[], false)]
         );
+    }
+
+    #[test]
+    fn a_reactions_moment_reads_the_same_on_every_platform() {
+        // F34: 670.9 s read 11:10 on one device and 11:11 on another, each rounding its own
+        // way. The engine says it, floored to the whole second, h:mm:ss past an hour.
+        let mut chat = Chat::new(false);
+        chat.heard_reaction("m", "1", "Mika", Reaction::Laugh, 670.9, false);
+        chat.heard_reaction("r", "2", "Ren", Reaction::Gasp, 3725.5, false);
+        let (id, _) = chat.react(Reaction::Clap, Some(59.99), 0).unwrap();
+        chat.echoed(&id, "Ada");
+        let conversation = chat.conversation();
+        let clocks: Vec<Option<&str>> =
+            conversation.lines.iter().map(|l| l.clock.as_deref()).collect();
+        assert_eq!(clocks, [Some("11:10"), Some("1:02:05"), Some("0:59")]);
+        let marks: Vec<&str> = conversation.marks.iter().map(|m| m.clock.as_str()).collect();
+        assert_eq!(marks, ["11:10", "1:02:05", "0:59"]);
+        // Said lines have no moment.
+        let (id, _) = chat.say("hi", 10_000).unwrap().unwrap();
+        chat.echoed(&id, "Ada");
+        assert_eq!(chat.conversation().lines.last().unwrap().clock, None);
     }
 
     #[test]

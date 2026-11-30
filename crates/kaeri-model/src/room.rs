@@ -479,6 +479,10 @@ pub struct RoomChatLine {
     pub body: RoomChatBody,
     /// `from` is muted here: the app shows "Ren is muted" in its place.
     pub muted: bool,
+    /// A reaction line's moment in the episode as every platform says it ([`clock`]): "11:10".
+    /// The `at` argument of its line. `None` for any other line.
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub clock: Option<String>,
 }
 
 /// Where somebody reacted, for a tick on the seek bar.
@@ -488,6 +492,17 @@ pub struct RoomReactionMark {
     pub at: f64,
     pub from: String,
     pub reaction: Reaction,
+    /// `at` as every platform says it ([`clock`]), for the tick's label.
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub clock: String,
+}
+
+/// A moment in the episode as the room says it on every platform: floored to the whole second,
+/// `m:ss`, or `h:mm:ss` past an hour. 670.9 s is 11:10 everywhere.
+pub fn clock(seconds: f64) -> String {
+    let total = if seconds.is_finite() && seconds > 0.0 { seconds as u64 } else { 0 };
+    let (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
 /// The room's conversation, whole, after every change. In memory for the room only.
