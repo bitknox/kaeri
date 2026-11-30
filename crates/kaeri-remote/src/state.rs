@@ -552,6 +552,7 @@ mod tests {
             you: false,
             body: RoomChatBody::Said { text: text.into() },
             muted,
+            clock: None,
         }
     }
 
@@ -579,6 +580,7 @@ mod tests {
                 with: vec!["Ren".into()],
             },
             muted: false,
+            clock: Some("0:34".into()),
         });
         let conversation = RoomConversation { lines, ..RoomConversation::default() };
         assert!(folder.event(&Event::RoomChat(conversation.clone())));
