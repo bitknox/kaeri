@@ -12336,6 +12336,18 @@
     <value>[Îƒ šöɱéöñé ɱàðé à ñéŵ îñṽîţé, ţĥé öļð öñé šţöþþéð ŵöŕķîñĝ. Åšķ ţĥéɱ ƒöŕ ţĥé ñéŵ ļîñķ.~~~~~~~~~~~~~~~~~~~~~~~~~~]</value>
     <comment>Line under it.</comment>
   </data>
+  <data name="RoomErrorReplacedTitle" xml:space="preserve">
+    <value>[Ţĥîš îñṽîţé ŵàš ŕéþļàçéð~~~~~~~~]</value>
+    <comment>Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it.</comment>
+  </data>
+  <data name="RoomErrorReplacedLine" xml:space="preserve">
+    <value>[Åšķ ŵĥöéṽéŕ šéñţ îţ ƒöŕ à ñéŵ îñṽîţé.~~~~~~~~~~~~]</value>
+    <comment>Line under room-error-replaced-title: what to do.</comment>
+  </data>
+  <data name="RoomErrorNoAnswerTitle" xml:space="preserve">
+    <value>[Ñö öñé àñšŵéŕéð~~~~~]</value>
+    <comment>Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title.</comment>
+  </data>
   <data name="RoomErrorFull" xml:space="preserve">
     <value>[Ţĥîš ŕööɱ îš ƒüļļ~~~~~~]</value>
     <comment>Notice when the room already has 10 people and you can't join.</comment>
