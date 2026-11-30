@@ -94,6 +94,8 @@ pub struct Column {
     pub details: gtk::MenuButton,
     /// Leave in the header: away while an invite shows, which Not now answers.
     leave: gtk::Button,
+    /// The header's heading: Watch together, or Invitation while an invite shows.
+    heading: gtk::Label,
     /// Join the room (or Join anyway) as drawn, with its label, and whether a join is under way.
     join: RefCell<Option<(gtk::Button, String)>>,
     joining: Cell<bool>,
@@ -292,6 +294,7 @@ impl Column {
             invite,
             details,
             leave: leave.clone(),
+            heading: title.clone(),
             join: RefCell::default(),
             joining: Cell::new(false),
             invite_pop,
@@ -380,6 +383,7 @@ impl Column {
         self.invite.set_sensitive(joined);
         // Leave would leave the room under the invite, or nothing: Not now answers an invite.
         self.leave.set_visible(joined);
+        self.heading.set_label(&if joined { c::room_title() } else { c::invitation() });
     }
 
     fn show_line(self: &Rc<Self>, line: &words::Line) {
@@ -856,6 +860,7 @@ mod tests {
                 !room.column.leave.property::<bool>("visible"),
                 "over the room, Leave would leave the room, not the invite"
             );
+            assert_eq!(room.column.heading.label(), kaeri_i18n::t::room_invitation());
         });
     }
 
