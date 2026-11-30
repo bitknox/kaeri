@@ -249,11 +249,11 @@ class RoomCopy(private val context: Context) {
     /** A reaction or the room's own words, as one haze sentence; null for a typed line. */
     fun chatSentence(line: RoomChatLine): String? = when (val body = line.body) {
         is RoomChatBody.Said -> null
-        // Your own is never joined with others': the engine gives it a line of its own.
-        is RoomChatBody.Reacted -> if (line.you) {
-            reactedYou(body.reaction, RoomWords.clock(body.at))
-        } else {
-            reacted(body.reaction, list(listOf(chatName(line)) + body.with), RoomWords.clock(body.at))
+        // Your own is never joined with others': the engine gives it a line of its own. The moment
+        // is the engine's, so every platform says it the same; `at` stays the position.
+        is RoomChatBody.Reacted -> {
+            val at = line.clock ?: RoomWords.clock(body.at)
+            if (line.you) reactedYou(body.reaction, at) else reacted(body.reaction, list(listOf(chatName(line)) + body.with), at)
         }
         is RoomChatBody.Room -> body.message.text
     }

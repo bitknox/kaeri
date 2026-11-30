@@ -17,8 +17,8 @@ import org.robolectric.annotation.Config
 class RoomOwnReactionTest {
     private val c = RoomCopy(RuntimeEnvironment.getApplication())
 
-    private fun reacted(from: String, you: Boolean, reaction: Reaction, with: List<String> = emptyList()) =
-        RoomChatLine(1u, from, you, RoomChatBody.Reacted(reaction, 724.0, with), false)
+    private fun reacted(from: String, you: Boolean, reaction: Reaction, with: List<String> = emptyList(), clock: String? = null) =
+        RoomChatLine(1u, from, you, RoomChatBody.Reacted(reaction, 724.0, with), false, clock)
 
     @Test
     fun yourOwnReactionIsYourLine() {
@@ -31,5 +31,12 @@ class RoomOwnReactionTest {
     @Test
     fun someoneElsesReactionKeepsTheirNameAndWhoJoinedIt() {
         assertEquals("Mika and Ren laughed at 12:04", c.chatSentence(reacted("Mika", you = false, Reaction.LAUGH, listOf("Ren"))))
+    }
+
+    @Test
+    fun theMomentIsTheEnginesClockNotTheSecondFormattedHere() {
+        // The engine says the moment for every platform; formatted here, `at` (724 s) would say 12:04.
+        assertEquals("You laughed at 12:05", c.chatSentence(reacted("Ada", you = true, Reaction.LAUGH, clock = "12:05")))
+        assertEquals("Mika gasped at 1:02:05", c.chatSentence(reacted("Mika", you = false, Reaction.GASP, clock = "1:02:05")))
     }
 }

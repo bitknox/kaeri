@@ -574,9 +574,11 @@ private fun TvChatBlock(tv: TvRemoteModel, tvName: String, room: app.kaeri.engin
             } else {
                 val reaction = REACTIONS.firstOrNull { reactionWord(it) == line.reaction }
                 if (reaction != null) {
-                    val who = c.list(listOf(name) + line.with)
-                    val at = app.kaeri.store.room.RoomWords.clock(line.at ?: 0.0)
-                    Text(c.reacted(reaction, who, at), style = conversationStyle(), color = ObiSilk.Haze)
+                    // The moment as the room says it: the TV's, or the binding's from `at` for an older TV.
+                    val at = line.clock ?: app.kaeri.store.room.RoomWords.clock(line.at ?: 0.0)
+                    // The TV's own reaction is this phone's, in the words for your own, never joined.
+                    val words = if (line.you) c.reactedYou(reaction, at) else c.reacted(reaction, c.list(listOf(name) + line.with), at)
+                    Text(words, style = conversationStyle(), color = ObiSilk.Haze)
                 }
             }
         }
