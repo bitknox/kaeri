@@ -242,7 +242,13 @@ fun PlayerScreen(
                     if (degrees != ORIENTATION_UNKNOWN && (degrees <= 30 || degrees >= 330)) uprightHeld = false
                 }
             }
-            if (locked || !listener.canDetectOrientation()) uprightHeld = false else listener.enable()
+            // Under the rotation lock the hold stays: FULL_USER there keeps the sideways turn the
+            // full screen made (call 4 on the emulator), and nothing but this button turns it back.
+            when {
+                locked -> Unit
+                listener.canDetectOrientation() -> listener.enable()
+                else -> uprightHeld = false
+            }
             onDispose { listener.disable() }
         }
     }

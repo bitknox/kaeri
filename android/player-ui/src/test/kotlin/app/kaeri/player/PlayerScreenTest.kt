@@ -7,6 +7,8 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -199,6 +201,45 @@ class PlayerScreenTest {
         compose.onNodeWithContentDescription("Enter full screen").assertIsDisplayed().performClick()
         compose.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, orientation)
+    }
+
+    // Call 4 on the emulator: under the rotation lock, Exit full screen left the phone sideways. The
+    // hold that turns it upright was let go at once under the lock, leaving FULL_USER, which keeps
+    // the sideways turn there; under the lock nothing else turns it back.
+    @Test
+    fun underTheRotationLockExitFullScreenTurnsThePhoneUprightAndHoldsIt() {
+        android.provider.Settings.System.putInt(compose.activity.contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0)
+        compose.runOnUiThread {
+            model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
+            model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Open(true, null, null), PlayerOp.Load("/media/episode.mkv", emptyList()))))
+        }
+        val store = inARoom()
+        val upright = android.content.res.Configuration(compose.activity.resources.configuration)
+        var config by androidx.compose.runtime.mutableStateOf(upright)
+        compose.setContent {
+            KaeriTheme {
+                CompositionLocalProvider(LocalAppStore provides store, androidx.compose.ui.platform.LocalConfiguration provides config) {
+                    if (model.isPresented) PlayerScreen(model, video = { _, modifier, _ -> Box(modifier) })
+                }
+            }
+        }
+        compose.waitForIdle()
+        playingWithControls()
+        compose.onNodeWithContentDescription("Enter full screen").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, orientation)
+
+        // The phone turns: the screen is drawn sideways, with Exit full screen.
+        config = android.content.res.Configuration(upright).apply {
+            orientation = android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            screenWidthDp = upright.screenHeightDp
+            screenHeightDp = upright.screenWidthDp
+        }
+        compose.waitForIdle()
+        playingWithControls()
+        compose.onNodeWithContentDescription("Exit full screen").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals("under the lock Exit holds the phone upright", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, orientation)
     }
 
     /** What the screens asked of the engine: with none in a test, the store keeps it for later. */
