@@ -177,31 +177,37 @@ public static class RoomWords
     public static string MoveWith(int others) => T.RoomMoveWith(others);
 
     // Why a room ended, when it ended on its own
-    public static string Left(Kaeri.Engine.Model.RoomLeftWhy why) => why switch
+
+    /// <summary>
+    /// Why a join failed or a room ended, as a title and the advice under it: "This invite was
+    /// replaced" and "No one answered" by their reasons, and "Couldn't reach this room's relays"
+    /// only for a network failure. The alert, the toast and the room's place all say it so.
+    /// </summary>
+    public static (string Title, string? Line) Failure(Kaeri.Engine.Model.RoomLeftWhy why) => why switch
     {
-        Kaeri.Engine.Model.RoomLeftWhy.Unreachable => T.RoomErrorUnreachable,
-        Kaeri.Engine.Model.RoomLeftWhy.Full => T.RoomErrorFull,
-        Kaeri.Engine.Model.RoomLeftWhy.OldInvite => T.RoomErrorOldInvite,
-        Kaeri.Engine.Model.RoomLeftWhy.Failed f => f.Reason.Text(),
-        _ => T.RoomErrorNobodyAnswered,
+        Kaeri.Engine.Model.RoomLeftWhy.Unreachable => (T.RoomErrorUnreachableTitle, T.RoomErrorAskNewInvite),
+        Kaeri.Engine.Model.RoomLeftWhy.Full => (T.RoomErrorFull, null),
+        Kaeri.Engine.Model.RoomLeftWhy.OldInvite => (T.RoomErrorOldInvite, null),
+        Kaeri.Engine.Model.RoomLeftWhy.Failed { Reason: Kaeri.Engine.Model.Msg.RoomLookReplaced } => (T.RoomErrorReplacedTitle, T.RoomErrorReplacedLine),
+        Kaeri.Engine.Model.RoomLeftWhy.Failed { Reason: Kaeri.Engine.Model.Msg.RoomLookNoAnswer } => (T.RoomErrorNoAnswerTitle, T.RoomErrorNobodyAnsweredLine),
+        Kaeri.Engine.Model.RoomLeftWhy.Failed f => (f.Reason.Text(), null),
+        _ => (T.RoomErrorNoAnswerTitle, T.RoomErrorNobodyAnsweredLine),
     };
 
-    /// <summary>The room's place says why in two parts: a bold start, then the hint when there is one.</summary>
-    public static (string Lead, string? Then) LeftLine(Kaeri.Engine.Model.RoomLeftWhy why) => why switch
-    {
-        Kaeri.Engine.Model.RoomLeftWhy.Unreachable => (T.RoomErrorUnreachableLead, T.RoomErrorAskNewInvite),
-        Kaeri.Engine.Model.RoomLeftWhy.Full or Kaeri.Engine.Model.RoomLeftWhy.OldInvite or Kaeri.Engine.Model.RoomLeftWhy.Failed => (Left(why), null),
-        _ => (T.RoomErrorNobodyAnsweredLead, T.RoomErrorNobodyAnsweredLine),
-    };
+    /// <summary>The title with its advice on the line under it, for over the video or a toast.</summary>
+    public static string Said((string Title, string? Line) failure) =>
+        failure.Line is null ? failure.Title : failure.Title + "\n" + failure.Line;
+
+    /// <summary>Why a room ended or a join failed, as an alert says it: <see cref="Failure"/>.</summary>
+    public static string Left(Kaeri.Engine.Model.RoomLeftWhy why) => Said(Failure(why));
+
+    /// <summary>The room's place says why in the same two parts: the title in bold, the advice under it.</summary>
+    public static (string Title, string? Line) LeftLine(Kaeri.Engine.Model.RoomLeftWhy why) => Failure(why);
 
     /// <summary>Why a look into a room found nothing, in the same two parts: as a join would say it, else the engine's own words.</summary>
-    public static (string Lead, string? Then) LookLine((string Reason, Kaeri.Engine.Model.RoomLeftWhy? Why) failure) =>
-        failure.Why is { } why and not Kaeri.Engine.Model.RoomLeftWhy.Left and not Kaeri.Engine.Model.RoomLeftWhy.Moved ? LeftLine(why) : (failure.Reason, null);
+    public static (string Title, string? Line) LookLine((string Reason, Kaeri.Engine.Model.RoomLeftWhy? Why) failure) =>
+        failure.Why is { } why and not Kaeri.Engine.Model.RoomLeftWhy.Left and not Kaeri.Engine.Model.RoomLeftWhy.Moved ? Failure(why) : (failure.Reason, null);
 
-    /// <summary>The same, on one line, for over the video or a toast.</summary>
-    public static string Look((string Reason, Kaeri.Engine.Model.RoomLeftWhy? Why) failure)
-    {
-        var (lead, then) = LookLine(failure);
-        return then is null ? lead : $"{lead} {then}";
-    }
+    /// <summary>The same, for over the video or a toast.</summary>
+    public static string Look((string Reason, Kaeri.Engine.Model.RoomLeftWhy? Why) failure) => Said(LookLine(failure));
 }

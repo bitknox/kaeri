@@ -378,14 +378,18 @@ public sealed partial class TogetherPage : Page
 
     static StackPanel Failure() => new() { Orientation = Orientation.Horizontal, Spacing = 8 };
 
+    /// <summary>Why it failed: the title in bold beside the vermilion dot, the advice under it.</summary>
     static void SetFailure(StackPanel at, string first, string? then)
     {
         at.Children.Clear();
-        at.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 7, Height = 7, Fill = new SolidColorBrush(Ui.Vermilion), VerticalAlignment = VerticalAlignment.Center });
+        at.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 7, Height = 7, Fill = new SolidColorBrush(Ui.Vermilion), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 0, 0) });
         var text = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.WrapWholeWords, MaxWidth = 620 };
         text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = first, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         if (then is not null)
-            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = " " + then, Foreground = Ui.Res<Brush>("HazeBrush") });
+        {
+            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.LineBreak());
+            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = then, Foreground = Ui.Res<Brush>("HazeBrush") });
+        }
         at.Children.Add(text);
     }
 

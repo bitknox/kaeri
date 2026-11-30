@@ -8816,6 +8816,15 @@ public static partial class T
     /// <summary>Line under it.</summary>
     public static string RoomErrorNobodyAnsweredLine => Get("RoomErrorNobodyAnsweredLine");
 
+    /// <summary>Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it.</summary>
+    public static string RoomErrorReplacedTitle => Get("RoomErrorReplacedTitle");
+
+    /// <summary>Line under room-error-replaced-title: what to do.</summary>
+    public static string RoomErrorReplacedLine => Get("RoomErrorReplacedLine");
+
+    /// <summary>Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title.</summary>
+    public static string RoomErrorNoAnswerTitle => Get("RoomErrorNoAnswerTitle");
+
     /// <summary>Notice when the room already has 10 people and you can't join.</summary>
     public static string RoomErrorFull => Get("RoomErrorFull");
 
@@ -16448,6 +16457,9 @@ public static partial class T
         ["RoomErrorTried"] = "Kaeri tried the link's relays and your spares, {seconds} s each.",
         ["RoomErrorNobodyAnswered"] = "Nobody answered in this room",
         ["RoomErrorNobodyAnsweredLine"] = "If someone made a new invite, the old one stopped working. Ask them for the new link.",
+        ["RoomErrorReplacedTitle"] = "This invite was replaced",
+        ["RoomErrorReplacedLine"] = "Ask whoever sent it for a new invite.",
+        ["RoomErrorNoAnswerTitle"] = "No one answered",
         ["RoomErrorFull"] = "This room is full",
         ["RoomErrorOldInvite"] = "This invite is from an older version of Kaeri. Ask for a new one.",
         ["RoomChatJoined"] = "{name} joined",
