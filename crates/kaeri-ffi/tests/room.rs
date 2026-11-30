@@ -2387,6 +2387,37 @@ fn a_joiner_hearing_old_answers_is_placed_where_the_room_is() {
     engine.shutdown();
 }
 
+/// Session F2: "Ada paused at 11:04" twice in every feed, "carried on" twice (the second on a
+/// SyncAns 8 s later). A second write of the same change (a pause while paused, a carry-on of
+/// a wait already carried on) is said once: only a change of the room's state is a line.
+#[test]
+fn the_same_change_written_twice_is_said_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::CarriedOn));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    // Carried on already; Mika carries on again (another device's word of the same).
+    room.member_carries_on("Mika".into());
+    thread::sleep(Duration::from_millis(500));
+    // Mika pauses, then a second pause comes while paused.
+    room.member_pauses("Mika".into());
+    let (view, members, mut read) =
+        until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    room.member_pauses("Mika".into());
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    read.extend(later);
+    let said = lines(&read);
+    let paused = said.iter().filter(|k| matches!(k, RoomMessageKind::Paused { .. })).count();
+    assert_eq!(paused, 1, "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);

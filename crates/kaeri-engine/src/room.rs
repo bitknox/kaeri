@@ -971,7 +971,11 @@ impl Task {
         seek_from: Option<f64>,
     ) -> Option<RoomMessageKind> {
         match new.cause {
-            Cause::Pause => Some(RoomMessageKind::Paused { by, at }),
+            // Only a pause of a room that played: a second pause written while paused (a press
+            // and the room's own pause at once, another device's word of it) says nothing again.
+            Cause::Pause => {
+                old.is_none_or(|o| o.play).then_some(RoomMessageKind::Paused { by, at })
+            }
             // Play before the room ever played starts the count, not a resume.
             Cause::Play if self.room.before_play() => None,
             Cause::Play => old.filter(|o| !o.play).map(|_| RoomMessageKind::Resumed { by }),
@@ -1008,7 +1012,14 @@ impl Task {
                     .filter(|m| **m == self.me || self.room.member(m).is_some())
                     .map(|m| self.who_in_list(m))
                     .collect();
-                (!past.is_empty()).then_some(RoomMessageKind::CarriedOn { by, past })
+                // The same carry-on again (another device's word of it, heard in a sync answer
+                // seconds later): it names no one the room hadn't already carried on without.
+                let again = old.is_some_and(|o| {
+                    o.cause == Cause::CarryOn
+                        && o.wseq == new.wseq
+                        && new.carry.iter().all(|m| o.carry.contains(m))
+                });
+                (!past.is_empty() && !again).then_some(RoomMessageKind::CarriedOn { by, past })
             }
             Cause::UpNext => {
                 new.next.as_ref().map(|n| RoomMessageKind::UpNext { episode: n.1.clone() })
@@ -1996,6 +2007,10 @@ impl Task {
                     Sampled::Pressed(_) if !by_viewer => {
                         self.pause.forget();
                         self.cue_play();
+                    }
+                    // The room is paused already (the app paused it too): nothing to write.
+                    Sampled::Pressed(true) if !self.room.playhead().is_some_and(|h| h.play) => {
+                        self.last_pause_at = Some(self.now());
                     }
                     Sampled::Pressed(true) => {
                         self.last_pause_at = Some(self.now());
