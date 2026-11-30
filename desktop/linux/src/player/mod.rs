@@ -4046,9 +4046,11 @@ impl PlayerView {
     }
 
     /// Tell the room whether this device is choosing a source: the panel on Sources, in a
-    /// room. The others read "Choosing a source".
+    /// room, while nothing plays here (the room's episode had no source). The others read
+    /// "Choosing a source". While the episode plays, a switch is this device's own.
     fn room_choosing(&self, open: bool) {
-        let open = open && self.room.joined();
+        let nothing_plays = self.start.borrow().is_some();
+        let open = open && self.room.joined() && nothing_plays;
         if self.choosing.replace(open) != open {
             self.ctx
                 .hub

@@ -223,6 +223,14 @@ async fn run(shell: &Rc<Shell>, verb: &str, arg: &str) -> Result<String, String>
             shell.ctx.window.present();
             Ok(String::new())
         }
+        // Ctrl+2: the Episodes and Sources panel on Sources.
+        "sources" => {
+            p.section_shortcut(2);
+            if !until(3, || p.ui.side.is_open()).await {
+                return Err("the panel didn't open".into()); // i18n-skip
+            }
+            Ok(String::new())
+        }
         "pos" => Ok(position(p)),
         "link" => p.room.link().ok_or_else(|| "not in a room".into()), // i18n-skip
         _ => Err("this verb is the script's, or unknown".into()),      // i18n-skip

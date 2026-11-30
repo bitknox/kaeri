@@ -263,10 +263,16 @@ pub fn view(name: &str) -> RoomView {
 }
 
 /// The place's shots: no room yet, in a room with the player closed, a link whose relays don't
-/// answer, and a Rejoin nobody answered.
+/// answer, a Rejoin nobody answered, and a Rejoin under way.
 #[cfg(feature = "fixtures")]
-pub const PLACE_SHOTS: [&str; 5] =
-    ["room-place", "room-place-in", "room-join-fail", "room-recent-fail", "room-recent-look"];
+pub const PLACE_SHOTS: [&str; 6] = [
+    "room-place",
+    "room-place-in",
+    "room-join-fail",
+    "room-recent-fail",
+    "room-recent-look",
+    "room-recent-rejoining",
+];
 
 #[cfg(feature = "fixtures")]
 fn cover(id: u32) -> String {
@@ -286,6 +292,7 @@ pub fn place(shot: &str) -> Option<super::place::Place> {
             cover: Some(cover(900_002)),
             here: None,
             failed: shot == "room-recent-fail",
+            rejoining: shot == "room-recent-rejoining",
         },
         Recent {
             title: "Stardust Wayfarer".into(),
@@ -293,6 +300,7 @@ pub fn place(shot: &str) -> Option<super::place::Place> {
             cover: Some(cover(900_001)),
             here: (shot == "room-recent-look").then(|| super::copy::here(&["Mika"])),
             failed: false,
+            rejoining: false,
         },
         Recent {
             title: "The Steel Gardener".into(),
@@ -300,6 +308,7 @@ pub fn place(shot: &str) -> Option<super::place::Place> {
             cover: Some(cover(900_005)),
             here: (shot == "room-recent-look").then(|| super::copy::here(&[])),
             failed: false,
+            rejoining: false,
         },
     ];
     let room = (shot == "room-place-in").then(|| {
