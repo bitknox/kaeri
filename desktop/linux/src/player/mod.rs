@@ -1821,7 +1821,8 @@ impl PlayerView {
 
     /// The Subtitles and Audio menu, from the file's tracks as they are now.
     fn fill_tracks(&self) {
-        let list = self.player.as_ref().and_then(|p| p.mpv().get("track-list"));
+        // As observed: never asked of mpv on this thread, which draws its frames (F38).
+        let list = self.player.as_ref().and_then(|p| p.observed("track-list"));
         let tracks = list.as_ref().map(tracks::tracks).unwrap_or_default();
         let playing = !tracks.is_empty() && !self.ui.starting.is_visible();
         self.subtitle_action
@@ -1880,20 +1881,31 @@ impl PlayerView {
                 return;
             };
             let path = path.to_string_lossy().into_owned();
-            let added = view.player.as_ref().map(|player| {
-                player.mpv().command(&[tracks::add_command(kind), &path, "select"])
+            let Some(player) = view.player.as_ref() else {
+                view.ctx.toast(&t::player_could_not_start());
+                return;
+            };
+            // mpv loads the file on the host's thread, never this one (F38); its answer comes
+            // back here.
+            let (tx, rx) = async_channel::bounded(1);
+            player.command_answered(&[tracks::add_command(kind), &path, "select"], move |r| {
+                let _ = tx.send_blocking(r.map_err(|e| e.to_string()));
             });
-            match added {
-                Some(Ok(())) => view.fill_tracks(),
-                Some(Err(e)) => {
-                    tracing::warn!(error = %e, "mpv did not load the track");
-                    view.ctx.toast(&match kind {
-                        TrackKind::Subtitle => t::player_subtitle_file_failed(),
-                        TrackKind::Audio => t::player_audio_file_failed(),
-                    });
+            let weak = Rc::downgrade(&view);
+            glib::spawn_future_local(async move {
+                let Ok(added) = rx.recv().await else { return };
+                let Some(view) = weak.upgrade() else { return };
+                match added {
+                    Ok(()) => view.fill_tracks(),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "mpv did not load the track");
+                        view.ctx.toast(&match kind {
+                            TrackKind::Subtitle => t::player_subtitle_file_failed(),
+                            TrackKind::Audio => t::player_audio_file_failed(),
+                        });
+                    }
                 }
-                None => view.ctx.toast(&t::player_could_not_start()),
-            }
+            });
             view.wake();
         });
     }
@@ -2033,10 +2045,13 @@ impl PlayerView {
         if let (Some(player), Some(duration)) = (&self.player, state.duration) {
             if self.engine_marks.borrow().is_some() {
                 self.show_marks(duration);
-            } else if state.has_picture && self.chapters_due.replace(false) {
-                let chapters = player.mpv().get("chapter-list").map(|v| timeline::chapters(&v));
-                ui.marked
-                    .set(timeline::segments(&chapters.unwrap_or_default(), duration), duration);
+            } else if state.has_picture && self.chapters_due.get() {
+                // As observed (F38): drawn once mpv has said the file's chapters.
+                if let Some(list) = player.observed("chapter-list") {
+                    self.chapters_due.set(false);
+                    let chapters = timeline::chapters(&list);
+                    ui.marked.set(timeline::segments(&chapters, duration), duration);
+                }
             }
         }
         // Where an automatic skip landed, which Undo's 6 s of playback count from.
@@ -2224,7 +2239,7 @@ impl PlayerView {
         let style = self.subtitle_style();
         let state = self.state.borrow();
         timeline::lift_subtitles(
-            player.mpv(),
+            player,
             bar,
             self.ui.stage.height(),
             style.as_ref(),
@@ -2243,7 +2258,7 @@ impl PlayerView {
         let (Some(player), Some(style)) = (&self.player, self.subtitle_style()) else {
             return;
         };
-        timeline::style_subtitles(player.mpv(), &style, 0.0);
+        timeline::style_subtitles(player, &style, 0.0);
         self.lift(self.shown.get());
     }
 
@@ -2918,8 +2933,7 @@ impl PlayerView {
     #[cfg(feature = "fixtures")]
     pub fn shot_style(&self, subtitle: Option<&str>) {
         if let (Some(player), Some(subtitle)) = (&self.player, subtitle) {
-            let _ =
-                player.mpv().command(&["sub-add", subtitle, "select", "Lantern Road", "eng"]); // i18n-skip
+            player.command_later(&["sub-add", subtitle, "select", "Lantern Road", "eng"]); // i18n-skip
             return;
         }
         self.ui.style.popup();
@@ -2950,8 +2964,8 @@ impl PlayerView {
             { "title": "Episode", "time": 16.0 }, // i18n-skip
             { "title": "Ending", "time": 50.0 }, // i18n-skip
         ]);
-        let _ = player.mpv().set("chapter-list", &list);
-        let _ = player.mpv().command(&["sub-add", subtitle, "select"]);
+        player.set_later("chapter-list", list);
+        player.command_later(&["sub-add", subtitle, "select"]);
         self.chapters_due.set(true);
     }
 
@@ -2959,8 +2973,7 @@ impl PlayerView {
     #[cfg(feature = "fixtures")]
     pub fn shot_tracks(&self, subtitle: Option<&str>) {
         if let (Some(player), Some(subtitle)) = (&self.player, subtitle) {
-            let _ =
-                player.mpv().command(&["sub-add", subtitle, "select", "Lantern Road", "eng"]); // i18n-skip
+            player.command_later(&["sub-add", subtitle, "select", "Lantern Road", "eng"]); // i18n-skip
             return;
         }
         self.ui.tracks.popup();
@@ -3758,7 +3771,7 @@ impl PlayerView {
             Key::Down => self.send(PlayerCommand::Volume(-5.0)),
             Key::m | Key::M => {
                 if let Some(player) = &self.player {
-                    let _ = player.mpv().command(&["cycle", "mute"]);
+                    player.command_later(&["cycle", "mute"]);
                 }
             }
             Key::f | Key::F | Key::F11 if self.mini.get().is_none() => self.fullscreen(None),
@@ -3890,8 +3903,10 @@ impl PlayerView {
 fn log_pacing(pacing: Rc<video::Pacing>, player: Rc<Player>) {
     glib::timeout_add_seconds_local(2, move || {
         let (fps, worst) = pacing.take();
-        let mpv = player.mpv();
-        let get = |p: &str| mpv.get(p).map(|v| v.to_string()).unwrap_or_else(|| "-".into());
+        // As observed, never asked of mpv on this thread (F38); estimated-vf-fps isn't
+        // observed, so it reads "-".
+        let get =
+            |p: &str| player.observed(p).map(|v| v.to_string()).unwrap_or_else(|| "-".into());
         tracing::info!(
             drawn_fps = format!("{fps:.1}"),
             worst_gap_ms = format!("{worst:.1}"),
@@ -3917,13 +3932,13 @@ fn episode_line(number: &str, translation: Option<Translation>, title: Option<&s
     }
 }
 
-/// A speed as its button and menu say it: "1×", "1.25×".
 /// The speed the viewer chose, as the button says it: in a room, a player nudged to 0.95× or
 /// 1.05× toward the others still plays at normal speed as far as the viewer is concerned.
 fn shown_speed(speed: f64, in_room: bool) -> f64 {
     if in_room && (speed - 1.0).abs() <= 0.051 { 1.0 } else { speed }
 }
 
+/// A speed as its button and menu say it: "1×", "1.25×".
 fn speed_label(speed: f64) -> String {
     let text = format!("{speed:.2}");
     let text = text.trim_end_matches('0').trim_end_matches('.');

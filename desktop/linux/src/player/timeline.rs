@@ -454,7 +454,9 @@ type Stream = (String, Vec<(String, String)>);
 pub struct Preview {
     popover: gtk::Popover,
     time: gtk::Label,
-    mpv: Option<Mpv>,
+    /// The preview's own mpv, drawn on the main thread like the player's: its commands go to
+    /// its worker, never run here, where they could wait on a core waiting for a frame (F38).
+    work: Option<std::sync::mpsc::Sender<PreviewJob>>,
     /// The stream it has open, and the options it was opened with.
     loaded: RefCell<Option<String>>,
     source: RefCell<Option<Stream>>,
@@ -512,7 +514,7 @@ impl Preview {
         Rc::new(Self {
             popover,
             time,
-            mpv,
+            work: mpv.map(preview_worker),
             loaded: RefCell::default(),
             source: RefCell::default(),
             last_seek: Cell::new(None),
@@ -537,9 +539,9 @@ impl Preview {
         self.popover.popdown();
         self.source.replace(None);
         if self.loaded.take().is_some()
-            && let Some(mpv) = &self.mpv
+            && let Some(work) = &self.work
         {
-            let _ = mpv.command(&["stop"]);
+            let _ = work.send(PreviewJob::Command(vec!["stop".into()]));
         }
     }
 
@@ -557,7 +559,7 @@ impl Preview {
         if !self.popover.is_visible() {
             self.popover.popup();
         }
-        let Some(mpv) = &self.mpv else { return };
+        let Some(work) = &self.work else { return };
         let Some((url, options)) = self.source.borrow().clone() else { return };
         if self.loaded.borrow().as_deref() != Some(url.as_str()) {
             let mut map = serde_json::Map::new();
@@ -570,9 +572,7 @@ impl Preview {
             map.insert("start".into(), Value::String(format!("{seconds:.1}")));
             let load =
                 json!({ "name": "loadfile", "url": url, "flags": "replace", "options": map });
-            if let Err(e) = mpv.command_node(&load) {
-                tracing::debug!(error = %e, "the seek preview did not open the stream");
-            }
+            let _ = work.send(PreviewJob::Load(load));
             self.loaded.replace(Some(url));
             return;
         }
@@ -581,7 +581,11 @@ impl Preview {
             return;
         }
         self.last_seek.set(Some(now));
-        let _ = mpv.command(&["seek", &format!("{seconds:.2}"), "absolute+keyframes"]);
+        let _ = work.send(PreviewJob::Command(vec![
+            "seek".into(),
+            format!("{seconds:.2}"),
+            "absolute+keyframes".into(),
+        ]));
     }
 
     /// The popover, while it shows, and where its top left is over `window`: centred on the
@@ -619,18 +623,48 @@ pub fn x_at(scale: &gtk::Scale, fraction: f64) -> Option<f64> {
     Some(f64::from(track.x()) + f64::from(track.width()) * fraction.clamp(0.0, 1.0))
 }
 
+/// What the seek preview's worker does with its mpv.
+enum PreviewJob {
+    Command(Vec<String>),
+    Load(serde_json::Value),
+}
+
+/// The seek preview's worker: its mpv's commands, in order, off the main thread.
+fn preview_worker(mpv: Mpv) -> std::sync::mpsc::Sender<PreviewJob> {
+    let (tx, rx) = std::sync::mpsc::channel::<PreviewJob>();
+    let spawned = std::thread::Builder::new().name("preview-mpv".into()).spawn(move || {
+        for job in rx {
+            match job {
+                PreviewJob::Command(args) => {
+                    let _ = mpv.command(&args.iter().map(String::as_str).collect::<Vec<_>>());
+                }
+                PreviewJob::Load(node) => {
+                    if let Err(e) = mpv.command_node(&node) {
+                        tracing::debug!(error = %e, "the seek preview did not open the stream");
+                    }
+                }
+            }
+        }
+    });
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "no thread for the seek preview");
+    }
+    tx
+}
+
 /// Raise the subtitles clear of a bottom bar `bar` tall over a picture `height` tall, or put them
 /// back with zero, over the viewer's own raise: the engine's `sub-pos` for both, at once, with no
 /// animation. `placed` is mpv's `osd-dimensions` and where the track's lines rest.
 pub fn lift_subtitles(
-    mpv: &Mpv,
+    player: &kaeri_mpv_host::Player,
     bar: i32,
     height: i32,
     style: Option<&SubtitleStyle>,
     placed: (Option<&SubtitleFrame>, &SubtitlePlacement),
 ) {
     let position = subtitle_position(bar, height, style, placed);
-    let _ = mpv.set("sub-pos", &json!(position));
+    // Set on the host's own thread, never on this one (F38).
+    player.set_later("sub-pos", json!(position));
 }
 
 /// The `sub-pos` for [`lift_subtitles`]: the engine's lift, only as far as the subtitles need to
@@ -653,14 +687,15 @@ fn subtitle_position(
 
 /// Every option that draws subtitles in `style`, the engine's own `mpv_subtitle_options`. Linux
 /// has no system caption style, so none is handed in.
-pub fn style_subtitles(mpv: &Mpv, style: &SubtitleStyle, lift: f64) {
-    // The bundled Zen Kaku Gothic New, which libass cannot find by itself.
+pub fn style_subtitles(player: &kaeri_mpv_host::Player, style: &SubtitleStyle, lift: f64) {
+    // The bundled Zen Kaku Gothic New, which libass cannot find by itself. Each set on the
+    // host's own thread, never on this one (F38).
     let fonts = crate::style::fonts_dir();
     if fonts.is_dir() {
-        let _ = mpv.set("sub-fonts-dir", &json!(fonts.display().to_string()));
+        player.set_later("sub-fonts-dir", json!(fonts.display().to_string()));
     }
     for option in mpv_subtitle_options(style, None, lift) {
-        let _ = mpv.set(&option.name, &json!(option.value));
+        player.set_later(&option.name, json!(option.value));
     }
 }
 

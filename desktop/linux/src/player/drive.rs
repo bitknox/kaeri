@@ -256,7 +256,7 @@ async fn run(shell: &Rc<Shell>, verb: &str, arg: &str) -> Result<String, String>
             ));
             Ok(position(p))
         }
-        "pos" => Ok(position(p)),
+        "pos" => Ok(format!("{} {}", position(p), mpv_props(p).await)),
         "link" => p.room.link().ok_or_else(|| "not in a room".into()), // i18n-skip
         _ => Err("this verb is the script's, or unknown".into()),      // i18n-skip
     }
@@ -269,37 +269,26 @@ fn says(paused: bool) -> &'static str {
 fn position(p: &super::PlayerView) -> String {
     let s = p.state.borrow();
     let room = p.room.in_room();
-    // mpv's properties are read synchronously, so only once the episode plays: while it
-    // starts, mpv's core can be waiting for this, the main thread, to draw its first frame.
-    let playing = s.position.is_some();
-    // mpv's own mute, as the session starts it (`--muted`): heard by nobody, the audio running.
-    let muted = p
-        .player
-        .as_ref()
-        .filter(|_| playing)
-        .and_then(|pl| pl.mpv().get("mute"))
-        .map(|v| format!("{v:?}"));
-    let muted = muted.as_deref().unwrap_or("-");
-    // mpv's own clocks, for a player that runs off the room (F29).
-    let prop = |name: &str| {
-        p.player
-            .as_ref()
-            .filter(|_| playing)
-            .and_then(|pl| pl.mpv().get(name))
-            .map_or("-".to_owned(), |v| format!("{v:?}"))
-    };
-    let clocks = format!(
-        "time-pos={} audio-pts={} avsync={}",
-        prop("time-pos"),
-        prop("audio-pts"),
-        prop("avsync")
-    ); // i18n-skip
     match s.position {
-        Some(at) => {
-            format!("pos={at:.3} paused={} room={room} mute={muted} {clocks}", s.paused)
-        } // i18n-skip
-        None => format!("pos=- paused={} room={room} mute={muted} {clocks}", s.paused), // i18n-skip
+        Some(at) => format!("pos={at:.3} paused={} room={room}", s.paused), // i18n-skip
+        None => format!("pos=- paused={} room={room}", s.paused),           // i18n-skip
     }
+}
+
+/// mpv's mute (`--muted`) and its clocks (F29), read on the host's thread and never on this one,
+/// which draws mpv's frames (F38): `mute=Bool(true) time-pos=... audio-pts=... avsync=...`.
+async fn mpv_props(p: &super::PlayerView) -> String {
+    let Some(player) = p.player.as_ref() else { return String::new() };
+    let mut said = Vec::new();
+    for name in ["mute", "time-pos", "audio-pts", "avsync"] {
+        let (tx, rx) = async_channel::bounded(1);
+        player.get_answered(name, move |v| {
+            let _ = tx.send_blocking(v);
+        });
+        let value = rx.recv().await.ok().flatten();
+        said.push(format!("{name}={}", value.map_or("-".to_owned(), |v| format!("{v:?}")))); // i18n-skip
+    }
+    said.join(" ")
 }
 
 fn near(p: &super::PlayerView, secs: f64) -> bool {
