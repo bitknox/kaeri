@@ -337,6 +337,47 @@ struct PanelSwitchTests {
         #expect(rig.model.versionSwitch?.phase == .finding)
     }
 
+    /// A stream picked on another device's remote: the engine says Loading with no Finding
+    /// before it, and that ends a version switch on its way here too.
+    @Test func aStreamLoadingFromARemoteEndsAPendingVersionSwitch() async throws {
+        let rig = try await playing()
+        rig.model.panelOpen = true
+        rig.model.switchTo(version: .dub)
+        rig.model.apply(.playerSwitch(playback: 1, state: .finding(to: Self.dub)))
+        let stream = SwitchTo(providerId: "harbor", name: "Harbor Archive", release: nil, stream: "2")
+        rig.model.apply(.playerSwitch(playback: 1, state: .loading(to: stream, at: 312)))
+        #expect(rig.model.versionSwitch == nil, "no spinner left on Dubbed")
+        #expect(rig.model.panelSwitch?.phase == .loading)
+        rig.model.switchTo(version: .dub)
+        #expect(rig.model.versionSwitch?.phase == .asked, "Dubbed answers again")
+    }
+
+    /// The other version loading, said with no Finding here, ends a release switch on its way.
+    @Test func aVersionLoadingEndsAPendingReleaseSwitch() async throws {
+        let rig = try await playing()
+        rig.model.panelOpen = true
+        rig.model.switchTo(Self.release)
+        rig.model.apply(.playerSwitch(playback: 1, state: .finding(to: Self.to)))
+        rig.model.apply(.playerSwitch(playback: 1, state: .loading(to: Self.dubFound, at: 312)))
+        #expect(rig.model.panelSwitch == nil, "no spinner left on the release's row")
+        #expect(rig.model.versionSwitch?.phase == .loading)
+    }
+
+    /// The same episode played again (from the start) while a switch loads: the new playback
+    /// hears nothing of the old one's switch, so its row and the version's lock end with it.
+    @Test func theSameEpisodeStartedAgainMidSwitchEndsTheSwitch() async throws {
+        let rig = try await holdingASwitch()
+        #expect(rig.model.panelSwitch?.phase == .loading)
+        rig.model.apply(.playbackStaged(id: 900_001, title: "Stardust Wayfarer", episode: "7", episodeTitle: nil, speed: 1))
+        rig.ui(2, .starting(id: 900_001, title: "Stardust Wayfarer", episode: "7", episodeTitle: nil, coverUrl: nil, bannerUrl: nil))
+        #expect(!rig.model.holding)
+        #expect(rig.model.panelSwitch == nil, "no spinner left on the release's row")
+        #expect(rig.model.versionSwitch == nil)
+        // The old playback's late Landed is not this one's.
+        rig.model.apply(.playerSwitch(playback: 1, state: .landed(to: Self.to, at: 312)))
+        #expect(rig.model.panelSwitch == nil)
+    }
+
     @Test func aSwitchPausesForNothingBeforeItsSpinner() {
         let start = ContinuousClock.now
         let pick = PanelSwitch(target: SwitchTarget(providerId: "harbor", name: "Harbor Archive", release: "r2"), phase: .finding, since: start)

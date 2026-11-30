@@ -30,6 +30,20 @@ struct PanelEpisodeLineTests {
             == L.episodeRowLength(minutes: 24))
     }
 
+    @Test func thePlayingRowClaimsNoTimeLeftWhileItsLengthIsUnknown() {
+        for row in [row("7", seconds: nil), row("7", seconds: 0)] {
+            #expect(PanelEpisodeRow.playing(row, position: 30, duration: nil) == L.playerPanelPlayingNow)
+            #expect(PanelEpisodeRow.playing(row, position: 30, duration: 0) == L.playerPanelPlayingNow)
+        }
+    }
+
+    @Test func thePlayingRowsTimeLeftComesFromMpvsLengthThenTheTables() {
+        let elevenLeft = L.episodeRowPlaying(left: L.timeMinutesLeft(minutes: 11))
+        #expect(PanelEpisodeRow.playing(row("7", seconds: nil), position: 780, duration: 1_440) == elevenLeft)
+        #expect(PanelEpisodeRow.playing(row("7", seconds: 1_440), position: 780, duration: nil) == elevenLeft)
+        #expect(PanelEpisodeRow.playing(row("7", seconds: 1_440), position: 780, duration: 0) == elevenLeft)
+    }
+
     @Test func aRowWithNoLengthSaysNothing() {
         #expect(PanelEpisodeRow.standing(row("23", seconds: nil), metadataOnly: false) == nil)
         #expect(PanelEpisodeRow.standing(row("23", seconds: 0), metadataOnly: false) == nil)

@@ -649,6 +649,37 @@ extension CastTests {
         #expect(tv.cast.problem == nil)
         #expect(link.connects.last?.from?.position == 312)
     }
+
+    /// A Chromecast that can't be reached, picked while a Kaeri TV is driven: the Kaeri TV stays
+    /// connected. Only a Chromecast that connects takes over from it.
+    @Test func aChromecastThatWontConnectLeavesTheKaeriTvConnected() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AppStore()
+        let launch = EngineLaunch(engine: .fixtures(.watching), home: .override(root: root), platform: .macOs, secrets: .host)
+        await store.start(launch, host: quietHost())
+        defer { store.shutdown() }
+        try #require(store.phase == .running, "\(store.phase)")
+        let tv = store.tv
+        let bedroom = try #require((tv.browser as? FixtureTVBrowser)?.tvs.last)
+        #expect(tv.open(URL(string: bedroom.pairLink(code: bedroom.openCode()))!))
+        try await waitFor { tv.sheet == .remote && tv.connected != nil }
+        let connected = tv.connected
+
+        let link = RefusingLink()
+        tv.cast.link = link
+        tv.request = TVPlayRequest(id: 900_001, title: "Lanterns", episode: "3", from: 312, fromPlayer: true)
+        tv.sheet = .picker
+        tv.choose(cast: row("living", "Living room"))
+        #expect(tv.cast.problem == RefusingLink.Refused().errorDescription)
+        #expect(tv.connected == connected, "the Kaeri TV is still driven")
+        #expect(tv.card != nil)
+
+        link.refuses = false
+        tv.choose(cast: row("kitchen", "Kitchen"))
+        #expect(tv.connected == nil, "the Chromecast that connected takes over")
+        #expect(link.connects.count == 1)
+    }
 }
 
 /// A link whose connect throws, as one to a TV that left the network between the listing and

@@ -121,7 +121,8 @@ struct SyncModelTests {
     }
 
     /// A start over whose sign-in the viewer cancels: the engine ends it with a problem, and
-    /// "Deleting old sync data" gives way to the stop page with Try again.
+    /// "Deleting old sync data" gives way to the stop page with Try again. A contract test of the
+    /// engine's events: the app needed no change for it.
     @Test(arguments: [SyncProblem.signInDenied(service: .googleDrive), .other("The sign-in was cancelled.")])
     func aStartOverWhoseSignInIsCancelledStopsWithTryAgain(problem: SyncProblem) {
         let clock = SteppedClock()
@@ -131,7 +132,11 @@ struct SyncModelTests {
         sync.apply(.syncSignIn(service: .googleDrive, step: .sheet(url: "https://auth.example/start", callbackScheme: "kaeri")))
         Self.advance(sync, clock, 600)
         #expect(sync.cloudStep == .clearing(.googleDrive))
+        // In the engine's order: the problem, the status `fail` says after it, and the sign-in's
+        // end from `clear_and_start` once the start over is over.
         sync.apply(.syncProblem(problem))
+        sync.apply(.syncStatus(SyncStatus(enabled: false, syncing: false)))
+        sync.apply(.syncSignIn(service: .googleDrive, step: nil))
         Self.advance(sync, clock, 400)
         #expect(sync.cloudStep == .startOverFailed(.googleDrive, problem))
         #expect(sync.signIn == nil, "no sign-in sheet stays up")

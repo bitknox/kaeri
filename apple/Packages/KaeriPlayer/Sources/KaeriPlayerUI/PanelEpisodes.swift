@@ -280,11 +280,7 @@ struct PanelEpisodeRow: View {
     }
 
     private var detail: String? {
-        if current {
-            let length = model.duration ?? row.seconds ?? 0
-            let left = max(1, Int(((length - model.position) / 60).rounded()))
-            return L.episodeRowPlaying(left: L.timeMinutesLeft(minutes: left))
-        }
+        if current { return Self.playing(row, position: model.position, duration: model.duration) }
         var parts: [String] = []
         switch row.kind {
         case .filler: parts.append(L.episodeFiller)
@@ -305,6 +301,13 @@ struct PanelEpisodeRow: View {
         if let standing = Self.standing(row, metadataOnly: metadataOnly) { parts.append(standing) }
         if let source = row.source, !metadataOnly { parts.append(L.episodeRowFrom(source: source)) }
         return parts.joined(separator: " · ")
+    }
+
+    /// The playing row's line: "Playing" and the time left, from mpv's length, else the table's.
+    static func playing(_ row: EpisodeRow, position: Double, duration: Double?) -> String {
+        let length = duration ?? row.seconds ?? 0
+        let left = max(1, Int(((length - position) / 60).rounded()))
+        return L.episodeRowPlaying(left: L.timeMinutesLeft(minutes: left))
     }
 
     /// Where the viewer stands with an episode that is not playing: "Watched", what is left of a

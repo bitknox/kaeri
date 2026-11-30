@@ -29,7 +29,8 @@ struct PrivacyTests {
 
     /// The cast's Now Playing (Lock Screen, Control Center, the Mac's media keys) asks
     /// `holds(show:)` under observation tracking: turning private mode on or off mid-cast, or
-    /// making the show always private, has it look again at once.
+    /// making the show always private, has it look again at once. A contract test: it pins the
+    /// observation `TVNowPlaying.watch()` relies on, which needs no change of its own.
     @Test func turningPrivateModeOnOrOffMidCastTellsWhatAskedHoldsAtOnce() {
         let store = AppStore()
         for event: Event in [.private(true), .private(false), .alwaysPrivate(title: .show(id: id), on: true)] {
