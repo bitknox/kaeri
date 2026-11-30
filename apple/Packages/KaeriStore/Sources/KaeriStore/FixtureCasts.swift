@@ -18,6 +18,10 @@ import Synchronization
 ///     unreachable  with the playing scene: the player's own Play on TV, then Kitchen display
 ///                picked and gone before it connects: the player and the picker stay, saying why
 ///     unreachable-done  the same, then the picker closed as Done closes it: the player is still there
+///     unreachable-tv  Bedroom, a Kaeri TV, connected; then Play on TV's picker, Kitchen display
+///                picked and gone before it connects: Bedroom still connected, the picker saying why
+///     unreachable-last  the picker with Kitchen display alone, picked and gone before it connects,
+///                then gone from the list: the picker saying why with no Chromecast left
 ///     blocked    the picker while the system won't let the app look on the local network
 ///     starting   the card just after a pick, starting on Living room
 ///     counting   the same card six seconds on: Waiting for Living room · 6 s
@@ -64,6 +68,8 @@ import Synchronization
 public enum CastScene: String, Sendable, CaseIterable {
     case found, searching, none, gone, blocked, unreachable
     case unreachableDone = "unreachable-done"
+    case unreachableTV = "unreachable-tv"
+    case unreachableLast = "unreachable-last"
     case starting, counting, preparing, playing, muted, level, upnext, skipped
     case refused, never, network, codec, deeplink
     case lost, takenover, bar
@@ -84,7 +90,12 @@ public enum CastScene: String, Sendable, CaseIterable {
     /// The picker's scenes, where the browse finds nothing.
     var silent: Bool { self == .searching || self == .none || self == .blocked }
 
-    var picker: Bool { [.found, .searching, .none, .gone, .blocked, .unreachable, .unreachableDone].contains(self) }
+    var picker: Bool {
+        [.found, .searching, .none, .gone, .blocked, .unreachable, .unreachableDone, .unreachableTV, .unreachableLast].contains(self)
+    }
+
+    /// Kitchen display has left the network by the time it is picked.
+    var kitchenGone: Bool { fromPlayer || self == .unreachableTV || self == .unreachableLast }
 
     /// Played from the player's own Play on TV, to a TV that won't connect.
     public var fromPlayer: Bool { self == .unreachable || self == .unreachableDone }
@@ -498,7 +509,7 @@ extension TVRemoteModel {
     /// The scripted session, held in place of the engine's.
     static func fixtureLink() -> FixtureCastLink {
         let scene = CastScene.named()
-        return FixtureCastLink(found: !(scene?.silent ?? false), echoes: scene == .pause, kitchenGone: scene?.fromPlayer ?? false)
+        return FixtureCastLink(found: !(scene?.silent ?? false), echoes: scene == .pause, kitchenGone: scene?.kitchenGone ?? false)
     }
 
     /// Set up the casting scene the arguments name, for a shot: `play` is what the card casts.
@@ -516,6 +527,10 @@ extension TVRemoteModel {
             for _ in 0..<60 where cast.problem == nil && sheet != nil { try? await Task.sleep(for: .milliseconds(50)) }
             try? await Task.sleep(for: .milliseconds(1200))
             if sheet != nil { sheetClosed() }
+            return
+        }
+        if scene == .unreachableTV || scene == .unreachableLast {
+            await stageUnreachable(scene, casts: casts, play: play)
             return
         }
         if scene.picker {
@@ -698,6 +713,40 @@ extension TVRemoteModel {
     }
 }
 
+extension TVRemoteModel {
+    /// A Chromecast that won't connect, picked with a Kaeri TV driven (`unreachableTV`) or as
+    /// the last Chromecast on the network (`unreachableLast`).
+    private func stageUnreachable(_ scene: CastScene, casts: FixtureCastBrowser, play: TVPlayRequest) async {
+        if scene == .unreachableTV {
+            guard let sender, let bedroom = (browser as? FixtureTVBrowser)?.tvs.last else { return }
+            do {
+                let pairing = try await sender.pair(target: bedroom.pairLink(code: bedroom.openCode()))
+                let tv = try await pairing.pair(code: nil)
+                refresh()
+                connect(tv.fingerprint)
+            } catch {
+                AppLog.error("tv", "the cast scene did not set up: \(error)")
+                return
+            }
+            while card == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            // Play on TV's picker, offering the episode, with Bedroom connected.
+            request = play
+            sheet = .picker
+        } else {
+            offer(play)
+        }
+        while cast.rows.count < 2 { try? await Task.sleep(for: .milliseconds(50)) }
+        if scene == .unreachableLast {
+            casts.lose(FixtureCastBrowser.devices[0].instance)
+            while cast.rows.count > 1 { try? await Task.sleep(for: .milliseconds(50)) }
+        }
+        try? await Task.sleep(for: .milliseconds(900))
+        guard let kitchen = cast.rows.first(where: { $0.row.name == FixtureCastBrowser.devices[1].name }) else { return }
+        choose(cast: kitchen.row)
+        if scene == .unreachableLast { casts.lose(FixtureCastBrowser.devices[1].instance) }
+    }
+}
+
 extension CastModel {
     /// Wait, up to fifteen seconds, for `scene` to be on screen: true once it is.
     public func reached(_ scene: CastScene, tv: TVRemoteModel) async -> Bool {
@@ -711,6 +760,8 @@ extension CastModel {
             // Picked: the picker saying why, or (as it was) gone with the request and the player.
             case .unreachable: problem != nil || tv.request == nil
             case .unreachableDone: tv.request == nil && tv.sheet == nil
+            case .unreachableTV: problem != nil && tv.sheet == .picker
+            case .unreachableLast: problem != nil && rows.isEmpty
             case .blocked: tv.sheet == .picker && localNetworkDenied
             case .starting, .counting, .preparing: stage == .starting && expanded
             case .playing, .muted, .level, .upnext, .skipped, .paused, .waiting, .pause,
