@@ -24,8 +24,10 @@ public struct PreviewSource: Equatable, Sendable {
 }
 
 /// A second mpv, hidden, that shows the 160 × 90 frame at the scrubbing finger: opened on the
-/// first scrub of a file, kept for the next ones, and closed with the file. Keyframe seeks, the
-/// newest only: one waiting at a time while mpv works on the last.
+/// first scrub of a file, kept for the next ones, and closed with the file. Keyframe seeks while
+/// the pointer moves, the newest only: one waiting at a time while mpv works on the last. Once
+/// nothing newer waits, an exact seek to the same time, so the frame shown is the one there
+/// and not the keyframe's, which can be seconds off.
 @MainActor @Observable
 public final class SeekPreview {
     /// The frame's size, in points.
@@ -43,6 +45,8 @@ public final class SeekPreview {
     @ObservationIgnored private var busy = false
     @ObservationIgnored private var ending: [Task<Void, Never>] = []
     @ObservationIgnored private var target: Double?
+    /// The time of the last keyframe seek, until an exact seek has taken it there.
+    @ObservationIgnored private var rough: Double?
     /// The waits in `settled()`.
     @ObservationIgnored private var settling: [CheckedContinuation<Void, Never>] = []
 
@@ -117,14 +121,26 @@ public final class SeekPreview {
     /// Seek to the newest target, when mpv is free.
     private func pump() {
         guard !busy else { return }
-        guard let backend, let seconds = target else {
+        guard let backend else {
             settle()
             return
         }
-        target = nil
+        let seconds: Double
+        let mode: SeekMode
+        if let newest = target {
+            (seconds, mode) = (newest, .keyframe)
+            target = nil
+            rough = newest
+        } else if let resting = rough {
+            (seconds, mode) = (resting, .absolute)
+            rough = nil
+        } else {
+            settle()
+            return
+        }
         busy = true
         Task { @MainActor [weak self] in
-            _ = try? await backend.perform(.seek(seconds: seconds, mode: .keyframe))
+            _ = try? await backend.perform(.seek(seconds: seconds, mode: mode))
             guard let self, self.backend === backend else { return }
             self.busy = false
             self.pump()
@@ -178,6 +194,7 @@ public final class SeekPreview {
         layer = nil
         source = nil
         target = nil
+        rough = nil
         busy = false
         ready = false
         settle()

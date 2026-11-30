@@ -31,9 +31,13 @@ struct PreviewTests {
         rig.model.scrub(to: 32)
         rig.model.scrub(to: 33)
         await rig.model.preview.settled()
-        #expect(preview.calls.last == .seek(seconds: 33, mode: .keyframe), "the newest seek")
+        #expect(preview.calls.contains(.seek(seconds: 33, mode: .keyframe)), "the newest seek")
         #expect(rig.previews.count == 1, "one preview for the file")
         #expect(!preview.calls.contains(.seek(seconds: 32, mode: .keyframe)), "\(preview.calls)")
+        // Resting there, the frame is the one at 33 s exactly, not its keyframe's; one passed
+        // by is never sought exactly.
+        #expect(preview.calls.last == .seek(seconds: 33, mode: .absolute), "\(preview.calls)")
+        #expect(!preview.calls.contains(.seek(seconds: 31, mode: .absolute)), "\(preview.calls)")
 
         // The preview comes up when its frame does.
         preview.emit(.playbackRestart)
@@ -56,7 +60,8 @@ struct PreviewTests {
         #expect(!preview.calls.isEmpty, "the preview loaded")
         rig.model.hover(at: 25)
         await rig.model.preview.settled()
-        #expect(preview.calls.last == .seek(seconds: 25, mode: .keyframe), "the preview there")
+        #expect(preview.calls.suffix(2) == [.seek(seconds: 25, mode: .keyframe), .seek(seconds: 25, mode: .absolute)],
+                "the preview there, exactly once the pointer rests: \(preview.calls)")
         #expect(rig.mpv.calls.count == calls, "the playback stays where it is")
         #expect(rig.controls.isEmpty, "nothing for the engine")
         rig.model.hover(at: nil)
