@@ -79,6 +79,21 @@ try {
         Reply "OK launch $(Now) pid=$($p.Id) plain=1 muted=$([int]($mute.Count -gt 0))"
         break
       }
+      # --show <state>: a board frame on the engine's fake room (room-invited, room-chat, ...),
+      # with no live room and no driver pipe: for shots, taken with `shot`.
+      $show = $null
+      for ($i = 0; $i -lt $Rest.Count - 1; $i++) { if ($Rest[$i] -eq '--show' -and $Rest[$i + 1] -match '^[a-z0-9-]+$') { $show = $Rest[$i + 1] } }
+      if ($show) {
+        $p = Start-Process -FilePath $exe -WorkingDirectory $here -PassThru `
+          -ArgumentList (@('--scene=watching', "--media=`"$media`"", "--show=$show") + $mute)
+        # As below: under the agent's jobs and off the first core, or WARP starves them (F27).
+        Start-Sleep -Seconds 2
+        try { $p.PriorityClass = [Diagnostics.ProcessPriorityClass]::BelowNormal } catch {}
+        $cores = [Environment]::ProcessorCount
+        if ($cores -gt 1) { try { $p.ProcessorAffinity = [IntPtr]((1L -shl $cores) - 2) } catch {} }
+        Reply "OK launch $(Now) pid=$($p.Id) show=$show"
+        break
+      }
       # A fresh Fixtures home every launch (the app makes one under %TEMP% for any --scene).
       $p = Start-Process -FilePath $exe -WorkingDirectory $here -PassThru `
         -ArgumentList (@('--scene=watching', "--media=`"$media`"", '--room-live') + $mute)

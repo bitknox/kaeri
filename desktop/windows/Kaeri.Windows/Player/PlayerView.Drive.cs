@@ -2,6 +2,7 @@
 using Kaeri.App;
 using Kaeri.Engine.Model;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -55,6 +56,36 @@ public sealed partial class PlayerView
             return null;
         ToggleRoomColumn();
         return ColumnShows;
+    }
+
+    /// <summary>A reaction, by its button under the video (laugh, gasp, clap, cry).</summary>
+    internal bool DriveReact(string name) =>
+        Enum.TryParse<Reaction>(name, true, out var reaction)
+        && Find(Reactions, b => AutomationProperties.GetName(b) == Chat.Label(reaction)) is { } button && Invoke(button);
+
+    /// <summary>The pointer over the seek line at a reaction's tick near <paramref name="at"/>: its label, or null.</summary>
+    internal string? DriveTickHover(double at)
+    {
+        ShotTickHover(at);
+        return TickLabel.Visibility == Visibility.Visible ? TickLabelText.Text : null;
+    }
+
+    /// <summary>The seek preview at <paramref name="seconds"/>, as the pointer over the timeline shows it.</summary>
+    internal bool DrivePreview(double seconds)
+    {
+        if (duration <= 0)
+            return false;
+        ShowControls();
+        PreviewAtFraction(Math.Clamp(seconds / duration, 0, 1));
+        return PreviewBox.Visibility == Visibility.Visible;
+    }
+
+    /// <summary>The speed the viewer chose, and the speed menu's checked item.</summary>
+    internal string DriveSpeed()
+    {
+        CheckSpeed();
+        var checkedItem = speedItems.FirstOrDefault(i => i.Item.IsChecked).Item?.Text ?? "-";
+        return FormattableString.Invariant($"speed={speed:0.###} checked={checkedItem.Replace(' ', '_')}");
     }
 
     /// <summary>A room command from the room's own surfaces (New invite in the invite popup, Leave after its question).</summary>

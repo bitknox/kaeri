@@ -200,6 +200,37 @@ public sealed partial class MainWindow
             // tell its cost in a software renderer (F27) from the video's.
             case "column":
                 return Player.DriveColumn() is { } open ? Ok(SessionDrive.Now(), open ? "open" : "closed") : Fail("not in a room on the player");
+            // react laugh|gasp|clap|cry: the reaction's button under the video.
+            case "react":
+                return Player.DriveReact(arg) ? Ok(SessionDrive.Now(), arg) : Fail("no such reaction button on screen");
+            // tick <secs>: the pointer over the reaction tick near that second; answers its label.
+            case "tick":
+            {
+                if (!double.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var secs))
+                    return Fail("tick needs seconds");
+                return Player.DriveTickHover(secs) is { } label ? Ok(SessionDrive.Now(), label) : Fail("no tick there");
+            }
+            // preview <secs>: the seek preview at that second, as the pointer over the timeline shows it.
+            case "preview":
+            {
+                if (!double.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var secs))
+                    return Fail("preview needs seconds");
+                return Player.DrivePreview(secs) ? Ok(SessionDrive.Now(), FormattableString.Invariant($"at={secs:0.###}")) : Fail("no preview now");
+            }
+            // speed: the viewer's chosen speed and the speed menu's checked item.
+            case "speed":
+                return Ok(SessionDrive.Now(), Player.DriveSpeed());
+            // look <invite>: the link opened as the OS hands it over, and the invite shown, without Join.
+            case "look":
+            {
+                if (arg.Length == 0)
+                    return Fail("look needs the invite");
+                var at = SessionDrive.Now();
+                OpenLink(arg);
+                if (!await Until(() => ctx.Known.RoomGlimpse is not null && ctx.Known.RoomLooking is not null || ctx.Known.RoomLookFailure is not null, 15))
+                    return Fail("the invite showed nothing within 15 s");
+                return ctx.Known.RoomLookFailure is { } failed ? Fail($"the invite's look failed: {failed.Reason}") : Ok(at, $"members={ctx.Known.RoomGlimpse!.Members?.Length ?? 0} episode={(ctx.Known.RoomGlimpse.RoomEpisode is null ? "none" : "yes")}");
+            }
             case "background":
             {
                 if (AppWindow.Presenter is not OverlappedPresenter overlapped)

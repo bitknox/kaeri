@@ -5,10 +5,11 @@
 # press (`clock` gives the guest's offset from the PC).
 #
 #   session-drive.cmd vm-up | vm-status | vm-down          the VM session (boot 2-6 min)
-#   session-drive.cmd launch [--join <invite>] [--plain] [--natural] [--free] [--size WxH] [--build prefix|v05]
+#   session-drive.cmd launch [--join <invite>] [--plain] [--show <frame>] [--natural] [--free] [--size WxH] [--build <name>]
 #                                                           the Fixtures app, fresh home, --room-live
 #   session-drive.cmd start | join <invite> | play | pause | seek <secs> | dont-wait
-#   session-drive.cmd chat <text> | next | new-invite | leave | pos | state
+#   session-drive.cmd chat <text> | react <reaction> | look <invite> | next | new-invite | leave | pos | state
+#   session-drive.cmd tick <secs> | preview <secs> | speed       a tick's label, the seek preview, the chosen speed
 #   session-drive.cmd shot [name] | log | clock | quit | background <secs> | foreground
 #   session-drive.cmd net-off | net-on                      the VM's network adapter only (QMP set_link)
 #   session-drive.cmd key f11 | esc | ...                   keys on the VM's keyboard (QMP send-key)
