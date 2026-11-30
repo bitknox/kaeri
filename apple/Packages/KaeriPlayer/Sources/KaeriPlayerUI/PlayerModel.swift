@@ -710,8 +710,10 @@ public final class PlayerModel {
         guard self.playback.map({ playback > $0 }) ?? true else { return }
         self.playback = playback
         // A playback replaced mid-switch hears no Landed or Failed: its held picture and
-        // playhead go with it.
+        // playhead go with it, and so do its switches, the same episode started again included.
         releaseHold(fade: false)
+        panelSwitch = nil
+        versionSwitch = nil
         stagedAhead = false
         skip = nil
         undo = nil
@@ -2415,9 +2417,12 @@ extension PlayerModel {
             }
         case .loading(let to, let at):
             Self.note(.info, "switch: loading \(to.providerId) at \(Int(at)) s, holding the picture")
+            // A stream picked elsewhere is said by its Loading alone: it too ends the other kind.
             if let version = to.translation {
+                panelSwitch = nil
                 trackVersion(version, .loading, at: now)
             } else {
+                versionSwitch = nil
                 track(SwitchTarget(to), .loading, at: now)
             }
             nextFile = NextFile(source: to.name.isEmpty ? nil : to.name, translation: to.translation)
