@@ -34,6 +34,17 @@ struct CouldNotPlayTests {
         #expect(rig.model.failure == nil)
     }
 
+    /// Sub or dub chosen on the starting screen goes with that play, never Settings: the next
+    /// title plays in its own translation (call 10).
+    @Test func subOrDubChosenAfterAFailedStartGoesWithThatPlayOnly() {
+        let rig = Rig()
+        staged(rig)
+        rig.model.apply(.playbackEnded(watched: false, ending: .failed, rollingOn: false))
+        rig.model.startWith(.dub)
+        #expect(rig.sent.last == .play(id: 900_001, episode: "7", fromStart: false, translation: .dub))
+        #expect(!rig.sent.contains { if case .setTranslation = $0 { true } else { false } })
+    }
+
     /// A room's play with no source here: the room's panel says why over the video, so the
     /// player stays up under it, without a failure of its own. On a phone the events come before
     /// the player's view is up to say it is in a room.
