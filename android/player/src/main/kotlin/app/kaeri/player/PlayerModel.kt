@@ -352,7 +352,15 @@ class PlayerModel(
         get() = duration.takeIf { durationChanges <= DURATION_CHANGES_MAX && !passedDuration }
     var paused by mutableStateOf(false)
         private set
+    /** The rate playing now: what mpv says. */
     var speed by mutableStateOf(1.0)
+        private set
+    /**
+     * The speed the viewer chose: what the Speed list checks and a held 2× goes back to. In a room
+     * the drift nudge plays at 1.05× or 0.95× for a few seconds to close a gap, then 1×; that rate
+     * shows in [speed] but nobody chose it, so it never lands here.
+     */
+    var chosenSpeed by mutableStateOf(1.0)
         private set
     var volume by mutableStateOf(100.0)
         private set
@@ -1250,6 +1258,7 @@ class PlayerModel(
             }
             "speed" -> {
                 speed = value.double ?: speed
+                if (!isRoomNudge(speed)) chosenSpeed = speed
                 changed()
             }
             "volume" -> volume = value.double ?: volume
@@ -2429,3 +2438,11 @@ internal class PendingLoad(val playback: ULong) {
     var entry: Long? = null
     var answered = false
 }
+
+/**
+ * The room's drift nudge: 1× ± kaeri-room's NUDGE_STEP (crates/kaeri-room/src/drift.rs), set as
+ * the speed itself. The Speed list never offers these, and a held 2× is 2×.
+ */
+internal const val ROOM_NUDGE_STEP = 0.05
+
+internal fun isRoomNudge(speed: Double): Boolean = kotlin.math.abs(kotlin.math.abs(speed - 1.0) - ROOM_NUDGE_STEP) < 1e-9

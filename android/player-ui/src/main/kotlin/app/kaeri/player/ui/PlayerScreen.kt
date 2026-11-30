@@ -452,8 +452,9 @@ fun PlayerScreen(
                                     }
                                 }
                                 val hold: (androidx.compose.ui.geometry.Offset) -> Unit = {
-                                    if (holding == null && model.speed < HOLD_SPEED) {
-                                        holding = model.speed
+                                    // Back, on release, to the viewer's speed: not a room's nudge.
+                                    if (holding == null && model.chosenSpeed < HOLD_SPEED) {
+                                        holding = model.chosenSpeed
                                         model.playAt(HOLD_SPEED)
                                         haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                                     }

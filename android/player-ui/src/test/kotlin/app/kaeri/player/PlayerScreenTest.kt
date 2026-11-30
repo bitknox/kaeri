@@ -17,6 +17,11 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.longClick
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,7 +63,9 @@ class PlayerScreenTest {
 
     /** The model's clock, which only the test moves on. */
     private var time = 0L
-    private val model = PlayerModel(send = {}, backend = { ScriptedMpv().also { mpv = it } }, scope = scope, now = { time }, hwdec = "no")
+    /** What the model sent the engine. */
+    private val sent = mutableListOf<app.kaeri.engine.model.Command>()
+    private val model = PlayerModel(send = { sent += it }, backend = { ScriptedMpv().also { mpv = it } }, scope = scope, now = { time }, hwdec = "no")
 
     /** [millis] of playing, a quarter second at a time, with mpv saying the playhead each step. */
     private fun play(millis: Long) {
@@ -120,6 +127,76 @@ class PlayerScreenTest {
         compose.waitForIdle()
         assertFalse(model.isPresented)
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, orientation)
+    }
+
+    /** An episode playing, its picture up. */
+    private fun playing() {
+        compose.runOnUiThread {
+            model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
+            model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Open(true, null, null), PlayerOp.Load("/media/episode.mkv", emptyList()))))
+        }
+    }
+
+    private fun picture() {
+        compose.runOnUiThread {
+            val m = mpv!!
+            m.emit(MpvEvent.of(MpvNative.Event.START_FILE))
+            m.emit(MpvEvent.of(MpvNative.Event.FILE_LOADED))
+            m.emit(MpvEvent.property("duration", MpvValue.Real(1442.0)))
+            m.emit(MpvEvent.property("pause", MpvValue.Flag(false)))
+            m.emit(MpvEvent.property("video-params", MpvValue.parse("""{"w":1920,"h":1080,"dw":1920,"dh":1080}""")!!))
+            m.emit(MpvEvent.of(MpvNative.Event.PLAYBACK_RESTART))
+        }
+        compose.waitForIdle()
+    }
+
+    /** The room's drift nudge (F37): it plays at 1.05× for a few seconds to close a gap. */
+    private fun nudged() {
+        compose.runOnUiThread { mpv!!.emit(MpvEvent.property("speed", MpvValue.Real(1.05))) }
+        compose.waitForIdle()
+        assertEquals(1.05, model.speed, 0.0)
+    }
+
+    @Test
+    fun theSpeedListChecksTheViewersSpeedNotTheRoomsNudge() {
+        playing()
+        val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
+        compose.setContent {
+            KaeriTheme {
+                CompositionLocalProvider(LocalAppStore provides store) {
+                    app.kaeri.player.ui.PlayerSheets(model, app.kaeri.player.ui.PlayerSheet.Tracks) {}
+                }
+            }
+        }
+        picture()
+        nudged()
+        compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToNode(androidx.compose.ui.test.hasText("1.0×"))
+        compose.onNodeWithText("1.0×").assertIsSelected()
+        // The one speed checked (the subtitles' Off is a choice of its own).
+        compose.onAllNodes(androidx.compose.ui.test.isSelected() and androidx.compose.ui.test.hasText("×", substring = true)).assertCountEquals(1)
+    }
+
+    @Test
+    fun aHeld2xGoesBackToTheViewersSpeedNotTheRoomsNudge() {
+        playing()
+        shown()
+        picture()
+        nudged()
+        // Held on the middle of the picture: 2× until it lifts, then the speed from before.
+        compose.onRoot().performTouchInput { longClick(center, durationMillis = 1_500) }
+        compose.waitForIdle()
+        val speeds = sent.mapNotNull {
+            when (it) {
+                is app.kaeri.engine.model.Command.Control -> it.command
+                is app.kaeri.engine.model.Command.Player -> it.v1
+                else -> null
+            } as? app.kaeri.engine.model.PlayerCommand.SpeedTo
+        }
+        assertEquals(
+            "2× while held, then back to 1×",
+            listOf(app.kaeri.engine.model.PlayerCommand.SpeedTo(2.0), app.kaeri.engine.model.PlayerCommand.SpeedTo(1.0)),
+            speeds,
+        )
     }
 
     @Test

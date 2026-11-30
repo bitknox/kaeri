@@ -1056,6 +1056,24 @@ class ViewerTest {
     }
 
     @Test
+    fun theRoomsNudgeIsNotASpeedTheViewerChose() = runTest {
+        val rig = Rig(this)
+        rig.opened()
+        rig.emit(MpvEvent.property("speed", MpvValue.Real(1.0)))
+        // The room's drift nudge, to 1.05× and 0.95× and back: the rate plays, the choice stays 1×.
+        for (nudge in listOf(1.05, 0.95)) {
+            rig.emit(MpvEvent.property("speed", MpvValue.Real(nudge)))
+            assertEquals(nudge, rig.model.speed, 0.0)
+            assertEquals(1.0, rig.model.chosenSpeed, 0.0)
+        }
+        rig.emit(MpvEvent.property("speed", MpvValue.Real(1.0)))
+        assertEquals(1.0, rig.model.chosenSpeed, 0.0)
+        // A speed the viewer picks, and one a session opens with, are theirs.
+        rig.emit(MpvEvent.property("speed", MpvValue.Real(1.25)))
+        assertEquals(1.25, rig.model.chosenSpeed, 0.0)
+    }
+
+    @Test
     fun scrubbingSeeksByKeyframesThenExactlyOnRelease() = runTest {
         val rig = Rig(this)
         rig.opened()
