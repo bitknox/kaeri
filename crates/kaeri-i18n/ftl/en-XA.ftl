@@ -12518,6 +12518,15 @@ room-error-nobody-answered = [Ñöƀöðý àñšŵéŕéð îñ ţĥîš ŕöö
 # Line under it.
 room-error-nobody-answered-line = [Îƒ šöɱéöñé ɱàðé à ñéŵ îñṽîţé, ţĥé öļð öñé šţöþþéð ŵöŕķîñĝ. Åšķ ţĥéɱ ƒöŕ ţĥé ñéŵ ļîñķ.~~~~~~~~~~~~~~~~~~~~~~~~~~]
 
+# Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it.
+room-error-replaced-title = [Ţĥîš îñṽîţé ŵàš ŕéþļàçéð~~~~~~~~]
+
+# Line under room-error-replaced-title: what to do.
+room-error-replaced-line = [Åšķ ŵĥöéṽéŕ šéñţ îţ ƒöŕ à ñéŵ îñṽîţé.~~~~~~~~~~~~]
+
+# Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title.
+room-error-no-answer-title = [Ñö öñé àñšŵéŕéð~~~~~]
+
 # Notice when the room already has 10 people and you can't join.
 room-error-full = [Ţĥîš ŕööɱ îš ƒüļļ~~~~~~]
 

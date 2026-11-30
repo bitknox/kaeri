@@ -19805,6 +19805,21 @@ pub fn room_error_nobody_answered_line() -> String {
     text("room-error-nobody-answered-line", &[])
 }
 
+/// Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it.
+pub fn room_error_replaced_title() -> String {
+    text("room-error-replaced-title", &[])
+}
+
+/// Line under room-error-replaced-title: what to do.
+pub fn room_error_replaced_line() -> String {
+    text("room-error-replaced-line", &[])
+}
+
+/// Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title.
+pub fn room_error_no_answer_title() -> String {
+    text("room-error-no-answer-title", &[])
+}
+
 /// Notice when the room already has 10 people and you can't join.
 pub fn room_error_full() -> String {
     text("room-error-full", &[])

@@ -13156,6 +13156,18 @@ object Strings {
     fun roomErrorNobodyAnsweredLine(context: Context): String =
         context.getString(R.string.room_error_nobody_answered_line)
 
+    /** Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it. */
+    fun roomErrorReplacedTitle(context: Context): String =
+        context.getString(R.string.room_error_replaced_title)
+
+    /** Line under room-error-replaced-title: what to do. */
+    fun roomErrorReplacedLine(context: Context): String =
+        context.getString(R.string.room_error_replaced_line)
+
+    /** Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title. */
+    fun roomErrorNoAnswerTitle(context: Context): String =
+        context.getString(R.string.room_error_no_answer_title)
+
     /** Notice when the room already has 10 people and you can't join. */
     fun roomErrorFull(context: Context): String =
         context.getString(R.string.room_error_full)

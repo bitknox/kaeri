@@ -7043,6 +7043,12 @@
     <string name="room_error_nobody_answered">Nobody answered in this room</string>
     <!-- Line under it. -->
     <string name="room_error_nobody_answered_line">If someone made a new invite, the old one stopped working. Ask them for the new link.</string>
+    <!-- Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it. -->
+    <string name="room_error_replaced_title">This invite was replaced</string>
+    <!-- Line under room-error-replaced-title: what to do. -->
+    <string name="room_error_replaced_line">Ask whoever sent it for a new invite.</string>
+    <!-- Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title. -->
+    <string name="room_error_no_answer_title">No one answered</string>
     <!-- Notice when the room already has 10 people and you can't join. -->
     <string name="room_error_full">This room is full</string>
     <!-- Notice when an invite link or code is from an older version. -->
