@@ -159,6 +159,33 @@ impl Privacy {
         self.places().shows.remove(&id);
     }
 
+    /// Episodes of show `id` marked watched by hand. A place held in memory in one of them, or
+    /// before one, goes: the mark is the newer standing, and the title page goes from it. A
+    /// place after every episode marked stays, so marking an older one keeps it.
+    pub fn marked_watched(&self, id: AnilistId, episodes: &[String]) {
+        let mut places = self.places();
+        let Some(held) = places.shows.get(&id) else { return };
+        let held = held.episode.trim();
+        let number = |e: &str| e.parse::<f64>().ok();
+        let past = |marked: &str| {
+            let marked = marked.trim();
+            marked == held || number(marked).zip(number(held)).is_some_and(|(m, h)| m >= h)
+        };
+        if episodes.iter().any(|e| past(e)) {
+            places.shows.remove(&id);
+        }
+    }
+
+    /// Chapters of `work` marked read by hand: a place held in memory goes once its chapter
+    /// reads as read (`read`), the mark being the newer. A place in a chapter still unread
+    /// stays, so marking another chapter keeps it.
+    pub fn marked_read(&self, work: &str, read: impl Fn(&str) -> bool) {
+        let mut places = self.places();
+        if places.works.get(work).is_some_and(|held| read(&held.chapter)) {
+            places.works.remove(work);
+        }
+    }
+
     /// Hold where a private read left a chapter, in place of the read row it would write.
     pub fn keep_read(&self, read: ReadEvent) {
         self.places().works.insert(read.work.clone(), read);

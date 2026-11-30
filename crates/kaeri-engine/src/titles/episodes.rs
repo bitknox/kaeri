@@ -535,7 +535,7 @@ pub fn set_watched(
     services: &Services,
     tx: &Outbox,
 ) {
-    let Services { store, sync, .. } = services;
+    let Services { store, sync, privacy, .. } = services;
     let now = kaeri_store::now();
     // What an unmark leaves of each episode: the viewing a mark sat on, put back on the record
     // below, so Undo returns an episode to where it was rather than to the start.
@@ -555,6 +555,11 @@ pub fn set_watched(
                 completed: left.completed,
             });
         }
+    }
+    // A place a private play held in memory at or before a marked episode is older than the
+    // mark: it goes, or the title page would still go from it.
+    if watched {
+        privacy.marked_watched(id, episodes);
     }
     // Project to trackers only when marking: progress there is monotonic, so an
     // unmark keeps the remote high-water mark and only local history forgets.
@@ -609,6 +614,71 @@ mod tests {
 
     fn store() -> Store {
         Store::open_in_memory().unwrap()
+    }
+
+    /// The engine's state and services over an in-memory store, with their files in `dir`.
+    fn engine_in(dir: &std::path::Path) -> (EngineState, Services) {
+        let paths = kaeri_core::config::Paths {
+            config_file: dir.join("config.toml"),
+            data_dir: dir.join("data"),
+            cache_dir: dir.join("cache"),
+        };
+        let config = kaeri_core::config::Config::default();
+        let http = kaeri_net::HttpClient::offline(&config.network).unwrap();
+        let host = std::sync::Arc::new(crate::host::QuietHost::in_dir(&dir.join("tokens")));
+        let theme = kaeri_model::playback::PlayerTheme {
+            text: "#E4E0D6".into(),
+            dim: "#A3A9C4".into(),
+            obi: "#F2A64B".into(),
+            state: "#7FC7D9".into(),
+            alert: "#E06B54".into(),
+            ground: "#161A2E".into(),
+            font: "sans-serif".into(),
+        };
+        let registry = ProviderRegistry::new(Vec::new());
+        let services =
+            Services::build(&config, paths.clone(), http, store(), registry, theme, host)
+                .unwrap();
+        let (arrivals, _) = tokio::sync::mpsc::unbounded_channel();
+        (EngineState::new(config, None, &paths, arrivals), services)
+    }
+
+    /// A place a private play held in memory goes once an episode at or past it is marked
+    /// watched by hand: the title page then says what the marks say. Marking an older episode
+    /// keeps it.
+    #[tokio::test]
+    async fn marking_an_episode_at_or_past_a_place_held_in_memory_lets_the_place_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut engine, services) = engine_in(dir.path());
+        let id = AnilistId::new(900_002);
+        services.privacy.keep_watch(kaeri_store::WatchEvent::new(id, "5", 720.0));
+        let (tx, mut inbox) = Outbox::inbox();
+        let mut said = || {
+            let mut last = None;
+            while let Ok(envelope) = inbox.try_recv() {
+                if let crate::outbox::Envelope::Event(event @ Event::Progress { .. }) = envelope
+                {
+                    last = Some(event);
+                }
+            }
+            let mut event = last.expect("the title's standing is said");
+            // As the engine sends it on to the front end.
+            services.privacy.overlay(&mut event);
+            match event {
+                Event::Progress { progress, resume, kept, .. } => {
+                    (progress.map(|p| p.next), resume.map(|r| r.position), kept)
+                }
+                _ => unreachable!(),
+            }
+        };
+
+        set_watched(id, &["2".into()], true, &mut engine, &services, &tx);
+        assert_eq!(said(), (Some(5), Some(720.0), true), "an older mark keeps the place");
+
+        set_watched(id, &["6".into(), "7".into()], true, &mut engine, &services, &tx);
+        let (next, resume, kept) = said();
+        assert!(!kept && next != Some(5) && resume.is_none(), "{next:?} {resume:?} {kept}");
+        assert!(services.privacy.watch_kept(id).is_none());
     }
 
     /// Title `id`'s table from AniList's data alone, dated as a load dates it.

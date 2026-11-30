@@ -286,6 +286,29 @@ async fn a_read_written_after_private_mode_replaces_the_place_held_in_memory() {
     );
 }
 
+/// A place a private read held in memory goes once its chapter is marked read by hand, the
+/// mark being the newer; a mark of another chapter, the place's still unread, keeps it.
+#[tokio::test(start_paused = true)]
+async fn marking_the_chapter_of_a_place_held_in_memory_read_lets_the_place_go() {
+    let h = twelve_pages("paged");
+    let mut held = ReadEvent::new(WORK, "2", 1);
+    held.page = Some(3);
+    h.services.privacy.keep_read(held.clone());
+    let mark = |chapter: &str| {
+        crate::reading::mark_read(
+            &h.services,
+            WorkId::new(WORK),
+            vec![ChapterId::new(chapter)],
+            true,
+            &h.tx,
+        );
+    };
+    mark("1");
+    assert_eq!(h.services.privacy.read_kept(WORK), Some(held), "another chapter keeps it");
+    mark("2");
+    assert!(h.services.privacy.read_kept(WORK).is_none(), "its own chapter lets it go");
+}
+
 /// In a strip the Moved notice counts images, as every other line there does.
 #[tokio::test(start_paused = true)]
 async fn another_devices_place_in_a_strip_is_an_image() {

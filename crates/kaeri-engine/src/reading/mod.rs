@@ -31,7 +31,7 @@ use kaeri_model::{
 use kaeri_core::{books::WorkId, settings::SettingValue};
 use kaeri_store::sync::kinds;
 
-use crate::{outbox::Outbox, services::Services, state::EngineState};
+use crate::{outbox::Outbox, private::Privacy, services::Services, state::EngineState};
 
 /// What the engine knows about reading on this device.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -273,7 +273,7 @@ pub(crate) fn reading(
                 ReadingCommand::UndoReadAgain { .. } => Some(false),
                 _ => None,
             };
-            if let Err(e) = marks(&services.store, command, now) {
+            if let Err(e) = marks(&services.store, &services.privacy, command, now) {
                 tx.not_kept("a reading mark", &e);
                 return;
             }
@@ -509,6 +509,7 @@ fn mark_read(
                 tx.not_kept("a read mark", &e);
             }
         }
+        let_go_of_read_places(&services.store, &services.privacy, &work);
     } else {
         let chapters: Vec<String> = ids.iter().map(|c| c.as_str().to_owned()).collect();
         if let Err(e) = services.store.unread(work.as_str(), &chapters) {
@@ -556,18 +557,34 @@ fn rereading(services: &Services, work: &WorkId, again: bool, now: i64, tx: &Out
     }
 }
 
+/// A place a private read held in memory goes once its chapter reads as read by a mark: the
+/// mark is the newer. One in a chapter still unread stays.
+fn let_go_of_read_places(store: &kaeri_store::Store, privacy: &Privacy, work: &WorkId) {
+    let work = work.as_str();
+    privacy.marked_read(work, |chapter| store.chapter_is_read(work, chapter).unwrap_or(false));
+}
+
 /// Marks on many chapters at once, and bookmarks, kept in the store. Like [`mark_read`] they
-/// send nothing; the app asks for the series and its chapters again.
+/// send nothing; the app asks for the series and its chapters again. A mark up to or past the
+/// chapter a private read's place is held in lets that place go, and so does Read again, which
+/// starts the series over after every place.
 fn marks(
     store: &kaeri_store::Store,
+    privacy: &Privacy,
     command: ReadingCommand,
     now: i64,
 ) -> kaeri_store::Result<()> {
     match command {
         ReadingCommand::MarkReadUpTo { work, chapter } => {
-            store.adopt_read(work.as_str(), chapter.as_str(), None, now)
+            store.adopt_read(work.as_str(), chapter.as_str(), None, now)?;
+            let_go_of_read_places(store, privacy, &work);
+            Ok(())
         }
-        ReadingCommand::ReadAgain { work } => store.reset_read(work.as_str(), now).map(drop),
+        ReadingCommand::ReadAgain { work } => {
+            store.reset_read(work.as_str(), now)?;
+            privacy.forget_read(work.as_str());
+            Ok(())
+        }
         ReadingCommand::UndoReadAgain { work } => {
             match store.read_reset_in_force(work.as_str())? {
                 Some(reset) => store.undo_read_reset(work.as_str(), &reset, now),
@@ -720,20 +737,23 @@ mod tests {
     fn up_to_here_read_again_and_its_undo_and_bookmarks_are_kept() {
         use kaeri_core::books::ChapterId;
         let store = kaeri_store::Store::open_in_memory().unwrap();
+        let privacy = Privacy::default();
         let work = WorkId::new("a:900301");
         let read = |chapter: &str| store.chapter_is_read("a:900301", chapter).unwrap();
 
         let up_to =
             ReadingCommand::MarkReadUpTo { work: work.clone(), chapter: ChapterId::new("12") };
-        marks(&store, up_to, 10).unwrap();
+        marks(&store, &privacy, up_to, 10).unwrap();
         assert!(read("1") && read("12") && !read("13"));
 
-        marks(&store, ReadingCommand::ReadAgain { work: work.clone() }, 20).unwrap();
+        marks(&store, &privacy, ReadingCommand::ReadAgain { work: work.clone() }, 20).unwrap();
         assert!(!read("1") && !read("12"));
-        marks(&store, ReadingCommand::UndoReadAgain { work: work.clone() }, 30).unwrap();
+        marks(&store, &privacy, ReadingCommand::UndoReadAgain { work: work.clone() }, 30)
+            .unwrap();
         assert!(read("1") && read("12"));
         // Nothing to undo leaves the marks as they are.
-        marks(&store, ReadingCommand::UndoReadAgain { work: work.clone() }, 40).unwrap();
+        marks(&store, &privacy, ReadingCommand::UndoReadAgain { work: work.clone() }, 40)
+            .unwrap();
         assert!(read("12"));
 
         let on = ReadingCommand::Bookmark {
@@ -741,10 +761,37 @@ mod tests {
             chapter: ChapterId::new("7"),
             on: true,
         };
-        marks(&store, on, 50).unwrap();
+        marks(&store, &privacy, on, 50).unwrap();
         assert_eq!(store.bookmarks("a:900301").unwrap(), vec!["7".to_owned()]);
         let off = ReadingCommand::Bookmark { work, chapter: ChapterId::new("7"), on: false };
-        marks(&store, off, 60).unwrap();
+        marks(&store, &privacy, off, 60).unwrap();
         assert!(store.bookmarks("a:900301").unwrap().is_empty());
+    }
+
+    /// A place a private read holds in memory goes with a mark up to or past its chapter, and
+    /// with Read again; a mark that stops before its chapter keeps it.
+    #[test]
+    fn a_mark_up_to_a_place_held_in_memory_or_past_it_lets_the_place_go() {
+        use kaeri_core::books::ChapterId;
+        use kaeri_store::reading::ReadEvent;
+        let store = kaeri_store::Store::open_in_memory().unwrap();
+        let privacy = Privacy::default();
+        let work = WorkId::new("a:900302");
+        let mut held = ReadEvent::new("a:900302", "5", 1);
+        held.page = Some(3);
+        let up_to = |chapter: &str| ReadingCommand::MarkReadUpTo {
+            work: work.clone(),
+            chapter: ChapterId::new(chapter),
+        };
+
+        privacy.keep_read(held.clone());
+        marks(&store, &privacy, up_to("3"), 10).unwrap();
+        assert_eq!(privacy.read_kept("a:900302"), Some(held.clone()), "an older mark keeps it");
+        marks(&store, &privacy, up_to("12"), 20).unwrap();
+        assert_eq!(privacy.read_kept("a:900302"), None, "a mark past it lets it go");
+
+        privacy.keep_read(held);
+        marks(&store, &privacy, ReadingCommand::ReadAgain { work: work.clone() }, 30).unwrap();
+        assert_eq!(privacy.read_kept("a:900302"), None, "Read again lets it go");
     }
 }
