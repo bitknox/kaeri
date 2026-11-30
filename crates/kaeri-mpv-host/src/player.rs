@@ -586,6 +586,7 @@ fn update(
         "seeking" => state.seeking = value.as_bool().unwrap_or(false),
         "frame-drop-count" => state.frame_drops = value.as_i64().unwrap_or(0),
         "volume" => state.volume = value.as_f64(),
+        "speed" => state.speed = value.as_f64(),
         "track-list" => state.tracks = ops::tracks(value),
         "osd-dimensions" => state.subtitle_frame = ops::subtitle_frame(value),
         "current-tracks/sub" => state.subtitle_placement = ops::subtitle_track(value, header),
