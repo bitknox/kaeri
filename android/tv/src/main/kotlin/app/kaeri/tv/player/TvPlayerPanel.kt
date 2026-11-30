@@ -52,13 +52,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -123,7 +123,6 @@ import app.kaeri.tv.ui.pixels
 import app.kaeri.tv.ui.spoilerProtected
 import app.kaeri.tv.ui.tryFocus
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private val TitleStyle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
 private val DetailStyle = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
@@ -135,8 +134,11 @@ private const val DWELL = 250L
 private const val ROW_SCALE = 1.02f
 private const val TAB_SCALE = 1.05f
 
-/** Frames Down from a tab keeps asking the tab coming in for focus: the 300 ms crossfade and some. */
-private const val ENTRY_FRAMES = 30
+/**
+ * Frames Down from a tab waits for the tab coming in: its first row is a list item, attached once
+ * the list is laid out, the frame after the tab changes. A few more for a slow frame.
+ */
+private const val ENTRY_FRAMES = 4
 
 /** The panel column, open on [model]'s tab. */
 @Composable
@@ -146,7 +148,19 @@ internal fun TvPlayerPanel(model: PlayerModel, modifier: Modifier) {
     // Each tab's own first row: both tabs are drawn while they crossfade, and Down from a tab must
     // land in the tab coming in, never in the one fading out, whose rows go with it.
     val entries = remember { PanelTab.entries.associateWith { FocusRequester() } }
-    val scope = rememberCoroutineScope()
+    // The tab Down is waiting to enter: kept for that tab only, and dropped when the tab changes or
+    // focus leaves the tabs, so a late entry never takes focus from where it went since.
+    var pendingEntry by remember { mutableStateOf<PanelTab?>(null) }
+    LaunchedEffect(pendingEntry, model.panelTab) {
+        val tab = pendingEntry ?: return@LaunchedEffect
+        if (tab == model.panelTab) {
+            for (frame in 0 until ENTRY_FRAMES) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (entries.getValue(tab).tryFocus()) break
+            }
+        }
+        pendingEntry = null
+    }
     Column(
         modifier
             .width(panelWidth())
@@ -156,7 +170,10 @@ internal fun TvPlayerPanel(model: PlayerModel, modifier: Modifier) {
             .padding(start = 16.dp, end = PANEL_END, top = 27.dp)
             .testTag("tv-player-panel"),
     ) {
-        Row(Modifier.padding(bottom = 12.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.padding(bottom = 12.dp).onFocusChanged { if (!it.hasFocus) pendingEntry = null }.focusGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             for (tab in listOf(PanelTab.Episodes, PanelTab.Sources)) {
                 val requester = tabs.getValue(tab)
                 PanelTabPill(
@@ -164,17 +181,9 @@ internal fun TvPlayerPanel(model: PlayerModel, modifier: Modifier) {
                     selected = model.panelTab == tab,
                     onFocus = { model.panelTab = tab },
                     onDown = {
-                        // While the tabs crossfade the tab coming in can refuse focus for a few
-                        // frames: Down is kept from the D-pad's own search, which would land in the
-                        // tab going out, and the tab coming in is asked again each frame.
-                        if (!entries.getValue(model.panelTab).tryFocus()) {
-                            scope.launch {
-                                repeat(ENTRY_FRAMES) {
-                                    androidx.compose.runtime.withFrameNanos { }
-                                    if (entries.getValue(model.panelTab).tryFocus()) return@launch
-                                }
-                            }
-                        }
+                        // Down in the frame the tab changed comes before the tab's rows: it waits
+                        // for them, and is kept from the D-pad's own search meanwhile.
+                        if (!entries.getValue(model.panelTab).tryFocus()) pendingEntry = model.panelTab
                         true
                     },
                     modifier = Modifier.focusRequester(requester).testTag("tv-panel-tab-${tab.name.lowercase()}"), // i18n-skip
@@ -184,9 +193,13 @@ internal fun TvPlayerPanel(model: PlayerModel, modifier: Modifier) {
         val reduced = LocalReducedMotion.current
         val toTabs = { tabs[model.panelTab]?.tryFocus() ?: false }
         Crossfade(model.panelTab, animationSpec = if (reduced) snap() else tween(300), label = "panel-tab") { tab -> // i18n-skip
-            when (tab) {
-                PanelTab.Episodes -> TvPanelEpisodes(model, entries.getValue(PanelTab.Episodes), toTabs)
-                PanelTab.Sources -> TvPanelSources(model, entries.getValue(PanelTab.Sources), toTabs)
+            // The tab fading out takes no focus: neither the D-pad nor a request lands in rows that
+            // are about to go. Focus already in it is left alone.
+            Box(Modifier.focusProperties { onEnter = { if (tab != model.panelTab) cancelFocusChange() } }.focusGroup()) {
+                when (tab) {
+                    PanelTab.Episodes -> TvPanelEpisodes(model, entries.getValue(PanelTab.Episodes), toTabs)
+                    PanelTab.Sources -> TvPanelSources(model, entries.getValue(PanelTab.Sources), toTabs)
+                }
             }
         }
     }
