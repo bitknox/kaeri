@@ -423,6 +423,12 @@ mod fake {
             self.run(|f| f.relay_refuses(index as usize, &reason));
         }
 
+        /// The members' playhead writes don't reach the device while `on` (a seat in the
+        /// background).
+        pub fn writes_unheard(&self, on: bool) {
+            self.run(|f| f.writes_unheard(on));
+        }
+
         /// The members' playhead writes reach the device `ms` after they were written.
         pub fn writes_late(&self, ms: i64) {
             self.run(|f| f.writes_late(ms));

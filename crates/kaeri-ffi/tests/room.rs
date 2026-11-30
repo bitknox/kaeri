@@ -2418,6 +2418,40 @@ fn the_same_change_written_twice_is_said_once() {
     engine.shutdown();
 }
 
+/// Session F12: a seat back from the background said "Ada jumped from 10:05" (the pause before
+/// a resume it never heard) where Ada sought from 10:31. A seat that missed writes before a seek
+/// doesn't know where it came from: it says no "from" it can't stand behind.
+#[test]
+fn a_seek_after_writes_this_seat_missed_never_names_a_stale_from() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    let paused_at = view.position.unwrap();
+    // In the background: Mika's resume never reaches this seat.
+    room.writes_unheard(true);
+    room.member_plays("Mika".into());
+    thread::sleep(Duration::from_millis(300));
+    room.writes_unheard(false);
+    thread::sleep(Duration::from_secs(3));
+    room.member_seeks("Mika".into(), paused_at + 100.0);
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let stale: Vec<_> = lines(&read)
+        .into_iter()
+        .filter(|k| matches!(k, RoomMessageKind::Seeked { from, .. } if (from - paused_at).abs() < 1.0))
+        .collect();
+    assert!(stale.is_empty(), "said from the pause it last knew: {stale:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);

@@ -979,6 +979,10 @@ impl Task {
             // Play before the room ever played starts the count, not a resume.
             Cause::Play if self.room.before_play() => None,
             Cause::Play => old.filter(|o| !o.play).map(|_| RoomMessageKind::Resumed { by }),
+            // A seek after writes this seat missed (back from the background, its sockets
+            // closed; a gap the relays didn't fill): where it came from isn't known here, and
+            // the last place this seat held is stale ("from 10:05" for a seek from 10:31).
+            Cause::Seek if old.is_some_and(|o| new.seq > o.seq + 1) => None,
             Cause::Seek => {
                 // From where the room was, not where its last playhead was written; a seek that
                 // moved nothing is not one.
@@ -1649,8 +1653,10 @@ impl Task {
                 // A seek heard is said from where the room had played to, not from its last
                 // playhead's place: "jumped from 10:05" for a seek from 10:31, 26 s after the
                 // room resumed at 10:05.
+                // Heard late, from where the room was when it was written, not on hearing.
                 if matches!(body.m, Message::Playhead(_)) {
-                    self.seek_from = self.room.position(now);
+                    let late = self.room.lateness(&body.mid, now - body.t).clamp(0, 60_000);
+                    self.seek_from = self.room.position(now - late);
                 }
                 for happening in self.room.receive(*body, now) {
                     self.on_happening(happening);

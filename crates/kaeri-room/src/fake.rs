@@ -143,6 +143,9 @@ struct BusState {
     /// The members' playhead writes reach the devices this long after they were written, ms
     /// (a phone back from a freeze hears them together): their `t` as of then.
     writes_late_ms: i64,
+    /// The members' playhead writes don't reach the devices (a seat in the background, its
+    /// sockets closed): it learns them later, from what comes after.
+    writes_unheard: bool,
 }
 
 struct Bus {
@@ -304,7 +307,9 @@ impl Bus {
                     }
                 }
             }
-            for device in state.devices.values() {
+            let unheard =
+                scripted && state.writes_unheard && matches!(heard.m, Message::Playhead(_));
+            for device in state.devices.values().filter(|_| !unheard) {
                 let _ = device.tx.send(Heard::Body(Box::new(heard.clone())));
             }
             let mut answered_sync = false;
@@ -1150,6 +1155,11 @@ impl FakeRoom {
         for device in self.bus.lock().devices.values() {
             let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
         }
+    }
+
+    /// The members' playhead writes don't reach the devices while `on`.
+    pub fn writes_unheard(&self, on: bool) {
+        self.bus.lock().writes_unheard = on;
     }
 
     /// The members' playhead writes reach the devices `ms` after they were written.
