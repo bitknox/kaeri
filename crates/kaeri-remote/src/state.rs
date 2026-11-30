@@ -85,8 +85,9 @@ fn is_zero(n: &u32) -> bool {
 
 /// One line of the room's conversation, for a phone's remote page. A typed line has `text`; a
 /// reaction has `reaction`, one of `laughs`, `gasps`, `claps` or `cries`, and `at`, the seconds
-/// into the episode, and `with`, the others who reacted the same at the same moment. The room's
-/// own lines ("Mika paused at 0:34") have `text` and an empty `from`.
+/// into the episode, `clock`, that moment as the room says it on every platform ("11:10"; left
+/// out by a TV from before it), and `with`, the others who reacted the same at the same moment.
+/// The room's own lines ("Mika paused at 0:34") have `text` and an empty `from`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RoomLine {
     #[serde(default)]
@@ -102,6 +103,8 @@ pub struct RoomLine {
     pub at: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub with: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock: Option<String>,
 }
 
 /// What the TV has on screen, as its front end says: see [`StateFolder::screen`].
@@ -191,6 +194,7 @@ fn room_line(line: &kaeri_model::room::RoomChatLine) -> RoomLine {
         reaction: None,
         at: None,
         with: Vec::new(),
+        clock: None,
     };
     match &line.body {
         RoomChatBody::Said { text } => out.text = Some(text.clone()),
@@ -205,6 +209,7 @@ fn room_line(line: &kaeri_model::room::RoomChatLine) -> RoomLine {
             out.reaction = Some(word.to_owned());
             out.at = Some(*at);
             out.with.clone_from(with);
+            out.clock.clone_from(&line.clock);
         }
     }
     out
@@ -552,6 +557,7 @@ mod tests {
             you: false,
             body: RoomChatBody::Said { text: text.into() },
             muted,
+            clock: None,
         }
     }
 
@@ -579,6 +585,7 @@ mod tests {
                 with: vec!["Ren".into()],
             },
             muted: false,
+            clock: Some("0:34".into()),
         });
         let conversation = RoomConversation { lines, ..RoomConversation::default() };
         assert!(folder.event(&Event::RoomChat(conversation.clone())));
@@ -590,6 +597,7 @@ mod tests {
         assert_eq!(last.reaction.as_deref(), Some("laughs"));
         assert_eq!((last.at, last.with.clone()), (Some(34.0), vec!["Ren".to_owned()]));
         assert!(room.messages.iter().all(|m| m.text.as_deref() != Some("muted words")));
+        assert_eq!(last.clock.as_deref(), Some("0:34"), "the engine's moment, carried");
 
         let state = RoomChatState {
             max_length: 500,
@@ -608,5 +616,52 @@ mod tests {
         assert!(json.get("members").is_none(), "empty lists are left out: {json}");
         folder.event(&Event::RoomLeft { why: RoomLeftWhy::Left });
         assert!(folder.state().room.is_none());
+    }
+
+    /// F34 over the remote: the TV hands the phone the engine's moment for a reaction, so the
+    /// phone says it as everyone does. An older TV sends none; an older phone ignores it.
+    #[test]
+    fn a_reactions_moment_crosses_to_the_phone_and_older_ends_read_without_it() {
+        use kaeri_model::room::{Reaction, RoomChatBody, RoomChatLine};
+        let line = room_line(&RoomChatLine {
+            id: 1,
+            from: "Mika".into(),
+            you: false,
+            body: RoomChatBody::Reacted {
+                reaction: Reaction::Laugh,
+                at: 670.9,
+                with: Vec::new(),
+            },
+            muted: false,
+            clock: Some("11:10".into()),
+        });
+        assert_eq!(line.clock.as_deref(), Some("11:10"));
+        let json = serde_json::to_string(&line).unwrap();
+        assert!(json.contains(r#""clock":"11:10""#), "{json}");
+        assert_eq!(serde_json::from_str::<RoomLine>(&json).unwrap(), line, "round trip");
+        // From a TV before the field: no clock, the rest as it was.
+        let old = r#"{"from":"Mika","reaction":"laughs","at":670.9}"#;
+        let read: RoomLine = serde_json::from_str(old).unwrap();
+        assert_eq!((read.clock, read.at), (None, Some(670.9)));
+        // A phone before the field reads the new line all the same.
+        #[derive(serde::Deserialize)]
+        #[allow(dead_code)]
+        struct Before {
+            from: String,
+            reaction: Option<String>,
+            at: Option<f64>,
+        }
+        let before: Before = serde_json::from_str(&json).unwrap();
+        assert_eq!(before.at, Some(670.9));
+        // A typed line carries none.
+        let said = room_line(&RoomChatLine {
+            id: 2,
+            from: "Mika".into(),
+            you: false,
+            body: RoomChatBody::Said { text: "hi".into() },
+            muted: false,
+            clock: None,
+        });
+        assert!(!serde_json::to_string(&said).unwrap().contains("clock"));
     }
 }
