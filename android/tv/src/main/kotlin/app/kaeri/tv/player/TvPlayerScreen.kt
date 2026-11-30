@@ -202,7 +202,9 @@ fun TvPlayerScreen(
     val starting = model.starting != null || !model.hasPicture && !model.holding || model.failure != null
     // In a room a pause is the room's, and its strip says why: the picture stays full, so Down
     // and Up still reach the rail and Carry on.
-    val chrome = !starting && !rail && (model.paused && !inRoom || panel != null || model.marking != null || headAt != null || model.clock - model.lastInput < CHROME_HIDE || model.assisted)
+    // "Leave the room?" up: the controls stay down behind it, whatever key the question takes.
+    val leaving = inRoom && roomState.mode == app.kaeri.tv.player.room.TvRoomMode.Leave
+    val chrome = !starting && !rail && !leaving && (model.paused && !inRoom || panel != null || model.marking != null || headAt != null || model.clock - model.lastInput < CHROME_HIDE || model.assisted)
     val skip = model.skip?.takeIf { model.corner == PlayerModel.Corner.Skip }
     val skipFresh = skip != null && model.clock - skip.since < SKIP_FRESH
 
@@ -333,7 +335,7 @@ fun TvPlayerScreen(
     fun hiddenKey(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         // "Leave the room?" up: the D-pad walks its buttons, never the playhead or the chrome.
-        if (inRoom && roomState.mode == app.kaeri.tv.player.room.TvRoomMode.Leave) return false
+        if (leaving) return false
         return when (event.key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                 if (rail) {
