@@ -417,6 +417,16 @@ mod fake {
             self.run(|f| f.relay_refuses(index as usize, &reason));
         }
 
+        /// The members' playhead writes reach the device `ms` after they were written.
+        pub fn writes_late(&self, ms: i64) {
+            self.run(|f| f.writes_late(ms));
+        }
+
+        /// `name` pauses and plays again at once: the device hears both together.
+        pub fn member_pauses_and_plays(&self, name: String) {
+            self.run(|f| f.member_pauses_and_plays(&name));
+        }
+
         /// The members' sync answers reach the device `ms` after they were written.
         pub fn answers_late(&self, ms: i64) {
             self.run(|f| f.answers_late(ms));

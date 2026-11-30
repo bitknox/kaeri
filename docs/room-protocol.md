@@ -162,7 +162,8 @@ Heartbeats more than 15 s late are dropped by the same measure. Drift
 correction then brings its player along: more than 0.5 s off, behind or ahead, the player runs at
 1.05× or 0.95× until it is within 0.1 s, each change held at most as long as the gap takes to close
 and followed by 3 s at normal speed before the next; more than 5 s off, it seeks to the room. A 2 s
-settle follows any seek. A paused room that plays again moves every player more than 0.25 s from
+settle follows any seek. A jump the player makes within 1 s of this device applying someone
+else's write is the player settling on it, never the viewer's seek: drift brings it in. A paused room that plays again moves every player more than 0.25 s from
 its place there first, the presser's too.
 
 ### Waits
