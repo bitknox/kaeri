@@ -413,6 +413,16 @@ public class PlayerPanelTests
     }
 
     [Fact]
+    public void ALateOpOfAnOlderPlaybackMovesNothingBack()
+    {
+        Assert.Equal((1UL, false), PlaybackIds.Noted(0, 1));
+        Assert.Equal((1UL, false), PlaybackIds.Noted(1, 1));
+        Assert.Equal((2UL, true), PlaybackIds.Noted(1, 2));
+        // The window playback 1 had, closed after playback 2 opened its own.
+        Assert.Equal((2UL, false), PlaybackIds.Noted(2, 1));
+    }
+
+    [Fact]
     public void ThePlayingRowClaimsNoTimeLeftWhileItsLengthIsUnknown()
     {
         var row = new EpisodeRow("5", Title: "The Lantern Fair", Source: "Harbor Mirror");

@@ -3116,12 +3116,15 @@ public sealed partial class PlayerView : UserControl
 
     internal void NoteLoad(ulong playback, PlayerOp[] ops)
     {
-        bool replaced;
+        bool replaced, older;
         lock (loads)
         {
-            replaced = this.playback != 0 && this.playback != playback;
-            this.playback = playback;
+            older = playback < this.playback;
+            (this.playback, replaced) = PlaybackIds.Noted(this.playback, playback);
         }
+        // A late op of a playback before the one on screen: its file and seeks aren't this one's.
+        if (older)
+            return;
         // Another playback took over, maybe in the middle of a switch, whose Landed or Failed
         // never comes: the held picture and playhead go.
         if (replaced)

@@ -95,6 +95,18 @@ public sealed class StartAt(uint id, string episode, double position)
     }
 }
 
+/// <summary>Which playback the player follows, from the ids on the engine's ops.</summary>
+public static class PlaybackIds
+{
+    /// <summary>
+    /// The playback followed after an op for <paramref name="op"/>, and whether a newer one took
+    /// over from one followed before. Ids only grow, so an older playback's late op (a window
+    /// the engine closed after a newer one opened) moves nothing back.
+    /// </summary>
+    public static (ulong Now, bool Replaced) Noted(ulong now, ulong op) =>
+        op > now ? (op, now != 0) : (now, false);
+}
+
 /// <summary>
 /// What the seek bar's previews read: the stream, or the engine's <c>Thumbnails</c> address when it
 /// differs, with only the options that reach the stream (headers and the like), never the
