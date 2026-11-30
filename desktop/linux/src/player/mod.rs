@@ -232,6 +232,9 @@ pub struct PlayerView {
     /// The playback the engine last spoke of, whose switches are the ones to follow: a switch
     /// of a playback that was replaced or closed never lands, and is let go.
     playing: Cell<Option<PlaybackId>>,
+    /// The newest playback the engine spoke of, kept through a close: a late word of it, or of
+    /// one before it, is not what plays now.
+    newest: Cell<Option<PlaybackId>>,
     /// For the panel's scripted switches: the last file the engine loaded, to load it again.
     #[cfg(feature = "fixtures")]
     last_load: RefCell<Option<(PlaybackId, String, Vec<kaeri_model::hosted::MpvOption>)>>,
@@ -489,6 +492,7 @@ impl PlayerView {
             found_in: RefCell::default(),
             hold_at: Cell::new(None),
             playing: Cell::new(None),
+            newest: Cell::new(None),
             held_fade: RefCell::default(),
             #[cfg(feature = "fixtures")]
             last_load: RefCell::default(),
@@ -718,9 +722,12 @@ impl PlayerView {
     }
 
     fn closed(&self) {
-        // A switch under way ends with the playback, unsaid: its picture and clock go with it.
+        // A switch under way ends with the playback, unsaid: its picture and clock go with it,
+        // and the panel waits for it no more.
         self.playing.set(None);
         self.drop_hold();
+        self.ui.side.end_switch();
+        self.ui.side.end_version();
         self.set_mini(false);
         self.preview.forget();
         self.ui.marked.set(Vec::new(), 0.0);
@@ -3895,10 +3902,20 @@ impl PlayerView {
     }
 
     /// The engine speaks of `playback`: another one than before replaced it, and a switch of the
-    /// one before, which never lands, holds nothing more.
+    /// one before, which never lands, holds nothing more, on screen or in the panel. A late word
+    /// of an older playback, or of the one closed, changes nothing: the engine numbers its
+    /// playbacks upward.
     fn follow_playback(&self, playback: PlaybackId) {
+        let newest = self.newest.get();
+        let closed = newest == Some(playback) && self.playing.get().is_none();
+        if newest.is_some_and(|n| playback < n) || closed {
+            return;
+        }
+        self.newest.set(Some(playback));
         if self.playing.replace(Some(playback)) != Some(playback) {
             self.drop_hold();
+            self.ui.side.end_switch();
+            self.ui.side.end_version();
         }
     }
 
@@ -4626,6 +4643,47 @@ mod tests {
             assert_eq!(view.ui.side.waits(), (false, true));
             view.engine_event(&switch(playback, Loading { to: sub, at: 42.0 }));
             assert_eq!(view.ui.side.waits(), (false, true));
+        });
+    }
+
+    /// The episode starts again as a new playback, or the player closes, while a release and the
+    /// other version are on their way: neither ever lands now, so the panel waits for neither.
+    #[test]
+    fn a_new_playback_or_a_close_ends_the_switches_still_on_their_way() {
+        use kaeri_model::playback::SourceSwitch::{Finding, Landed, Loading};
+        switch_view(|view| {
+            let (first, second) = (PlaybackId::new(1), PlaybackId::new(2));
+            view.engine_event(&Event::PlayerUi { playback: first, ui: PlayerUi::SkipCleared });
+            assert!(view.ui.side.version_asked(Translation::Dub));
+            view.engine_event(&switch(
+                first,
+                Finding { to: switch_to(Some(Translation::Dub), None, None) },
+            ));
+            assert_eq!(view.ui.side.waits(), (false, true));
+            // The same episode again, as a new playback: the lock on the other version goes.
+            view.engine_event(&Event::PlayerUi { playback: second, ui: PlayerUi::SkipCleared });
+            assert_eq!(view.ui.side.waits(), (false, false));
+            assert!(view.ui.side.version_asked(Translation::Dub), "Dubbed can be asked again");
+            view.ui.side.version_done();
+            // A release loading for the new playback, then a late word of the first one: the
+            // second is still the one followed.
+            let release = switch_to(None, Some("r2"), None);
+            view.engine_event(&switch(second, Loading { to: release.clone(), at: 42.0 }));
+            view.engine_event(&Event::PlayerUi { playback: first, ui: PlayerUi::SkipCleared });
+            assert_eq!(view.playing.get(), Some(second));
+            assert_eq!(view.ui.side.waits(), (true, false));
+            view.engine_event(&switch(second, Landed { to: release.clone(), at: 42.0 }));
+            assert_eq!(view.ui.side.waits(), (false, false));
+            // Closed with a release on its way: no row spins, and a late word of the closed
+            // playback, the engine stopping it, follows nothing again.
+            view.engine_event(&switch(second, Finding { to: release.clone() }));
+            assert_eq!(view.ui.side.waits(), (true, false));
+            view.close();
+            assert_eq!(view.ui.side.waits(), (false, false));
+            view.engine_event(&Event::PlayerUi { playback: second, ui: PlayerUi::SkipCleared });
+            view.engine_event(&switch(second, Loading { to: release, at: 42.0 }));
+            assert_eq!(view.playing.get(), None);
+            assert_eq!((view.hold_at.get(), view.ui.side.waits()), (None, (false, false)));
         });
     }
 
