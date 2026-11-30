@@ -386,8 +386,12 @@ impl Room {
                 }
                 // The look found nothing: the invite goes, and the room you are in stays.
                 self.glimpse.replace(None);
-                if matches!(why, None | Some(RoomLeftWhy::Unreachable)) {
+                let failure = dialogs::join_failure(reason);
+                if matches!(why, None | Some(RoomLeftWhy::Unreachable)) && failure.is_none() {
                     self.ask_again(invite.clone());
+                } else if let Some(said) = failure {
+                    dialogs::join_failed(&self.widget, said);
+                    self.after_invite();
                 } else {
                     self.pass(Act::Notice(crate::say::msg(reason)));
                     self.after_invite();
