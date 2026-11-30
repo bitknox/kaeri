@@ -183,13 +183,20 @@ impl Window {
                 self.read(protocol::Event::EndFile(reason))
             }
             PlayerReport::Display {
-                width, height, compute, refresh_hz, edr_headroom, ..
+                width,
+                height,
+                compute,
+                refresh_hz,
+                edr_headroom,
+                software,
+                ..
             } => Some(PlaybackEvent::Display {
                 width,
                 height,
                 compute,
                 refresh_hz,
                 edr_headroom,
+                software,
             }),
             PlayerReport::HookDisabled { hook } => Some(PlaybackEvent::HookDisabled(hook)),
             PlayerReport::Closed | PlayerReport::Power { .. } => None,

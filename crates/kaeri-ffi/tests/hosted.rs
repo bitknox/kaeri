@@ -467,7 +467,12 @@ fn a_play_from_the_beginning_opens_at_the_start_and_is_left_where_it_stops() {
     let mut app = app;
 
     // "Play from the beginning", on an episode left at ten minutes.
-    let from_start = Command::Play { id: FINISHED, episode: "12".into(), from_start: true };
+    let from_start = Command::Play {
+        id: FINISHED,
+        episode: "12".into(),
+        from_start: true,
+        translation: None,
+    };
     app.engine.send(from_start);
     let load = app.load();
     assert_eq!(load.option("start"), None, "{:?}", load.options);

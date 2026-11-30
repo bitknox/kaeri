@@ -99,6 +99,9 @@ pub struct Drift {
     rest_until: i64,
     /// The player was left at another speed by a reset: normal speed is owed on the next sample.
     speed_owed: bool,
+    /// The engine slept (its tick came late): the player was put to normal speed, and nothing
+    /// is corrected until the room is heard again.
+    held: bool,
     behind: bool,
     behind_since: Option<i64>,
     near_since: Option<i64>,
@@ -124,6 +127,34 @@ impl Drift {
         if self.nudged.take().is_some() {
             self.rest_until = now + NUDGE_REST_MS;
             out.push(Act::Speed(1.0));
+        }
+    }
+
+    /// The engine was asleep until `now` (its tick came late: Android's Doze, a laptop's
+    /// sleep), while the player played on. A correction under way ran on unwatched, so the
+    /// player goes to normal speed at once; and what it knows of the room may be old, so
+    /// nothing is corrected, and nothing jumped, until [`Drift::heard`].
+    pub fn slept(&mut self, now: i64) -> Vec<Act> {
+        let off = self.nudged.take().is_some()
+            || std::mem::take(&mut self.speed_owed)
+            || self.last.is_some_and(|l| l.speed != 1.0);
+        self.held = true;
+        // Samples from before the sleep say nothing of now.
+        self.last = None;
+        self.expect_seek = None;
+        self.viewer_seek_at = None;
+        self.behind_since = None;
+        self.near_since = None;
+        self.rest_until = now + NUDGE_REST_MS;
+        if off { vec![Act::Speed(1.0)] } else { Vec::new() }
+    }
+
+    /// The room was heard at `now`, fresh, since [`Drift::slept`]: corrections go on, from the
+    /// next samples.
+    pub fn heard(&mut self, now: i64) {
+        if std::mem::take(&mut self.held) {
+            self.last = None;
+            self.settle_until = now + SETTLE_MS;
         }
     }
 
@@ -174,6 +205,9 @@ impl Drift {
             out.push(Act::Speed(1.0));
         }
         let last = self.last.replace(Last { pos, paused, speed, at: now });
+        if self.held {
+            return out;
+        }
         if let Some((_, until, _)) = self.expect_seek
             && now >= until
         {
@@ -294,6 +328,50 @@ mod tests {
             t += 1_000;
         }
         out
+    }
+
+    /// D1: a player sped up to catch up played on at 1.05x for 59 s while the engine slept
+    /// (Android's Doze), and came back 2.2 s ahead. On waking it goes to normal speed and waits
+    /// for the room, whatever the stale samples say; then the room's place brings it into the
+    /// band, never with a jump.
+    #[test]
+    fn a_sped_up_seat_whose_engine_slept_drops_to_normal_speed_and_waits_for_the_room() {
+        let mut drift = Drift::default();
+        let room = |t: i64| Some((100.0 + t as f64 / 1000.0, true));
+        assert_eq!(drift.sample(99.0, false, 1.0, 0, room(0)), vec![Act::Speed(SPEEDUP_RATE)]);
+        assert!(
+            drift
+                .sample(99.0 + SPEEDUP_RATE, false, SPEEDUP_RATE, 1_000, room(1_000))
+                .is_empty()
+        );
+        // Asleep 59 s, the player on at 1.05x: 2 s ahead of the room on waking.
+        let mut t = 60_000;
+        let mut pos = 99.0 + 60.0 * SPEEDUP_RATE;
+        assert_eq!(drift.slept(t), vec![Act::Speed(1.0)]);
+        // A report queued from before the sleep, then fresh ones: nothing until the room is heard.
+        assert!(drift.sample(99.0 + SPEEDUP_RATE, false, SPEEDUP_RATE, t, room(t)).is_empty());
+        for _ in 0..20 {
+            t += 500;
+            pos += 0.5;
+            let acts = drift.sample(pos, false, 1.0, t, room(t));
+            assert!(acts.is_empty(), "before the room is heard, at {t}: {acts:?}");
+        }
+        drift.heard(t);
+        let mut rate = 1.0;
+        for _ in 0..240 {
+            t += 500;
+            pos += 0.5 * rate;
+            for act in drift.sample(pos, false, rate, t, room(t)) {
+                match act {
+                    Act::Speed(r) => rate = r,
+                    Act::Seek(to) => panic!("a jump to {to} at {t}"),
+                    _ => {}
+                }
+            }
+        }
+        let ahead = pos - room(t).unwrap().0;
+        assert!(ahead.abs() <= NUDGE_THRESHOLD, "{ahead} s from the room");
+        assert_eq!(rate, 1.0);
     }
 
     #[test]

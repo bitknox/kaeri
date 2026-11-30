@@ -259481,6 +259481,54 @@
         }
       }
     },
+    "room-reacted-you-clap" : {
+      "comment" : "Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line. Argument 1: at (Text).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You clapped at %1$@"
+          }
+        }
+      }
+    },
+    "room-reacted-you-cry" : {
+      "comment" : "Chat line: you cried, at a place in the episode. Your own reaction, alone on its line. Argument 1: at (Text).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You cried at %1$@"
+          }
+        }
+      }
+    },
+    "room-reacted-you-gasp" : {
+      "comment" : "Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line. Argument 1: at (Text).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You gasped at %1$@"
+          }
+        }
+      }
+    },
+    "room-reacted-you-laugh" : {
+      "comment" : "Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line. Argument 1: at (Text).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You laughed at %1$@"
+          }
+        }
+      }
+    },
     "room-recent" : {
       "comment" : "Heading of the list of recent rooms.",
       "extractionState" : "manual",

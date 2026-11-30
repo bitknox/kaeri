@@ -195,6 +195,9 @@ pub struct Display {
     /// Whether the renderer runs compute shaders, which ArtCNN C4F16's passes are: libplacebo
     /// has none on OpenGL ES.
     pub compute: bool,
+    /// The renderer draws in software (Direct3D's WARP or the Basic Render Driver, a VM or a
+    /// remote session with no GPU): no shader chain keeps up there, whatever the setting.
+    pub software: bool,
 }
 
 /// What the machine can spend.
@@ -259,7 +262,8 @@ fn tier(source: &Source) -> Tier {
 /// Assumed when mpv cannot say. 1080p is the commonest panel and the conservative guess:
 /// it never runs a network on a 1080p source that may already be native, while SD and
 /// 720p sources need upscaling on any display that size or larger.
-const FALLBACK_DISPLAY: Display = Display { width: 1920, height: 1080, compute: true };
+const FALLBACK_DISPLAY: Display =
+    Display { width: 1920, height: 1080, compute: true, software: false };
 
 /// Below this scale factor nothing CNN-sized runs. It is ArtCNN's own `//!WHEN` threshold,
 /// so the chooser and the shaders agree on what "needs upscaling" means.
@@ -267,6 +271,10 @@ const CNN_MIN_SCALE: f64 = 1.3;
 
 /// Steps below full before only chroma is left. Matches the governor's default cap.
 const LEVELS: u8 = 2;
+
+/// The step past chroma only: no shaders at all. The governor takes it only when frames stopped
+/// altogether (a frozen picture says the renderer can run no chain), never for drops.
+pub const STOPPED: u8 = LEVELS + 1;
 
 /// Pick the chain. The rules, in order:
 ///
@@ -303,17 +311,27 @@ const LEVELS: u8 = 2;
 ///    Natural: mode A (HQ) drops frames at real time on the M4 Pro, Fast holds 2×. The
 ///    presets carry their own AutoDownscalePre passes, so they need no SSimDownscaler.
 /// 7. **Budget.** Battery starts one step down; each governor step goes one more. Past the
-///    lightest network is chroma only. Nothing below chroma: if KrigBilateral alone drops
-///    frames, shaders are not the problem.
+///    lightest network is chroma only. Drops never take it below chroma: if KrigBilateral alone
+///    drops frames, shaders are not the problem. Frames that stop altogether do
+///    ([`STOPPED`]): then no shader runs.
 /// 8. **What the renderer can run.** Without compute shaders ArtCNN C4F16 is no rung: HD and
 ///    1080p go to chroma only rather than to Anime4K, which would be another look, and SD keeps
 ///    AniSD, a fragment shader. Without planar frames there is nothing for a LUMA or CHROMA
 ///    hook to read, so ArtCNN, AniSD and KrigBilateral are out: Natural has nothing left but
 ///    SSimDownscaler taking an oversized picture down, and Sharp, whose Anime4K hooks MAIN,
 ///    runs as ever.
+/// 9. **A software renderer** (WARP, the Basic Render Driver) runs none, whatever the look.
 pub fn choose(look: Look, source: &Source, display: Option<Display>, budget: Budget) -> Chain {
     if look == Look::Off {
         return Chain::off();
+    }
+    // A software renderer runs no chain in real time; frames that stopped under the lightest
+    // one say the same of this machine. Neither keeps even KrigBilateral.
+    if display.is_some_and(|d| d.software) {
+        return Chain::new(Vec::new(), "Software renderer: none", None);
+    }
+    if budget.eased >= STOPPED {
+        return Chain::new(Vec::new(), "Frames stopped: none", None);
     }
     match source.hdr {
         Some(HdrKind::DolbyVision) => {
@@ -588,9 +606,9 @@ mod tests {
     const FHD: Source = Source { width: 1920, height: 1080, hdr: None, planar: true };
     const HD: Source = Source { width: 1280, height: 720, hdr: None, planar: true };
     const SD: Source = Source { width: 854, height: 480, hdr: None, planar: true };
-    const MAC: Display = Display { width: 3024, height: 1964, compute: true };
-    const UHD: Display = Display { width: 3840, height: 2160, compute: true };
-    const QHD: Display = Display { width: 2560, height: 1440, compute: true };
+    const MAC: Display = Display { width: 3024, height: 1964, compute: true, software: false };
+    const UHD: Display = Display { width: 3840, height: 2160, compute: true, software: false };
+    const QHD: Display = Display { width: 2560, height: 1440, compute: true, software: false };
     const FULL: Budget = Budget { on_battery: false, eased: 0 };
 
     fn vendored(name: &str) -> bool {
@@ -733,7 +751,7 @@ mod tests {
     fn an_unknown_display_is_treated_as_1080p() {
         assert_eq!(choose(Look::Natural, &FHD, None, FULL).files, [KRIG]);
         assert_eq!(choose(Look::Natural, &HD, None, FULL).files[0], ARTCNN_LIGHT);
-        let zero = Some(Display { width: 0, height: 0, compute: true });
+        let zero = Some(Display { width: 0, height: 0, compute: true, software: false });
         assert_eq!(
             choose(Look::Natural, &HD, zero, FULL),
             choose(Look::Natural, &HD, None, FULL)
@@ -767,7 +785,9 @@ mod tests {
         assert_eq!(at(false, 1), [ARTCNN_LIGHT, KRIG]);
         assert_eq!(at(true, 1), [KRIG]);
         assert_eq!(at(false, 2), [KRIG]);
-        assert_eq!(at(false, 200), [KRIG]);
+        // Drops stop there (the governor's cap); only frames that stopped go past it, to none.
+        assert_eq!(at(false, STOPPED - 1), [KRIG]);
+        assert!(at(false, STOPPED).is_empty());
         // 1080p starts at the light network, so its first step is chroma.
         let fhd = choose(Look::Natural, &FHD, Some(MAC), Budget { on_battery: true, eased: 0 });
         assert_eq!(fhd.files, [KRIG]);
@@ -780,15 +800,53 @@ mod tests {
     }
 
     #[test]
+    fn a_software_renderer_runs_no_shaders_whatever_the_look() {
+        // A VM's Basic Render Driver at 1080p: Natural would run ArtCNN on SD and HD, Sharp
+        // Anime4K, HDR KrigBilateral; WARP keeps up with none of them.
+        let warp = Display { width: 1920, height: 1080, compute: true, software: true };
+        let hdr = Source { hdr: Some(HdrKind::Hdr10), ..HD };
+        for look in [Look::Natural, Look::Sharp] {
+            for source in [&SD, &HD, &FHD, &hdr] {
+                let chain = choose(look, source, Some(warp), FULL);
+                assert!(chain.is_empty(), "{look:?} on {source:?}: {:?}", chain.files);
+                assert_eq!(chain.label, "Software renderer: none");
+                assert_eq!(chain.upscaler, None);
+            }
+        }
+        // The same display with a GPU runs the chain as ever.
+        let gpu = Display { software: false, ..warp };
+        assert!(!choose(Look::Natural, &SD, Some(gpu), FULL).is_empty());
+    }
+
+    #[test]
+    fn frames_that_stopped_take_the_chain_past_chroma_only_to_none() {
+        let at = |look, source: &Source, eased| {
+            choose(look, source, Some(QHD), Budget { on_battery: false, eased })
+        };
+        // Drops alone end at chroma only (the governor's cap); the step past it is none.
+        assert_eq!(at(Look::Natural, &SD, LEVELS).files, [KRIG]);
+        for look in [Look::Natural, Look::Sharp] {
+            for source in [&SD, &HD, &FHD] {
+                let chain = at(look, source, STOPPED);
+                assert!(chain.is_empty(), "{look:?} on {source:?}: {:?}", chain.files);
+                assert_eq!(chain.label, "Frames stopped: none");
+            }
+        }
+        // On battery the start is one step lighter, never already stopped.
+        let battery = Budget { on_battery: true, eased: LEVELS };
+        assert_eq!(choose(Look::Natural, &SD, Some(QHD), battery).files, [KRIG]);
+    }
+
+    #[test]
     fn without_compute_natural_steps_to_chroma_only_and_never_to_anime4k() {
         // A phone's GLES renderer, on its 2400 × 1080 panel.
-        let gles = Display { width: 2400, height: 1080, compute: false };
+        let gles = Display { width: 2400, height: 1080, compute: false, software: false };
         let at = |source: &Source, eased| {
             choose(Look::Natural, source, Some(gles), Budget { on_battery: false, eased })
         };
         // HD and 1080p had ArtCNN C4F16 alone: chroma only now, said so, and no badge. 1080p
         // on a 4K tablet, where it would have doubled.
-        let tablet = Display { width: 3840, height: 2160, compute: false };
+        let tablet = Display { width: 3840, height: 2160, compute: false, software: false };
         for chain in [at(&HD, 0), choose(Look::Natural, &FHD, Some(tablet), FULL)] {
             assert_eq!((chain.files.as_slice(), chain.label), (&[KRIG][..], "Chroma only"));
             assert_eq!(chain.upscaler, None);

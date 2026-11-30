@@ -8747,6 +8747,18 @@ public static partial class T
     /// <summary>Chat line: someone cried, at a place in the episode.</summary>
     public static string RoomReactedCry(string name, string at) => Fill(Get("RoomReactedCry"), ("name", name), ("at", at));
 
+    /// <summary>Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line.</summary>
+    public static string RoomReactedYouLaugh(string at) => Fill(Get("RoomReactedYouLaugh"), ("at", at));
+
+    /// <summary>Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line.</summary>
+    public static string RoomReactedYouGasp(string at) => Fill(Get("RoomReactedYouGasp"), ("at", at));
+
+    /// <summary>Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line.</summary>
+    public static string RoomReactedYouClap(string at) => Fill(Get("RoomReactedYouClap"), ("at", at));
+
+    /// <summary>Chat line: you cried, at a place in the episode. Your own reaction, alone on its line.</summary>
+    public static string RoomReactedYouCry(string at) => Fill(Get("RoomReactedYouCry"), ("at", at));
+
     /// <summary>Line under the video on the TV rail: what the remote's buttons do.</summary>
     public static string RoomTvKeys => Get("RoomTvKeys");
 
@@ -16425,6 +16437,10 @@ public static partial class T
         ["RoomReactedGasp"] = "{name} gasped at {at}",
         ["RoomReactedClap"] = "{name} clapped at {at}",
         ["RoomReactedCry"] = "{name} cried at {at}",
+        ["RoomReactedYouLaugh"] = "You laughed at {at}",
+        ["RoomReactedYouGasp"] = "You gasped at {at}",
+        ["RoomReactedYouClap"] = "You clapped at {at}",
+        ["RoomReactedYouCry"] = "You cried at {at}",
         ["RoomTvKeys"] = "OK for the controls · Back closes the room",
         ["RoomTvWriteFromPhone"] = "Write from your phone",
         ["RoomPlaceLine"] = "Each of you plays the episode from your own sources; the room keeps you in step. Start a room from any episode with Watch together, in the player or on its page.",

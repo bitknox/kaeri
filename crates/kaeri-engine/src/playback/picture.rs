@@ -198,6 +198,10 @@ pub struct Governor {
     active: f64,
     /// `(active seconds, drops)` for each sample that saw drops, within the window.
     events: VecDeque<(f64, u64)>,
+    /// Where the position stood still since, as `(time, position)`: see [`Self::progress`].
+    still: Option<(f64, f64)>,
+    /// The time of the last [`Self::progress`] sample, for its own gaps.
+    progressed: Option<f64>,
 }
 
 impl Default for Governor {
@@ -219,6 +223,9 @@ impl Governor {
     pub const GRACE: f64 = 3.0;
     /// A sample gap longer than this is a discontinuity, not playback.
     pub const MAX_GAP: f64 = 5.0;
+    /// Seconds of playback nothing holds with the position standing still that say frames
+    /// stopped: see [`Self::progress`].
+    pub const STOPPED_AFTER: f64 = 8.0;
     /// Two steps: full → light → chroma only (see [`super::shaders::choose`]). Below that
     /// the shaders are no longer what is dropping frames.
     pub const DEFAULT_CAP: u8 = 2;
@@ -232,6 +239,8 @@ impl Governor {
             grace_left: Self::GRACE,
             active: 0.0,
             events: VecDeque::new(),
+            still: None,
+            progressed: None,
         }
     }
 
@@ -252,6 +261,7 @@ impl Governor {
     /// Back to the full chain: the user picked a look, or the source tier changed.
     pub fn reset(&mut self) {
         self.eased = 0;
+        self.still = None;
         self.restart(None);
     }
 
@@ -312,6 +322,39 @@ impl Governor {
         self.eased += 1;
         self.restart(Some((time, drops)));
         Some(Ease { to: self.eased })
+    }
+
+    /// The playback position, on [`Self::sample`]'s clock, with `held` as there. Frames that
+    /// stop altogether drop nothing, so [`Self::sample`] never sees them: a software renderer
+    /// or a weak GPU that can't run even the lightest chain freezes the picture while the
+    /// clock runs (30 November: a VM's WARP sat on one frame for minutes). When the position
+    /// stands still for [`Self::STOPPED_AFTER`] seconds that nothing holds, the chain steps
+    /// past the cap to none ([`super::shaders::STOPPED`]), once, whatever step it is on.
+    pub fn progress(&mut self, time: f64, position: f64, held: bool) -> Option<Ease> {
+        let gap =
+            self.progressed.is_none_or(|last| !(0.0..=Self::MAX_GAP).contains(&(time - last)));
+        self.progressed = Some(time);
+        if held || gap || self.eased >= super::shaders::STOPPED {
+            // Paused, buffering, seeking, or a host that stalled: none of it is frames stopping.
+            self.still = None;
+            return None;
+        }
+        match self.still {
+            // A hundredth of a second: a position that moved at all is a picture that plays.
+            Some((since, at)) if (position - at).abs() < 0.01 => {
+                if time - since < Self::STOPPED_AFTER {
+                    return None;
+                }
+                self.eased = super::shaders::STOPPED;
+                self.still = None;
+                self.restart(self.last);
+                Some(Ease { to: self.eased })
+            }
+            _ => {
+                self.still = Some((time, position));
+                None
+            }
+        }
     }
 
     /// Step down now, without the evidence of drops: the renderer said a hook of the chain
@@ -681,5 +724,71 @@ mod tests {
             },
         );
         assert!(eases.is_empty(), "{eases:?}");
+    }
+
+    /// One sample a second of `progress`, with the position from `position(t)` and `held(t)`;
+    /// the steps taken, with their times.
+    fn advance(
+        g: &mut Governor,
+        from: f64,
+        to: f64,
+        position: impl Fn(f64) -> f64,
+        held: impl Fn(f64) -> bool,
+    ) -> Vec<(f64, u8)> {
+        let mut steps = Vec::new();
+        let mut t = from;
+        while t <= to {
+            if let Some(ease) = g.progress(t, position(t), held(t)) {
+                steps.push((t, ease.to));
+            }
+            t += 1.0;
+        }
+        steps
+    }
+
+    #[test]
+    fn a_frozen_picture_steps_past_chroma_only_to_no_shaders_once() {
+        // What the VM's WARP did on 30 November: ArtCNN froze the frame at 10.9 s and no
+        // frame dropped, so the drop count said nothing. Weak real GPUs can do the same.
+        let mut g = Governor::default();
+        let steps = advance(&mut g, 0.0, 60.0, |t| t.min(10.9), never);
+        assert_eq!(steps.len(), 1, "{steps:?}");
+        let (at, to) = steps[0];
+        assert_eq!(to, super::super::shaders::STOPPED);
+        assert!((18.0..=20.0).contains(&at), "8 s after it froze: {steps:?}");
+        assert_eq!(g.eased(), super::super::shaders::STOPPED);
+        // From any step: already at the drops' cap (chroma only) it still goes to none.
+        let mut capped = Governor::default();
+        capped.step_down();
+        capped.step_down();
+        assert_eq!(capped.eased(), Governor::DEFAULT_CAP);
+        assert_eq!(advance(&mut capped, 0.0, 30.0, |_| 5.0, never).len(), 1);
+        // Drops never take it there.
+        assert!(capped.step_down().is_none());
+    }
+
+    #[test]
+    fn a_picture_held_still_or_moving_slowly_is_not_frozen() {
+        // Paused, buffering or seeking for a minute: nothing.
+        let mut paused = Governor::default();
+        assert!(advance(&mut paused, 0.0, 60.0, |_| 3.0, |_| true).is_empty());
+        // Playing, however slowly: nothing.
+        let mut playing = Governor::default();
+        assert!(advance(&mut playing, 0.0, 120.0, |t| t * 0.1, never).is_empty());
+        // Held now and then within the 8 s: the stillness starts over each time.
+        let mut stalls = Governor::default();
+        let held = |t: f64| (t as u64).is_multiple_of(6);
+        assert!(advance(&mut stalls, 0.0, 120.0, |_| 2.0, held).is_empty());
+        // A host that slept (a gap past MAX_GAP) is not stillness either.
+        let mut slept = Governor::default();
+        assert!(slept.progress(0.0, 2.0, false).is_none());
+        assert!(slept.progress(4.0, 2.0, false).is_none());
+        assert!(slept.progress(30.0, 2.0, false).is_none());
+        assert!(slept.progress(34.0, 2.0, false).is_none());
+        // A look picked again starts over from the full chain.
+        let mut picked = Governor::default();
+        advance(&mut picked, 0.0, 30.0, |_| 1.0, never);
+        picked.reset();
+        assert_eq!(picked.eased(), 0);
     }
 }

@@ -38,6 +38,12 @@ use crate::{
 const SYNC_WAIT: Duration = Duration::from_secs(3);
 /// The heartbeat, and the faster one while this device is waited for.
 const HEARTBEAT_MS: i64 = 15_000;
+/// The task's tick (every 500 ms) or a player sample this long after the last one: the engine
+/// was asleep meanwhile (Android's Doze, a laptop's sleep), while the player may have played on.
+const ASLEEP_AFTER_MS: i64 = 3_000;
+/// A body from the room heard no later than this (by its member's own delays) is the room as it
+/// is now: what a player held at normal speed since the engine slept waits for.
+const HEARD_FRESH_MS: i64 = 2_000;
 /// After a new invite's key, Hello again this long after the first: members still moving to
 /// the new key missed the first, and hold an older proof to answer newcomers with.
 const REHELLO_MS: i64 = 2_000;
@@ -246,6 +252,10 @@ fn session_log() -> bool {
 const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
 /// An unanswered join by a link asks the room again this often while it waits.
 const SYNC_ASK_AGAIN_MS: i64 = 5_000;
+
+/// A jump the player makes this soon after this seat applied someone's write is the player
+/// settling on it, never the viewer's seek, ms.
+const SETTLING_MS: i64 = 1_000;
 
 /// A paused room resuming moves a player held further than this from its place, seconds.
 const RESUME_ALIGN_SECONDS: f64 = 0.25;
@@ -719,6 +729,13 @@ struct Task {
     muted: HashMap<Mid, bool>,
     /// Where cues go: the playback seated last.
     cues: Option<mpsc::UnboundedSender<SeatCue>>,
+    /// While a burst of what was heard together is applied: the pause and seek it cued, held
+    /// for its end ([`Task::release_cues`]).
+    held_cues: std::cell::RefCell<Option<HeldCues>>,
+    /// When this seat last applied someone else's playhead write ([`SETTLING_MS`]).
+    applied_at: Option<i64>,
+    /// When the app's own controls last asked for a seek here: never held back as settling.
+    asked_at: Option<i64>,
     /// What this device's player says it is doing.
     status: Status,
     status_at: i64,
@@ -783,6 +800,8 @@ struct Task {
     /// The room answered this device's sync ask (or this device is the room): a rekey that
     /// leaves it out is then a member's absence at the press, not a replaced invite.
     synced: bool,
+    /// When the tick or a player sample last ran: a gap past [`ASLEEP_AFTER_MS`] is a sleep.
+    ran_at: Option<i64>,
     /// While unanswered, what the relays replayed from before this device came, held: taken
     /// (oldest first) once the room answers, dropped if no one does. A replaced invite's room
     /// otherwise listed members who had long left.
@@ -900,6 +919,9 @@ impl Task {
         // with a play: a stale pair took the room's new episode for its next (Up next point)
         // and the room counted on past it.
         self.publish_episodes();
+        if new.by != self.me {
+            self.applied_at = Some(self.now());
+        }
         // The room's place for this file: a player reporting it later is late, not the viewer.
         if self.status.ep.as_ref() == Some(&new.ep) {
             self.drift.placed(new.pos);
@@ -961,7 +983,15 @@ impl Task {
                 Some(RoomMessageKind::Started { by, episode: new.ep.1.clone() })
             }
             Cause::Episode | Cause::MoveOn => {
-                Some(RoomMessageKind::EpisodeChanged { by, episode: new.ep.1.clone() })
+                // Only repeating the move the room just made (several Up next counts end
+                // together, a write or two apart): said once already.
+                let again = old.is_some_and(|o| {
+                    o.ep == new.ep
+                        && matches!(o.cause, Cause::Episode | Cause::MoveOn)
+                        && (o.pos - new.pos).abs() <= kaeri_room::drift::LANDED
+                });
+                (!again)
+                    .then(|| RoomMessageKind::EpisodeChanged { by, episode: new.ep.1.clone() })
             }
             Cause::CarryOn => {
                 // Nobody carries on without themselves, and only names this device knows are
@@ -1029,20 +1059,26 @@ impl Task {
             self.cue(SeatCue::Seek { to: new.pos, cue: Some(new.wseq) });
         } else if new.cause == Cause::CarryOn {
             let now = self.now();
-            self.drift.cued_seek(new.pos, now);
-            self.cue(SeatCue::Seek { to: new.pos, cue: None });
+            let to = self.room_place(now).unwrap_or(new.pos);
+            self.drift.cued_seek(to, now);
+            self.cue(SeatCue::Seek { to, cue: None });
         } else if !new_episode
             && new.play
             && old.as_ref().is_some_and(|o| !o.play)
             && self.status.ep.as_ref() == Some(&new.ep)
-            && self.status.pos.is_some_and(|p| (p - new.pos).abs() > RESUME_ALIGN_SECONDS)
+            && self.status.pos.is_some_and(|p| {
+                (p - self.room_place(self.now()).unwrap_or(new.pos)).abs()
+                    > RESUME_ALIGN_SECONDS
+            })
         {
             // A paused room resumes from its own place on every seat, the presser's too: a
             // player that paused late or stalled holds a place of its own, and playing on from
             // it would keep it that far off the room for good (nothing corrects under 1.5 s).
+            // Heard late, the room has played on since: its place now, not the write's.
             let now = self.now();
-            self.drift.cued_seek(new.pos, now);
-            self.cue(SeatCue::Seek { to: new.pos, cue: None });
+            let to = self.room_place(now).unwrap_or(new.pos);
+            self.drift.cued_seek(to, now);
+            self.cue(SeatCue::Seek { to, cue: None });
         }
         self.cue_play();
     }
@@ -1055,9 +1091,50 @@ impl Task {
         self.say(Event::RoomChat(self.chat.conversation()));
     }
 
+    /// Where the room is now while it plays (`None` paused or waiting): a seek it cues goes
+    /// there, not to the write's own place, which a write heard late has long left.
+    fn room_place(&self, now: i64) -> Option<f64> {
+        self.room.playing().then(|| self.room.position(now)).flatten()
+    }
+
     fn cue(&self, cue: SeatCue) {
+        // Within a burst of what was heard together, the player's pause and place wait for the
+        // burst's end: one of each, the last, not every stale step in turn.
+        if let Some(held) = self.held_cues.borrow_mut().as_mut() {
+            match cue {
+                SeatCue::Pause(p) => {
+                    held.pause = Some(p);
+                    return;
+                }
+                SeatCue::Seek { .. } => {
+                    held.seek = Some(cue);
+                    return;
+                }
+                _ => {}
+            }
+        }
         if let Some(cues) = &self.cues {
             let _ = cues.send(cue);
+        }
+    }
+
+    /// Hold the player's pause and seek cues until [`Task::release_cues`].
+    fn hold_cues(&self) {
+        *self.held_cues.borrow_mut() = Some(HeldCues::default());
+    }
+
+    /// The burst is over: its last seek (to the room's place now, while the room plays) and its
+    /// last pause go to the player.
+    fn release_cues(&mut self) {
+        let Some(held) = self.held_cues.borrow_mut().take() else { return };
+        if let Some(SeatCue::Seek { to, cue }) = held.seek {
+            let now = self.now();
+            let to = if cue.is_none() { self.room_place(now).unwrap_or(to) } else { to };
+            self.drift.cued_seek(to, now);
+            self.cue(SeatCue::Seek { to, cue });
+        }
+        if let Some(paused) = held.pause {
+            self.cue(SeatCue::Pause(paused));
         }
     }
 
@@ -1387,8 +1464,30 @@ impl Task {
         self.say(Event::RoomLeft { why: RoomLeftWhy::Failed { reason } });
     }
 
+    /// The engine ran at `now`: after a sleep (the tick or a sample [`ASLEEP_AFTER_MS`] late),
+    /// a player sped up or slowed down by the room goes to normal speed at once and is held
+    /// there, with no jump, until the room is heard again; and the room is asked at once.
+    fn ran(&mut self, now: i64) {
+        let asleep = self.ran_at.is_some_and(|at| now - at > ASLEEP_AFTER_MS);
+        self.ran_at = Some(now);
+        if !asleep || !self.joined {
+            return;
+        }
+        let acts = self.drift.slept(now);
+        if session_log() {
+            tracing::info!(target: kaeri_room::SESSION, "slept at={now} acts={acts:?}");
+        }
+        for act in acts {
+            if let kaeri_room::drift::Act::Speed(rate) = act {
+                self.cue(SeatCue::Speed(rate));
+            }
+        }
+        self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
+    }
+
     fn tick(&mut self) {
         let now = self.now();
+        self.ran(now);
         self.room.settle(now);
         if self.joined {
             self.up_next(now);
@@ -1524,6 +1623,10 @@ impl Task {
                         );
                     }
                     return;
+                }
+                // The room as it is now: a player held since the engine slept goes on.
+                if late <= HEARD_FRESH_MS {
+                    self.drift.heard(now);
                 }
                 let mover = matches!(body.m, Message::Leave).then(|| body.mid.clone());
                 let before = session_log().then(|| self.room.relays().to_vec());
@@ -1842,7 +1945,10 @@ impl Task {
                     });
                 }
             }
-            SeatReport::Sample { position, paused, speed, seeked, pressed } => {
+            SeatReport::Sample { position, paused, speed, seeked, pressed, asked } => {
+                if asked {
+                    self.asked_at = Some(self.now());
+                }
                 if seeked {
                     self.drift.viewer_seeked(self.now());
                 }
@@ -1995,6 +2101,7 @@ impl Task {
     /// log only.
     fn follow(&mut self, position: f64, paused: bool, speed: f64, seeked: bool, pressed: bool) {
         let now = self.now();
+        self.ran(now);
         let on_room = self.room.playhead().is_some_and(|h| {
             self.status.ep.as_ref() == Some(&h.ep) && self.status.s.player_open()
         });
@@ -2002,7 +2109,22 @@ impl Task {
             return;
         }
         let room = self.room.position(now).map(|p| (p, self.room.playing()));
-        let acts = self.drift.sample(position, paused, speed, now, room);
+        let mut acts = self.drift.sample(position, paused, speed, now, room);
+        // A jump right after this seat applied someone's write is the player settling on it
+        // (Linux's jumped 2.25 s within 0.2 s of a resume, and said it seeked): never the
+        // viewer's seek for the room. Drift brings it in like any other.
+        // A seek asked for in the app's own controls is the viewer's whenever it comes.
+        let asked =
+            self.asked_at.is_some_and(|at| now - at <= kaeri_room::drift::VIEWER_SEEK_MS);
+        if !asked && self.applied_at.is_some_and(|at| now - at <= SETTLING_MS) {
+            acts.retain(|act| {
+                let settling = matches!(act, kaeri_room::drift::Act::ViewerSeek(_));
+                if settling && session_log() {
+                    tracing::info!(target: kaeri_room::SESSION, "dropped ViewerSeek why=settling pos={position:.3}");
+                }
+                !settling
+            });
+        }
         if session_log()
             && (!acts.is_empty()
                 || seeked
@@ -2319,6 +2441,14 @@ impl Task {
             RoomCommand::EditRelays { relays } => {
                 let list: Vec<String> =
                     relays.into_iter().filter(|r| kaeri_model::room::valid_relay(r)).collect();
+                if list.is_empty() {
+                    // Nothing a room can use: sent, it would cut everyone off. The room keeps
+                    // its relays, and the app is told the room as it stands.
+                    tracing::info!("room: Edit relays with no usable relay changes nothing");
+                    let view = self.view();
+                    self.say(Event::RoomState(view));
+                    return false;
+                }
                 let seq = self.room.relays_seq() + 1;
                 self.room.set_relays(list.clone(), seq);
                 self.target.relays = list.clone();
@@ -2792,6 +2922,9 @@ async fn run(
         chat: Chat::new(hidden),
         muted: HashMap::new(),
         cues: None,
+        held_cues: std::cell::RefCell::new(None),
+        applied_at: None,
+        asked_at: None,
         status: Status::default(),
         status_at: now,
         infos: HashMap::new(),
@@ -2825,6 +2958,7 @@ async fn run(
         unanswered_since: None,
         replaced: false,
         synced: false,
+        ran_at: None,
         replays: Vec::new(),
         episodes,
         remembered: None,
@@ -2849,7 +2983,14 @@ async fn run(
         tokio::select! {
             heard = task.link.heard.recv() => match heard {
                 Some(heard) => {
+                    // Everything already heard goes in at once (a phone back from a freeze hears
+                    // a minute's writes together): the player is told only where it ends.
+                    task.hold_cues();
                     task.on_heard(heard);
+                    while let Ok(more) = task.link.heard.try_recv() {
+                        task.on_heard(more);
+                    }
+                    task.release_cues();
                     task.refresh();
                 }
                 None => {
@@ -2969,6 +3110,13 @@ const PRESSED_FOR_MS: i64 = 3_000;
 /// After the player shows the told state, a contrary sample this soon is an older report
 /// arriving late, not a press.
 const SETTLE_MS: i64 = 1_000;
+
+/// The pause and seek cued within a burst, held for its end.
+#[derive(Default)]
+struct HeldCues {
+    pause: Option<bool>,
+    seek: Option<SeatCue>,
+}
 
 impl PlayerPause {
     /// The room wants `paused`: `true` when the player must be told.
@@ -3210,5 +3358,35 @@ mod pause_tests {
         assert_eq!(pause.sample(true, 3_400), Sampled::Same, "it took it");
         // Now a play is the viewer's.
         assert_eq!(pause.sample(false, 6_000), Sampled::Pressed(false));
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    #[test]
+    fn the_room_and_the_settings_agree_on_what_a_relay_is() {
+        for url in [
+            "wss://relay.example",
+            "WSS://Relay.Example/path",
+            "wss://relay.example:443",
+            "ws://localhost:7777",
+            "ws://127.0.0.1:7777",
+            "ws://box.local",
+            "ws://relay.example",
+            "https://relay.example",
+            "wss://",
+            "wss://bad..example",
+            "wss://sp ace.example",
+            "",
+            " ",
+            "wss://é.example",
+            "wsé://relay.example",
+        ] {
+            assert_eq!(
+                kaeri_room::relay::usable(url),
+                kaeri_model::room::valid_relay(url),
+                "{url:?}"
+            );
+        }
     }
 }

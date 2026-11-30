@@ -7003,6 +7003,14 @@
     <string name="room_reacted_clap">%1$s clapped at %2$s</string>
     <!-- Chat line: someone cried, at a place in the episode. -->
     <string name="room_reacted_cry">%1$s cried at %2$s</string>
+    <!-- Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line. -->
+    <string name="room_reacted_you_laugh">You laughed at %1$s</string>
+    <!-- Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line. -->
+    <string name="room_reacted_you_gasp">You gasped at %1$s</string>
+    <!-- Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line. -->
+    <string name="room_reacted_you_clap">You clapped at %1$s</string>
+    <!-- Chat line: you cried, at a place in the episode. Your own reaction, alone on its line. -->
+    <string name="room_reacted_you_cry">You cried at %1$s</string>
     <!-- Line under the video on the TV rail: what the remote's buttons do. -->
     <string name="room_tv_keys">OK for the controls · Back closes the room</string>
     <!-- Line under the chat on the TV rail: chat is read-only there. -->
