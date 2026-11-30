@@ -269,13 +269,22 @@ fn says(paused: bool) -> &'static str {
 fn position(p: &super::PlayerView) -> String {
     let s = p.state.borrow();
     let room = p.room.in_room();
+    // mpv's properties are read synchronously, so only once the episode plays: while it
+    // starts, mpv's core can be waiting for this, the main thread, to draw its first frame.
+    let playing = s.position.is_some();
     // mpv's own mute, as the session starts it (`--muted`): heard by nobody, the audio running.
-    let muted = p.player.as_ref().and_then(|pl| pl.mpv().get("mute")).map(|v| format!("{v:?}"));
+    let muted = p
+        .player
+        .as_ref()
+        .filter(|_| playing)
+        .and_then(|pl| pl.mpv().get("mute"))
+        .map(|v| format!("{v:?}"));
     let muted = muted.as_deref().unwrap_or("-");
     // mpv's own clocks, for a player that runs off the room (F29).
     let prop = |name: &str| {
         p.player
             .as_ref()
+            .filter(|_| playing)
             .and_then(|pl| pl.mpv().get(name))
             .map_or("-".to_owned(), |v| format!("{v:?}"))
     };
