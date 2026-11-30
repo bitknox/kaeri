@@ -147,7 +147,7 @@ impl Chat {
                     true,
                     RoomChatBody::Reacted { reaction, at, with: Vec::new() },
                 );
-                self.mark("", me, reaction, at);
+                self.mark("", me, true, reaction, at);
             }
         }
     }
@@ -169,14 +169,14 @@ impl Chat {
         // Each reaction is a line of its own here; the conversation joins them (see there).
         self.push(mid, from, false, RoomChatBody::Reacted { reaction, at, with: Vec::new() });
         if !muted {
-            self.mark(mid, from, reaction, at);
+            self.mark(mid, from, false, reaction, at);
         }
     }
 
-    fn mark(&mut self, mid: &str, from: &str, reaction: Reaction, at: f64) {
+    fn mark(&mut self, mid: &str, from: &str, you: bool, reaction: Reaction, at: f64) {
         self.marks.push_back((
             mid.to_owned(),
-            RoomReactionMark { at, from: from.to_owned(), reaction, clock: clock(at) },
+            RoomReactionMark { at, from: from.to_owned(), reaction, clock: clock(at), you },
         ));
         while self.marks.len() > REACTION_MARKS {
             self.marks.pop_front();
@@ -352,7 +352,8 @@ mod tests {
                 at,
                 from: "Ada".into(),
                 reaction: Reaction::Laugh,
-                clock: clock(at)
+                clock: clock(at),
+                you: true
             }]
         );
         // Someone else's same reaction in that second is a line of its own.
@@ -382,6 +383,20 @@ mod tests {
         let (id, _) = chat.say("hi", 10_000).unwrap().unwrap();
         chat.echoed(&id, "Ada");
         assert_eq!(chat.conversation().lines.last().unwrap().clock, None);
+    }
+
+    #[test]
+    fn your_own_reaction_mark_is_flagged_yours_and_no_one_elses() {
+        // Call 19: your own tick reads "You laughed", so the mark says it is yours.
+        let mut chat = Chat::new(false);
+        chat.heard_reaction("m", "1", "Mika", Reaction::Laugh, 12.2, false);
+        let (id, _) = chat.react(Reaction::Laugh, Some(12.4), 0).unwrap();
+        chat.echoed(&id, "Ada");
+        chat.heard_reaction("r", "2", "Ren", Reaction::Gasp, 30.0, false);
+        let conversation = chat.conversation();
+        let marks: Vec<(&str, bool)> =
+            conversation.marks.iter().map(|m| (m.from.as_str(), m.you)).collect();
+        assert_eq!(marks, [("Mika", false), ("Ada", true), ("Ren", false)]);
     }
 
     #[test]
