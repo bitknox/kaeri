@@ -444,7 +444,7 @@ public final class AppStore {
             return nil
         }
         switch command {
-        case .play(let id, let episode, _):
+        case .play(let id, let episode, _, _):
             // While a TV is held the engine plays it there: the controller opens as it starts.
             tv.cast.playing(TVPlayRequest(id: id, title: titles[id]?.title ?? "", episode: episode, from: nil))
             playSent = .now
