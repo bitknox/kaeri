@@ -146,6 +146,41 @@ struct SyncModelTests {
         #expect(sent == [.syncGroup(.clearFolderAndStart(deviceName: "Kim’s Mac", folder: SyncFolderSpec(kind: .googleDrive)))])
     }
 
+    /// A start over waiting on its sign-in, its sheet swiped away, and another service picked:
+    /// the engine ends the old sign-in for the newer one with SignInDenied for the old service
+    /// and that sign-in's end. Neither is the new sheet's: it waits on its own page.
+    @Test(arguments: [false, true])
+    func anOldStartOversEndDoesNotEndASignInToAnotherService(oldEndFirst: Bool) {
+        let clock = SteppedClock()
+        let sync = Self.restoring(clock)
+        sync.startOver(.googleDrive, deviceName: "Kim’s Mac")
+        sync.apply(.syncSignIn(service: .googleDrive, step: .sheet(url: "https://auth.example/start", callbackScheme: "kaeri")))
+        Self.advance(sync, clock, 600)
+        sync.sheet = nil
+        sync.restoreClosed()
+
+        sync.addCloudFolder()
+        sync.choose(.dropbox, deviceName: "Kim’s Mac")
+        let page = SyncSignInStep.sheet(url: "https://box.example/start", callbackScheme: "kaeri")
+        let oldEnd: [Event] = [
+            .syncProblem(.signInDenied(service: .googleDrive)),
+            .syncStatus(SyncStatus(enabled: false, syncing: false)),
+            .syncSignIn(service: .googleDrive, step: nil),
+        ]
+        for event in oldEndFirst ? oldEnd + [.syncSignIn(service: .dropbox, step: page)] : [.syncSignIn(service: .dropbox, step: page)] + oldEnd {
+            sync.apply(event)
+        }
+        Self.advance(sync, clock, 400)
+        #expect(sync.sheet == .picker)
+        #expect(sync.cloudStep == .waiting(.dropbox))
+        #expect(sync.signIn == SyncSignInRequest(service: .dropbox, step: page), "the new page stays up")
+        #expect(sync.problem == nil)
+
+        // The new sign-in's own end still closes the sheet.
+        sync.apply(.syncSignIn(service: .dropbox, step: nil))
+        #expect(sync.sheet == nil)
+    }
+
     @Test func cancelOnAStartOverThatStoppedGoesBackToTheKeyFieldAndSendsNothing() {
         let clock = SteppedClock()
         var sent: [Command] = []
