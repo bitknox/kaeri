@@ -38,6 +38,12 @@ use crate::{
 const SYNC_WAIT: Duration = Duration::from_secs(3);
 /// The heartbeat, and the faster one while this device is waited for.
 const HEARTBEAT_MS: i64 = 15_000;
+/// The task's tick (every 500 ms) or a player sample this long after the last one: the engine
+/// was asleep meanwhile (Android's Doze, a laptop's sleep), while the player may have played on.
+const ASLEEP_AFTER_MS: i64 = 3_000;
+/// A body from the room heard no later than this (by its member's own delays) is the room as it
+/// is now: what a player held at normal speed since the engine slept waits for.
+const HEARD_FRESH_MS: i64 = 2_000;
 /// After a new invite's key, Hello again this long after the first: members still moving to
 /// the new key missed the first, and hold an older proof to answer newcomers with.
 const REHELLO_MS: i64 = 2_000;
@@ -794,6 +800,8 @@ struct Task {
     /// The room answered this device's sync ask (or this device is the room): a rekey that
     /// leaves it out is then a member's absence at the press, not a replaced invite.
     synced: bool,
+    /// When the tick or a player sample last ran: a gap past [`ASLEEP_AFTER_MS`] is a sleep.
+    ran_at: Option<i64>,
     /// While unanswered, what the relays replayed from before this device came, held: taken
     /// (oldest first) once the room answers, dropped if no one does. A replaced invite's room
     /// otherwise listed members who had long left.
@@ -1456,8 +1464,30 @@ impl Task {
         self.say(Event::RoomLeft { why: RoomLeftWhy::Failed { reason } });
     }
 
+    /// The engine ran at `now`: after a sleep (the tick or a sample [`ASLEEP_AFTER_MS`] late),
+    /// a player sped up or slowed down by the room goes to normal speed at once and is held
+    /// there, with no jump, until the room is heard again; and the room is asked at once.
+    fn ran(&mut self, now: i64) {
+        let asleep = self.ran_at.is_some_and(|at| now - at > ASLEEP_AFTER_MS);
+        self.ran_at = Some(now);
+        if !asleep || !self.joined {
+            return;
+        }
+        let acts = self.drift.slept(now);
+        if session_log() {
+            tracing::info!(target: kaeri_room::SESSION, "slept at={now} acts={acts:?}");
+        }
+        for act in acts {
+            if let kaeri_room::drift::Act::Speed(rate) = act {
+                self.cue(SeatCue::Speed(rate));
+            }
+        }
+        self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
+    }
+
     fn tick(&mut self) {
         let now = self.now();
+        self.ran(now);
         self.room.settle(now);
         if self.joined {
             self.up_next(now);
@@ -1593,6 +1623,10 @@ impl Task {
                         );
                     }
                     return;
+                }
+                // The room as it is now: a player held since the engine slept goes on.
+                if late <= HEARD_FRESH_MS {
+                    self.drift.heard(now);
                 }
                 let mover = matches!(body.m, Message::Leave).then(|| body.mid.clone());
                 let before = session_log().then(|| self.room.relays().to_vec());
@@ -2067,6 +2101,7 @@ impl Task {
     /// log only.
     fn follow(&mut self, position: f64, paused: bool, speed: f64, seeked: bool, pressed: bool) {
         let now = self.now();
+        self.ran(now);
         let on_room = self.room.playhead().is_some_and(|h| {
             self.status.ep.as_ref() == Some(&h.ep) && self.status.s.player_open()
         });
@@ -2923,6 +2958,7 @@ async fn run(
         unanswered_since: None,
         replaced: false,
         synced: false,
+        ran_at: None,
         replays: Vec::new(),
         episodes,
         remembered: None,
