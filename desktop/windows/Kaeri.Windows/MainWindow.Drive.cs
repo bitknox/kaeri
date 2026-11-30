@@ -196,6 +196,10 @@ public sealed partial class MainWindow
             case "upscaling" when arg is "off" or "natural" or "sharp":
                 ctx.Send(new Command.SetSetting(Kaeri.Engine.Model.SettingKey.Upscaling, new Kaeri.Engine.Core.SettingValue.Str(arg)));
                 return Ok(SessionDrive.Now(), $"upscaling={arg}");
+            // column: the room's column on the player, shown or hidden as its button does, to
+            // tell its cost in a software renderer (F27) from the video's.
+            case "column":
+                return Player.DriveColumn() is { } open ? Ok(SessionDrive.Now(), open ? "open" : "closed") : Fail("not in a room on the player");
             case "background":
             {
                 if (AppWindow.Presenter is not OverlappedPresenter overlapped)
