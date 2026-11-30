@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -120,6 +121,9 @@ private val ControlShadow = Shadow(Color(0xB30A0C18), Offset(0f, 2.6f), 2.6f)
  */
 class FullScreenButton(val on: Boolean, val onClick: () -> Unit)
 
+/** Narrower than this, the player folds its header's extras into More and hangs the times under the seek line. */
+internal val NARROW_PLAYER = 560.dp
+
 /** The player's More menu entry for the episode's discussion: how many comments, when known. */
 class DiscussionEntry(val comments: UInt?, val onOpen: () -> Unit)
 
@@ -149,12 +153,18 @@ fun PlayerChrome(
     // Upright in a room the seek row takes more of the video's width, so the seek line keeps its
     // length beside the full screen button.
     val side = if (fullScreen?.on == false) 16.dp else 48.dp
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // A narrow player (a phone held upright): the title keeps its room, with Play on TV and
+        // Subtitles in the More menu, and the times hang under the seek line, which takes the
+        // row's width. As on Apple, under 560 wide.
+        val narrow = maxWidth < NARROW_PLAYER
+        val top = if (narrow) 16.dp else 48.dp
         PlayerScrim()
         TopBar(
             model, onClose, onTracks, onEpisodes, onSkipTimes, onPlayOnTv, discussion,
-            Modifier.align(Alignment.TopStart).padding(start = 48.dp, end = 48.dp, top = 16.dp).fillMaxWidth().heightIn(min = 48.dp),
+            Modifier.align(Alignment.TopStart).padding(start = top, end = top, top = 16.dp).fillMaxWidth().heightIn(min = 48.dp),
             onPeople,
+            folded = narrow,
         )
         if (seekable) BottomBar(
             model,
@@ -162,6 +172,7 @@ fun PlayerChrome(
             ticks,
             Modifier.align(Alignment.BottomStart).padding(start = side, end = side, bottom = 28.dp).fillMaxWidth().heightIn(min = 48.dp),
             fullScreen,
+            timesUnder = narrow,
         )
     }
 }
@@ -177,6 +188,8 @@ private fun TopBar(
     discussion: DiscussionEntry?,
     modifier: Modifier,
     onPeople: (() -> Unit)? = null,
+    /** Narrow: Play on TV and Subtitles go into the More menu, so the title and episode read whole. */
+    folded: Boolean = false,
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ControlButton(PlayerIcons.Back, stringResource(R.string.action_back), onClick = onClose)
@@ -224,17 +237,24 @@ private fun TopBar(
                 }
             }
         }
-        onPlayOnTv?.let { ControlButton(PlayerIcons.Tv, stringResource(R.string.tv_play_on), onClick = it) }
+        if (!folded) onPlayOnTv?.let { ControlButton(PlayerIcons.Tv, stringResource(R.string.tv_play_on), onClick = it) }
         onPeople?.let { ControlButton(PlayerIcons.People, stringResource(R.string.together_people_button), onClick = it) }
-        ControlButton(PlayerIcons.Subtitles, stringResource(R.string.player_subtitles_audio_picture), onClick = onTracks)
+        if (!folded) ControlButton(PlayerIcons.Subtitles, stringResource(R.string.player_subtitles_audio_picture), onClick = onTracks)
         ControlButton(PlayerIcons.Episodes, stringResource(R.string.player_episodes), onClick = onEpisodes)
-        MoreMenu(model, discussion, onSkipTimes)
+        MoreMenu(model, discussion, onSkipTimes, if (folded) onPlayOnTv else null, if (folded) onTracks else null)
     }
 }
 
 /** The More button and its menu, which holds the controls up while it is open. */
 @Composable
-private fun MoreMenu(model: PlayerModel, discussion: DiscussionEntry?, onSkipTimes: () -> Unit) {
+private fun MoreMenu(
+    model: PlayerModel,
+    discussion: DiscussionEntry?,
+    onSkipTimes: () -> Unit,
+    /** Folded in from a narrow header, first, with their icons: Play on TV and Subtitles. */
+    onPlayOnTv: (() -> Unit)? = null,
+    onTracks: (() -> Unit)? = null,
+) {
     var open by remember { mutableStateOf(false) }
     DisposableEffect(open) {
         model.hold("more", open) // i18n-skip
@@ -246,6 +266,22 @@ private fun MoreMenu(model: PlayerModel, discussion: DiscussionEntry?, onSkipTim
             ControlButton(PlayerIcons.More, stringResource(R.string.action_more)) { open = true }
         }
         Menu(expanded = open, onDismissRequest = { open = false }) {
+            if (onPlayOnTv != null) DropdownMenuItem(
+                text = { Text(stringResource(R.string.tv_play_on)) },
+                leadingIcon = { Icon(PlayerIcons.Tv, contentDescription = null) },
+                onClick = {
+                    open = false
+                    onPlayOnTv()
+                },
+            )
+            if (onTracks != null) DropdownMenuItem(
+                text = { Text(stringResource(R.string.player_subtitles_audio_picture)) },
+                leadingIcon = { Icon(PlayerIcons.Subtitles, contentDescription = null) },
+                onClick = {
+                    open = false
+                    onTracks()
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.player_mark_skip_times)) },
                 onClick = {
@@ -297,7 +333,15 @@ private fun MoreMenu(model: PlayerModel, discussion: DiscussionEntry?, onSkipTim
 }
 
 @Composable
-private fun BottomBar(model: PlayerModel, preview: SeekPreview?, ticks: List<ReactionTick>, modifier: Modifier, fullScreen: FullScreenButton? = null) {
+private fun BottomBar(
+    model: PlayerModel,
+    preview: SeekPreview?,
+    ticks: List<ReactionTick>,
+    modifier: Modifier,
+    fullScreen: FullScreenButton? = null,
+    /** Narrow: the times hang under the seek line, which stays level with the buttons and takes their width. */
+    timesUnder: Boolean = false,
+) {
     val time = MaterialTheme.typography.labelLarge.tabular().copy(shadow = ControlShadow)
     val duration = model.duration ?: 0.0
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -308,16 +352,28 @@ private fun BottomBar(model: PlayerModel, preview: SeekPreview?, ticks: List<Rea
         }
         Spacer(Modifier.width(4.dp))
         StepButton(PlayerIcons.Forward, stringResource(R.string.player_forward_10)) { model.seekBy(10.0) }
-        Spacer(Modifier.width(8.dp))
-        Text(PlayerClock.label(model.position), style = time, color = ObiSilk.Silk, modifier = Modifier.widthIn(min = 44.dp))
-        SeekSlider(model, preview, ticks, Modifier.weight(1f).padding(horizontal = 12.dp))
-        Text(
-            PlayerClock.remaining(maxOf(0.0, duration - model.position)),
-            style = time,
-            color = ObiSilk.Silk,
-            textAlign = TextAlign.End,
-            modifier = Modifier.widthIn(min = 52.dp),
-        )
+        if (timesUnder) {
+            Box(Modifier.weight(1f)) {
+                SeekSlider(model, preview, ticks, Modifier.padding(horizontal = 12.dp))
+                // Under the track (16 dp in the slider's middle), hanging past the row: the row keeps its height.
+                Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp).offset(y = 10.dp)) {
+                    Text(PlayerClock.label(model.position), style = time, color = ObiSilk.Silk)
+                    Spacer(Modifier.weight(1f))
+                    Text(PlayerClock.remaining(maxOf(0.0, duration - model.position)), style = time, color = ObiSilk.Silk, textAlign = TextAlign.End)
+                }
+            }
+        } else {
+            Spacer(Modifier.width(8.dp))
+            Text(PlayerClock.label(model.position), style = time, color = ObiSilk.Silk, modifier = Modifier.widthIn(min = 44.dp))
+            SeekSlider(model, preview, ticks, Modifier.weight(1f).padding(horizontal = 12.dp))
+            Text(
+                PlayerClock.remaining(maxOf(0.0, duration - model.position)),
+                style = time,
+                color = ObiSilk.Silk,
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(min = 52.dp),
+            )
+        }
         if (fullScreen != null) {
             Spacer(Modifier.width(4.dp))
             ControlButton(
@@ -352,12 +408,6 @@ private fun StepButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/**
- * The Expressive slider with the board's track: 16 dp, 24 while touched, amber up to the handle,
- * #727892 after it with the opening and the ending in haze, 2 dp gaps between the stretches and
- * 6 dp either side of a 4 × 44 amber handle. While it moves the seek line follows the finger and
- * mpv seeks by keyframes; on release it seeks exactly.
- */
 /** A reaction's tick on the seek line: where, and what TalkBack says of it ("You laughed at 10:17"). */
 data class ReactionTick(val at: Double, val label: String) {
     companion object {
@@ -374,6 +424,12 @@ data class ReactionTick(val at: Double, val label: String) {
     }
 }
 
+/**
+ * The Expressive slider with the board's track: 16 dp, 24 while touched, amber up to the handle,
+ * #727892 after it with the opening and the ending in haze, 2 dp gaps between the stretches and
+ * 6 dp either side of a 4 × 44 amber handle. While it moves the seek line follows the finger and
+ * mpv seeks by keyframes; on release it seeks exactly.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<ReactionTick>, modifier: Modifier) {

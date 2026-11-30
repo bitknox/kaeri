@@ -37,6 +37,7 @@ import app.kaeri.engine.core.Translation
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithText
@@ -452,7 +453,14 @@ class PlayerShots {
 
     private fun openSubtitlePanel() {
         store.apply(app.kaeri.testkit.Scene.named("subtitle_styled").events.filter { it is Event.Settings })
-        compose.onNodeWithContentDescription("Subtitles, audio and picture").performClick()
+        // Upright the header folds Subtitles into More (a player under 560 dp wide).
+        if (compose.onAllNodesWithContentDescription("Subtitles, audio and picture").fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithContentDescription("More").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("Subtitles, audio and picture").performClick()
+        } else {
+            compose.onNodeWithContentDescription("Subtitles, audio and picture").performClick()
+        }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()

@@ -206,6 +206,32 @@ class PlayerScreenTest {
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, orientation)
     }
 
+    // Upright the player is under 560 dp wide: the title reads whole, with Subtitles in the More
+    // menu, and the times hang under a seek line that takes the row (once ~100 px between them).
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun uprightTheTitleReadsWholeAndTheSeekLineTakesTheRow() {
+        compose.runOnUiThread {
+            model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
+            model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Open(true, null, null), PlayerOp.Load("/media/episode.mkv", emptyList()))))
+        }
+        shown(inARoom())
+        playingWithControls()
+        val title = compose.onNodeWithText("Stardust Wayfarer", useUnmergedTree = true).fetchSemanticsNode()
+        val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        title.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layout)
+        assertFalse("the title is cut: ${title.boundsInRoot}", layout.single().hasVisualOverflow)
+        val line = compose.onNodeWithContentDescription("Position").fetchSemanticsNode().boundsInRoot
+        val dp = compose.activity.resources.displayMetrics.density
+        assertTrue("the seek line is ${line.width / dp} dp long", line.width / dp >= 140f)
+        val time = compose.onNodeWithText("0:00", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the time hangs under the line: $time against $line", time.top >= line.center.y && time.left >= line.left - 1f)
+        compose.onAllNodesWithContentDescription("Subtitles, audio and picture").assertCountEquals(0)
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Subtitles, audio and picture").assertExists()
+    }
+
     // The reaction ticks on the seek line say whose reaction they are to TalkBack, in the
     // conversation's words and the engine's clock: yours as "You", and ticks drawn as one, each.
     // Native graphics: the view works out which nodes another covers with Region, which the legacy
