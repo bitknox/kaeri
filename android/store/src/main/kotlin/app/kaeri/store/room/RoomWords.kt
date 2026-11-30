@@ -390,7 +390,9 @@ object RoomWords {
         if (you?.state == MemberState.BEHIND && you.behindS != null) return RoomLine(c.WATCH_TOGETHER, c.behindYou(you.behindS!!.toInt()))
         if (!view.playing && (view.pausedBy != null || view.pausedByYou)) {
             val by = if (view.pausedByYou) c.YOU_PAUSED else c.pausedBy(view.pausedBy!!)
-            return RoomLine(by, c.at(clock(positionS)))
+            // The moment the room paused, as its chat line says it, not where this player stopped:
+            // the player can be a second behind the room.
+            return RoomLine(by, c.at(clock(view.position ?: positionS)))
         }
         return RoomLine(c.WATCH_TOGETHER, c.episodeAt(ep, clock(positionS)))
     }
