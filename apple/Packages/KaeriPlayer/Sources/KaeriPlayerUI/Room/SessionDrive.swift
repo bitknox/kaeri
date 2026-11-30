@@ -129,6 +129,16 @@ public final class SessionDrive {
             room.start(id: Self.episode.id, episode: Self.episode.number, name: rest.isEmpty ? nil : rest)
             guard await waited(15, { !(room.view?.link ?? "").isEmpty }) else { return fail("no room after 15 s") }
             return ok(room.view?.link ?? "")
+        case "open-link":
+            // An invite opened from outside, as the window's link handler does it: the invite
+            // looked into, and Watch together brought up. Nothing is joined.
+            room.open(invite: rest)
+            room.placeShown = true
+            guard await waited(18, { room.invitation != nil || room.joinFailed != nil || room.inRoom }) else {
+                return fail("the invite showed nothing in 18 s")
+            }
+            if let failure = room.joinFailure { return ok("failed: \(Self.words(failure))") }
+            return ok(room.invitation != nil ? "invited" : "in-room")
         case "join":
             let parts = rest.split(separator: " ", maxSplits: 1).map(String.init)
             guard let link = parts.first, !link.isEmpty else { return fail("no invite") }
