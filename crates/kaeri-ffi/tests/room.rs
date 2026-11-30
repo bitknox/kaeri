@@ -559,15 +559,28 @@ fn play_pressed_before_the_room_ever_played_is_no_resume() {
 
 #[test]
 fn a_room_started_from_a_playing_player_keeps_playing_and_says_no_resume() {
-    // The morph: the player becomes the room. It must never be paused for the room's start,
-    // and the room's start is no one's Resume.
+    start_a_room_from_a_playing_player("9", None);
+}
+
+/// The flaky run of the test above: the room waited 300 ms for the player's seat and, on a
+/// starved CPU, wrote first: a room before play, and the player paused for its start. A slow
+/// device's player takes its seat late; the room waits for it.
+#[test]
+fn a_room_started_from_a_slow_devices_player_waits_for_it_and_keeps_it_playing() {
+    start_a_room_from_a_playing_player("5", Some(1_500));
+}
+
+/// The morph: the player becomes the room. It must never be paused for the room's start, and
+/// the room's start is no one's Resume. `late`: the player takes its seat that long after the
+/// room opens.
+fn start_a_room_from_a_playing_player(episode: &str, late: Option<u64>) {
     let root = tempfile::tempdir().expect("a temporary directory");
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     let id = kaeri_core::ids::AnilistId::new(900_001);
     engine.send(Command::Play {
         id,
-        episode: "9".into(),
+        episode: episode.into(),
         from_start: false,
         translation: None,
     });
@@ -599,10 +612,13 @@ fn a_room_started_from_a_playing_player_keeps_playing_and_says_no_resume() {
         })
     };
     thread::sleep(Duration::from_millis(600));
+    if let Some(ms) = late {
+        room.seat_late(episode.into(), ms);
+    }
     engine.send(Command::Room(RoomCommand::Lobby {
         invite: None,
         name: Some("Ada".into()),
-        pick: Some(RoomEpisode { id, episode: "9".into() }),
+        pick: Some(RoomEpisode { id, episode: episode.into() }),
         anyway: false,
     }));
     let (view, members, mut read) = until(&engine, |v, _, _| v.room_episode.is_some());

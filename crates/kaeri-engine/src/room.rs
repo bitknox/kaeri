@@ -258,6 +258,9 @@ const SYNC_ASK_AGAIN_MS: i64 = 5_000;
 /// asked for a seek after that write), ms.
 const SETTLING_MS: i64 = 1_000;
 
+/// The longest a new room started from this device's player waits for that player's seat, ms.
+const SEAT_WAIT_MS: u64 = 3_000;
+
 /// A paused room resuming moves a player held further than this from its place, seconds.
 const RESUME_ALIGN_SECONDS: f64 = 0.25;
 
@@ -513,7 +516,17 @@ fn begin(
         place: place.clone(),
     };
     let episodes = Episodes::default();
-    tokio::spawn(run(target, start, name, env, controls, seats, episodes.clone()));
+    // A new room started from the episode this device plays: the room waits for that player's
+    // seat before it writes, so the player keeps playing (see `run`).
+    let seat_due = match &start {
+        Start::New(pick) => engine
+            .staging
+            .front()
+            .is_some_and(|s| s.id == pick.id && s.episode == pick.episode)
+            .then(|| ep_of(pick)),
+        _ => None,
+    };
+    tokio::spawn(run(target, start, seat_due, name, env, controls, seats, episodes.clone()));
     engine.room = Some(Running { control, episodes, held, place });
 }
 
@@ -2883,9 +2896,11 @@ pub(crate) fn words(kind: &RoomMessageKind) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run(
     target: Target,
     start: Start,
+    seat_due: Option<Ep>,
     name: String,
     env: Env,
     mut controls: mpsc::UnboundedReceiver<Control>,
@@ -2969,12 +2984,20 @@ async fn run(
         remembered: None,
     };
     task.room.set_relays(task.target.relays.clone(), 0);
-    // A playback going takes its seat first: starting from the player keeps it.
+    // A playback going takes its seat first: starting from the player keeps it. The player of
+    // the episode a new room starts from is waited for (a slow device's player can be busy a
+    // moment), up to SEAT_WAIT_MS: had the room written first, it would start before play and
+    // pause that player.
     let settle = tokio::time::sleep(Duration::from_millis(300));
-    tokio::pin!(settle);
+    let cap = tokio::time::sleep(Duration::from_millis(SEAT_WAIT_MS));
+    tokio::pin!(settle, cap);
     loop {
+        let seated = seat_due.as_ref().is_none_or(|ep| {
+            task.status.ep.as_ref() == Some(ep) && task.status.s.player_open()
+        });
         tokio::select! {
-            () = &mut settle => break,
+            () = &mut settle, if seated => break,
+            () = &mut cap => break,
             Some(message) = seats.recv() => task.on_seat(message),
         }
     }

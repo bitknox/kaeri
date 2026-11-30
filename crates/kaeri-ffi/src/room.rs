@@ -264,6 +264,12 @@ mod fake {
             self.run(|f| f.member_starts(&name, ep(&episode), next, play));
         }
 
+        /// This device's playback of `episode` takes its seat `ms` late when a room opens: a slow
+        /// device, its player busy a moment as the room starts.
+        pub fn seat_late(&self, episode: String, ms: u64) {
+            kaeri_engine::playback::seat::testing_seat_late(TITLE, &episode, ms);
+        }
+
         /// `name`'s Up next count ended: it moves the room on to `episode`.
         pub fn member_moves_on(&self, name: String, episode: String) {
             let next = episode.parse::<u32>().ok().map(|n| ep(&(n + 1).to_string()));
