@@ -233,6 +233,7 @@ impl FakeTv {
             you: false,
             body: RoomChatBody::Said { text: text.into() },
             muted: false,
+            clock: None,
         };
         let lines = vec![
             said(1, "Mika", "ok starting"),
@@ -247,6 +248,7 @@ impl FakeTv {
                     with: vec!["Mika".into()],
                 },
                 muted: false,
+                clock: Some("0:34".into()),
             },
             said(4, "Sol", "wait, who is the new runner"),
             RoomChatLine {
@@ -473,6 +475,7 @@ fn engine(server: &RemoteServer, script: &mut Script, titles: &[FakeTitle], comm
                 you: true,
                 body: RoomChatBody::Said { text },
                 muted: false,
+                clock: None,
             });
             server.observe(&Event::RoomChat(room.conversation()));
         }

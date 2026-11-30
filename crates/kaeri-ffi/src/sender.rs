@@ -293,6 +293,23 @@ pub struct FfiTvLine {
     pub reaction: Option<String>,
     pub at: Option<f64>,
     pub with: Vec<String>,
+    /// A reaction's moment as the room says it on every platform ("11:10"): the TV's, or the
+    /// same rule on `at` from a TV before it sent one. Show this, never `at` formatted here.
+    #[uniffi(default)]
+    pub clock: Option<String>,
+}
+
+/// A TV's room line as the phone shows it.
+fn tv_line(l: &kaeri_engine::remote::protocol::state::RoomLine) -> FfiTvLine {
+    FfiTvLine {
+        from: l.from.clone(),
+        you: l.you,
+        text: l.text.clone(),
+        reaction: l.reaction.clone(),
+        at: l.at,
+        with: l.with.clone(),
+        clock: l.clock.clone().or_else(|| l.at.map(kaeri_model::room::clock)),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -394,18 +411,7 @@ impl From<&RemoteCard> for FfiRemoteCard {
                 playing: p.playing,
                 waiting: p.waiting.clone(),
                 can_carry_on: p.can_carry_on,
-                messages: p
-                    .messages
-                    .iter()
-                    .map(|l| FfiTvLine {
-                        from: l.from.clone(),
-                        you: l.you,
-                        text: l.text.clone(),
-                        reaction: l.reaction.clone(),
-                        at: l.at,
-                        with: l.with.clone(),
-                    })
-                    .collect(),
+                messages: p.messages.iter().map(tv_line).collect(),
                 members: p
                     .members
                     .iter()
@@ -1960,5 +1966,26 @@ mod tests {
             Some(Msg::NoticeCastFallback { name: "Living room".into() })
         );
         assert_eq!(FfiCastCard::from(quiet).note, None);
+    }
+
+    /// F34 over the remote: the phone gets the moment as the room says it, the TV's when it
+    /// sent one, else the same rule on the TV's seconds.
+    #[test]
+    fn a_tv_reactions_moment_is_the_rooms_rule_even_from_an_older_tv() {
+        let line = |at: Option<f64>, clock: Option<&str>| {
+            kaeri_engine::remote::protocol::state::RoomLine {
+                from: "Mika".into(),
+                you: false,
+                text: None,
+                reaction: Some("laughs".into()),
+                at,
+                with: Vec::new(),
+                clock: clock.map(str::to_owned),
+            }
+        };
+        assert_eq!(tv_line(&line(Some(670.9), Some("11:10"))).clock.as_deref(), Some("11:10"));
+        assert_eq!(tv_line(&line(Some(670.9), None)).clock.as_deref(), Some("11:10"));
+        assert_eq!(tv_line(&line(Some(3725.5), None)).clock.as_deref(), Some("1:02:05"));
+        assert_eq!(tv_line(&line(None, None)).clock, None);
     }
 }

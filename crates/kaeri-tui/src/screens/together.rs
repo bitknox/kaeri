@@ -544,9 +544,10 @@ fn render_detail(buf: &mut Buffer, app: &App, area: Rect) {
 /// A reaction line as the conversation says it: "Ren and Mika laughed at 12:04".
 fn reaction_line(line: &RoomChatLine, who: &str) -> Option<String> {
     let RoomChatBody::Reacted { reaction, at, with } = &line.body else { return None };
+    // The moment as the engine says it, the same on every platform.
+    let at = line.clock.clone().unwrap_or_else(|| kaeri_model::room::clock(*at));
     // Your own reaction is a line of its own: "You laughed at 12:04".
     if line.you {
-        let at = clock(*at);
         return Some(match reaction {
             Reaction::Laugh => t::room_reacted_you_laugh(&at),
             Reaction::Gasp => t::room_reacted_you_gasp(&at),
@@ -557,7 +558,6 @@ fn reaction_line(line: &RoomChatLine, who: &str) -> Option<String> {
     let mut list = vec![who];
     list.extend(with.iter().map(String::as_str));
     let who = names(&list);
-    let at = clock(*at);
     Some(match reaction {
         Reaction::Laugh => t::room_reacted_laugh(&who, &at),
         Reaction::Gasp => t::room_reacted_gasp(&who, &at),
@@ -786,6 +786,7 @@ mod tests {
             you: from == "Ada",
             body: RoomChatBody::Said { text: text.into() },
             muted: false,
+            clock: None,
         };
         app.apply(Event::RoomChat(RoomConversation {
             lines: vec![said(1, "Mika", "ok starting"), said(2, "Ada", "back in 2")],
