@@ -19,7 +19,8 @@ struct Pending {
     id: String,
     text: String,
     at: i64,
-    reaction: bool,
+    /// A reaction, and where in the episode: your own, shown once a relay has it.
+    reaction: Option<(Reaction, f64)>,
 }
 
 pub(crate) struct Chat {
@@ -102,7 +103,7 @@ impl Chat {
             id: id.clone(),
             text: text.clone(),
             at: now,
-            reaction: false,
+            reaction: None,
         });
         Ok(Some((id, text)))
     }
@@ -122,9 +123,8 @@ impl Chat {
             id: id.clone(),
             text: String::new(),
             at: now,
-            reaction: true,
+            reaction: Some((reaction, at)),
         });
-        let _ = reaction;
         Ok((id, at))
     }
 
@@ -132,8 +132,18 @@ impl Chat {
     pub fn echoed(&mut self, id: &str, me: &str) {
         let Some(at) = self.pending.iter().position(|p| p.id == id) else { return };
         let pending = self.pending.remove(at);
-        if !pending.reaction {
-            self.push("", me, true, RoomChatBody::Said { text: pending.text });
+        match pending.reaction {
+            None => self.push("", me, true, RoomChatBody::Said { text: pending.text }),
+            // Your own reaction shows to you too: "You laughed at 12:04", and its tick.
+            Some((reaction, at)) => {
+                self.push(
+                    "",
+                    me,
+                    true,
+                    RoomChatBody::Reacted { reaction, at, with: Vec::new() },
+                );
+                self.mark("", me, reaction, at);
+            }
         }
     }
 
@@ -154,13 +164,17 @@ impl Chat {
         // Each reaction is a line of its own here; the conversation joins them (see there).
         self.push(mid, from, false, RoomChatBody::Reacted { reaction, at, with: Vec::new() });
         if !muted {
-            self.marks.push_back((
-                mid.to_owned(),
-                RoomReactionMark { at, from: from.to_owned(), reaction },
-            ));
-            while self.marks.len() > REACTION_MARKS {
-                self.marks.pop_front();
-            }
+            self.mark(mid, from, reaction, at);
+        }
+    }
+
+    fn mark(&mut self, mid: &str, from: &str, reaction: Reaction, at: f64) {
+        self.marks.push_back((
+            mid.to_owned(),
+            RoomReactionMark { at, from: from.to_owned(), reaction },
+        ));
+        while self.marks.len() > REACTION_MARKS {
+            self.marks.pop_front();
         }
     }
 
@@ -183,7 +197,7 @@ impl Chat {
         let mut changed = false;
         self.pending.retain(|p| {
             let lost = now - p.at > limit;
-            if lost && !p.reaction {
+            if lost && p.reaction.is_none() {
                 self.failed = Some(p.text.clone());
                 changed = true;
             }
@@ -312,6 +326,31 @@ mod tests {
             "{lines:?}"
         );
         assert_eq!(lines[0], line("Mika", &["Ren"], false));
+    }
+
+    #[test]
+    fn your_own_reaction_is_a_line_and_a_mark_once_a_relay_echoes_it() {
+        let mut chat = Chat::new(false);
+        let (id, at) = chat.react(Reaction::Laugh, Some(12.4), 0).unwrap();
+        assert!(reacted(&chat.conversation()).is_empty(), "not before a relay has it");
+        chat.echoed(&id, "Ada");
+        let conversation = chat.conversation();
+        let last = conversation.lines.last().unwrap();
+        assert!(last.you && last.from == "Ada", "{last:?}");
+        assert!(
+            matches!(last.body, RoomChatBody::Reacted { reaction: Reaction::Laugh, at: a, .. } if a == at),
+            "{last:?}"
+        );
+        assert_eq!(
+            conversation.marks,
+            [RoomReactionMark { at, from: "Ada".into(), reaction: Reaction::Laugh }]
+        );
+        // Someone else's same reaction in that second is a line of its own.
+        chat.heard_reaction("m", "1", "Mika", Reaction::Laugh, 12.6, false);
+        assert_eq!(
+            reacted(&chat.conversation()),
+            [line("Ada", &[], false), line("Mika", &[], false)]
+        );
     }
 
     #[test]

@@ -12452,6 +12452,18 @@ room-reacted-clap = [{ $name } çļàþþéð àţ { $at }~~~~~~]
 # Chat line: someone cried, at a place in the episode.
 room-reacted-cry = [{ $name } çŕîéð àţ { $at }~~~~~]
 
+# Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line.
+room-reacted-you-laugh = [Ýöü ļàüĝĥéð àţ { $at }~~~~~~]
+
+# Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line.
+room-reacted-you-gasp = [Ýöü ĝàšþéð àţ { $at }~~~~~~]
+
+# Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line.
+room-reacted-you-clap = [Ýöü çļàþþéð àţ { $at }~~~~~~]
+
+# Chat line: you cried, at a place in the episode. Your own reaction, alone on its line.
+room-reacted-you-cry = [Ýöü çŕîéð àţ { $at }~~~~~]
+
 # Line under the video on the TV rail: what the remote's buttons do.
 room-tv-keys = [ÖĶ ƒöŕ ţĥé çöñţŕöļš · Ɓàçķ çļöšéš ţĥé ŕööɱ~~~~~~~~~~~~~]
 
