@@ -14,6 +14,7 @@
 #   session-drive.cmd net-off | net-on                      the VM's network adapter only (QMP set_link)
 #   session-drive.cmd key f11 | esc | ...                   keys on the VM's keyboard (QMP send-key)
 #   session-drive.cmd window max|restore | column | stat | threads | applog
+#   session-drive.cmd quiet       Defender exclusions and Update stopped in the guest (the first launch does it)
 #
 # Never the PC's own network. vm-up refuses while an emulator holds the PC's gui lock or the
 # VM lock is held by someone else, and runs through K:\slot\vm-session.ps1 (never vm.ps1).

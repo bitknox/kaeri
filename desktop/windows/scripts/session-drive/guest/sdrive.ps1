@@ -49,8 +49,29 @@ function Ask([string]$line, [int]$connectMs = 3000, [int]$answerMs = 30000) {
 
 function Kaeri-Procs { @(Get-Process -Name Kaeri -ErrorAction SilentlyContinue) }
 
+# Once a boot (every session starts from the clean snapshot): Defender leaves the app, its
+# Fixtures homes under %TEMP% and Kaeri.exe unscanned, and Windows Update stops for the run.
+# On 30 November both filled the guest's two cores for 15 minutes and the app took 70-150 s
+# to start. Inside the VM only; the PC is never touched.
+$quieted = 'C:\kaeri\session-quiet.done'
+function Quiet-Guest {
+  $did = @()
+  try {
+    Add-MpPreference -ExclusionPath @($here, $env:TEMP) -ExclusionProcess @($exe, 'Kaeri.exe')
+    $did += 'defender-exclusions'
+  } catch { $did += "defender-failed:$(($_.Exception.Message -split "`n")[0] -replace '\s+', '_')" }
+  foreach ($svc in 'wuauserv', 'UsoSvc', 'WaaSMedicSvc') {
+    try { Set-Service -Name $svc -StartupType Disabled -ErrorAction Stop } catch {}
+    try { Stop-Service -Name $svc -Force -ErrorAction Stop; $did += "$svc-stopped" } catch { $did += "$svc-left" }
+  }
+  Get-Process -Name MoUsoCoreWorker, TiWorker -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Set-Content -Path $quieted -Value (Get-Date -Format o)
+  $did -join ','
+}
+
 try {
   switch ($Verb) {
+    'quiet' { Reply "OK quiet $(Now) $(Quiet-Guest)" }
     'launch' {
       $join = $null
       for ($i = 0; $i -lt $Rest.Count; $i++) { if ($Rest[$i] -eq '--join' -and $i + 1 -lt $Rest.Count) { $join = $Rest[$i + 1] } }
@@ -68,6 +89,7 @@ try {
       $mute = $mute + $size
       if (-not (Test-Path $exe)) { Reply "FAIL launch no $exe"; break }
       if (-not (Test-Path $media)) { Reply "FAIL launch no $media"; break }
+      if (-not (Test-Path $quieted)) { $null = Quiet-Guest }
       Kaeri-Procs | Stop-Process -Force
       Start-Sleep -Milliseconds 500
       # --plain: Fixtures playback with no room and no driver pipe (the playing scene, --play),
