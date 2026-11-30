@@ -867,11 +867,12 @@ impl Hub {
     }
 }
 
-/// Decoded art by address, and the pictures waiting for it.
+/// Decoded art by address, and the pictures waiting for it, while it is fetched and while it
+/// is decoded.
 #[derive(Default)]
 struct Art {
     ready: Rc<RefCell<HashMap<String, gdk::Texture>>>,
-    waiting: RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>,
+    waiting: Rc<RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>>,
 }
 
 impl Art {
@@ -890,10 +891,12 @@ impl Art {
     }
 
     fn arrived(&self, url: String, bytes: Vec<u8>) {
-        let waiting = self.waiting.borrow_mut().remove(&url).unwrap_or_default();
-        let ready = Rc::clone(&self.ready);
+        // The pictures stay waiting through the decode, so a picture cleared meanwhile (private
+        // mode turned on) is not painted once it is done, and one bound meanwhile is.
+        let (ready, waiting) = (Rc::clone(&self.ready), Rc::clone(&self.waiting));
         glib::spawn_future_local(async move {
             let decoded = gio::spawn_blocking(move || decode(&bytes)).await.ok().flatten();
+            let waiting = waiting.borrow_mut().remove(&url).unwrap_or_default();
             let Some((width, height, rgba)) = decoded else { return };
             let texture: gdk::Texture = gdk::MemoryTexture::new(
                 width as i32,
@@ -1002,6 +1005,34 @@ mod tests {
         assert!(!in_guard(), "the guard is left");
         assert!(guarded("a test", || heard.push(2)));
         assert_eq!(heard, [2]);
+    }
+
+    /// Art taken off a picture while it is still being decoded (private mode turned on as the
+    /// cast's art arrives) never lands on it; another picture of the same art still gets it.
+    #[test]
+    fn art_cleared_while_it_decodes_never_lands() {
+        crate::gtk_test::run(|| {
+            let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+            let dir = tempfile::tempdir().expect("a scratch directory");
+            let ctx = crate::window::Ctx::for_tests(runtime.handle(), dir.path());
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::new(2, 2)
+                .write_to(&mut png, image::ImageFormat::Png)
+                .expect("a PNG");
+            let url = "https://art.example/cover.png";
+            let (cleared, shown) = (gtk::Picture::new(), gtk::Picture::new());
+            ctx.hub.art(&cleared, Some(url));
+            ctx.hub.art(&shown, Some(url));
+            ctx.hub
+                .take(vec![Event::ArtworkReady { url: url.into(), bytes: png.into_inner() }]);
+            // The decode runs off the main loop, which has not turned since the art arrived.
+            ctx.hub.art_clear(&cleared);
+            assert!(
+                crate::gtk_test::pump_until(5_000, || shown.paintable().is_some()),
+                "the art was decoded"
+            );
+            assert!(cleared.paintable().is_none(), "the cleared picture stays empty");
+        });
     }
 
     #[test]
