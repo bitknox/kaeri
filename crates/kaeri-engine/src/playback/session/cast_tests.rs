@@ -486,6 +486,33 @@ async fn a_replaced_tvs_player_never_writes_the_new_tvs_card() {
     drop(quiet);
 }
 
+/// A session let go and the same TV connected again at once: the card is the new connection's
+/// from then, and the player let go, still quitting, never writes its statuses there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_quitting_player_never_writes_the_card_of_its_tv_connected_again() {
+    let rig = Rig::new(true).await;
+    rig.hub.connect(rig.device());
+    session_until(&rig.hub, |v| v.state == SessionState::Connected).await;
+    let first = rig.hub.held(&rig.device().id).expect("the TV is held");
+    assert!(rig.hub.view().status.is_some(), "the card reads its player");
+
+    // The same TV again, at an address that takes the connection and says nothing yet, so the
+    // card has nothing of the new connection to read while the first player quits.
+    let quiet = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    assert!(rig.hub.disconnect());
+    rig.hub.connect(CastDevice { address: quiet.local_addr().unwrap(), ..rig.device() });
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while first.is_alive() {
+        assert!(tokio::time::Instant::now() < deadline, "the first player is let go");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let view = rig.hub.view();
+    assert_eq!(view.device.map(|d| d.id), Some("tv-1".into()));
+    assert!(view.status.is_none(), "nothing of the player let go there: {:?}", view.status);
+    drop(quiet);
+}
+
 /// The record of the cast left running, as the engine keeps it on disk.
 fn record(rig: &Rig) -> Option<serde_json::Value> {
     let bytes = std::fs::read(rig.dir.path().join("cast-session.json")).ok()?;

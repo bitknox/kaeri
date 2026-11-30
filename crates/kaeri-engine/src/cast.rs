@@ -440,6 +440,9 @@ struct Current {
     /// The TV the viewer cast to, from the moment they asked.
     device: Option<CastDevice>,
     player: Weak<CastPlayer>,
+    /// The player last attached to this card, kept when the cast ends or fails, so the last
+    /// thing it says (how it ended) still reaches the card. A card begun again starts without.
+    said_by: Weak<CastPlayer>,
     status: Option<CastStatus>,
     folder: StateFolder,
     state: Option<RemoteState>,
@@ -467,6 +470,13 @@ struct Current {
 }
 
 impl Current {
+    /// Whether the card is `player`'s: for its TV, and that very player the last one attached
+    /// to it. A card begun again, on this TV or another, is no player's until one is attached.
+    fn holds(&self, player: &Arc<CastPlayer>) -> bool {
+        self.device.as_ref().is_some_and(|d| d.id == player.device().id)
+            && Weak::ptr_eq(&self.said_by, &Arc::downgrade(player))
+    }
+
     /// Say `note`: it stays through the start of the file it was said for.
     fn say(&mut self, note: kaeri_model::Msg) {
         self.note = Some(note);
@@ -1558,26 +1568,21 @@ impl CastHub {
         Weak::ptr_eq(&lock(&self.cast).player, &Arc::downgrade(player))
     }
 
-    /// Whether the card is still `player`'s: for its TV, with no other player attached. A card
-    /// moved to another TV, or to another player, takes nothing it says.
-    fn follows(&self, player: &Arc<CastPlayer>) -> bool {
-        let cast = lock(&self.cast);
-        let same_tv = cast.device.as_ref().is_some_and(|d| d.id == player.device().id);
-        let other = cast.player.upgrade().is_some_and(|held| !Arc::ptr_eq(&held, player));
-        same_tv && !other
-    }
-
     /// The player a cast opened, which the card's volume and mute go to.
     pub(crate) fn attach(self: &Arc<Self>, player: &Arc<CastPlayer>) {
         self.listen(player);
         let mut status = player.status();
-        lock(&self.cast).player = Arc::downgrade(player);
+        {
+            let mut cast = lock(&self.cast);
+            cast.player = Arc::downgrade(player);
+            cast.said_by = Arc::downgrade(player);
+        }
         let mut noted = Noted::default();
         let device = player.device().id.clone();
         let now = status.borrow_and_update().clone();
         self.note_left(&device, Some(player), &now, &mut noted);
         self.note_fallback(player, &now);
-        self.set_status(now);
+        self.write_status(Some(player), now);
         let hub = Arc::downgrade(self);
         let held = Arc::downgrade(player);
         tokio::spawn(async move {
@@ -1589,12 +1594,10 @@ impl CastHub {
                 let player = held.upgrade();
                 hub.note_left(&device, player.as_deref(), &now, &mut noted);
                 let Some(player) = player else { return };
-                // The card went to another TV or player: what this one says is not for it.
-                if !hub.follows(&player) {
-                    continue;
-                }
+                // Written only while the card is this very player's: once it went to another
+                // TV or player, or began again on this TV, what this one says is not for it.
                 hub.note_fallback(&player, &now);
-                hub.set_status(now);
+                hub.write_status(Some(&player), now);
             }
         });
     }
@@ -1605,16 +1608,18 @@ impl CastHub {
         if !status.fallen_back {
             return;
         }
-        {
-            let mut told = lock(&self.told_fallback);
-            if Weak::ptr_eq(&told, &Arc::downgrade(player)) {
-                return;
-            }
-            *told = Arc::downgrade(player);
+        let mut told = lock(&self.told_fallback);
+        if Weak::ptr_eq(&told, &Arc::downgrade(player)) {
+            return;
         }
+        let mut cast = lock(&self.cast);
+        // Said on the card only while it is this player's; said once it is again.
+        if !cast.holds(player) {
+            return;
+        }
+        *told = Arc::downgrade(player);
         tracing::info!("the TV plays this cast in its own player");
-        lock(&self.cast)
-            .say(kaeri_model::Msg::NoticeCastFallback { name: player.device().name.clone() });
+        cast.say(kaeri_model::Msg::NoticeCastFallback { name: player.device().name.clone() });
     }
 
     /// Keep the note of the receiver a cast plays on, a cast begun from Play on TV included, so a
@@ -1670,9 +1675,21 @@ impl CastHub {
         }
     }
 
+    /// Write `status` on the card, whoever said it: for tests that play a TV's part.
+    #[cfg(test)]
     pub(crate) fn set_status(&self, status: CastStatus) {
+        self.write_status(None, status);
+    }
+
+    /// Write `status` on the card. One a player said (`from`) is written only while the card
+    /// is still that player's, checked under the lock the write takes, so a cast begun on
+    /// another TV, or on the same TV again, never reads a player let go.
+    fn write_status(&self, from: Option<&Arc<CastPlayer>>, status: CastStatus) {
         let play_next = {
             let mut cast = lock(&self.cast);
+            if from.is_some_and(|player| !cast.holds(player)) {
+                return;
+            }
             if status.step.is_some() {
                 cast.loading = true;
             }
