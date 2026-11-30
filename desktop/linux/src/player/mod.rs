@@ -2729,8 +2729,9 @@ impl PlayerView {
                     && has_duration
                 {
                     let duration = view.state.borrow().duration.unwrap_or(0.0);
-                    let tick = view.ui.marked.tick_label(seconds, duration);
-                    view.preview.show(x, seconds, view.ui.marked.at(seconds), tick);
+                    let near = view.ui.marked.tick_near(seconds, duration);
+                    let (at, tick) = timeline::preview_at(seconds, near.as_ref());
+                    view.preview.show(x, at, view.ui.marked.at(at), tick);
                 }
             }
         });
@@ -3253,8 +3254,9 @@ impl PlayerView {
         let Some(duration) = self.state.borrow().duration else { return };
         let Some(x) = timeline::x_at(&self.ui.timeline, fraction) else { return };
         let seconds = duration * fraction;
-        let tick = self.ui.marked.tick_label(seconds, duration);
-        self.preview.show(x, seconds, self.ui.marked.at(seconds), tick);
+        let near = self.ui.marked.tick_near(seconds, duration);
+        let (at, tick) = timeline::preview_at(seconds, near.as_ref());
+        self.preview.show(x, at, self.ui.marked.at(at), tick);
         self.wake();
     }
 
