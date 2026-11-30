@@ -2234,3 +2234,33 @@ fn in_a_room_a_play_opens_at_the_rooms_place_never_your_own() {
         engine.shutdown();
     }
 }
+
+/// Linux review: Edit relays with nothing a room can use would send the room an empty list and
+/// cut it off. It changes nothing, and the app is told the room as it stands.
+#[test]
+fn edit_relays_with_no_usable_relay_changes_nothing() {
+    let (_root, engine) = staged(FfiRoomScene::Watching);
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.link.is_some());
+    let before = view.link.clone();
+    let mut seen = (Some(view), members);
+    for (i, relays) in
+        [vec![], vec!["https://web.example".to_owned(), " ".to_owned()]].into_iter().enumerate()
+    {
+        engine.send(Command::Room(RoomCommand::EditRelays { relays }));
+        // A line after it, then the room told again: whatever the edit did is in that view.
+        let mark = format!("after {i}");
+        engine.send(Command::Room(RoomCommand::Say { text: mark.clone() }));
+        let (view, members, _) = until_from(&engine, seen, move |_, _, events| {
+            let said = events.iter().position(|e| {
+                matches!(e, Event::RoomChat(c) if c.lines.iter().any(|l| matches!(
+                    &l.body,
+                    kaeri_model::room::RoomChatBody::Said { text } if *text == mark
+                )))
+            });
+            said.is_some_and(|at| events[at..].iter().any(|e| matches!(e, Event::RoomState(_))))
+        });
+        assert_eq!(view.link, before, "edit {i} changed the room's relays");
+        seen = (Some(view), members);
+    }
+    engine.shutdown();
+}

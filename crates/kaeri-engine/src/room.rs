@@ -2319,6 +2319,14 @@ impl Task {
             RoomCommand::EditRelays { relays } => {
                 let list: Vec<String> =
                     relays.into_iter().filter(|r| kaeri_model::room::valid_relay(r)).collect();
+                if list.is_empty() {
+                    // Nothing a room can use: sent, it would cut everyone off. The room keeps
+                    // its relays, and the app is told the room as it stands.
+                    tracing::info!("room: Edit relays with no usable relay changes nothing");
+                    let view = self.view();
+                    self.say(Event::RoomState(view));
+                    return false;
+                }
                 let seq = self.room.relays_seq() + 1;
                 self.room.set_relays(list.clone(), seq);
                 self.target.relays = list.clone();
@@ -3210,5 +3218,35 @@ mod pause_tests {
         assert_eq!(pause.sample(true, 3_400), Sampled::Same, "it took it");
         // Now a play is the viewer's.
         assert_eq!(pause.sample(false, 6_000), Sampled::Pressed(false));
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    #[test]
+    fn the_room_and_the_settings_agree_on_what_a_relay_is() {
+        for url in [
+            "wss://relay.example",
+            "WSS://Relay.Example/path",
+            "wss://relay.example:443",
+            "ws://localhost:7777",
+            "ws://127.0.0.1:7777",
+            "ws://box.local",
+            "ws://relay.example",
+            "https://relay.example",
+            "wss://",
+            "wss://bad..example",
+            "wss://sp ace.example",
+            "",
+            " ",
+            "wss://é.example",
+            "wsé://relay.example",
+        ] {
+            assert_eq!(
+                kaeri_room::relay::usable(url),
+                kaeri_model::room::valid_relay(url),
+                "{url:?}"
+            );
+        }
     }
 }

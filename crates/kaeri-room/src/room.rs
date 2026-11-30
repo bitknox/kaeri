@@ -944,7 +944,11 @@ impl Room {
                 session: body.from,
                 to,
             }),
-            Message::Relays { seq, list } if seq > self.relays_seq => {
+            // A list with no relay a room can use (an older or hostile member's) would cut the
+            // room off: every device keeps the one it has.
+            Message::Relays { seq, list }
+                if seq > self.relays_seq && list.iter().any(|r| crate::relay::usable(r)) =>
+            {
                 self.relays_seq = seq;
                 self.relays.clone_from(&list);
                 out.push(Happening::Relays { list });
