@@ -378,6 +378,7 @@ public sealed partial class PlayerView : UserControl
                     FullscreenRequested?.Invoke(true);
                 break;
             case FfiPlayerEvent.Closed:
+                fileLength = null;
                 HostClosed();
                 break;
             case FfiPlayerEvent.Fullscreen f:
@@ -391,6 +392,9 @@ public sealed partial class PlayerView : UserControl
 
     /// <summary>The newest state mpv reported that the view has not drawn yet.</summary>
     FfiPlayerState? stateWaiting;
+
+    /// <summary>The length of the file the player has, as the last state drawn said it.</summary>
+    double? fileLength;
 
     /// <summary>
     /// mpv reports a whole state for each property that changes, about once a frame while playing.
@@ -814,8 +818,9 @@ public sealed partial class PlayerView : UserControl
                 duration = 0;
                 position = 0;
                 DrawTimeline();
-                // Play here's second waits for this file's length; a start of anything else lets it go.
-                if (ctx?.StartAt is { } startAt && !startAt.Started(s.Id, s.EpisodeValue))
+                // Play here's second waits for this file's length, past the length of a file the
+                // player still has; a start of anything else lets it go.
+                if (ctx?.StartAt is { } startAt && !startAt.Started(s.Id, s.EpisodeValue, holdingFile: fileLength is > 0))
                     ctx.StartAt = null;
                 break;
             case PlayerUi.Episode ep:
@@ -1240,6 +1245,7 @@ public sealed partial class PlayerView : UserControl
             position = panel.Holding && panel.HoldAt is { } held ? held : p;
         if (state.Volume is { } level)
             TookVolume(level);
+        fileLength = state.Duration;
         if (state.Duration is { } d && d > 0 && d != duration)
         {
             duration = d;
@@ -1247,7 +1253,7 @@ public sealed partial class PlayerView : UserControl
         }
         // Play here: once the file is open, on to the second the TV was at, in place of the
         // history's, whose note would name the wrong time.
-        if (ctx?.StartAt?.Opened(duration) is { } from)
+        if (ctx?.StartAt?.Opened(state.Duration) is { } from)
         {
             ctx.StartAt = null;
             if (resumedAt is not null)

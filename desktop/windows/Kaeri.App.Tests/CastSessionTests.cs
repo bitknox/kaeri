@@ -225,6 +225,20 @@ public class CastPainterTests
     }
 
     [Fact]
+    public void PlayHereOverAnotherEpisodeWaitsOutThatFilesLength()
+    {
+        // The cast-ended notice's Play here, pressed while another episode plays here: the
+        // starting screen comes before the engine stops that file, whose length mpv still says.
+        var at = new StartAt(900_001, "7", 600);
+        Assert.True(at.Started(900_001, "7", holdingFile: true));
+        Assert.Null(at.Opened(1320));
+        Assert.Null(at.Opened(1320));
+        // mpv ends the old file: no length. The next length is the new file's.
+        Assert.Null(at.Opened(null));
+        Assert.Equal(600.0, at.Opened(1440));
+    }
+
+    [Fact]
     public void AReconnectHoldsTheClockAndRejoinsInPlace()
     {
         var painter = Painter();

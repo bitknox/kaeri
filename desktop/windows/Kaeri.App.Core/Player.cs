@@ -74,24 +74,42 @@ public sealed class StartAt(uint id, string episode, double position)
 
     bool staged;
 
-    /// <summary>The player starts a play. Says whether it is this one, still to be moved.</summary>
-    public bool Started(uint startedId, string startedEpisode)
+    /// <summary>
+    /// The player still had a file with a length when this play started: a length is that file's
+    /// until a state says it has none, as mpv says once the file ends.
+    /// </summary>
+    bool oldFile;
+
+    /// <summary>
+    /// The player starts a play, over a file with a length when <paramref name="holdingFile"/>.
+    /// Says whether it is this one, still to be moved.
+    /// </summary>
+    public bool Started(uint startedId, string startedEpisode, bool holdingFile = false)
     {
         if (startedId != id || startedEpisode != episode)
             return false;
         staged = true;
+        oldFile = holdingFile;
         return true;
     }
 
     /// <summary>
-    /// The started file is open and has a length: the second to seek to, kept short of its end.
-    /// Null before the play has started or while the length is unknown.
+    /// The player's state says the file is open with <paramref name="duration"/>: the second to
+    /// seek to, kept short of its end. Null before the play has started, while the length is
+    /// unknown, and while it can still be the old file's.
     /// </summary>
-    public double? Opened(double duration)
+    public double? Opened(double? duration)
     {
-        if (!staged || duration <= 0)
+        if (!staged)
             return null;
-        return Math.Clamp(Position, 0, Math.Max(0, duration - 5));
+        if (duration is not > 0)
+        {
+            oldFile = false;
+            return null;
+        }
+        if (oldFile)
+            return null;
+        return Math.Clamp(Position, 0, Math.Max(0, duration.Value - 5));
     }
 }
 
