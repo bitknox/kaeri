@@ -20,28 +20,36 @@ struct PreviewTests {
         ])
         rig.model.scrub(to: 30)
         let preview = try #require(rig.previews.first)
-        await rig.model.preview.settled()
+        try await until("the load") { !preview.calls.isEmpty }
         #expect(preview.begun)
-        #expect(preview.calls.first == .load(url: "https://cdn.example/7.m3u8", options: [
+        // It opens at 30 s, which its precise seeks take it to exactly.
+        #expect(preview.calls == [.load(url: "https://cdn.example/7.m3u8", options: [
             "http-header-fields": "Referer: https://site.example/", "start": "30.0",
-        ]))
+        ])])
         #expect(rig.model.preview.layer != nil)
-        // While mpv works on one seek, only the newest waits.
+        #expect(SeekPreview.mpv().configuration.options["hr-seek"] == nil, "precise unless asked")
+        // Until its first frame mpv refuses seeks: they wait, the newest only.
         rig.model.scrub(to: 31)
         rig.model.scrub(to: 32)
-        rig.model.scrub(to: 33)
-        await rig.model.preview.settled()
-        #expect(preview.calls.contains(.seek(seconds: 33, mode: .keyframe)), "the newest seek")
-        #expect(rig.previews.count == 1, "one preview for the file")
-        #expect(!preview.calls.contains(.seek(seconds: 32, mode: .keyframe)), "\(preview.calls)")
-        // Resting there, the frame is the one at 33 s exactly, not its keyframe's; one passed
-        // by is never sought exactly.
-        #expect(preview.calls.last == .seek(seconds: 33, mode: .absolute), "\(preview.calls)")
-        #expect(!preview.calls.contains(.seek(seconds: 31, mode: .absolute)), "\(preview.calls)")
-
-        // The preview comes up when its frame does.
+        #expect(preview.calls.count == 1, "\(preview.calls)")
+        // The preview comes up when its frame does, and the newest seek goes then.
         preview.emit(.playbackRestart)
         try await until("the frame") { rig.model.preview.ready }
+        await rig.model.preview.settled()
+        #expect(!preview.calls.contains(.seek(seconds: 31, mode: .keyframe)), "\(preview.calls)")
+        #expect(preview.calls.suffix(2) == [.seek(seconds: 32, mode: .keyframe), .seek(seconds: 32, mode: .absolute)])
+        // While mpv works on one seek, only the newest waits.
+        rig.model.scrub(to: 33)
+        rig.model.scrub(to: 34)
+        rig.model.scrub(to: 35)
+        await rig.model.preview.settled()
+        #expect(preview.calls.contains(.seek(seconds: 35, mode: .keyframe)), "the newest seek")
+        #expect(rig.previews.count == 1, "one preview for the file")
+        #expect(!preview.calls.contains(.seek(seconds: 34, mode: .keyframe)), "\(preview.calls)")
+        // Resting there, the frame is the one at 35 s exactly, not its keyframe's; one passed
+        // by is never sought exactly.
+        #expect(preview.calls.last == .seek(seconds: 35, mode: .absolute), "\(preview.calls)")
+        #expect(!preview.calls.contains(.seek(seconds: 33, mode: .absolute)), "\(preview.calls)")
 
         // Another file is another preview's.
         rig.mpv.startFile()
@@ -56,8 +64,11 @@ struct PreviewTests {
         rig.model.hover(at: 20)
         #expect(rig.model.hovering == 20)
         let preview = try #require(rig.previews.first)
+        try await until("the preview loaded") { !preview.calls.isEmpty }
+        preview.emit(.playbackRestart)
+        try await until("the frame") { rig.model.preview.ready }
         await rig.model.preview.settled()
-        #expect(!preview.calls.isEmpty, "the preview loaded")
+        #expect(preview.calls.count == 1, "the opening is at 20 s: nothing to seek")
         rig.model.hover(at: 25)
         await rig.model.preview.settled()
         #expect(preview.calls.suffix(2) == [.seek(seconds: 25, mode: .keyframe), .seek(seconds: 25, mode: .absolute)],
@@ -75,8 +86,21 @@ struct PreviewTests {
         rig.ui(1, .thumbnails(url: "http://127.0.0.1:7878/torrent/abc/0"))
         rig.model.scrub(to: 12)
         let preview = try #require(rig.previews.first)
-        await rig.model.preview.settled()
+        try await until("the load") { !preview.calls.isEmpty }
         #expect(preview.calls.first == .load(url: "http://127.0.0.1:7878/torrent/abc/0", options: ["start": "12.0"]))
+    }
+
+    @Test func aPreviewWhoseFileNeverOpensSeeksNothingAndHoldsNothingUp() async throws {
+        let rig = Rig()
+        try await rig.opened()
+        rig.model.scrub(to: 30)
+        let preview = try #require(rig.previews.first)
+        try await until("the load") { !preview.calls.isEmpty }
+        rig.model.scrub(to: 31)
+        preview.emit(.endFile(MpvEnd(reason: "error", error: "loading failed")))
+        await rig.model.preview.settled()
+        #expect(preview.calls.count == 1, "\(preview.calls)")
+        #expect(!rig.model.preview.ready)
     }
 
     @Test func lowPowerModeScrubsWithoutFrames() async throws {

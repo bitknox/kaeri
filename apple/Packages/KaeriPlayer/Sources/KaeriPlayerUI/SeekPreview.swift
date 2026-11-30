@@ -24,10 +24,11 @@ public struct PreviewSource: Equatable, Sendable {
 }
 
 /// A second mpv, hidden, that shows the 160 × 90 frame at the scrubbing finger: opened on the
-/// first scrub of a file, kept for the next ones, and closed with the file. Keyframe seeks while
-/// the pointer moves, the newest only: one waiting at a time while mpv works on the last. Once
-/// nothing newer waits, an exact seek to the same time, so the frame shown is the one there
-/// and not the keyframe's, which can be seconds off.
+/// first scrub of a file, kept for the next ones, and closed with the file. It opens at the
+/// time asked, exactly, and seeks nothing until its first frame: mpv refuses a seek before the
+/// file is open. Then keyframe seeks while the pointer moves, the newest only: one waiting at a
+/// time while mpv works on the last. Once nothing newer waits, an exact seek to the same time,
+/// so the frame shown is the one there and not the keyframe's, which can be seconds off.
 @MainActor @Observable
 public final class SeekPreview {
     /// The frame's size, in points.
@@ -54,7 +55,8 @@ public final class SeekPreview {
         self.make = make
     }
 
-    /// The preview's mpv: video only, paused, no audio or subtitles, SDR.
+    /// The preview's mpv: video only, paused, no audio or subtitles, SDR. Its seeks are
+    /// precise unless a seek asks for a keyframe, as the opening `start` is.
     public static func mpv() -> MpvClient {
         var configuration = MpvConfiguration()
         configuration.hdr = false
@@ -62,14 +64,18 @@ public final class SeekPreview {
         configuration.subtitleFallback = nil
         configuration.options = [
             "aid": "no", "sid": "no", "ao": "null", "pause": "yes", "keep-open": "yes",
-            "hr-seek": "no", "osd-level": "0",
+            "osd-level": "0",
         ]
         return MpvClient(configuration: configuration)
     }
 
     /// Show the frame at `seconds` of `source`.
     func show(_ seconds: Double, of source: PreviewSource) {
-        if backend == nil || self.source != source { open(source, at: seconds) }
+        if backend == nil || self.source != source {
+            // The opening takes it there.
+            open(source, at: seconds)
+            return
+        }
         target = seconds
         pump()
     }
@@ -92,8 +98,12 @@ public final class SeekPreview {
                 case .playbackRestart where !self.ready:
                     self.ready = true
                     AppLog.info("preview", "first frame, \(AppLog.ms(since: opened)) ms after opening")
+                    // The file is open: the seeks asked for meanwhile go now.
+                    self.busy = false
+                    self.pump()
                 case .endFile(let end) where end.reason == "error":
                     AppLog.warn("preview", "the preview could not open its file: \(end.error ?? "no reason given")")
+                    self.gaveUp()
                 case .log(let line) where line.level == "error" || line.level == "fatal":
                     AppLog.warn("preview", "mpv \(line.prefix): \(line.text)")
                 default:
@@ -109,13 +119,21 @@ public final class SeekPreview {
                 var options = source.options
                 options["start"] = String(seconds)
                 _ = try await backend.perform(.load(url: source.url, options: options))
+                // Busy until the first frame: a seek before mpv has the file open is refused.
             } catch {
                 AppLog.warn("preview", "the preview did not open: \(AppLog.redacting("\(error)"))")
+                guard let self, self.backend === backend else { return }
+                self.gaveUp()
             }
-            guard let self, self.backend === backend else { return }
-            self.busy = false
-            self.pump()
         }
+    }
+
+    /// The file never opens: nothing is sought in it, and nothing waits on it.
+    private func gaveUp() {
+        target = nil
+        rough = nil
+        busy = false
+        settle()
     }
 
     /// Seek to the newest target, when mpv is free.
