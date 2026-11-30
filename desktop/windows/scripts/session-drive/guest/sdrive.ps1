@@ -4,7 +4,7 @@
 #   sdrive.cmd <out dir> <verb> [args...]
 #
 # and reads <out dir>\reply.txt, one line: OK <verb> <epoch ms> [detail] or FAIL <verb> <reason>.
-# Verbs done here: launch [--join <invite>], shot [name], log, clock, quit, hold, unhold. Every
+# Verbs done here: launch, shot [name], log, clock, threads, applog, stat, window, quit, hold, unhold. Every
 # other verb goes to the running app's pipe (kaeri-session-drive, MainWindow.Drive.cs).
 # Only the Fixtures build in this folder is started, on a fresh Fixtures home each launch.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Verb,
@@ -57,6 +57,15 @@ try {
       # Muted inside the app's own player (mpv mute=yes, audio output running) unless --sound:
       # never the VM's volume.
       $mute = if ($Rest -contains '--sound') { @() } else { @('--muted') }
+      # --build <name>: another Fixtures build staged beside this one (app\<name>\Kaeri.exe), for
+      # a side by side (F27: 0.5.x and the train before its fix). --size WxH: the window, in
+      # effective pixels, as the app's own --size takes it.
+      $size = @()
+      for ($i = 0; $i -lt $Rest.Count - 1; $i++) {
+        if ($Rest[$i] -eq '--build' -and $Rest[$i + 1] -match '^[A-Za-z0-9_-]+$') { $exe = Join-Path (Join-Path $here $Rest[$i + 1]) 'Kaeri.exe' }
+        if ($Rest[$i] -eq '--size' -and $Rest[$i + 1] -match '^\d+x\d+$') { $size = @("--size=$($Rest[$i + 1])") }
+      }
+      $mute = $mute + $size
       if (-not (Test-Path $exe)) { Reply "FAIL launch no $exe"; break }
       if (-not (Test-Path $media)) { Reply "FAIL launch no $media"; break }
       Kaeri-Procs | Stop-Process -Force
@@ -91,11 +100,14 @@ try {
       # and on 30 November that starved this script's own jobs (pos, shot, quit) for minutes.
       # Below normal, the app still gets all the CPU nobody else wants; the jobs answer first.
       # Upscaling off: the shader chain in software stalled playback itself (pos stood still).
-      try { $p.PriorityClass = [Diagnostics.ProcessPriorityClass]::BelowNormal } catch {}
-      # And off the first core (VM only: this script runs nowhere else), so the agent's jobs
-      # always have one that WARP can't take.
-      $cores = [Environment]::ProcessorCount
-      if ($cores -gt 1) { try { $p.ProcessorAffinity = [IntPtr]((1L -shl $cores) - 2) } catch {} }
+      # --free leaves both alone, to measure the room as plain playback is measured.
+      if ($Rest -notcontains '--free') {
+        try { $p.PriorityClass = [Diagnostics.ProcessPriorityClass]::BelowNormal } catch {}
+        # And off the first core (VM only: this script runs nowhere else), so the agent's jobs
+        # always have one that WARP can't take.
+        $cores = [Environment]::ProcessorCount
+        if ($cores -gt 1) { try { $p.ProcessorAffinity = [IntPtr]((1L -shl $cores) - 2) } catch {} }
+      }
       # --natural keeps the default upscaling, to reproduce F27.
       $u = if ($Rest -contains '--natural') { '' } else { Ask 'upscaling off' 3000 10000 }
       if ($join) {
@@ -197,6 +209,17 @@ public static class SdWin {
       $all = ($used | Measure-Object Cpu -Sum).Sum
       $top = ($used | Select-Object -First 6 | ForEach-Object { '{0}={1:N0}%' -f $_.Name, $_.Cpu }) -join ' '
       Reply ('OK stat {0} cores={1} all={2:N0}% {3}' -f (Now), [Environment]::ProcessorCount, $all, $top)
+    }
+    # window max|restore: the app's window, as its caption button would (any build).
+    'window' {
+      $p = Kaeri-Procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+      if (-not $p) { Reply 'FAIL window no app window'; break }
+      $show = @{ max = 3; restore = 9 }[$text]
+      if (-not $show) { Reply 'FAIL window max or restore'; break }
+      if (-not ('SdWin' -as [type])) { Add-Type 'using System; using System.Runtime.InteropServices; public static class SdWin { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }' }
+      $null = [SdWin]::ShowWindow($p.MainWindowHandle, $show)
+      $null = [SdWin]::SetForegroundWindow($p.MainWindowHandle)
+      Reply "OK window $(Now) $text"
     }
     'quit' { $n = (Kaeri-Procs).Count; Kaeri-Procs | Stop-Process -Force; Reply "OK quit $(Now) stopped=$n" }
     # The session's first job: keeps the VM up until unhold (or 4 hours).

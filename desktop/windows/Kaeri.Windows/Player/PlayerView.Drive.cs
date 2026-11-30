@@ -48,6 +48,15 @@ public sealed partial class PlayerView
     /// <summary>Up next's Play now in the room, as the card's button and Enter send it.</summary>
     internal bool DriveNext() => RoomTakesNext(cancel: false);
 
+    /// <summary>The room's column shown or hidden, as the room button does; whether it is open now, or null outside a room.</summary>
+    internal bool? DriveColumn()
+    {
+        if (!InRoom)
+            return null;
+        ToggleRoomColumn();
+        return ColumnShows;
+    }
+
     /// <summary>A room command from the room's own surfaces (New invite in the invite popup, Leave after its question).</summary>
     internal void DriveRoom(RoomCommand command) => SendRoom(command);
 

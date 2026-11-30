@@ -5,11 +5,14 @@
 # press (`clock` gives the guest's offset from the PC).
 #
 #   session-drive.cmd vm-up | vm-status | vm-down          the VM session (boot 2-6 min)
-#   session-drive.cmd launch [--join <invite>]              the Fixtures app, fresh home, --room-live
+#   session-drive.cmd launch [--join <invite>] [--plain] [--natural] [--free] [--size WxH] [--build prefix|v05]
+#                                                           the Fixtures app, fresh home, --room-live
 #   session-drive.cmd start | join <invite> | play | pause | seek <secs> | dont-wait
 #   session-drive.cmd chat <text> | next | new-invite | leave | pos | state
 #   session-drive.cmd shot [name] | log | clock | quit | background <secs> | foreground
 #   session-drive.cmd net-off | net-on                      the VM's network adapter only (QMP set_link)
+#   session-drive.cmd key f11 | esc | ...                   keys on the VM's keyboard (QMP send-key)
+#   session-drive.cmd window max|restore | column | stat | threads | applog
 #
 # Never the PC's own network. vm-up refuses while an emulator holds the PC's gui lock or the
 # VM lock is held by someone else, and runs through K:\slot\vm-session.ps1 (never vm.ps1).
@@ -153,6 +156,14 @@ public static class SdBreakaway {
     }
     'net-off' { $l = Qmp '{"execute":"set_link","arguments":{"name":"n0","up":false}}'; if ($l -match '"return"') { Say "OK net-off $(Now) the VM's adapter is down (the guest's jobs wait until net-on)" } else { Say "FAIL net-off $l" } }
     'net-on' { $l = Qmp '{"execute":"set_link","arguments":{"name":"n0","up":true}}'; if ($l -match '"return"') { Say "OK net-on $(Now)" } else { Say "FAIL net-on $l" } }
+    # key <qcode> [...]: keys pressed on the VM's keyboard (QMP send-key), to whichever window
+    # has focus: f11 for full screen, esc for a dialog. Letters, digits, f1-f12, esc, ret, spc.
+    'key' {
+      $keys = @($Rest | Where-Object { $_ -match '^(f([1-9]|1[0-2])|[a-z0-9]|esc|ret|spc|tab)$' })
+      if ($keys.Count -eq 0) { Say 'FAIL key name a key: f11, esc, ret, spc or a letter'; break }
+      $r = foreach ($k in $keys) { Qmp ('{"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":"' + $k + '"}]}}'); Start-Sleep -Milliseconds 300 }
+      if (@($r | Where-Object { $_ -notmatch '"return"' }).Count -eq 0) { Say "OK key $(Now) $($keys -join ' ')" } else { Say "FAIL key $($r -join ' ')" }
+    }
     'clock' {
       $t0 = Now; $r = Guest 'clock' ''; $t1 = Now
       if ($r -match '^OK clock (\d+)') { $g = [int64]$Matches[1]; Say ("OK clock {0} guest_minus_pc_ms~{1} (job round trip {2} ms)" -f $g, ($g - [int64](($t0 + $t1) / 2)), ($t1 - $t0)) } else { Say $r }
