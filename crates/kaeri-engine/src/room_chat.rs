@@ -151,23 +151,8 @@ impl Chat {
         at: f64,
         muted: bool,
     ) {
-        // The same reaction at the same second as the last line joins it.
-        let second = at.floor();
-        if let Some((_, line)) = self.lines.back_mut()
-            && let RoomChatBody::Reacted { reaction: r, at: a, with } = &mut line.body
-            && *r == reaction
-            && a.floor() == second
-            && line.from != from
-        {
-            with.push(from.to_owned());
-        } else {
-            self.push(
-                mid,
-                from,
-                false,
-                RoomChatBody::Reacted { reaction, at, with: Vec::new() },
-            );
-        }
+        // Each reaction is a line of its own here; the conversation joins them (see there).
+        self.push(mid, from, false, RoomChatBody::Reacted { reaction, at, with: Vec::new() });
         if !muted {
             self.marks.push_back((
                 mid.to_owned(),
@@ -207,9 +192,37 @@ impl Chat {
         changed
     }
 
+    /// The conversation as the apps show it: the same reaction in the same second, by people
+    /// not yet named on the line before, joins that line. Never a muted person's (in or into),
+    /// never your own, and worked out each time, so muting someone later takes them out again.
     pub fn conversation(&self) -> RoomConversation {
+        let mut lines: Vec<RoomChatLine> = Vec::with_capacity(self.lines.len());
+        // Who the last line names, by mid.
+        let mut named: Vec<&str> = Vec::new();
+        for (mid, line) in &self.lines {
+            if let RoomChatBody::Reacted { reaction, at, .. } = &line.body
+                && let Some(last) = lines.last_mut()
+                && let RoomChatBody::Reacted { reaction: before, at: when, with } =
+                    &mut last.body
+                && !line.muted
+                && !last.muted
+                && !line.you
+                && !last.you
+                && reaction == before
+                && at.floor() == when.floor()
+                && !mid.is_empty()
+                && !named.contains(&mid.as_str())
+            {
+                with.push(line.from.clone());
+                named.push(mid);
+                continue;
+            }
+            named.clear();
+            named.push(mid);
+            lines.push(line.clone());
+        }
         RoomConversation {
-            lines: self.lines.iter().map(|(_, l)| l.clone()).collect(),
+            lines,
             marks: self
                 .marks
                 .iter()
@@ -239,4 +252,81 @@ impl Chat {
 
 fn refusal(wait: f64) -> RoomChatRefusal {
     RoomChatRefusal::Wait { seconds: wait.ceil().max(1.0) as u32 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reacted(c: &RoomConversation) -> Vec<(String, Vec<String>, bool)> {
+        c.lines
+            .iter()
+            .filter_map(|l| match &l.body {
+                RoomChatBody::Reacted { with, .. } => {
+                    Some((l.from.clone(), with.clone(), l.muted))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn line(from: &str, with: &[&str], muted: bool) -> (String, Vec<String>, bool) {
+        (from.to_owned(), with.iter().map(|w| (*w).to_owned()).collect(), muted)
+    }
+
+    #[test]
+    fn a_muted_persons_reaction_never_joins_another_line() {
+        let mut chat = Chat::new(false);
+        chat.mute("r", true);
+        chat.heard_reaction("m", "1", "Mika", Reaction::Laugh, 12.2, false);
+        chat.heard_reaction("r", "2", "Ren", Reaction::Laugh, 12.7, true);
+        assert_eq!(
+            reacted(&chat.conversation()),
+            [line("Mika", &[], false), line("Ren", &[], true)]
+        );
+    }
+
+    #[test]
+    fn a_reaction_never_joins_a_muted_persons_line() {
+        let mut chat = Chat::new(false);
+        chat.mute("r", true);
+        chat.heard_reaction("r", "1", "Ren", Reaction::Laugh, 12.2, true);
+        chat.heard_reaction("m", "2", "Mika", Reaction::Laugh, 12.7, false);
+        assert_eq!(
+            reacted(&chat.conversation()),
+            [line("Ren", &[], true), line("Mika", &[], false)]
+        );
+    }
+
+    #[test]
+    fn nobody_is_named_twice_in_one_reaction_line() {
+        let mut chat = Chat::new(false);
+        chat.heard_reaction("m", "1", "Mika", Reaction::Laugh, 12.1, false);
+        chat.heard_reaction("r", "2", "Ren", Reaction::Laugh, 12.4, false);
+        chat.heard_reaction("r", "3", "Ren", Reaction::Laugh, 12.8, false);
+        chat.heard_reaction("m", "4", "Mika", Reaction::Laugh, 12.9, false);
+        let lines = reacted(&chat.conversation());
+        assert!(
+            lines.iter().all(|(from, with, _)| !with.contains(from)
+                && with.iter().enumerate().all(|(i, w)| !with[..i].contains(w))),
+            "{lines:?}"
+        );
+        assert_eq!(lines[0], line("Mika", &["Ren"], false));
+    }
+
+    #[test]
+    fn muting_someone_later_takes_them_out_of_a_shared_line() {
+        let mut chat = Chat::new(false);
+        chat.heard_reaction("m", "1", "Mika", Reaction::Laugh, 12.2, false);
+        chat.heard_reaction("r", "2", "Ren", Reaction::Laugh, 12.7, false);
+        assert_eq!(reacted(&chat.conversation()), [line("Mika", &["Ren"], false)]);
+        chat.mute("r", true);
+        assert_eq!(
+            reacted(&chat.conversation()),
+            [line("Mika", &[], false), line("Ren", &[], true)]
+        );
+        let first = chat.conversation().lines[0].id;
+        chat.mute("r", false);
+        assert_eq!(chat.conversation().lines[0].id, first, "the same line in every snapshot");
+    }
 }
