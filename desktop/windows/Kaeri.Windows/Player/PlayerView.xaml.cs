@@ -1431,7 +1431,8 @@ public sealed partial class PlayerView : UserControl
             return;
         panelSent = size;
         player.CompositionSize(size.W, size.H);
-        player.Display(size.W, size.H, size.Scale, null);
+        // A software renderer (a VM, a remote session) runs no upscaling shaders: F27.
+        player.Display(size.W, size.H, size.Scale, null, SoftwareRenderer.On);
         LiftSubtitles(animated: false);
         panelPace?.Start();
     }
