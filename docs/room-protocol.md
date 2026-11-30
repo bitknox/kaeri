@@ -163,7 +163,10 @@ correction then brings its player along: more than 0.5 s off, behind or ahead, t
 1.05× or 0.95× until it is within 0.1 s, each change held at most as long as the gap takes to close
 and followed by 3 s at normal speed before the next; more than 5 s off, it seeks to the room. A 2 s
 settle follows any seek. A paused room that plays again moves every player more than 0.25 s from
-its place there first, the presser's too.
+its place there first, the presser's too. An engine that slept (its 500 ms tick or a player sample
+more than 3 s after the last, as in Android's Doze) puts a player it sped up or slowed down back to
+normal speed at once and asks the room (`SyncReq`). It corrects nothing and seeks nowhere until a
+body from the room arrives no more than 2 s late; correction then goes on as above.
 
 ### Waits
 
