@@ -207,19 +207,17 @@ pub fn ticks(marks: &[RoomReactionMark], duration: f64, width: f64, near: f64) -
     sorted.sort_by(|a, b| a.at.total_cmp(&b.at));
     let mut out: Vec<Tick> = Vec::new();
     for mark in sorted {
+        // Your own reaction's tick names you: "12:04 · You and Ren".
+        let name = if mark.you { crate::room::copy::you() } else { mark.from.clone() };
         let joins =
             out.last().is_some_and(|last| (mark.at - last.at) / duration * width <= near);
         if joins {
             let last = out.last_mut().expect("checked");
-            if !last.names.contains(&mark.from) {
-                last.names.push(mark.from.clone());
+            if !last.names.contains(&name) {
+                last.names.push(name);
             }
         } else {
-            out.push(Tick {
-                at: mark.at,
-                clock: mark.clock.clone(),
-                names: vec![mark.from.clone()],
-            });
+            out.push(Tick { at: mark.at, clock: mark.clock.clone(), names: vec![name] });
         }
     }
     out
@@ -677,6 +675,30 @@ mod tests {
         assert_eq!(found[2].label(), "12:04 \u{b7} Ren and Mika");
         let apart = ticks(&marks, 1440.0, 960.0, 0.5);
         assert_eq!(apart.len(), 4);
+    }
+
+    #[test]
+    fn your_own_mark_says_you() {
+        use super::{RoomReactionMark, ticks};
+        let mark = |at: f64, from: &str, you: bool| RoomReactionMark {
+            at,
+            from: from.into(),
+            reaction: kaeri_model::room::Reaction::Laugh,
+            clock: kaeri_model::room::clock(at),
+            you,
+        };
+        let you = crate::room::copy::you();
+        let alone = ticks(&[mark(724.0, "Ada", true)], 1440.0, 960.0, 4.0);
+        assert_eq!(alone[0].label(), kaeri_i18n::t::room_tick_label("12:04", &you));
+        let with =
+            ticks(&[mark(724.0, "Ada", true), mark(725.0, "Ren", false)], 1440.0, 960.0, 4.0);
+        assert_eq!(
+            with[0].label(),
+            kaeri_i18n::t::room_tick_label(
+                "12:04",
+                &kaeri_i18n::t::room_names_two(&you, "Ren")
+            )
+        );
     }
 
     use super::*;
