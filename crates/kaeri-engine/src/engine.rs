@@ -4333,6 +4333,34 @@ mod tests {
             async fn through_nextcloud() {
                 through(SyncFolderKind::Nextcloud).await;
             }
+
+            /// A device that syncs through its own folder moves to one holding another group:
+            /// Enter new key joins that folder, never the one it moved away from.
+            #[tokio::test]
+            async fn after_moving_to_a_folder_of_another_group() {
+                let (own, theirs) = (
+                    Shared::of(SyncFolderKind::Directory).await,
+                    Shared::of(SyncFolderKind::Directory).await,
+                );
+                let mut desk = Device::start().await;
+                desk.start_sync(theirs.given());
+                let key = desk.new_key().await;
+
+                let mut phone = Device::start().await;
+                phone.start_sync(own.given());
+                phone.new_key().await;
+                phone.engine.send(Command::SyncGroup(SyncCommand::ChangeSyncFolder {
+                    folder: Some(theirs.given()),
+                }));
+                assert_eq!(phone.problem().await, SyncProblem::GroupExists);
+                phone.join(theirs.bare(), &key);
+                let seen = phone.synced().await;
+                let label = seen.iter().rev().find_map(|e| match e {
+                    Event::SyncStatus(s) => s.folder.as_ref().map(|f| f.label.clone()),
+                    _ => None,
+                });
+                assert_eq!(label, theirs.given().address);
+            }
         }
     }
 

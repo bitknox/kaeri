@@ -703,9 +703,7 @@ async fn set_up(
             pass(services, tx).await;
         }
         Err(p) => {
-            if p == SyncProblem::GroupExists {
-                *locked(&services.syncing.tried) = Some(folder.clone());
-            }
+            note_tried(services, &folder, &p);
             leave_nothing(services, &folder, Some(&p));
             fail(services, tx, p);
         }
@@ -1109,10 +1107,19 @@ pub async fn change_folder(services: &Ctx, tx: &Outbox, folder: Option<SyncFolde
             pass(services, tx).await;
         }
         Err(p) => {
+            note_tried(services, &folder, &p);
             leave_nothing(services, &folder, Some(&p));
             cloud::ended(services, tx, &kind);
             fail(services, tx, p);
         }
+    }
+}
+
+/// A folder found holding another group is the one the restore dialog's Enter new key and Start
+/// over go to next: see [`filled`].
+fn note_tried(services: &Ctx, folder: &SyncFolderSpec, problem: &SyncProblem) {
+    if *problem == SyncProblem::GroupExists {
+        *locked(&services.syncing.tried) = Some(folder.clone());
     }
 }
 
