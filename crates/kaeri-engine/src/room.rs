@@ -961,7 +961,15 @@ impl Task {
                 Some(RoomMessageKind::Started { by, episode: new.ep.1.clone() })
             }
             Cause::Episode | Cause::MoveOn => {
-                Some(RoomMessageKind::EpisodeChanged { by, episode: new.ep.1.clone() })
+                // Only repeating the move the room just made (several Up next counts end
+                // together, a write or two apart): said once already.
+                let again = old.is_some_and(|o| {
+                    o.ep == new.ep
+                        && matches!(o.cause, Cause::Episode | Cause::MoveOn)
+                        && (o.pos - new.pos).abs() <= kaeri_room::drift::LANDED
+                });
+                (!again)
+                    .then(|| RoomMessageKind::EpisodeChanged { by, episode: new.ep.1.clone() })
             }
             Cause::CarryOn => {
                 // Nobody carries on without themselves, and only names this device knows are

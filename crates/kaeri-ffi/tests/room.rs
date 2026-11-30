@@ -107,12 +107,13 @@ impl Seen {
     fn saw(&mut self, event: &Event) {
         if let Event::RoomJoined(v) | Event::RoomState(v) = event {
             self.view = Some(format!(
-                "playing={} before_play={} connection={:?} episode={:?} waiting={:?}",
+                "playing={} before_play={} connection={:?} episode={:?} waiting={:?} up_next={:?}",
                 v.playing,
                 v.before_play,
                 v.connection,
                 v.room_episode.as_ref().map(|e| &e.episode),
                 v.waiting.iter().map(|w| &w.name).collect::<Vec<_>>(),
+                v.up_next.as_ref().map(|u| (&u.waiting_for, u.ends_at_ms.is_some())),
             ));
         }
         let mut line = format!("{event:?}");
@@ -2262,5 +2263,59 @@ fn edit_relays_with_no_usable_relay_changes_nothing() {
         assert_eq!(view.link, before, "edit {i} changed the room's relays");
         seen = (Some(view), members);
     }
+    engine.shutdown();
+}
+
+/// Session D2 (F28): several Up next counts ended together, and each device's move on was a
+/// line in the feed: "You put on episode 10", then "Mika put on episode 10". A write that only
+/// repeats the move says nothing; a pick of another episode still does.
+#[test]
+fn counts_ending_together_put_the_next_episode_on_once() {
+    fn put_on(events: &[Event], episode: &str) -> Option<usize> {
+        events.iter().rev().find_map(|e| match e {
+            Event::RoomChat(c) => Some(
+                c.lines
+                    .iter()
+                    .filter(|l| matches!(
+                        &l.body,
+                        kaeri_model::room::RoomChatBody::Room { message }
+                            if matches!(&message.kind, RoomMessageKind::EpisodeChanged { episode: e, .. } if e == episode)
+                    ))
+                    .count(),
+            ),
+            _ => None,
+        })
+    }
+    fn said(events: &[Event], text: &str) -> bool {
+        events.iter().any(|e| {
+            matches!(e, Event::RoomChat(c) if c.lines.iter().any(|l| matches!(
+                &l.body,
+                kaeri_model::room::RoomChatBody::Said { text: t } if t == text
+            )))
+        })
+    }
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::UpNext));
+    // The count ends here: this device moves the room on.
+    let (view, members, _) = until(&engine, |_, _, events| {
+        events
+            .iter()
+            .any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    // Mika's count ended too, a moment later: the same move again, a seq on.
+    room.member_moves_on("Mika".into(), "10".into());
+    room.member_says("Mika".into(), "after the move".into());
+    let (view, members, events) = until_from(&engine, (Some(view), members), |_, _, events| {
+        said(events, "after the move")
+    });
+    assert_eq!(put_on(&events, "10"), Some(1), "one line for the move on");
+    // Picking another episode is a line of its own.
+    room.member_starts("Mika".into(), "11".into(), true);
+    let (_, _, events) = until_from(&engine, (Some(view), members), |_, _, events| {
+        put_on(events, "11") == Some(1)
+    });
+    assert_eq!(put_on(&events, "10"), Some(1));
     engine.shutdown();
 }
