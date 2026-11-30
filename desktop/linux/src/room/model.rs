@@ -178,6 +178,11 @@ pub enum ConvLine {
     },
 }
 
+/// A reaction line's moment as the engine says it, or by the engine's own rule.
+fn clock(line: &kaeri_model::room::RoomChatLine, at: f64) -> String {
+    line.clock.clone().unwrap_or_else(|| kaeri_model::room::clock(at))
+}
+
 impl ConvLine {
     /// The engine's conversation as lines, muted people's left out.
     pub fn from_engine(conversation: &RoomConversation) -> Vec<Self> {
@@ -191,14 +196,14 @@ impl ConvLine {
                 }
                 // Your own reaction is a line of its own: "You laughed at 12:04".
                 RoomChatBody::Reacted { reaction, at, .. } if l.you => {
-                    Self::System(super::copy::reacted_you(*reaction, *at))
+                    Self::System(super::copy::reacted_you(*reaction, &clock(l, *at)))
                 }
                 // Others reacting together: "Ren and Mika laughed at 12:04".
                 RoomChatBody::Reacted { reaction, at, with } => {
                     let mut names = vec![l.from.as_str()];
                     names.extend(with.iter().map(String::as_str));
                     let who = super::words::join_names(&names);
-                    Self::System(super::copy::reacted(*reaction, &who, *at))
+                    Self::System(super::copy::reacted(*reaction, &who, &clock(l, *at)))
                 }
                 RoomChatBody::Room { message } => Self::System(message.text.clone()),
             })
@@ -223,6 +228,7 @@ mod reaction_tests {
                 with: with.iter().map(|w| (*w).to_owned()).collect(),
             },
             muted: false,
+            clock: Some(kaeri_model::room::clock(724.0)),
         }
     }
 
@@ -242,6 +248,16 @@ mod reaction_tests {
                 &super::super::words::join_names(&["Ren", "Mika"]),
                 "12:04"
             ))]
+        );
+    }
+
+    #[test]
+    fn a_reaction_s_moment_is_the_engine_s_past_an_hour_too() {
+        let mut line = reacted("Ren", false, &[]);
+        line.clock = Some(kaeri_model::room::clock(3727.9));
+        assert_eq!(
+            lines(vec![line]),
+            [ConvLine::System(kaeri_i18n::t::room_reacted_laugh("Ren", "1:02:07"))]
         );
     }
 }

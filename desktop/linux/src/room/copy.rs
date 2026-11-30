@@ -443,23 +443,22 @@ pub fn nobody_answered_note() -> String {
 }
 
 /// "Ren laughed at 7:48".
-pub fn reacted(reaction: Reaction, name: &str, at: f64) -> String {
-    let at = super::words::mmss(at);
+/// Someone's reaction at `at`, the moment as the engine says it.
+pub fn reacted(reaction: Reaction, name: &str, at: &str) -> String {
     match reaction {
-        Reaction::Laugh => t::room_reacted_laugh(name, &at),
-        Reaction::Gasp => t::room_reacted_gasp(name, &at),
-        Reaction::Clap => t::room_reacted_clap(name, &at),
-        Reaction::Cry => t::room_reacted_cry(name, &at),
+        Reaction::Laugh => t::room_reacted_laugh(name, at),
+        Reaction::Gasp => t::room_reacted_gasp(name, at),
+        Reaction::Clap => t::room_reacted_clap(name, at),
+        Reaction::Cry => t::room_reacted_cry(name, at),
     }
 }
 /// Your own reaction, once a relay has it.
-pub fn reacted_you(reaction: Reaction, at: f64) -> String {
-    let at = super::words::mmss(at);
+pub fn reacted_you(reaction: Reaction, at: &str) -> String {
     match reaction {
-        Reaction::Laugh => t::room_reacted_you_laugh(&at),
-        Reaction::Gasp => t::room_reacted_you_gasp(&at),
-        Reaction::Clap => t::room_reacted_you_clap(&at),
-        Reaction::Cry => t::room_reacted_you_cry(&at),
+        Reaction::Laugh => t::room_reacted_you_laugh(at),
+        Reaction::Gasp => t::room_reacted_you_gasp(at),
+        Reaction::Clap => t::room_reacted_you_clap(at),
+        Reaction::Cry => t::room_reacted_you_cry(at),
     }
 }
 pub fn more() -> String {
