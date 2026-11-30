@@ -182,7 +182,7 @@ class PlayerShots {
     /** The failed start's sources sheet when the engine can't ask any source: its reason, not a wait. */
     @Test fun phone_start_failed_sources_unasked() {
         val events = startingFixture(StartingFixture.FAILED_UNREACHED)
-        val why = app.kaeri.engine.model.Msg.StartLookingUpTitle
+        val why = app.kaeri.engine.model.Msg.NoticeTitleLoadFailed
         shoot("phone-start-failed-sources-unasked", picture = false, fixture = events, after = {
             compose.onNodeWithText("Choose another source").performClick()
             compose.waitForIdle()
