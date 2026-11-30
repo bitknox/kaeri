@@ -636,7 +636,12 @@ pub(crate) fn dispatch(
         Command::Prefetch { id, episode } => prefetch(id, episode, engine, services),
         // Each refused where this build has no player to play in: see `playback::refuse`.
         // A play wants the source's time: a dub or episode names lookup running stops for it.
-        Command::Play { id, episode, from_start } => {
+        Command::Play { id, episode, from_start, translation } => {
+            // Sub or dub chosen for this play goes for its title, as a pick in the player does:
+            // never the session's (see `Command::Play`).
+            if let Some(translation) = translation {
+                engine.translation_picked = Some((id, translation));
+            }
             // In a room a play is the room's: see `room::play_in_room`.
             #[cfg(feature = "room")]
             if crate::room::play_in_room(id, &episode, crate::room::Play::Pick, engine) {
