@@ -430,6 +430,12 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
         _conversation.value = conversation
     }
 
+    /** Whether no source plays for this device in the room: it found none, or is choosing one. */
+    val needsSource: Boolean
+        get() = _view.value != null && members.value.firstOrNull { it.you }?.state.let {
+            it == app.kaeri.engine.model.MemberState.NO_SOURCE || it == app.kaeri.engine.model.MemberState.CHOOSING
+        }
+
     private companion object {
         /** The device's Hide chat; the key kept from before rooms so the choice carries over. */
         const val HIDE_CHAT = "party_hide_chat"

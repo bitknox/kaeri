@@ -333,3 +333,18 @@ fun RoomPanel(room: RoomModel, modifier: Modifier = Modifier, onSources: () -> U
         else -> Unit
     }
 }
+
+/**
+ * Tells the room this device is choosing a source, so the others read "Choosing a source": the
+ * source sheet after a failed start, or the player panel's Sources tab while no source plays for
+ * this device in the room (as on the Apple and Windows apps). Closing either without a pick says
+ * it stopped; after a pick the play has moved the room on, and the engine lets the stop go.
+ */
+@Composable
+fun ReportChoosing(room: RoomModel, sheet: Boolean, sourcesTab: Boolean) {
+    val inRoom = room.view.collectAsStateWithLifecycle().value != null
+    // Read so the answer follows this device's state as the room says it.
+    room.members.collectAsStateWithLifecycle().value
+    val choosing = inRoom && (sheet || sourcesTab && room.needsSource)
+    LaunchedEffect(choosing) { if (inRoom) room.send(app.kaeri.engine.model.RoomCommand.ChoosingSource(choosing)) }
+}

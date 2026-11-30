@@ -636,9 +636,11 @@ fun PlayerScreen(
         val roomView by room.view.collectAsStateWithLifecycle()
         val inRoom = roomView != null
         val sideways = landscape
-        // The source sheet open in a room reads "Choosing a source" on this device's face.
-        val choosing = inRoom && sheet == PlayerSheet.Sources
-        LaunchedEffect(choosing) { if (inRoom) room.send(app.kaeri.engine.model.RoomCommand.ChoosingSource(choosing)) }
+        app.kaeri.player.ui.room.ReportChoosing(
+            room,
+            sheet = sheet == PlayerSheet.Sources,
+            sourcesTab = model.panelOpen && model.panelTab == app.kaeri.player.PanelTab.Sources,
+        )
         app.kaeri.player.ui.room.RoomAround(
             room,
             inRoom = inRoom,
