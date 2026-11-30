@@ -77,8 +77,9 @@ public final class PrivacyModel {
     public func isAlways(series work: WorkId) -> Bool { alwaysSeries.contains(work) }
 
     /// Whether nothing of `id` may show outside the app: private mode is on, or the show is
-    /// always private.
-    public func holds(show id: AnilistId) -> Bool { on || isAlways(show: id) }
+    /// always private. A show not known (`nil`, a cast joined on the TV) is held while the mode
+    /// is on.
+    public func holds(show id: AnilistId?) -> Bool { on || id.map { isAlways(show: $0) } ?? false }
 
     /// Whether nothing of `work` may show outside the app.
     public func holds(series work: WorkId) -> Bool { on || isAlways(series: work) }

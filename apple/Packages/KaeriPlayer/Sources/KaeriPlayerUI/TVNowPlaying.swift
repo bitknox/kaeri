@@ -51,7 +51,8 @@ public final class TVNowPlaying {
     private let tv: TVRemoteModel
     private weak var player: PlayerModel?
     /// Whether nothing of a show may show outside the app: private mode, or always private.
-    private let holds: @MainActor (AnilistId) -> Bool
+    /// A show not known (`nil`) is held while private mode is on.
+    private let holds: @MainActor (AnilistId?) -> Bool
     private let art: NowPlayingArt?
     private var targets: [(MPRemoteCommand, Any)] = []
     /// The art Now Playing shows, and the fetch that holds it.
@@ -64,7 +65,7 @@ public final class TVNowPlaying {
 
     public init(
         tv: TVRemoteModel, player: PlayerModel, art: NowPlayingArt? = nil,
-        holds: @escaping @MainActor (AnilistId) -> Bool = { _ in false }
+        holds: @escaping @MainActor (AnilistId?) -> Bool = { _ in false }
     ) {
         self.tv = tv
         self.player = player
@@ -97,7 +98,7 @@ public final class TVNowPlaying {
         let cast = tv.cast
         // A cast session: the episode on the TV, "Casting to" it.
         if cast.link != nil, cast.miniShown, let item = cast.item {
-            let hidden = item.id.map(holds) ?? false
+            let hidden = holds(item.id)
             return Shown(
                 info: Self.info(item, line: cast.episodeLine, tvName: cast.heldName, playhead: cast.itemPosition(), private: hidden),
                 playing: cast.itemLive && !item.paused && item.waiting == nil,

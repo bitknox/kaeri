@@ -46,6 +46,17 @@ struct PrivacyTests {
         #expect(store.privacy.holds(show: id))
     }
 
+    /// A cast whose episode names no show (a session joined on the TV) is held while private
+    /// mode is on: Now Playing names nothing of it.
+    @Test func aShowNotKnownIsHeldWhilePrivateModeIsOn() {
+        let store = AppStore()
+        #expect(!store.privacy.holds(show: nil))
+        store.apply(.private(true))
+        #expect(store.privacy.holds(show: nil))
+        store.apply(.private(false))
+        #expect(!store.privacy.holds(show: nil))
+    }
+
     @Test func theLineFollowsTheModeAsItIsNow() {
         let store = AppStore()
         #expect(store.privacy.line(show: id) == nil)
