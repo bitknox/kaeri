@@ -1303,7 +1303,30 @@ fn seat_a_player(
     property("duration", "1440.0".into());
     property("pause", "false".into());
     property("time-pos", format!("{:.2}", view.position.unwrap_or(0.0)));
+    // The player knows the episode after this one, as an app's does before it offers Play now
+    // or counts down to it: the session learns it with the title's episodes, after starting,
+    // and a Play next before that has nothing to play. Its episode menu lists it then.
+    let next = view.next_episode.as_ref().map(|e| e.episode.clone());
+    let (view, members) = match next {
+        Some(next) if !read.iter().any(|e| lists(e, &next)) => {
+            let (view, members, _) =
+                until_from(engine, (Some(view), members), move |_, _, r| {
+                    r.iter().any(|e| lists(e, &next))
+                });
+            (view, members)
+        }
+        _ => (view, members),
+    };
     (view, members, playback)
+}
+
+/// The player's episode menu lists `episode`.
+fn lists(event: &Event, episode: &str) -> bool {
+    matches!(
+        event,
+        Event::PlayerUi { ui: kaeri_model::hosted::PlayerUi::Menus { episodes, .. }, .. }
+            if episodes.iter().any(|e| e.number == episode)
+    )
 }
 
 /// Session F26 (run D1): mid-episode, Ada picked the room's next episode from Episodes. It was
