@@ -117,7 +117,8 @@ is `wss://relay.primal.net`, `wss://relay.snort.social` and `wss://nostr.data.ha
 `wss://relay.nostr.net`, `wss://nos.lol` and `wss://relay.ditto.pub`. None of them is Kaeri's;
 Settings calls them "public relays run by others". Settings ▸ Playback ▸ Relays sets the list for
 new rooms; a room's Details ▸ Edit relays changes that room's list for everyone in it. Plain
-`ws://` works only for `localhost` and `.local`.
+`ws://` works only for `localhost` and `.local`. A list with no relay a room can use changes
+nothing: Edit relays keeps the room's list, and a device that hears such a list keeps its own.
 
 - A relay is healthy when its socket is open and the device's own events come back on its
   subscription, and it hasn't refused three of them running (for any reason but `rate-limited:`
@@ -162,8 +163,13 @@ Heartbeats more than 15 s late are dropped by the same measure. Drift
 correction then brings its player along: more than 0.5 s off, behind or ahead, the player runs at
 1.05× or 0.95× until it is within 0.1 s, each change held at most as long as the gap takes to close
 and followed by 3 s at normal speed before the next; more than 5 s off, it seeks to the room. A 2 s
-settle follows any seek. A paused room that plays again moves every player more than 0.25 s from
-its place there first, the presser's too.
+settle follows any seek. A jump the player makes within 1 s of this device applying someone
+else's write is the player settling on it, never the viewer's seek: drift brings it in. A paused
+room that plays again moves every player more than 0.25 s from its place there first, the
+presser's too. An engine that slept (its 500 ms tick or a player sample more than 3 s after the
+last, as in Android's Doze) puts a player it sped up or slowed down back to normal speed at once
+and asks the room (`SyncReq`). It corrects nothing and seeks nowhere until a body from the room
+arrives no more than 2 s late; correction then goes on as above.
 
 ### Waits
 

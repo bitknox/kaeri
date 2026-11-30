@@ -406,6 +406,14 @@ pub fn prefetch(id: AnilistId, episode: String, engine: &EngineState, services: 
     if !effective.playback.auto_next {
         return;
     }
+    // Finished on disk, it plays from the file (unless plays go to a TV): no source is asked
+    // and no torrent joined for it.
+    if crate::playback::start::downloaded(services, id, &episode).is_some()
+        && !crate::playback::start::casting(engine, services)
+    {
+        tracing::info!(%episode, "the next episode is on disk; nothing is made ready");
+        return;
+    }
     let Some(depth) = depth(engine.said_network(), effective.playback.preload_metered) else {
         tracing::info!("offline; the next episode is not made ready");
         return;
@@ -612,6 +620,55 @@ mod tests {
 
     use super::*;
     use crate::playback;
+
+    /// Review (train 0.6.0) item 3: with the next episode finished on disk, the roll-on plays the
+    /// file, yet the sources were searched and (on Wi-Fi) a torrent started for it, held 15 min.
+    #[tokio::test]
+    async fn a_next_episode_finished_on_disk_is_never_made_ready_from_the_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = kaeri_core::config::Paths {
+            config_file: dir.path().join("config.toml"),
+            data_dir: dir.path().join("data"),
+            cache_dir: dir.path().join("cache"),
+        };
+        let config = kaeri_core::config::Config::default();
+        let http = kaeri_net::HttpClient::offline(&config.network).unwrap();
+        let store = kaeri_store::Store::open_in_memory().unwrap();
+        let theme = kaeri_model::playback::PlayerTheme {
+            text: "#E4E0D6".into(),
+            dim: "#A3A9C4".into(),
+            obi: "#F2A64B".into(),
+            state: "#7FC7D9".into(),
+            alert: "#E06B54".into(),
+            ground: "#161A2E".into(),
+            font: "sans-serif".into(),
+        };
+        let host =
+            std::sync::Arc::new(crate::host::QuietHost::in_dir(&dir.path().join("tokens")));
+        let services = crate::services::Services::build(
+            &config,
+            paths.clone(),
+            http,
+            store.clone(),
+            kaeri_providers::ProviderRegistry::new(Vec::new()),
+            theme,
+            host,
+        )
+        .unwrap();
+        let (arrivals, _) = tokio::sync::mpsc::unbounded_channel();
+        let engine = crate::state::EngineState::new(config, None, &paths, arrivals);
+        let id = AnilistId::new(7);
+        let file = dir.path().join("Episode 02.mkv");
+        std::fs::write(&file, [0_u8; 64]).unwrap();
+        let row = store.enqueue_download(id, "2", "An Invented Show", "magnet:?xt=x").unwrap();
+        store.finish_download(row.id, Some(&file.display().to_string())).unwrap();
+
+        prefetch(id, "2".into(), &engine, &services);
+        assert!(!services.prefetch.is_next(id, "2"), "made ready from the sources");
+        // Not finished: made ready as before.
+        prefetch(id, "3".into(), &engine, &services);
+        assert!(services.prefetch.is_next(id, "3"));
+    }
 
     fn context(episode: &str) -> playback::PlaybackContext {
         playback::PlaybackContext {

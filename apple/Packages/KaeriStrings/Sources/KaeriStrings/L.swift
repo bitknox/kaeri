@@ -11869,6 +11869,26 @@ public enum L {
         Self.format("room-reacted-cry", fallback: "%1$@ cried at %2$@", name, at)
     }
 
+    /// Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line.
+    public static func roomReactedYouLaugh(at: String) -> String {
+        Self.format("room-reacted-you-laugh", fallback: "You laughed at %1$@", at)
+    }
+
+    /// Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line.
+    public static func roomReactedYouGasp(at: String) -> String {
+        Self.format("room-reacted-you-gasp", fallback: "You gasped at %1$@", at)
+    }
+
+    /// Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line.
+    public static func roomReactedYouClap(at: String) -> String {
+        Self.format("room-reacted-you-clap", fallback: "You clapped at %1$@", at)
+    }
+
+    /// Chat line: you cried, at a place in the episode. Your own reaction, alone on its line.
+    public static func roomReactedYouCry(at: String) -> String {
+        Self.format("room-reacted-you-cry", fallback: "You cried at %1$@", at)
+    }
+
     /// Line under the video on the TV rail: what the remote's buttons do.
     public static var roomTvKeys: String { string("room-tv-keys", fallback: "OK for the controls · Back closes the room") }
 

@@ -522,9 +522,10 @@ impl Default for RoomConfig {
 /// Where earlier versions kept the watch party's settings: `[syncplay]`.
 pub const LEGACY_SYNCPLAY_TABLE: &str = "syncplay";
 
-/// The name an earlier version's `[syncplay]` table holds, for a file written before `[room]`.
+/// The name an earlier version's `[syncplay]` table holds, for a file with no `[room]` name yet.
+/// Another room setting written since (Hide chat, the relays) leaves the old name standing.
 pub fn legacy_room_name(table: &toml::Table) -> Option<String> {
-    if table.contains_key("room") {
+    if table.get("room").and_then(|room| room.get("name")).is_some() {
         return None;
     }
     let name = table.get(LEGACY_SYNCPLAY_TABLE)?.get("name")?.as_str()?.trim();
@@ -1732,6 +1733,26 @@ mod tests {
         let both = "[syncplay]\nname = \"Mika\"\n[room]\nname = \"Ren\"\n";
         assert_eq!(Config::parse(both).unwrap().room.name, "Ren");
         assert_eq!(Config::parse("").unwrap().room.name, "kaeri");
+    }
+
+    #[test]
+    fn the_old_name_stays_once_another_room_setting_is_written() {
+        // A 0.5 file, then Hide chat: `[room]` gains that key and no name.
+        let dir = std::env::temp_dir().join("kaeri-config-legacy-name");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = paths_in(&dir);
+        std::fs::write(&paths.config_file, "[syncplay]\nname = \"Mika\"\n").unwrap();
+        crate::settings::write_key(
+            &paths,
+            &["room"],
+            "hide_chat",
+            crate::settings::SettingValue::Bool(true),
+        )
+        .unwrap();
+        let cfg = Config::load(&paths).unwrap();
+        assert!(cfg.room.hide_chat);
+        assert_eq!(cfg.room.name, "Mika");
     }
 
     fn paths_in(dir: &std::path::Path) -> Paths {
