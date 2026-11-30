@@ -257,7 +257,9 @@ enum Subcommand {
     Plugin(PluginCommand),
     /// Join a room by its invite link: the room opens in Together.
     Room {
-        /// The invite link someone sent.
+        /// The invite link someone sent, or `-` to read it from standard input
+        /// (`pbpaste | kaeri room -`): the link holds the room's key, which then stays out of
+        /// your shell history and the process list.
         invite: String,
     },
 }
@@ -277,6 +279,7 @@ async fn main() -> Result<()> {
     let mut room = None;
     match args.command {
         Some(Subcommand::Room { invite }) => {
+            let invite = invite_from(&invite, std::io::stdin().lock())?;
             // Read before anything starts, so a mistyped or old link is said at the prompt.
             let target = kaeri_model::room::RoomTarget::parse(&invite)
                 .with_context(kaeri_i18n::t::tui_room_not_a_link)?;
@@ -477,6 +480,17 @@ impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a>> tracing_subscriber::fmt::Ma
     }
 }
 
+/// The invite `kaeri room` was given: the argument itself, or for `-` the first line of
+/// `input`, which keeps the link's key out of the process list and shell history.
+fn invite_from(arg: &str, mut input: impl std::io::BufRead) -> Result<String> {
+    if arg != "-" {
+        return Ok(arg.to_owned());
+    }
+    let mut line = String::new();
+    input.read_line(&mut line).context("reading the invite from standard input")?;
+    Ok(line.trim().to_owned())
+}
+
 #[cfg(test)]
 mod contract;
 #[cfg(test)]
@@ -485,6 +499,22 @@ mod harness;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review (train 0.6.0) item 5: `kaeri room <link>` put the room's key in argv and shell
+    /// history. With `-` the link is read from standard input.
+    #[test]
+    fn a_room_invite_can_come_on_standard_input() {
+        let link = "https://kaeri.example/room#v=3&k=AAAAAAAAAAAAAAAAAAAAAA";
+        let input = format!("{link}\n");
+        assert_eq!(invite_from("-", input.as_bytes()).unwrap(), link);
+        assert_eq!(invite_from(link, "ignored\n".as_bytes()).unwrap(), link);
+        let help = <Cli as clap::CommandFactory>::command()
+            .find_subcommand_mut("room")
+            .expect("the room subcommand")
+            .render_long_help()
+            .to_string();
+        assert!(help.contains("standard input"), "{help}");
+    }
     use kaeri_engine::{
         data,
         playback::{
