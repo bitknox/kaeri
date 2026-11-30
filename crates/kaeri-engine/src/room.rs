@@ -38,6 +38,12 @@ use crate::{
 const SYNC_WAIT: Duration = Duration::from_secs(3);
 /// The heartbeat, and the faster one while this device is waited for.
 const HEARTBEAT_MS: i64 = 15_000;
+/// The task's tick (every 500 ms) or a player sample this long after the last one: the engine
+/// was asleep meanwhile (Android's Doze, a laptop's sleep), while the player may have played on.
+const ASLEEP_AFTER_MS: i64 = 3_000;
+/// A body from the room heard no later than this (by its member's own delays) is the room as it
+/// is now: what a player held at normal speed since the engine slept waits for.
+const HEARD_FRESH_MS: i64 = 2_000;
 /// After a new invite's key, Hello again this long after the first: members still moving to
 /// the new key missed the first, and hold an older proof to answer newcomers with.
 const REHELLO_MS: i64 = 2_000;
@@ -145,7 +151,8 @@ pub fn command(
         },
         RoomCommand::Rejoin { room_id } => match recent(&room_id, services) {
             Some((target, name)) => {
-                begin(target, Start::Join { anyway: false }, Some(name), engine, services, tx);
+                let start = Start::Join { anyway: false, invite: false };
+                begin(target, start, Some(name), engine, services, tx);
             }
             None => gone(room_id, tx),
         },
@@ -243,6 +250,12 @@ fn session_log() -> bool {
 /// A joiner by a link that no one has answered this long (no sync answer, nothing from another
 /// member written since it came) leaves, saying so: past a heartbeat and its jitter.
 const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
+/// An unanswered join by a link asks the room again this often while it waits.
+const SYNC_ASK_AGAIN_MS: i64 = 5_000;
+
+/// A jump the player makes this soon after this seat applied someone's write is the player
+/// settling on it, never the viewer's seek, ms.
+const SETTLING_MS: i64 = 1_000;
 
 /// A paused room resuming moves a player held further than this from its place, seconds.
 const RESUME_ALIGN_SECONDS: f64 = 0.25;
@@ -279,10 +292,20 @@ pub fn leave(engine: &mut EngineState) {
     }
 }
 
-/// A play while a room is going: the room's episode plays here (`false`), the room's next one is
-/// this device's Up next point (the room's Up next moves everyone together, never one player
-/// on its own), and any other becomes the room's episode. `false` with no room.
-pub fn play_in_room(id: AnilistId, episode: &str, engine: &EngineState) -> bool {
+/// Where a play in a room came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Play {
+    /// Someone picked the episode (Episodes, in the app or the player): it goes on for everyone.
+    Pick,
+    /// The player rolled on by itself (Up next's Play now): the room's next is this device's Up
+    /// next point, as its Up next moves everyone together, never one player on its own.
+    RollOn,
+}
+
+/// A play while a room is going: the room's episode plays here (`false`); the room's next one,
+/// rolled on to, is this device's Up next point; any other, and any picked, becomes the room's
+/// episode. `false` with no room.
+pub fn play_in_room(id: AnilistId, episode: &str, how: Play, engine: &EngineState) -> bool {
     let Some(running) = going(engine) else { return false };
     let ep = Ep(id.get(), episode.to_owned());
     let (room, next) = running
@@ -295,7 +318,7 @@ pub fn play_in_room(id: AnilistId, episode: &str, engine: &EngineState) -> bool 
     if room.as_ref() == Some(&ep) {
         return false;
     }
-    let control = if next.flatten().as_ref() == Some(&ep) {
+    let control = if how == Play::RollOn && next.flatten().as_ref() == Some(&ep) {
         Control::UpNextPoint(ep)
     } else {
         Control::Command(RoomCommand::ChangeEpisode { id, episode: episode.to_owned() })
@@ -372,8 +395,9 @@ fn target(invite: &str) -> Result<Target, RoomLeftWhy> {
 /// How a room starts on this device.
 #[derive(Debug, Clone)]
 enum Start {
-    /// Join and follow the room.
-    Join { anyway: bool },
+    /// Join and follow the room. `invite`: by a link (or a move), which no one answering ends;
+    /// a recent room picked up again (`false`) is the room when no one else is there.
+    Join { anyway: bool, invite: bool },
     /// A new room watching this episode.
     New(RoomEpisode),
     /// The first member of a moved room: same episode, from here, playing or not.
@@ -433,7 +457,7 @@ fn join(
 ) {
     let (target, start) = match invite {
         Some(invite) => match target(invite) {
-            Ok(target) => (target, Start::Join { anyway }),
+            Ok(target) => (target, Start::Join { anyway, invite: true }),
             Err(why) => {
                 let _ = tx.send(Event::RoomLeft { why });
                 return;
@@ -600,6 +624,17 @@ fn episode_of(ep: &Ep) -> RoomEpisode {
     RoomEpisode { id: AnilistId::new(ep.0), episode: ep.1.clone() }
 }
 
+/// Two Up next states the same, a count's place within a landing of each other: two devices
+/// starting the count at once differ by a tick.
+fn same_up(a: &Up, b: &Up) -> bool {
+    match (a, b) {
+        (Up::Counting { from_pos: x }, Up::Counting { from_pos: y }) => {
+            (x - y).abs() <= kaeri_room::drift::LANDED
+        }
+        _ => a == b,
+    }
+}
+
 /// The episode after `ep`, by number.
 fn next_of(ep: &Ep) -> Option<Ep> {
     let n: u32 = ep.1.trim().parse().ok()?;
@@ -694,6 +729,13 @@ struct Task {
     muted: HashMap<Mid, bool>,
     /// Where cues go: the playback seated last.
     cues: Option<mpsc::UnboundedSender<SeatCue>>,
+    /// While a burst of what was heard together is applied: the pause and seek it cued, held
+    /// for its end ([`Task::release_cues`]).
+    held_cues: std::cell::RefCell<Option<HeldCues>>,
+    /// When this seat last applied someone else's playhead write ([`SETTLING_MS`]).
+    applied_at: Option<i64>,
+    /// When the app's own controls last asked for a seek here: never held back as settling.
+    asked_at: Option<i64>,
     /// What this device's player says it is doing.
     status: Status,
     status_at: i64,
@@ -752,9 +794,18 @@ struct Task {
     /// key retired) or a room no one is in answers nothing; past [`NO_ANSWER_AFTER_JOIN_MS`]
     /// the join says so rather than sitting in an empty room.
     unanswered_since: Option<i64>,
-    /// While unanswered, someone this device never met moved the room to a new key: the invite
-    /// it came by was replaced.
+    /// Before the room ever synced this device, someone moved it to a new key not given to this
+    /// device: the invite it came by was replaced.
     replaced: bool,
+    /// The room answered this device's sync ask (or this device is the room): a rekey that
+    /// leaves it out is then a member's absence at the press, not a replaced invite.
+    synced: bool,
+    /// When the tick or a player sample last ran: a gap past [`ASLEEP_AFTER_MS`] is a sleep.
+    ran_at: Option<i64>,
+    /// While unanswered, what the relays replayed from before this device came, held: taken
+    /// (oldest first) once the room answers, dropped if no one does. A replaced invite's room
+    /// otherwise listed members who had long left.
+    replays: Vec<kaeri_room::wire::Body>,
     /// The room's episode and the next, for the engine's plays.
     episodes: Episodes,
     /// What recent rooms last kept of this room: its id, episode, title and who was there.
@@ -868,6 +919,9 @@ impl Task {
         // with a play: a stale pair took the room's new episode for its next (Up next point)
         // and the room counted on past it.
         self.publish_episodes();
+        if new.by != self.me {
+            self.applied_at = Some(self.now());
+        }
         // The room's place for this file: a player reporting it later is late, not the viewer.
         if self.status.ep.as_ref() == Some(&new.ep) {
             self.drift.placed(new.pos);
@@ -887,7 +941,7 @@ impl Task {
             o.ep == new.ep
                 && o.cause == new.cause
                 && o.play == new.play
-                && o.up == new.up
+                && same_up(&o.up, &new.up)
                 && (o.pos - new.pos).abs() <= kaeri_room::drift::LANDED
         });
         let kind = if lost_play {
@@ -929,7 +983,15 @@ impl Task {
                 Some(RoomMessageKind::Started { by, episode: new.ep.1.clone() })
             }
             Cause::Episode | Cause::MoveOn => {
-                Some(RoomMessageKind::EpisodeChanged { by, episode: new.ep.1.clone() })
+                // Only repeating the move the room just made (several Up next counts end
+                // together, a write or two apart): said once already.
+                let again = old.is_some_and(|o| {
+                    o.ep == new.ep
+                        && matches!(o.cause, Cause::Episode | Cause::MoveOn)
+                        && (o.pos - new.pos).abs() <= kaeri_room::drift::LANDED
+                });
+                (!again)
+                    .then(|| RoomMessageKind::EpisodeChanged { by, episode: new.ep.1.clone() })
             }
             Cause::CarryOn => {
                 // Nobody carries on without themselves, and only names this device knows are
@@ -997,20 +1059,26 @@ impl Task {
             self.cue(SeatCue::Seek { to: new.pos, cue: Some(new.wseq) });
         } else if new.cause == Cause::CarryOn {
             let now = self.now();
-            self.drift.cued_seek(new.pos, now);
-            self.cue(SeatCue::Seek { to: new.pos, cue: None });
+            let to = self.room_place(now).unwrap_or(new.pos);
+            self.drift.cued_seek(to, now);
+            self.cue(SeatCue::Seek { to, cue: None });
         } else if !new_episode
             && new.play
             && old.as_ref().is_some_and(|o| !o.play)
             && self.status.ep.as_ref() == Some(&new.ep)
-            && self.status.pos.is_some_and(|p| (p - new.pos).abs() > RESUME_ALIGN_SECONDS)
+            && self.status.pos.is_some_and(|p| {
+                (p - self.room_place(self.now()).unwrap_or(new.pos)).abs()
+                    > RESUME_ALIGN_SECONDS
+            })
         {
             // A paused room resumes from its own place on every seat, the presser's too: a
             // player that paused late or stalled holds a place of its own, and playing on from
             // it would keep it that far off the room for good (nothing corrects under 1.5 s).
+            // Heard late, the room has played on since: its place now, not the write's.
             let now = self.now();
-            self.drift.cued_seek(new.pos, now);
-            self.cue(SeatCue::Seek { to: new.pos, cue: None });
+            let to = self.room_place(now).unwrap_or(new.pos);
+            self.drift.cued_seek(to, now);
+            self.cue(SeatCue::Seek { to, cue: None });
         }
         self.cue_play();
     }
@@ -1023,9 +1091,50 @@ impl Task {
         self.say(Event::RoomChat(self.chat.conversation()));
     }
 
+    /// Where the room is now while it plays (`None` paused or waiting): a seek it cues goes
+    /// there, not to the write's own place, which a write heard late has long left.
+    fn room_place(&self, now: i64) -> Option<f64> {
+        self.room.playing().then(|| self.room.position(now)).flatten()
+    }
+
     fn cue(&self, cue: SeatCue) {
+        // Within a burst of what was heard together, the player's pause and place wait for the
+        // burst's end: one of each, the last, not every stale step in turn.
+        if let Some(held) = self.held_cues.borrow_mut().as_mut() {
+            match cue {
+                SeatCue::Pause(p) => {
+                    held.pause = Some(p);
+                    return;
+                }
+                SeatCue::Seek { .. } => {
+                    held.seek = Some(cue);
+                    return;
+                }
+                _ => {}
+            }
+        }
         if let Some(cues) = &self.cues {
             let _ = cues.send(cue);
+        }
+    }
+
+    /// Hold the player's pause and seek cues until [`Task::release_cues`].
+    fn hold_cues(&self) {
+        *self.held_cues.borrow_mut() = Some(HeldCues::default());
+    }
+
+    /// The burst is over: its last seek (to the room's place now, while the room plays) and its
+    /// last pause go to the player.
+    fn release_cues(&mut self) {
+        let Some(held) = self.held_cues.borrow_mut().take() else { return };
+        if let Some(SeatCue::Seek { to, cue }) = held.seek {
+            let now = self.now();
+            let to = if cue.is_none() { self.room_place(now).unwrap_or(to) } else { to };
+            self.drift.cued_seek(to, now);
+            self.cue(SeatCue::Seek { to, cue });
+        }
+        if let Some(paused) = held.pause {
+            self.cue(SeatCue::Pause(paused));
         }
     }
 
@@ -1331,22 +1440,54 @@ impl Task {
     /// Why a join by a link that no one answered ends: the invite was replaced, or no one
     /// answered in time (see `unanswered_since`).
     fn join_failed(&self) -> Option<Msg> {
-        let since = self.unanswered_since?;
         if self.replaced {
-            Some(Msg::RoomLookReplaced)
-        } else {
-            (self.now() - since >= NO_ANSWER_AFTER_JOIN_MS).then_some(Msg::RoomLookNoAnswer)
+            return Some(Msg::RoomLookReplaced);
+        }
+        let since = self.unanswered_since?;
+        (self.now() - since >= NO_ANSWER_AFTER_JOIN_MS).then_some(Msg::RoomLookNoAnswer)
+    }
+
+    /// The room answered: what was replayed from before this device came is taken now.
+    fn answered(&mut self) {
+        self.unanswered_since = None;
+        let mut replays = std::mem::take(&mut self.replays);
+        replays.sort_by_key(|b| b.t);
+        for body in replays {
+            self.on_heard(Heard::Body(Box::new(body)));
         }
     }
 
     /// End a join no one answered, with why.
     fn leave_unanswered(&mut self, reason: Msg) {
+        self.replays.clear();
         self.send(Message::Leave);
         self.say(Event::RoomLeft { why: RoomLeftWhy::Failed { reason } });
     }
 
+    /// The engine ran at `now`: after a sleep (the tick or a sample [`ASLEEP_AFTER_MS`] late),
+    /// a player sped up or slowed down by the room goes to normal speed at once and is held
+    /// there, with no jump, until the room is heard again; and the room is asked at once.
+    fn ran(&mut self, now: i64) {
+        let asleep = self.ran_at.is_some_and(|at| now - at > ASLEEP_AFTER_MS);
+        self.ran_at = Some(now);
+        if !asleep || !self.joined {
+            return;
+        }
+        let acts = self.drift.slept(now);
+        if session_log() {
+            tracing::info!(target: kaeri_room::SESSION, "slept at={now} acts={acts:?}");
+        }
+        for act in acts {
+            if let kaeri_room::drift::Act::Speed(rate) = act {
+                self.cue(SeatCue::Speed(rate));
+            }
+        }
+        self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
+    }
+
     fn tick(&mut self) {
         let now = self.now();
+        self.ran(now);
         self.room.settle(now);
         if self.joined {
             self.up_next(now);
@@ -1396,7 +1537,7 @@ impl Task {
     fn on_heard(&mut self, heard: Heard) {
         match heard {
             Heard::KeyReplaced => {
-                if self.unanswered_since.is_some() {
+                if !self.synced {
                     self.replaced = true;
                 }
             }
@@ -1456,23 +1597,36 @@ impl Task {
                     );
                 }
                 // Someone in the room, written since this device came (not a replay from before
-                // it): the join was answered.
-                if self.unanswered_since.is_some_and(|since| body.t >= since - 2_000) {
-                    self.unanswered_since = None;
+                // it): the join was answered. Both sides on the corrected clock, as `t` is.
+                match self.unanswered_since {
+                    Some(since) if body.t >= self.link.corrected(since) - 2_000 => {
+                        self.answered()
+                    }
+                    Some(_) => {
+                        self.replays.push(*body);
+                        return;
+                    }
+                    None => {}
                 }
                 // A heartbeat a heartbeat late says nothing a later one won't: a socket's own
                 // retries after a network gap delivered them tens of seconds late, all at once.
-                if matches!(body.m, Message::Heartbeat) && now - body.t > HEARTBEAT_MS {
+                // Judged by the member's own delays (`Room::lateness`), whatever the clocks.
+                let late = self.room.lateness(&body.mid, now - body.t);
+                if matches!(body.m, Message::Heartbeat) && late > HEARTBEAT_MS {
+                    self.room.heard_delay(&body.mid, now - body.t);
                     if session_log() {
                         tracing::info!(
                             target: kaeri_room::SESSION,
-                            "dropped Heartbeat from={} t={} why=late late_ms={}",
+                            "dropped Heartbeat from={} t={} why=late late_ms={late}",
                             self.name_of(&body.mid),
                             body.t,
-                            now - body.t,
                         );
                     }
                     return;
+                }
+                // The room as it is now: a player held since the engine slept goes on.
+                if late <= HEARD_FRESH_MS {
+                    self.drift.heard(now);
                 }
                 let mover = matches!(body.m, Message::Leave).then(|| body.mid.clone());
                 let before = session_log().then(|| self.room.relays().to_vec());
@@ -1714,7 +1868,12 @@ impl Task {
                     .and_then(|text| unbase64url(&text))
                     .and_then(|bytes| <[u8; 16]>::try_from(bytes.as_slice()).ok())
                 else {
-                    // Not sealed to this session: this device was Reconnecting at the press.
+                    // Not sealed to this session: this device was Reconnecting at the press, or,
+                    // never synced by the room, came by the invite this rekey replaced (a join
+                    // a moment after the press hears the rekeyer's Hello, then this).
+                    if !self.synced {
+                        self.replaced = true;
+                    }
                     return;
                 };
                 if self.room.take_epoch(seq, t, &session) {
@@ -1786,7 +1945,10 @@ impl Task {
                     });
                 }
             }
-            SeatReport::Sample { position, paused, speed, seeked, pressed } => {
+            SeatReport::Sample { position, paused, speed, seeked, pressed, asked } => {
+                if asked {
+                    self.asked_at = Some(self.now());
+                }
                 if seeked {
                     self.drift.viewer_seeked(self.now());
                 }
@@ -1939,6 +2101,7 @@ impl Task {
     /// log only.
     fn follow(&mut self, position: f64, paused: bool, speed: f64, seeked: bool, pressed: bool) {
         let now = self.now();
+        self.ran(now);
         let on_room = self.room.playhead().is_some_and(|h| {
             self.status.ep.as_ref() == Some(&h.ep) && self.status.s.player_open()
         });
@@ -1946,7 +2109,22 @@ impl Task {
             return;
         }
         let room = self.room.position(now).map(|p| (p, self.room.playing()));
-        let acts = self.drift.sample(position, paused, speed, now, room);
+        let mut acts = self.drift.sample(position, paused, speed, now, room);
+        // A jump right after this seat applied someone's write is the player settling on it
+        // (Linux's jumped 2.25 s within 0.2 s of a resume, and said it seeked): never the
+        // viewer's seek for the room. Drift brings it in like any other.
+        // A seek asked for in the app's own controls is the viewer's whenever it comes.
+        let asked =
+            self.asked_at.is_some_and(|at| now - at <= kaeri_room::drift::VIEWER_SEEK_MS);
+        if !asked && self.applied_at.is_some_and(|at| now - at <= SETTLING_MS) {
+            acts.retain(|act| {
+                let settling = matches!(act, kaeri_room::drift::Act::ViewerSeek(_));
+                if settling && session_log() {
+                    tracing::info!(target: kaeri_room::SESSION, "dropped ViewerSeek why=settling pos={position:.3}");
+                }
+                !settling
+            });
+        }
         if session_log()
             && (!acts.is_empty()
                 || seeked
@@ -2255,12 +2433,22 @@ impl Task {
                         by: Some(offer_held.payload.by.clone()),
                         title: self.target.title.clone(),
                     };
-                    return self.switch(target, Start::Join { anyway: true }).await;
+                    return self
+                        .switch(target, Start::Join { anyway: true, invite: true })
+                        .await;
                 }
             }
             RoomCommand::EditRelays { relays } => {
                 let list: Vec<String> =
                     relays.into_iter().filter(|r| kaeri_model::room::valid_relay(r)).collect();
+                if list.is_empty() {
+                    // Nothing a room can use: sent, it would cut everyone off. The room keeps
+                    // its relays, and the app is told the room as it stands.
+                    tracing::info!("room: Edit relays with no usable relay changes nothing");
+                    let view = self.view();
+                    self.say(Event::RoomState(view));
+                    return false;
+                }
                 let seq = self.room.relays_seq() + 1;
                 self.room.set_relays(list.clone(), seq);
                 self.target.relays = list.clone();
@@ -2403,27 +2591,54 @@ impl Task {
     async fn begin(&mut self, start: Start) -> bool {
         self.replaced = false;
         self.unanswered_since = None;
+        self.replays.clear();
+        self.synced = !matches!(start, Start::Join { .. });
         let nonce = random_hex(8);
         if !matches!(start, Start::Join { .. }) {
             return self.first(start);
         }
-        self.unanswered_since = Some(self.now());
+        let invite = matches!(start, Start::Join { invite: true, .. });
+        let since = self.now();
+        self.unanswered_since = Some(since);
         self.send(Message::SyncReq { nonce: nonce.clone(), peek: false });
         let deadline = tokio::time::sleep(SYNC_WAIT);
         tokio::pin!(deadline);
+        // A join by a link no one has answered yet asks again and waits, unseated, until the
+        // room answers, the invite turns out replaced, or [`NO_ANSWER_AFTER_JOIN_MS`] pass: it
+        // is never seated in an empty room.
+        let mut waited = false;
+        let mut check = tokio::time::interval(Duration::from_secs(1));
+        let mut asked = since;
         loop {
             tokio::select! {
-                () = &mut deadline => break,
+                () = &mut deadline, if !waited => {
+                    waited = true;
+                    if !invite {
+                        break;
+                    }
+                }
+                _ = check.tick(), if waited => {
+                    let now = self.now();
+                    if now - since >= NO_ANSWER_AFTER_JOIN_MS {
+                        self.leave_unanswered(Msg::RoomLookNoAnswer);
+                        return true;
+                    }
+                    if now - asked >= SYNC_ASK_AGAIN_MS {
+                        asked = now;
+                        self.send(Message::SyncReq { nonce: nonce.clone(), peek: false });
+                    }
+                }
                 heard = self.link.heard.recv() => match heard {
                     Some(Heard::Body(body)) if matches!(&body.m, Message::SyncAns { nonce: n, .. } if *n == nonce) => {
+                        self.answered();
+                        self.synced = true;
                         let now = self.now();
-                        self.unanswered_since = None;
                         self.room.receive(*body, now);
                         break;
                     }
                     Some(heard) => {
                         self.on_heard(heard);
-                        if self.replaced {
+                        if self.replaced || self.unanswered_since.is_none() {
                             break;
                         }
                     }
@@ -2440,7 +2655,12 @@ impl Task {
             self.leave_unanswered(reason);
             return true;
         }
-        let Start::Join { anyway } = start else { unreachable!() };
+        // A recent room no one else is in: this device is the room, with what was replayed as
+        // its own history.
+        if self.unanswered_since.is_some() {
+            self.answered();
+        }
+        let Start::Join { anyway, .. } = start else { unreachable!() };
         if !anyway && self.room.count() > kaeri_model::room::ROOM_CAP as usize {
             self.say(Event::RoomLeft { why: RoomLeftWhy::Full });
             return true;
@@ -2702,6 +2922,9 @@ async fn run(
         chat: Chat::new(hidden),
         muted: HashMap::new(),
         cues: None,
+        held_cues: std::cell::RefCell::new(None),
+        applied_at: None,
+        asked_at: None,
         status: Status::default(),
         status_at: now,
         infos: HashMap::new(),
@@ -2734,6 +2957,9 @@ async fn run(
         rehello_at: None,
         unanswered_since: None,
         replaced: false,
+        synced: false,
+        ran_at: None,
+        replays: Vec::new(),
         episodes,
         remembered: None,
     };
@@ -2757,7 +2983,14 @@ async fn run(
         tokio::select! {
             heard = task.link.heard.recv() => match heard {
                 Some(heard) => {
+                    // Everything already heard goes in at once (a phone back from a freeze hears
+                    // a minute's writes together): the player is told only where it ends.
+                    task.hold_cues();
                     task.on_heard(heard);
+                    while let Ok(more) = task.link.heard.try_recv() {
+                        task.on_heard(more);
+                    }
+                    task.release_cues();
                     task.refresh();
                 }
                 None => {
@@ -2877,6 +3110,13 @@ const PRESSED_FOR_MS: i64 = 3_000;
 /// After the player shows the told state, a contrary sample this soon is an older report
 /// arriving late, not a press.
 const SETTLE_MS: i64 = 1_000;
+
+/// The pause and seek cued within a burst, held for its end.
+#[derive(Default)]
+struct HeldCues {
+    pause: Option<bool>,
+    seek: Option<SeatCue>,
+}
 
 impl PlayerPause {
     /// The room wants `paused`: `true` when the player must be told.
@@ -3118,5 +3358,35 @@ mod pause_tests {
         assert_eq!(pause.sample(true, 3_400), Sampled::Same, "it took it");
         // Now a play is the viewer's.
         assert_eq!(pause.sample(false, 6_000), Sampled::Pressed(false));
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    #[test]
+    fn the_room_and_the_settings_agree_on_what_a_relay_is() {
+        for url in [
+            "wss://relay.example",
+            "WSS://Relay.Example/path",
+            "wss://relay.example:443",
+            "ws://localhost:7777",
+            "ws://127.0.0.1:7777",
+            "ws://box.local",
+            "ws://relay.example",
+            "https://relay.example",
+            "wss://",
+            "wss://bad..example",
+            "wss://sp ace.example",
+            "",
+            " ",
+            "wss://é.example",
+            "wsé://relay.example",
+        ] {
+            assert_eq!(
+                kaeri_room::relay::usable(url),
+                kaeri_model::room::valid_relay(url),
+                "{url:?}"
+            );
+        }
     }
 }

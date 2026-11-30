@@ -393,6 +393,8 @@ impl Conn {
                     parts.get(2).and_then(|e| serde_json::from_value::<Event>(e.clone()).ok())
                 {
                     tracing::debug!(target: WIRE, relay = %self.url, %me, id = %event.id.to_hex(), "heard");
+                    // Our own event back is its answer too: a relay may echo without an OK.
+                    self.unanswered.remove(&event.id.to_hex());
                     self.report(FromRelay::Event(Box::new(event)));
                 }
             }
@@ -465,4 +467,31 @@ impl Conn {
         }
         None
     }
+}
+
+/// A relay address a room may use: `wss://`, or plain `ws://` only for `localhost` and `.local`
+/// (and the loopback address, for the test relay). The host has no whitespace and no empty label.
+/// The same rule as `kaeri_model::room::valid_relay`, which the room can't depend on; a test in the
+/// engine holds the two together.
+pub fn usable(url: &str) -> bool {
+    let host_of = |rest: &str| {
+        let host = rest.split(['/', ':']).next().unwrap_or("");
+        let fine =
+            !host.contains(char::is_whitespace) && host.split('.').all(|l| !l.is_empty());
+        fine.then(|| host.to_ascii_lowercase())
+    };
+    let after = |prefix: &str| {
+        url.get(..prefix.len())
+            .filter(|head| head.eq_ignore_ascii_case(prefix))
+            .map(|_| &url[prefix.len()..])
+    };
+    if let Some(rest) = after("wss://") {
+        return host_of(rest).is_some();
+    }
+    if let Some(rest) = after("ws://") {
+        return host_of(rest).is_some_and(|host| {
+            host == "localhost" || host == "127.0.0.1" || host.ends_with(".local")
+        });
+    }
+    false
 }

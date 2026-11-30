@@ -826,6 +826,22 @@ room-reacted-clap = { $name } clapped at { $at }
 # @arg at: text
 room-reacted-cry = { $name } cried at { $at }
 
+# Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line.
+# @arg at: text
+room-reacted-you-laugh = You laughed at { $at }
+
+# Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line.
+# @arg at: text
+room-reacted-you-gasp = You gasped at { $at }
+
+# Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line.
+# @arg at: text
+room-reacted-you-clap = You clapped at { $at }
+
+# Chat line: you cried, at a place in the episode. Your own reaction, alone on its line.
+# @arg at: text
+room-reacted-you-cry = You cried at { $at }
+
 ## Full screen strip: the faces in a capsule at the top of the full screen picture. It shows the
 ## room's line (room-line-with-seconds) and Carry on; its faces use room-face-label.
 

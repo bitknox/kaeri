@@ -12,7 +12,7 @@ use kaeri_ffi::{FfiDirs, FfiEngine, FfiHost, FfiRoomScene, FfiStart, parse_room_
 use kaeri_model::{
     command::{Command, PlayerCommand},
     event::Event,
-    hosted::{MpvValue, PlayerOp, PlayerReport},
+    hosted::{MpvValue, PlayerChoice, PlayerOp, PlayerReport},
     room::{
         MemberState, OldInvite, RoomCommand, RoomConnection, RoomEpisode, RoomLeftWhy,
         RoomMember, RoomMessageKind, RoomStartKind, RoomView, WaitReason,
@@ -107,12 +107,13 @@ impl Seen {
     fn saw(&mut self, event: &Event) {
         if let Event::RoomJoined(v) | Event::RoomState(v) = event {
             self.view = Some(format!(
-                "playing={} before_play={} connection={:?} episode={:?} waiting={:?}",
+                "playing={} before_play={} connection={:?} episode={:?} waiting={:?} up_next={:?}",
                 v.playing,
                 v.before_play,
                 v.connection,
                 v.room_episode.as_ref().map(|e| &e.episode),
                 v.waiting.iter().map(|w| &w.name).collect::<Vec<_>>(),
+                v.up_next.as_ref().map(|u| (&u.waiting_for, u.ends_at_ms.is_some())),
             ));
         }
         let mut line = format!("{event:?}");
@@ -184,12 +185,14 @@ fn starting_counts_three_once_everyone_is_ready() {
 #[test]
 fn the_room_waits_for_ren_and_carry_on_comes_at_twenty_seconds() {
     let (_root, engine) = staged(FfiRoomScene::WaitCap);
-    // The members list comes in its own event: wait for both to say Ren is waited for.
+    // The members list comes in its own event: wait for both to say Ren is waited for. Mika's
+    // seek and her own word of being ready there are two events: a view between them (under
+    // load) waits for her too, so wait for the room settled on Ren alone.
     let (view, members, _) = until(&engine, |v, m, _| {
-        v.can_carry_on && m.iter().any(|m| m.name == "Ren" && m.waited)
+        v.can_carry_on && v.waiting.len() == 1 && m.iter().any(|m| m.name == "Ren" && m.waited)
     });
     assert!(!view.playing);
-    assert_eq!(view.waiting.len(), 1);
+    assert_eq!(view.waiting.len(), 1, "{:?}", view.waiting);
     assert_eq!(view.waiting[0].name, "Ren");
     assert!(members.iter().find(|m| m.name == "Ren").unwrap().waited);
     engine.send(Command::Room(RoomCommand::CarryOn));
@@ -437,7 +440,7 @@ fn play_like_the_app(engine: &Arc<FfiEngine>, read: &[Event]) {
             _ => None,
         })
         .expect("the room started here");
-    engine.send(Command::Play { id, episode, from_start: false });
+    engine.send(Command::Play { id, episode, from_start: false, translation: None });
 }
 
 #[test]
@@ -562,7 +565,12 @@ fn a_room_started_from_a_playing_player_keeps_playing_and_says_no_resume() {
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     let id = kaeri_core::ids::AnilistId::new(900_001);
-    engine.send(Command::Play { id, episode: "9".into(), from_start: false });
+    engine.send(Command::Play {
+        id,
+        episode: "9".into(),
+        from_start: false,
+        translation: None,
+    });
     let read = before_the_room(&engine, |e| loads(e).is_some());
     let playback = read.iter().find_map(loads).unwrap();
     let report = {
@@ -770,32 +778,49 @@ fn a_paused_room_resumes_from_its_own_place_on_every_seat() {
         property("time-pos", format!("{:.2}", room_now()));
         thread::sleep(Duration::from_millis(250));
     }
-    // The room pauses; this player stops 1.6 s short of the room's place.
-    engine.send(Command::Room(RoomCommand::Play { play: false }));
-    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
-    let paused_at = view.position.expect("a paused room has a place");
-    property("pause", "true".into());
-    property("time-pos", format!("{:.2}", paused_at - 1.6));
-    thread::sleep(Duration::from_millis(600));
-    // Play again, from this seat.
-    engine.send(Command::Room(RoomCommand::Play { play: true }));
-    let (_, _, read) = until_from(&engine, (Some(view), members), |v, _, r| {
-        v.playing
-            && r.iter().any(|e| {
-                // The resume's own unpause: the pause's Set may still be on its way here.
-                matches!(e, Event::PlayerOps { ops, .. }
-                    if ops.iter().any(|op| matches!(op, PlayerOp::Set { property, value: MpvValue::Flag(false) } if property == "pause")))
-            })
-    });
-    let seek = read.iter().find_map(|e| match e {
-        Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
-            PlayerOp::Seek { seconds, absolute: true } => Some(*seconds),
+    // The room pauses twice: this player stops 1.6 s short of the room's place, then at it.
+    // Its place goes before its pause, which the seat says at once with its place (a place
+    // alone waits out the seat's 200 ms between reports, and a paused player says no more).
+    let mut state = (Some(view), members);
+    for off in [-1.6, 0.0] {
+        engine.send(Command::Room(RoomCommand::Play { play: false }));
+        let (view, members, _) = until_from(&engine, state, |v, _, _| !v.playing);
+        let paused_at = view.position.expect("a paused room has a place");
+        property("time-pos", format!("{:.2}", paused_at + off));
+        property("pause", "true".into());
+        // The seat's report reaching the room: one hop between the engine's tasks.
+        thread::sleep(Duration::from_millis(600));
+        // Play again, from this seat.
+        engine.send(Command::Room(RoomCommand::Play { play: true }));
+        let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, r| {
+            v.playing
+                && r.iter().any(|e| {
+                    // The resume's own unpause: the pause's Set may still be on its way here.
+                    matches!(e, Event::PlayerOps { ops, .. }
+                        if ops.iter().any(|op| matches!(op, PlayerOp::Set { property, value: MpvValue::Flag(false) } if property == "pause")))
+                })
+        });
+        // The room cues its seek before its unpause, so by the unpause any seek is here.
+        let seek = read.iter().find_map(|e| match e {
+            Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
+                PlayerOp::Seek { seconds, absolute: true } => Some(*seconds),
+                _ => None,
+            }),
             _ => None,
-        }),
-        _ => None,
-    });
-    let seek = seek.unwrap_or_else(|| panic!("no seek to the room's place: {read:?}"));
-    assert!((seek - paused_at).abs() < 0.3, "seeked to {seek}, the room paused at {paused_at}");
+        });
+        if off == 0.0 {
+            assert_eq!(seek, None, "a player at the room's place stays put: {read:?}");
+        } else {
+            let seek = seek.unwrap_or_else(|| panic!("no seek to the room's place: {read:?}"));
+            assert!(
+                (seek - paused_at).abs() < 0.3,
+                "seeked to {seek}, the room paused at {paused_at}"
+            );
+            property("time-pos", format!("{seek:.2}"));
+        }
+        property("pause", "false".into());
+        state = (Some(view), members);
+    }
     engine.shutdown();
 }
 
@@ -919,6 +944,258 @@ fn a_player_a_second_or_so_off_the_room_is_nudged_not_moved() {
         assert!(!follow.moved_when_off, "{off}: moved: {ops:?}");
         engine.shutdown();
     }
+}
+
+/// Session F25b (iPad back from a 26 s freeze): the writes heard together were each cued in
+/// turn (pause, play, pause, play within 170 ms), and the resume's seek went to the play's own
+/// place, which the room had left 10 s before. A burst cues the player once, where it ends: the
+/// room's place now.
+#[test]
+fn writes_heard_together_late_cue_the_player_once_at_the_rooms_place() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..8 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // The opening's own cues out of the way first.
+    engine.send(Command::Room(RoomCommand::Say { text: "before".into() }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    // Mika paused and played again 10 s ago; this device hears both only now.
+    room.writes_late(10_000);
+    let played_from = room_now();
+    room.member_pauses_and_plays("Mika".into());
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::Resumed { .. })))
+    });
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let ops: Vec<&PlayerOp> = read
+        .iter()
+        .chain(&later)
+        .filter_map(|e| match e {
+            Event::PlayerOps { ops, .. } => Some(ops.iter()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let pauses = ops
+        .iter()
+        .filter(|op| matches!(op, PlayerOp::Set { property, .. } if property == "pause"))
+        .count();
+    assert!(pauses <= 1, "the player was told each step in turn: {ops:?}");
+    let seek = ops.iter().rev().find_map(|op| match op {
+        PlayerOp::Seek { seconds, .. } => Some(*seconds),
+        _ => None,
+    });
+    let seek = seek.unwrap_or_else(|| panic!("no seek to the room's place: {ops:?}"));
+    assert!(
+        seek > played_from + 8.0,
+        "seeked to {seek}, the write's own place {played_from}, the room near {}",
+        played_from + 10.0
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F30: Linux's player jumped 2.25 s within 0.2 s of applying Ada's resume (a player
+/// bug), said `seeking` for it, and the engine took it for the viewer's seek: a Playhead moved
+/// the whole room. A jump that soon after a room write is the player settling: no seek written.
+#[test]
+fn a_jump_just_after_a_room_write_is_the_player_settling_not_a_seek() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..16 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // Mika pauses; the player follows.
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    let at = view.position.unwrap();
+    property("pause", "true".into());
+    // Exactly where the room paused, as Linux's player was (900.000 against 900.013): the
+    // resume cues no seek of its own.
+    property("time-pos", format!("{at:.3}"));
+    thread::sleep(Duration::from_millis(1_500));
+    // Mika plays again; 200 ms on, the player says it seeked and lands 2 s on.
+    room.member_plays("Mika".into());
+    let (view, members, early) =
+        until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    // Whatever the resume cued, the player does as a real one: lands where it was told.
+    let cued = early.iter().rev().find_map(|e| match e {
+        Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
+            PlayerOp::Seek { seconds, .. } => Some(*seconds),
+            _ => None,
+        }),
+        _ => None,
+    });
+    let landed = cued.unwrap_or(at);
+    if cued.is_some() {
+        property("seeking", "true".into());
+        property("time-pos", format!("{landed:.3}"));
+        property("seeking", "false".into());
+    }
+    property("pause", "false".into());
+    property("time-pos", format!("{landed:.3}"));
+    thread::sleep(Duration::from_millis(200));
+    property("seeking", "true".into());
+    property("time-pos", format!("{:.2}", landed + 2.25));
+    property("seeking", "false".into());
+    for i in 1..8 {
+        thread::sleep(Duration::from_millis(250));
+        property("time-pos", format!("{:.2}", landed + 2.25 + f64::from(i) * 0.25));
+    }
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let seeks: Vec<_> = lines(&read)
+        .into_iter()
+        .filter(|k| matches!(k, RoomMessageKind::Seeked { .. }))
+        .collect();
+    assert!(seeks.is_empty(), "the player's settling was written as a seek: {seeks:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F30's other side (t2y): a seek the viewer asks for in the app's own controls within 1 s of
+/// this seat applying someone's write is still the viewer's, written for the room.
+#[test]
+fn a_seek_from_the_controls_just_after_a_room_write_is_still_the_viewers() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..16 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // Mika pauses; the player follows.
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    let at = view.position.unwrap();
+    property("pause", "true".into());
+    // Exactly where the room paused, as Linux's player was (900.000 against 900.013): the
+    // resume cues no seek of its own.
+    property("time-pos", format!("{at:.3}"));
+    thread::sleep(Duration::from_millis(1_500));
+    // Mika plays again; 200 ms on, the viewer seeks 2 s on with the controls.
+    room.member_plays("Mika".into());
+    let (view, members, early) =
+        until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    // Whatever the resume cued, the player does as a real one: lands where it was told.
+    let cued = early.iter().rev().find_map(|e| match e {
+        Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
+            PlayerOp::Seek { seconds, .. } => Some(*seconds),
+            _ => None,
+        }),
+        _ => None,
+    });
+    let landed = cued.unwrap_or(at);
+    if cued.is_some() {
+        property("seeking", "true".into());
+        property("time-pos", format!("{landed:.3}"));
+        property("seeking", "false".into());
+    }
+    property("pause", "false".into());
+    property("time-pos", format!("{landed:.3}"));
+    thread::sleep(Duration::from_millis(200));
+    engine.send(Command::Control {
+        playback,
+        command: kaeri_model::command::PlayerCommand::SeekTo(landed + 2.25),
+    });
+    thread::sleep(Duration::from_millis(50));
+    property("seeking", "true".into());
+    property("time-pos", format!("{:.2}", landed + 2.25));
+    property("seeking", "false".into());
+    for i in 1..8 {
+        thread::sleep(Duration::from_millis(250));
+        property("time-pos", format!("{:.2}", landed + 2.25 + f64::from(i) * 0.25));
+    }
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let seeks: Vec<_> = lines(&read)
+        .into_iter()
+        .filter(|k| matches!(k, RoomMessageKind::Seeked { .. }))
+        .collect();
+    assert_eq!(seeks.len(), 1, "the viewer's seek wasn't written: {seeks:?}");
+    std::mem::forget(room);
+    engine.shutdown();
 }
 
 #[test]
@@ -1231,25 +1508,7 @@ fn carry_on_never_carries_on_without_yourself() {
 #[test]
 fn your_players_own_play_next_is_the_rooms_up_next_never_a_play_alone() {
     let (_root, engine) = staged(FfiRoomScene::Watching);
-    let (view, members, read) = until(&engine, |_, _, r| {
-        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
-    });
-    play_like_the_app(&engine, &read);
-    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
-        r.iter().any(|e| loads(e).is_some())
-    });
-    let playback = read.iter().find_map(loads).unwrap();
-    let property = |name: &str, json: String| {
-        let report = PlayerReport::Property { name: name.into(), json };
-        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
-    };
-    assert_eq!(
-        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
-        None
-    );
-    property("duration", "1440.0".into());
-    property("pause", "false".into());
-    property("time-pos", format!("{:.2}", view.position.unwrap_or(0.0)));
+    let (view, members, playback) = seat_a_player(&engine);
     let room_episode = view.room_episode.clone().unwrap();
     assert_eq!(room_episode.episode, "9");
     // The app's Up next countdown ran out in the player.
@@ -1275,6 +1534,114 @@ fn your_players_own_play_next_is_the_rooms_up_next_never_a_play_alone() {
         "{read:?}"
     );
     engine.shutdown();
+}
+
+/// A player of the room's episode, opened as an app opens it on RoomStarted and playing at the
+/// room's place: the room as it was then, and the playback.
+fn seat_a_player(
+    engine: &Arc<FfiEngine>,
+) -> (RoomView, Vec<RoomMember>, kaeri_model::playback::PlaybackId) {
+    let (view, members, read) = until(engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(engine, &read);
+    // The player's episode list too: its own Up next (PlayNext) is nothing until it has the
+    // next episode, which comes just after the title's table.
+    let (view, members, read) = until_from(engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+            && r.iter().any(|e| matches!(e, Event::Episodes { .. }))
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    property("time-pos", format!("{:.2}", view.position.unwrap_or(0.0)));
+    // The player knows the episode after this one, as an app's does before it offers Play now
+    // or counts down to it: the session learns it with the title's episodes, after starting,
+    // and a Play next before that has nothing to play. Its episode menu lists it then.
+    let next = view.next_episode.as_ref().map(|e| e.episode.clone());
+    let (view, members) = match next {
+        Some(next) if !read.iter().any(|e| lists(e, &next)) => {
+            let (view, members, _) =
+                until_from(engine, (Some(view), members), move |_, _, r| {
+                    r.iter().any(|e| lists(e, &next))
+                });
+            (view, members)
+        }
+        _ => (view, members),
+    };
+    (view, members, playback)
+}
+
+/// The player's episode menu lists `episode`.
+fn lists(event: &Event, episode: &str) -> bool {
+    matches!(
+        event,
+        Event::PlayerUi { ui: kaeri_model::hosted::PlayerUi::Menus { episodes, .. }, .. }
+            if episodes.iter().any(|e| e.number == episode)
+    )
+}
+
+/// Session F26 (run D1): mid-episode, Ada picked the room's next episode from Episodes. It was
+/// taken for her Up next point: nothing moved, and minutes later, as the last other member left
+/// and she alone was the room's wait, it counted everyone on to it. A pick is a play for
+/// everyone, at once; only the player rolling on (Up next's Play now, its file's end) is its Up
+/// next point. `pick` is the play, given the room's title.
+fn a_pick_of_the_rooms_next_episode_moves_the_room(
+    pick: impl FnOnce(kaeri_core::ids::AnilistId) -> Command,
+) {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = seat_a_player(&engine);
+    let room_episode = view.room_episode.clone().unwrap();
+    assert_eq!(room_episode.episode, "9");
+    engine.send(pick(room_episode.id));
+    // The others leave straight after: nothing of the pick may wait for them to go.
+    room.member_leaves("Mika".into());
+    room.member_leaves("Ren".into());
+    let (view, _, read) = until_from(&engine, (Some(view), members), |v, _, r| {
+        v.room_episode.as_ref().is_some_and(|e| e.episode == "10")
+            && r.iter()
+                .any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    let counted = |v: &RoomView| v.up_next.as_ref().is_some_and(|u| u.ends_at_ms.is_some());
+    assert!(
+        !read.iter().any(|e| matches!(e, Event::RoomState(v) if counted(v))) && !counted(&view),
+        "an Up next count: {read:?}"
+    );
+    assert!(
+        read.iter().any(|e| matches!(e,
+            Event::RoomStarted { episode, kind: RoomStartKind::Start, .. } if episode == "10")),
+        "put on, not moved on to: {read:?}"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+#[test]
+fn your_pick_of_the_rooms_next_episode_from_episodes_puts_it_on_for_everyone() {
+    a_pick_of_the_rooms_next_episode_moves_the_room(|id| Command::Play {
+        id,
+        episode: "10".into(),
+        from_start: false,
+        translation: None,
+    });
+}
+
+#[test]
+fn your_pick_of_the_rooms_next_episode_in_the_player_puts_it_on_for_everyone() {
+    a_pick_of_the_rooms_next_episode_moves_the_room(|_| {
+        Command::Player(PlayerCommand::Choose(PlayerChoice::Episode("10".into())))
+    });
 }
 
 /// Session F24: the end of the file rolls on to nothing here either; the room's Up next waits
@@ -1326,10 +1693,10 @@ fn your_player_never_rolls_on_alone_and_the_rooms_up_next_moves_everyone() {
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     assert!(room.stage(FfiRoomScene::Watching));
-    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.room_episode.is_some());
-    let id = view.room_episode.clone().unwrap().id;
-    // The player reached its end and asks for the next episode, as an app's own Up next would.
-    engine.send(Command::Play { id, episode: "10".into(), from_start: false });
+    let (view, members, _) = seat_a_player(&engine);
+    // The player's own Up next asks for the next episode (its Play now, or its countdown ran
+    // out).
+    engine.send(Command::Player(PlayerCommand::PlayNext));
     let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, _| {
         v.up_next.as_ref().is_some_and(|u| !u.waiting_for.is_empty())
     });
@@ -1370,16 +1737,21 @@ fn play_next_now_from_a_queued_up_next_plays_exactly_that_episode() {
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     assert!(room.stage(FfiRoomScene::Watching));
-    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.room_episode.is_some());
+    let (view, members, _) = seat_a_player(&engine);
     let id = view.room_episode.clone().unwrap().id;
-    // Up next is queued: this player asked for 10, the others aren't there yet.
-    engine.send(Command::Play { id, episode: "10".into(), from_start: false });
+    // Up next is queued: this player rolled on to 10, the others aren't there yet.
+    engine.send(Command::Player(PlayerCommand::PlayNext));
     let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
         v.up_next.as_ref().is_some_and(|u| !u.waiting_for.is_empty())
     });
     // Play next now, and the app's play of the room's new episode straight after.
     engine.send(Command::Room(RoomCommand::PlayNextNow));
-    engine.send(Command::Play { id, episode: "10".into(), from_start: false });
+    engine.send(Command::Play {
+        id,
+        episode: "10".into(),
+        from_start: false,
+        translation: None,
+    });
     let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
         v.room_episode.as_ref().is_some_and(|e| e.episode == "10")
     });
@@ -1663,6 +2035,12 @@ fn a_rejoin_with_the_player_up_says_ready_in_its_hello() {
         .unwrap();
     engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
     before_the_room(&engine, |e| matches!(e, Event::RoomJoined(_)));
+    // The fake relay hears the rejoin's Hello a moment after the engine says it joined; till
+    // then its last Hello is the first join's, from before the player was up.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while room.last_hello_ready() != Some(true) && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+    }
     assert_eq!(room.last_hello_ready(), Some(true));
     std::mem::forget(room);
     engine.shutdown();
@@ -1704,15 +2082,205 @@ fn a_joiner_by_a_replaced_invite_is_told_so_and_never_sits_in_an_empty_room() {
         std::mem::forget(room);
         engine.shutdown();
     }
-    // No one answers at all: told within about 20 s.
+    // No one answers at all: told within about 20 s, never seated in the empty room meanwhile.
     let root = tempfile::tempdir().expect("a temporary directory");
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     let started = std::time::Instant::now();
     join(&engine, &room);
-    let why = left(&engine);
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomLeft { .. }));
+    assert!(
+        !read.iter().any(|e| matches!(e, Event::RoomJoined(_))),
+        "seated in an empty room before being told: {read:?}"
+    );
+    let why = read
+        .into_iter()
+        .find_map(|e| match e {
+            Event::RoomLeft { why } => Some(why),
+            _ => None,
+        })
+        .unwrap();
     assert_eq!(why, RoomLeftWhy::Failed { reason: kaeri_model::Msg::RoomLookNoAnswer });
     assert!(started.elapsed() < Duration::from_secs(25), "{:?}", started.elapsed());
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F9b (t25): while a joiner by a replaced invite waited to be told, its room listed
+/// Ada, who had left: a Hello the relays replayed from before the joiner came. Until the room
+/// answers, what was written before the join is held, not shown.
+#[test]
+fn an_unanswered_joiner_lists_no_one_from_before_it_came() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: Some("Ren".into()),
+        pick: None,
+        anyway: true,
+    }));
+    thread::sleep(Duration::from_millis(300));
+    room.replay_old_hello("Ada".into(), 10.0);
+    // Never seated, and never a list with Ada in it, until told no one answered.
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomLeft { .. }));
+    let listed = read
+        .iter()
+        .any(|e| matches!(e, Event::RoomMembers(m) if m.iter().any(|m| m.name == "Ada")));
+    assert!(!listed, "{read:?}");
+    assert!(
+        read.iter().any(|e| matches!(e, Event::RoomLeft { why: RoomLeftWhy::Failed { .. } }))
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Neon 3b: picking up a recent room no one else is in yet (the starter back first) is the
+/// room, not a join no one answered: never ended after 20 s.
+#[test]
+fn a_rejoin_of_an_empty_recent_room_keeps_the_starter_in_it() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, m, _| {
+        v.room_episode.as_ref().is_some_and(|e| !e.title.is_empty()) && m.iter().any(|m| m.you)
+    });
+    engine.send(Command::Room(RoomCommand::Leave));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomLeft { why: RoomLeftWhy::Left }))
+    });
+    // Everyone else goes too: the room is empty when this device picks it up again.
+    room.member_leaves("Mika".into());
+    room.member_leaves("Ren".into());
+    engine.send(Command::Room(RoomCommand::LoadRecent));
+    let room_id = view.room_id.clone();
+    let (_, _, read) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomRecent(rooms) if rooms.iter().any(|x| x.room_id == room_id)))
+    });
+    let kept = read
+        .iter()
+        .find_map(|e| match e {
+            Event::RoomRecent(rooms) => rooms.first().cloned(),
+            _ => None,
+        })
+        .unwrap();
+    engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
+    let ended = |e: &Event| matches!(e, Event::RoomLeft { why } if *why != RoomLeftWhy::Left);
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomJoined(_)));
+    assert!(!read.iter().any(ended), "{read:?}");
+    thread::sleep(Duration::from_secs(23));
+    engine.send(Command::Room(RoomCommand::Say { text: "still here".into() }));
+    let read =
+        before_the_room(&engine, |e| matches!(e, Event::RoomChat(_) | Event::RoomLeft { .. }));
+    assert!(!read.iter().any(ended), "{read:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Neon 4: a join a moment after the new invite was pressed hears the rekeyer's Hello (which
+/// answers the join) and then the rekey that leaves this device out: it was seated for good on
+/// a dead key with a ghost. A rekey not sealed to a device the room never synced is the invite
+/// replaced.
+#[test]
+fn a_join_just_after_a_new_invite_is_told_the_invite_was_replaced() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.invite_replaced_just_now(true);
+    let started = std::time::Instant::now();
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Ada".into())),
+        name: Some("Kai".into()),
+        pick: None,
+        anyway: true,
+    }));
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomLeft { .. }));
+    assert!(
+        read.iter().any(|e| matches!(
+            e,
+            Event::RoomLeft {
+                why: RoomLeftWhy::Failed { reason: kaeri_model::Msg::RoomLookReplaced }
+            }
+        )),
+        "{read:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Neon 2: heartbeat freshness compared a sender's clock with this device's. With the others'
+/// clocks 16 s behind (under the 30 s the relays' clock check corrects), every heartbeat read
+/// as late and was dropped: a member read Reconnecting, then Left, while talking all along.
+#[test]
+fn heartbeats_from_a_member_whose_clock_differs_still_count() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.members_clock(-16_000);
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |_, m, _| state(m, "Ren") == Some(MemberState::Watching));
+    room.member_seems_gone("Ren".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ren") == Some(MemberState::Reconnecting)
+    });
+    // Ren's next heartbeat (every 10 s here) brings Ren back.
+    let (_, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ren") == Some(MemberState::Watching)
+    });
+    assert_eq!(state(&members, "Ren"), Some(MemberState::Watching));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Neon 7: two devices starting Up next's count at once differ in their place by a tick, and
+/// the tie's "same change" compared the count's place exactly: "Up next" said twice.
+#[test]
+fn up_next_started_on_two_devices_at_once_is_said_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    // This player rolls on by itself (a pick of 10 would put it on at once: F26).
+    let (view, members, _) = seat_a_player(&engine);
+    engine.send(Command::Player(PlayerCommand::PlayNext));
+    room.member_reaches_up_next("Mika".into());
+    room.member_reaches_up_next("Ren".into());
+    let (view, members, mut read) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.up_next.as_ref().is_some_and(|u| u.ends_at_ms.is_some())
+    });
+    room.member_ties_up_next("Mika".into());
+    thread::sleep(Duration::from_millis(600));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    read.extend(later);
+    let said = lines(&read);
+    let up_next = said.iter().filter(|k| matches!(k, RoomMessageKind::UpNext { .. })).count();
+    assert_eq!(up_next, 1, "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F25: a joiner whose relays were still coming up heard the room's answers 8 to 28 s
+/// after they were written, anchored them where it heard them, and ran 9 s behind everyone.
+#[test]
+fn a_joiner_hearing_old_answers_is_placed_where_the_room_is() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.answers_late(20_000);
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, _, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    let now_ms =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+            as i64;
+    let here = view.position.unwrap() + (now_ms - view.position_at_ms) as f64 / 1000.0;
+    let there = room.member_room_position("Mika".into()).unwrap();
+    assert!((here - there).abs() < 0.5, "this room at {here}, Mika's at {there}");
     std::mem::forget(room);
     engine.shutdown();
 }
@@ -1961,4 +2529,88 @@ fn in_a_room_a_play_opens_at_the_rooms_place_never_your_own() {
         }
         engine.shutdown();
     }
+}
+
+/// Linux review: Edit relays with nothing a room can use would send the room an empty list and
+/// cut it off. It changes nothing, and the app is told the room as it stands.
+#[test]
+fn edit_relays_with_no_usable_relay_changes_nothing() {
+    let (_root, engine) = staged(FfiRoomScene::Watching);
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.link.is_some());
+    let before = view.link.clone();
+    let mut seen = (Some(view), members);
+    for (i, relays) in
+        [vec![], vec!["https://web.example".to_owned(), " ".to_owned()]].into_iter().enumerate()
+    {
+        engine.send(Command::Room(RoomCommand::EditRelays { relays }));
+        // A line after it, then the room told again: whatever the edit did is in that view.
+        let mark = format!("after {i}");
+        engine.send(Command::Room(RoomCommand::Say { text: mark.clone() }));
+        let (view, members, _) = until_from(&engine, seen, move |_, _, events| {
+            let said = events.iter().position(|e| {
+                matches!(e, Event::RoomChat(c) if c.lines.iter().any(|l| matches!(
+                    &l.body,
+                    kaeri_model::room::RoomChatBody::Said { text } if *text == mark
+                )))
+            });
+            said.is_some_and(|at| events[at..].iter().any(|e| matches!(e, Event::RoomState(_))))
+        });
+        assert_eq!(view.link, before, "edit {i} changed the room's relays");
+        seen = (Some(view), members);
+    }
+    engine.shutdown();
+}
+
+/// Session D2 (F28): several Up next counts ended together, and each device's move on was a
+/// line in the feed: "You put on episode 10", then "Mika put on episode 10". A write that only
+/// repeats the move says nothing; a pick of another episode still does.
+#[test]
+fn counts_ending_together_put_the_next_episode_on_once() {
+    fn put_on(events: &[Event], episode: &str) -> Option<usize> {
+        events.iter().rev().find_map(|e| match e {
+            Event::RoomChat(c) => Some(
+                c.lines
+                    .iter()
+                    .filter(|l| matches!(
+                        &l.body,
+                        kaeri_model::room::RoomChatBody::Room { message }
+                            if matches!(&message.kind, RoomMessageKind::EpisodeChanged { episode: e, .. } if e == episode)
+                    ))
+                    .count(),
+            ),
+            _ => None,
+        })
+    }
+    fn said(events: &[Event], text: &str) -> bool {
+        events.iter().any(|e| {
+            matches!(e, Event::RoomChat(c) if c.lines.iter().any(|l| matches!(
+                &l.body,
+                kaeri_model::room::RoomChatBody::Said { text: t } if t == text
+            )))
+        })
+    }
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::UpNext));
+    // The count ends here: this device moves the room on.
+    let (view, members, _) = until(&engine, |_, _, events| {
+        events
+            .iter()
+            .any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    // Mika's count ended too, a moment later: the same move again, a seq on.
+    room.member_moves_on("Mika".into(), "10".into());
+    room.member_says("Mika".into(), "after the move".into());
+    let (view, members, events) = until_from(&engine, (Some(view), members), |_, _, events| {
+        said(events, "after the move")
+    });
+    assert_eq!(put_on(&events, "10"), Some(1), "one line for the move on");
+    // Picking another episode is a line of its own.
+    room.member_starts("Mika".into(), "11".into(), true);
+    let (_, _, events) = until_from(&engine, (Some(view), members), |_, _, events| {
+        put_on(events, "11") == Some(1)
+    });
+    assert_eq!(put_on(&events, "10"), Some(1));
+    engine.shutdown();
 }

@@ -13076,6 +13076,22 @@ object Strings {
     fun roomReactedCry(context: Context, name: String, at: String): String =
         context.getString(R.string.room_reacted_cry, name, at)
 
+    /** Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line. */
+    fun roomReactedYouLaugh(context: Context, at: String): String =
+        context.getString(R.string.room_reacted_you_laugh, at)
+
+    /** Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line. */
+    fun roomReactedYouGasp(context: Context, at: String): String =
+        context.getString(R.string.room_reacted_you_gasp, at)
+
+    /** Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line. */
+    fun roomReactedYouClap(context: Context, at: String): String =
+        context.getString(R.string.room_reacted_you_clap, at)
+
+    /** Chat line: you cried, at a place in the episode. Your own reaction, alone on its line. */
+    fun roomReactedYouCry(context: Context, at: String): String =
+        context.getString(R.string.room_reacted_you_cry, at)
+
     /** Line under the video on the TV rail: what the remote's buttons do. */
     fun roomTvKeys(context: Context): String =
         context.getString(R.string.room_tv_keys)

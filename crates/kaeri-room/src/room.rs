@@ -175,6 +175,16 @@ pub struct Room {
     /// The episode the room left with the write that started the current wait. Players still
     /// on it are on their way to the new one: their loading is still part of the wait.
     wait_from: Option<Ep>,
+    /// When (on this device's clock) the sync answer whose place this room took was written: an
+    /// older one heard after it moves no place.
+    answer_at: Option<i64>,
+    /// Per member, how long its last few bodies took to arrive by the clocks (now − `t`): the
+    /// least is the delivery plus the two clocks' difference, so a body's lateness is its own
+    /// delay less that, whatever the clocks ([`Room::lateness`]).
+    delays: std::collections::HashMap<Mid, std::collections::VecDeque<i64>>,
+    /// A write heard late that plays: when it took effect, on this device's clock, for the run
+    /// to start from rather than from when it was heard.
+    run_from: Option<i64>,
     relays: Vec<String>,
     relays_seq: u64,
     /// Sync requests this device answers when their time comes (`rank × 400 ms`), unless an
@@ -193,6 +203,13 @@ pub struct Room {
 
 /// A relay reported unhealthy by a majority this long is swapped out, ms.
 pub const RELAY_SWAP_AFTER: i64 = 60_000;
+/// A write heard later than this says nothing of the room's place now (relays drop events
+/// after 60 s): it isn't aged, and an answer's place is ignored, ms.
+pub const LATE_LIMIT_MS: i64 = 60_000;
+/// A body may seem this early (its member's delays still settling), ms.
+pub const LATE_SLACK_MS: i64 = 2_000;
+/// How many of a member's last delays its lateness is judged against.
+pub const DELAYS_KEPT: usize = 8;
 /// The most relays a room uses after minority adds.
 pub const RELAYS_MOST: usize = 4;
 
@@ -227,6 +244,9 @@ impl Room {
             wait_cause: None,
             wait_over: false,
             wait_from: None,
+            answer_at: None,
+            delays: std::collections::HashMap::new(),
+            run_from: None,
             relays: Vec::new(),
             relays_seq: 0,
             answers: Vec::new(),
@@ -495,14 +515,17 @@ impl Room {
             }
             self.run = None;
             self.clear_at = None;
+            self.run_from = None;
             return;
         }
-        let clear_at = *self.clear_at.get_or_insert(now);
+        let clear_at = *self.clear_at.get_or_insert(self.run_from.unwrap_or(now));
         if self.run.is_none() {
             let start = if self.before_play { clear_at + START_COUNT } else { clear_at };
             if now >= start {
                 let from = head.pos;
-                self.run = Some(Run { start: now, from });
+                // A write heard late plays from when it took effect.
+                let begun = if self.run_from.take().is_some() { start } else { now };
+                self.run = Some(Run { start: begun, from });
                 self.before_play = false;
             }
         }
@@ -522,6 +545,28 @@ impl Room {
                 && !m.status.dw
                 && m.status.ep.as_ref() == Some(from)
         })
+    }
+
+    /// How late a body from `mid` that took `delay` (now − its `t`) to arrive is: `delay` less
+    /// the least of the member's last few, so a steady clock difference cancels. Below zero:
+    /// faster than any of them (a little: a better estimate; far: the member's clock jumped).
+    /// The first heard from a member, with nothing to judge it by, goes by the clocks.
+    pub fn lateness(&self, mid: &str, delay: i64) -> i64 {
+        self.delays
+            .get(mid)
+            .and_then(|w| w.iter().copied().min())
+            .map_or(delay, |least| delay - least)
+    }
+
+    /// Take a body's delay from `mid` into its window: done on every body heard, and by the
+    /// engine for one it drops before the room hears it (a late heartbeat), so a member whose
+    /// first word reads late still gets a history to be judged by.
+    pub fn heard_delay(&mut self, mid: &str, delay: i64) {
+        let window = self.delays.entry(mid.to_owned()).or_default();
+        window.push_back(delay);
+        if window.len() > DELAYS_KEPT {
+            window.pop_front();
+        }
     }
 
     /// Mark the silent as Left.
@@ -665,6 +710,12 @@ impl Room {
 
     /// Apply a playhead from anyone. Returns the one it replaced, when it won.
     pub fn apply(&mut self, head: Playhead, now: i64) -> Option<Option<Playhead>> {
+        self.apply_at(head, now, now)
+    }
+
+    /// [`Room::apply`] for a write that took effect at `at` (on this device's clock), before it
+    /// was heard: a room that plays on from it plays from then, not from its hearing.
+    pub fn apply_at(&mut self, head: Playhead, now: i64, at: i64) -> Option<Option<Playhead>> {
         if let Some(old) = &self.playhead
             && (head.seq > old.seq + SEQ_JUMP_LIMIT || !head.beats(old))
         {
@@ -672,7 +723,7 @@ impl Room {
         }
         let pos_now = self.position(now);
         let old = self.playhead.replace(head.clone());
-        self.effect_at = now;
+        self.effect_at = at;
         if old.as_ref().is_none_or(|o| o.wseq != head.wseq) {
             self.wait_over = false;
             self.wait_from = old.as_ref().filter(|o| o.ep != head.ep).map(|o| o.ep.clone());
@@ -703,6 +754,7 @@ impl Room {
         } else {
             self.run = None;
             self.clear_at = None;
+            self.run_from = (at < now).then_some(at);
         }
         self.settle(now);
         Some(old)
@@ -723,6 +775,14 @@ impl Room {
             .members
             .get(&body.mid)
             .is_some_and(|m| m.said.0 == body.from && body.ctr <= m.said.1);
+        // When it was written, on this device's clock: its hearing less its lateness, judged
+        // by the member's own delays so the two clocks' difference cancels. A lateness no
+        // relay explains ages nothing.
+        let delay = now - body.t;
+        let lateness = self.lateness(&body.mid, delay);
+        self.heard_delay(&body.mid, delay);
+        let plausible = (-LATE_SLACK_MS..=LATE_LIMIT_MS).contains(&lateness);
+        let at = if plausible { now - lateness.max(0) } else { now };
         if let Message::SyncAns { nonce, .. } = &body.m {
             self.answers.retain(|(n, _)| n != nonce);
         }
@@ -750,7 +810,7 @@ impl Room {
             }
             if let Some(head) = playhead.clone() {
                 let (seq, t, by) = (head.seq, head.t, head.by.clone());
-                let won = self.apply(head, now);
+                let won = self.apply_at(head, now, at);
                 // Stale: the answer's playhead lost to a write this device holds, a later one or
                 // one that won a tie. The same write as held here counts.
                 let took = won.is_some()
@@ -776,14 +836,22 @@ impl Room {
                 }
                 // The answer's place counts only with its playhead: one that lost to what this
                 // device holds is from before a write it hasn't heard of yet.
-                if let Some(pos) = now_pos.filter(|_| took) {
+                // Placed as of its writing, not its hearing: an answer a relay held (a joiner's
+                // relays still coming up) is seconds old. One older than the answer already
+                // taken, or of a lateness no relay explains, moves nothing.
+                let newest = self.answer_at.is_none_or(|a| at >= a);
+                let pos = now_pos.filter(|_| took && plausible && newest);
+                if pos.is_some() {
+                    self.answer_at = Some(at);
+                }
+                if let Some(pos) = pos {
                     if let Some(h) = self.playhead.as_mut() {
                         h.pos = pos;
                     }
                     if *playing_now {
                         self.before_play = false;
                         self.clear_at = Some(now);
-                        self.run = Some(Run { start: now, from: pos });
+                        self.run = Some(Run { start: at, from: pos });
                     }
                 }
             }
@@ -853,7 +921,7 @@ impl Room {
             }
             Message::Playhead(mut head) => {
                 head.pk = body.from;
-                if let Some(old) = self.apply(head, now) {
+                if let Some(old) = self.apply_at(head, now, at) {
                     let new = self.playhead.clone().expect("just applied");
                     out.push(Happening::Playhead {
                         old: old.map(Box::new),
@@ -876,7 +944,11 @@ impl Room {
                 session: body.from,
                 to,
             }),
-            Message::Relays { seq, list } if seq > self.relays_seq => {
+            // A list with no relay a room can use (an older or hostile member's) would cut the
+            // room off: every device keeps the one it has.
+            Message::Relays { seq, list }
+                if seq > self.relays_seq && list.iter().any(|r| crate::relay::usable(r)) =>
+            {
                 self.relays_seq = seq;
                 self.relays.clone_from(&list);
                 out.push(Happening::Relays { list });

@@ -56,6 +56,8 @@ struct State {
     no_echo: bool,
     /// Drop every event silently (no fan-out, but OK true).
     black_hole: bool,
+    /// Take events and pass them on, echo included, without ever saying OK.
+    no_ok: bool,
     /// Take events this long after they arrive, ms.
     ingest_ms: u64,
     /// Subscriptions asked for, `REQ`s, all connections together.
@@ -157,6 +159,11 @@ impl FakeRelay {
     /// Drop every packet both ways, as a network gone without a word: see `State::stalled`.
     pub fn stall(&self, on: bool) {
         self.lock().stalled = on;
+    }
+
+    /// Pass events on, echo included, but never say OK.
+    pub fn no_ok(&self, on: bool) {
+        self.lock().no_ok = on;
     }
 
     /// Say OK to events and pass none on.
@@ -440,7 +447,9 @@ fn take(id: u64, text: &str, state: &Arc<Mutex<State>>) {
                 send(conn, json!(["OK", eid, false, reason]));
                 return;
             }
-            send(conn, json!(["OK", eid, true, ""]));
+            if !s.no_ok {
+                send(conn, json!(["OK", eid, true, ""]));
+            }
             s.seen.push((event.clone(), now_s()));
             if s.black_hole {
                 return;

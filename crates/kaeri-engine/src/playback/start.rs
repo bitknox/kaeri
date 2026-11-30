@@ -491,6 +491,10 @@ fn play_staged(
         && !casting(engine, services)
         && let Some(path) = downloaded(services, id, &episode)
     {
+        // Whatever was made ready from the sources for it is let go: it plays from disk.
+        if services.prefetch.is_next(id, &episode) {
+            services.prefetch.clear();
+        }
         let billing = (title, episode_title);
         return play_file(
             id, episode, path, start, follows, billing, opener, job, engine, services, tx,
@@ -606,7 +610,7 @@ pub fn play_local(
 }
 
 /// The file a finished download of `episode` of `id` left on disk, if it is still there.
-fn downloaded(services: &Services, id: AnilistId, episode: &str) -> Option<String> {
+pub(crate) fn downloaded(services: &Services, id: AnilistId, episode: &str) -> Option<String> {
     let download = services.store.download_for(id, episode).ok().flatten()?;
     if download.state != kaeri_store::DownloadState::Done {
         return None;
@@ -616,7 +620,7 @@ fn downloaded(services: &Services, id: AnilistId, episode: &str) -> Option<Strin
 }
 
 /// Whether plays go to a TV now, which a file on this device's disk does not reach.
-fn casting(engine: &EngineState, services: &Services) -> bool {
+pub(crate) fn casting(engine: &EngineState, services: &Services) -> bool {
     #[cfg(feature = "cast")]
     {
         engine.casting.is_some()

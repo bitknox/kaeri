@@ -334,6 +334,11 @@ pub enum PlayerReport {
         refresh_hz: Option<f64>,
         edr_headroom: Option<f64>,
         compute: bool,
+        /// The renderer draws in software: Direct3D's WARP or the Basic Render Driver (a VM or
+        /// a remote session with no GPU), llvmpipe. No upscaling shader runs there, whatever
+        /// the setting.
+        #[cfg_attr(feature = "ffi", uniffi(default))]
+        software: bool,
     },
     /// A shader hook the renderer gave up on: libplacebo disables a hook that does not compile
     /// or run ("Failed executing hook …, disabling" in mpv's log), and the picture plays on

@@ -1118,9 +1118,11 @@ fn copy(update: &Event) -> Event {
         }
         Event::PlaybackVolume(volume) => Event::PlaybackVolume(*volume),
         Event::ActiveProvider(provider) => Event::ActiveProvider(provider.clone()),
-        Event::PlayerPlayEpisode { episode, title } => {
-            Event::PlayerPlayEpisode { episode: episode.clone(), title: title.clone() }
-        }
+        Event::PlayerPlayEpisode { episode, title, up_next } => Event::PlayerPlayEpisode {
+            episode: episode.clone(),
+            title: title.clone(),
+            up_next: *up_next,
+        },
         Event::PlaybackKept => Event::PlaybackKept,
         Event::EpisodeLeft { id, episode, position, duration, watched } => Event::EpisodeLeft {
             id: *id,

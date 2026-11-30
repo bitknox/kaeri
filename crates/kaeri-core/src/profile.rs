@@ -56,6 +56,20 @@ fn merged(base: &str, over: &str) -> Result<String, crate::Error> {
         }
         to.insert(key, item.clone());
     }
+    // A profile's watch party name from before the room, kept in its overlay then: the room name
+    // it has, unless it has set one since.
+    let old = over
+        .get(crate::config::LEGACY_SYNCPLAY_TABLE)
+        .and_then(|t| t.get("name"))
+        .filter(|_| over.get("room").and_then(|r| r.get("name")).is_none());
+    if let Some(name) = old.and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()) {
+        let room = doc
+            .entry("room")
+            .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()))
+            .as_table_mut()
+            .ok_or_else(|| crate::Error::Config("room is not a table".into()))?;
+        room.insert("name", toml_edit::value(name));
+    }
     Ok(doc.to_string())
 }
 
@@ -157,6 +171,28 @@ mod tests {
         assert_eq!(config.playback.quality, 720, "the device's");
         let plain = Config::load(&paths).unwrap();
         assert!(!plain.playback.skip_opening, "the config file itself is untouched");
+    }
+
+    #[test]
+    fn a_profiles_old_watch_party_name_stays_its_own() {
+        // From 0.5: the first profile's name in the config, the second's in its overlay.
+        let dir = scratch("legacy-name");
+        let paths = paths(&dir);
+        std::fs::write(&paths.config_file, "[syncplay]\nname = \"Mika\"\n").unwrap();
+        let overlay = dir.join("profiles/p2/profile.toml");
+        std::fs::create_dir_all(overlay.parent().unwrap()).unwrap();
+        std::fs::write(&overlay, "[syncplay]\nname = \"Aki\"\n").unwrap();
+        assert_eq!(load_with_overlay(&paths, &overlay).unwrap().room.name, "Aki");
+        assert_eq!(Config::load(&paths).unwrap().room.name, "Mika");
+        // A room name of its own, written since, wins over the old one.
+        write_shared(&overlay, &["room"], "name", SettingValue::Str("Aki R".into())).unwrap();
+        assert_eq!(load_with_overlay(&paths, &overlay).unwrap().room.name, "Aki R");
+        // Taking the first profile's place, it keeps its name.
+        let dir2 = scratch("legacy-name-promote");
+        let paths2 = super::tests::paths(&dir2);
+        std::fs::write(&paths2.config_file, "[syncplay]\nname = \"Mika\"\n").unwrap();
+        promote_text(&paths2, "[syncplay]\nname = \"Aki\"\n").unwrap();
+        assert_eq!(Config::load(&paths2).unwrap().room.name, "Aki");
     }
 
     #[test]
