@@ -177,6 +177,8 @@ pub struct Marked {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tick {
     pub at: f64,
+    /// Its moment as the engine says it (`RoomReactionMark::clock`): "12:04", "1:02:07".
+    pub clock: String,
     pub names: Vec<String>,
 }
 
@@ -187,18 +189,11 @@ impl Tick {
             self.names.split_first().map_or(("", &[][..]), |(f, r)| (f.as_str(), r));
         let names = match rest {
             [] => first.to_owned(),
-            [second] => t::party_names_two(first, second),
-            [second, third] => t::party_names_three(first, second, third),
-            [second, more @ ..] => t::party_names_others(first, second, more.len() as i64),
+            [second] => t::room_names_two(first, second),
+            [second, third] => t::room_names_three(first, second, third),
+            [second, more @ ..] => t::room_names_others(first, second, more.len() as i64),
         };
-        let total = self.at.max(0.0).round() as i64;
-        let (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60);
-        let time = if hours > 0 {
-            format!("{hours}:{minutes:02}:{seconds:02}") // i18n-skip
-        } else {
-            format!("{minutes}:{seconds:02}") // i18n-skip
-        };
-        t::party_tick_label(&time, &names)
+        t::room_tick_label(&self.clock, &names)
     }
 }
 
@@ -220,7 +215,11 @@ pub fn ticks(marks: &[RoomReactionMark], duration: f64, width: f64, near: f64) -
                 last.names.push(mark.from.clone());
             }
         } else {
-            out.push(Tick { at: mark.at, names: vec![mark.from.clone()] });
+            out.push(Tick {
+                at: mark.at,
+                clock: mark.clock.clone(),
+                names: vec![mark.from.clone()],
+            });
         }
     }
     out
