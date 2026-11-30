@@ -15,13 +15,13 @@ public sealed class RoomPlace(bool inRoom)
     public string? Rejoining { get; private set; }
 
     /// <summary>Why the Rejoin of <see cref="Rejoining"/> failed.</summary>
-    public (string Lead, string? Then)? RejoinFailed { get; private set; }
+    public (string Title, string? Line)? RejoinFailed { get; private set; }
 
     /// <summary>The link that failed, as tried or as opened; the field takes it.</summary>
     public string? FailedLink { get; private set; }
 
     /// <summary>Why <see cref="FailedLink"/> failed.</summary>
-    public (string Lead, string? Then) FailedWhy { get; private set; }
+    public (string Title, string? Line) FailedWhy { get; private set; }
 
     /// <summary>Counts each failure of a link, so the field takes the link once per failure.</summary>
     public int Failures { get; private set; }
@@ -77,7 +77,7 @@ public sealed class RoomPlace(bool inRoom)
                 // device was in ending leaves a look under way alone.
                 case Event.RoomLeft left:
                     if (!inRoom && Rejoining is not null)
-                        RejoinFailed = (T.RoomErrorNobodyAnsweredLead, T.RoomErrorNobodyAnsweredLine);
+                        RejoinFailed = RoomWords.LeftLine(left.Why);
                     else if (!inRoom && (looking ?? typed.Trim()) is { Length: > 0 } link)
                     {
                         // The invite it was for keeps its link, and its look-in goes.

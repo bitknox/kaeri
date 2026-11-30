@@ -66,11 +66,24 @@ public class RoomTests
         Assert.Equal("Seeking · 2\u00A0s", Rooms.Word(scene, scene.Members[2]));
     }
 
+    /// <summary>
+    /// Call 14: a join's failure is titled by its reason, with the advice under it, and
+    /// "Couldn't reach" is said only for a network failure.
+    /// </summary>
     [Fact]
-    public void ThePlaceSaysWhyARoomEndedWithABoldStartAndItsHint()
+    public void AJoinFailureIsTitledByItsReasonWithTheAdviceUnderIt()
     {
-        Assert.Equal(("Couldn't reach this room's relays.", "Ask for a new invite."), RoomWords.LeftLine(new RoomLeftWhy.Unreachable()));
-        Assert.Null(RoomWords.LeftLine(new RoomLeftWhy.Full()).Then);
+        Assert.Equal(("Couldn't reach this room's relays", "Ask for a new invite."), RoomWords.Failure(new RoomLeftWhy.Unreachable()));
+        Assert.Equal(("This invite was replaced", "Ask whoever sent it for a new invite."),
+            RoomWords.Failure(new RoomLeftWhy.Failed(new Msg.RoomLookReplaced())));
+        var noAnswer = RoomWords.Failure(new RoomLeftWhy.Failed(new Msg.RoomLookNoAnswer()));
+        Assert.Equal(("No one answered", T.RoomErrorNobodyAnsweredLine), noAnswer);
+        foreach (var why in new RoomLeftWhy[] { new RoomLeftWhy.Failed(new Msg.RoomLookReplaced()), new RoomLeftWhy.Failed(new Msg.RoomLookNoAnswer()) })
+            Assert.DoesNotContain("Couldn't reach", RoomWords.Left(why));
+        // Over the video and in a toast: the title, then the advice on the line under it.
+        Assert.Equal("This invite was replaced\nAsk whoever sent it for a new invite.", RoomWords.Left(new RoomLeftWhy.Failed(new Msg.RoomLookReplaced())));
+        Assert.Null(RoomWords.LeftLine(new RoomLeftWhy.Full()).Line);
+        Assert.Equal("This room is full", RoomWords.Left(new RoomLeftWhy.Full()));
     }
 
     [Fact]
@@ -405,7 +418,7 @@ public class RoomTests
         Assert.NotNull(known.RoomGlimpse);
         known.Take(LookFailed(InviteB, new RoomLeftWhy.Unreachable()));
         Assert.Null(known.RoomGlimpse);
-        Assert.Equal(("Couldn't reach this room's relays.", "Ask for a new invite."), RoomWords.LookLine(known.RoomLookFailure!.Value));
+        Assert.Equal(("Couldn't reach this room's relays", "Ask for a new invite."), RoomWords.LookLine(known.RoomLookFailure!.Value));
 
         // Looking again starts clean.
         known.LookInto(InviteB);
@@ -448,7 +461,7 @@ public class RoomTests
     public void ALookFailureWithoutAJoinReasonSaysTheEnginesWords()
     {
         Assert.Equal(("That isn't a room's invite.", null), RoomWords.LookLine(("That isn't a room's invite.", null)));
-        Assert.Equal("Couldn't reach this room's relays. Ask for a new invite.", RoomWords.Look(("x", new RoomLeftWhy.Unreachable())));
+        Assert.Equal("Couldn't reach this room's relays\nAsk for a new invite.", RoomWords.Look(("x", new RoomLeftWhy.Unreachable())));
     }
 
     // The place: what failed and why, said when it failed.
@@ -536,7 +549,11 @@ public class RoomTests
 
         // A Rejoin whose room never answers fails as a join.
         Hear(place, known, null, "", new Event.RoomLeft(new RoomLeftWhy.Unreachable()));
-        Assert.Equal((T.RoomErrorNobodyAnsweredLead, T.RoomErrorNobodyAnsweredLine), place.RejoinFailed);
+        Assert.Equal(RoomWords.Failure(new RoomLeftWhy.Unreachable()), place.RejoinFailed);
+        // One whose invite was replaced says so, not that nobody answered.
+        place.Rejoin("room-1");
+        Hear(place, known, null, "", new Event.RoomLeft(new RoomLeftWhy.Failed(new Msg.RoomLookReplaced())));
+        Assert.Equal((T.RoomErrorReplacedTitle, T.RoomErrorReplacedLine), place.RejoinFailed);
         Assert.Null(place.FailedLink);
     }
 

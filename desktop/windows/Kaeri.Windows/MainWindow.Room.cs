@@ -124,7 +124,7 @@ public sealed partial class MainWindow
     {
         if (KaeriFfiMethods.ParseRoomTarget(text) is not { } target)
         {
-            ShowToast(InfoBarSeverity.Warning, T.RoomErrorNobodyAnswered);
+            ShowToast(InfoBarSeverity.Warning, T.RoomLookNotAnInvite);
             return;
         }
         if (target.Old is not null)
