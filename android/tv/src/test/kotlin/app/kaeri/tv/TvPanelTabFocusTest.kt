@@ -1,9 +1,11 @@
-// The TV player panel's tabs: Down pressed while the tabs still crossfade lands in the tab coming
-// in, so focus never goes with the rows of the tab fading out.
+// The TV player panel's tabs: Down pressed while the tabs still crossfade, or before the tab coming
+// in is laid out, lands in that tab; a tab left before then keeps focus on the tabs; and the tab
+// fading out takes no focus, so focus never goes with its rows.
 
 package app.kaeri.tv
 
 import android.content.ComponentName
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -25,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -35,6 +39,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import app.kaeri.engine.model.Event
+import app.kaeri.i18n.Strings
 import app.kaeri.player.PanelTab
 import app.kaeri.player.PlayerModel
 import app.kaeri.player.ScriptedMpv
@@ -67,8 +72,8 @@ class TvPanelTabFocusTest {
 
     private val model = PlayerModel(send = {}, backend = { ScriptedMpv() }, scope = scope, now = { 0L }, hwdec = "no")
 
-    @Test
-    fun downDuringTheTabCrossfadeLandsInTheTabComingIn() {
+    /** The panel open on Episodes, focus on its tab, the clock stopped. */
+    private fun panelOnTheEpisodesTab() {
         val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
         compose.runOnUiThread {
             model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0)) // i18n-skip
@@ -84,18 +89,76 @@ class TvPanelTabFocusTest {
         compose.waitForIdle()
         compose.onNodeWithTag("tv-panel-tab-episodes").requestFocus()
         compose.waitForIdle()
-
-        // Right to Sources, and Down 100 ms into the 300 ms crossfade.
         compose.mainClock.autoAdvance = false
-        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
-        compose.mainClock.advanceTimeBy(100)
-        compose.onNodeWithTag("tv-panel-tab-sources").assertIsFocused()
-        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+    }
+
+    private fun press(key: Key) = compose.onNode(isFocused()).performKeyInput { pressKey(key) }
+
+    /** [keys] one after another before any frame, as presses that come between two frames. */
+    private fun inOneFrame(vararg keys: Key) = compose.onNode(isFocused()).performKeyInput {
+        for (key in keys) {
+            keyDown(key)
+            keyUp(key)
+        }
+    }
+
+    /** The tab change reaches composition, and frames run [ms] into the crossfade. */
+    private fun into(ms: Long) {
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.mainClock.advanceTimeBy(ms)
+    }
+
+    /** Past the crossfade and any wait for a tab's rows. */
+    private fun settle() {
         compose.mainClock.advanceTimeBy(1_000)
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
+    }
 
+    @Test
+    fun downDuringTheTabCrossfadeLandsInTheTabComingIn() {
+        panelOnTheEpisodesTab()
+        // Right to Sources, and Down 100 ms into the 300 ms crossfade, both tabs drawn.
+        press(Key.DirectionRight)
+        into(100)
+        compose.onNodeWithTag("tv-panel-tab-sources").assertIsFocused()
+        compose.onNodeWithTag("tv-panel-sources").assertExists()
+        press(Key.DirectionDown)
+        settle()
         // Focus is on a row of Sources, still in the panel.
         compose.onNode(isFocused() and hasAnyAncestor(hasTestTag("tv-panel-sources"))).assertExists()
+    }
+
+    @Test
+    fun rightAndDownInOneFrameLandInTheTabComingIn() {
+        panelOnTheEpisodesTab()
+        // Both keys before a frame: Sources' rows are not laid out when Down comes.
+        inOneFrame(Key.DirectionRight, Key.DirectionDown)
+        settle()
+        assertEquals(PanelTab.Sources, model.panelTab)
+        compose.onNode(isFocused() and hasAnyAncestor(hasTestTag("tv-panel-sources"))).assertExists()
+    }
+
+    @Test
+    fun aTabLeftBeforeItsRowsCameKeepsFocusOnTheTabs() {
+        panelOnTheEpisodesTab()
+        // Down waits for Sources' rows; Left back to Episodes before they come ends that wait.
+        inOneFrame(Key.DirectionRight, Key.DirectionDown, Key.DirectionLeft)
+        settle()
+        assertEquals(PanelTab.Episodes, model.panelTab)
+        compose.onNodeWithTag("tv-panel-tab-episodes").assertIsFocused()
+    }
+
+    @Test
+    fun theTabFadingOutTakesNoFocus() {
+        panelOnTheEpisodesTab()
+        val loading = Strings.playerSheetEpisodesLoading(RuntimeEnvironment.getApplication())
+        press(Key.DirectionRight)
+        into(100)
+        // Episodes fades out under Sources: its row is still drawn, and takes no focus.
+        compose.onNode(hasText(loading), useUnmergedTree = true).requestFocus()
+        compose.onNodeWithTag("tv-panel-tab-sources").assertIsFocused()
+        settle()
+        compose.onNodeWithTag("tv-panel-tab-sources").assertIsFocused()
     }
 }
