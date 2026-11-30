@@ -247,6 +247,10 @@ const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
 /// An unanswered join by a link asks the room again this often while it waits.
 const SYNC_ASK_AGAIN_MS: i64 = 5_000;
 
+/// A jump the player makes this soon after this seat applied someone's write is the player
+/// settling on it, never the viewer's seek, ms.
+const SETTLING_MS: i64 = 1_000;
+
 /// A paused room resuming moves a player held further than this from its place, seconds.
 const RESUME_ALIGN_SECONDS: f64 = 0.25;
 
@@ -712,6 +716,8 @@ struct Task {
     /// While a burst of what was heard together is applied: the pause and seek it cued, held
     /// for its end ([`Task::release_cues`]).
     held_cues: std::cell::RefCell<Option<HeldCues>>,
+    /// When this seat last applied someone else's playhead write ([`SETTLING_MS`]).
+    applied_at: Option<i64>,
     /// What this device's player says it is doing.
     status: Status,
     status_at: i64,
@@ -893,6 +899,9 @@ impl Task {
         // with a play: a stale pair took the room's new episode for its next (Up next point)
         // and the room counted on past it.
         self.publish_episodes();
+        if new.by != self.me {
+            self.applied_at = Some(self.now());
+        }
         // The room's place for this file: a player reporting it later is late, not the viewer.
         if self.status.ep.as_ref() == Some(&new.ep) {
             self.drift.placed(new.pos);
@@ -2042,7 +2051,19 @@ impl Task {
             return;
         }
         let room = self.room.position(now).map(|p| (p, self.room.playing()));
-        let acts = self.drift.sample(position, paused, speed, now, room);
+        let mut acts = self.drift.sample(position, paused, speed, now, room);
+        // A jump right after this seat applied someone's write is the player settling on it
+        // (Linux's jumped 2.25 s within 0.2 s of a resume, and said it seeked): never the
+        // viewer's seek for the room. Drift brings it in like any other.
+        if self.applied_at.is_some_and(|at| now - at <= SETTLING_MS) {
+            acts.retain(|act| {
+                let settling = matches!(act, kaeri_room::drift::Act::ViewerSeek(_));
+                if settling && session_log() {
+                    tracing::info!(target: kaeri_room::SESSION, "dropped ViewerSeek why=settling pos={position:.3}");
+                }
+                !settling
+            });
+        }
         if session_log()
             && (!acts.is_empty()
                 || seeked
@@ -2833,6 +2854,7 @@ async fn run(
         muted: HashMap::new(),
         cues: None,
         held_cues: std::cell::RefCell::new(None),
+        applied_at: None,
         status: Status::default(),
         status_at: now,
         infos: HashMap::new(),
