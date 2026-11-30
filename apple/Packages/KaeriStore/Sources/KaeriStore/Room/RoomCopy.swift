@@ -42,9 +42,8 @@ public enum RoomCopy {
     public static var watchingTogether: String { L.roomLineWatching }
     public static func episodeAt(_ episode: String, _ at: String) -> String { L.roomLineWatchingDetail(episode: episode, at: at) }
     public static func invitedBy(_ name: String) -> String { L.roomInvitedBy(name: name) }
-    public static func invitedDetail(_ title: String, _ episode: String) -> String {
-        L.roomInvitedDetail(title: title, episode: episode)
-    }
+    /// The room's heading while an invite has opened it, before Join.
+    public static var invitation: String { L.roomInvitation }
     public static func overCap(_ n: Int) -> String { L.roomInvitedOver(count: n) }
     public static func relaysDown(_ down: Int, _ of: Int) -> String { L.roomLineRelaysDown(count: down, total: of) }
     public static var reconnectingToRoom: String { L.roomLineReconnecting }

@@ -62,7 +62,8 @@ struct RoomColumn: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text(RoomCopy.columnTitle)
+            // While invited the card over the video names the show and episode (call 17).
+            Text(room.invitation == nil ? RoomCopy.columnTitle : RoomCopy.invitation)
                 .font(.system(size: 13, weight: .semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if room.inRoom {
@@ -103,11 +104,13 @@ struct RoomColumn: View {
                 .font(.system(size: 20, weight: .semibold))
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(status.detail)
-                .font(.system(size: 13))
-                .foregroundStyle(.haze)
-                .monospacedDigit()
-                .fixedSize(horizontal: false, vertical: true)
+            if !status.detail.isEmpty {
+                Text(status.detail)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.haze)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             RoomLineActions(room: room, status: status, mac: true)
                 .padding(.top, 8)
         }

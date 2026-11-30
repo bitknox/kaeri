@@ -267,9 +267,8 @@ public final class RoomModel {
                 ? RoomStatus(
                     title: RoomCopy.invitedBy(invitation.by), detail: RoomCopy.overCap(invitation.names.count),
                     action: .join(over: true), waits: false)
-                : RoomStatus(
-                    title: RoomCopy.invitedBy(invitation.by), detail: RoomCopy.invitedDetail(invitation.title, invitation.episode),
-                    action: .join(over: false), waits: false)
+                // The show and episode are the card's to say, once (call 17): no line under it.
+                : RoomStatus(title: RoomCopy.invitedBy(invitation.by), detail: "", action: .join(over: false), waits: false)
         }
         guard let view else { return RoomStatus(title: "", detail: "", action: nil, waits: false) }
         if let offer {

@@ -35,11 +35,13 @@ struct PhoneRoomUpright: View {
                     Text(status.title)
                         .font(.system(size: 22, weight: .bold))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(status.detail)
-                        .font(.system(size: 15))
-                        .foregroundStyle(.haze)
-                        .monospacedDigit()
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !status.detail.isEmpty {
+                        Text(status.detail)
+                            .font(.system(size: 15))
+                            .foregroundStyle(.haze)
+                            .monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     RoomLineActions(room: room, status: status)
                         .padding(.top, 10)
                 }
@@ -71,25 +73,28 @@ struct PhoneRoomUpright: View {
         .modifier(PhoneRoomSheets(room: room))
     }
 
-    /// The episode and how many are in the room; an invite to a room no one answered in leaves
-    /// the count out rather than say none.
+    /// The episode and how many are in the room.
     private var headerLine: String {
-        if let invitation = room.invitation, invitation.names.isEmpty {
-            return invitation.episode.isEmpty ? "" : room.episodeName(invitation.episode)
-        }
-        return RoomCopy.inTheRoom(room.invitation?.episode ?? room.view?.episodeNumber ?? "", room.people.count)
+        RoomCopy.inTheRoom(room.view?.episodeNumber ?? "", room.people.count)
     }
 
     private var titleRow: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(room.invitation?.title ?? room.view?.title ?? "")
-                    .font(.showTitle(size: 15))
-                    .lineLimit(1)
-                Text(headerLine)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.haze)
-                    .lineLimit(1)
+                if room.invitation != nil {
+                    // The card over the video names the show and episode, once (call 17).
+                    Text(RoomCopy.invitation)
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                } else {
+                    Text(room.view?.title ?? "")
+                        .font(.showTitle(size: 15))
+                        .lineLimit(1)
+                    Text(headerLine)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.haze)
+                        .lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if room.inRoom {

@@ -98,7 +98,9 @@ struct RoomTicksTests {
             by: "Mika", roomEpisode: RoomEpisodeInfo(id: 900_001, episode: "9", title: "Stardust Wayfarer"),
             invite: "kaeri://room#invite.example")))
         let status = room.status(now: 0)
-        #expect(status.detail.contains("Stardust Wayfarer"), "the player's panel has no title above it")
+        #expect(status.title == RoomCopy.invitedBy("Mika"))
+        #expect(status.detail.isEmpty, "the card over the video names the show and episode, once (call 17)")
+        #expect(RoomCopy.invitation == "Invitation", "the room's heading while invited, in place of the show")
         #expect(room.cardDetail(status) == room.episodeName("9"))
         #expect(!room.cardDetail(status).contains("Stardust Wayfarer"))
     }
