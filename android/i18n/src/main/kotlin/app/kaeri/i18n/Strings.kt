@@ -12600,6 +12600,10 @@ object Strings {
     fun roomWaitingFirstFramesShort(context: Context): String =
         context.getString(R.string.room_waiting_first_frames_short)
 
+    /** Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together. */
+    fun roomInvitation(context: Context): String =
+        context.getString(R.string.room_invitation)
+
     /** First line of the room when an invite link opened it. */
     fun roomInvitedBy(context: Context, name: String): String =
         context.getString(R.string.room_invited_by, name)

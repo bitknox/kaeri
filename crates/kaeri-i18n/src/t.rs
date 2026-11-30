@@ -19110,6 +19110,11 @@ pub fn room_waiting_first_frames_short() -> String {
     text("room-waiting-first-frames-short", &[])
 }
 
+/// Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together.
+pub fn room_invitation() -> String {
+    text("room-invitation", &[])
+}
+
 /// First line of the room when an invite link opened it.
 pub fn room_invited_by(name: &str) -> String {
     text("room-invited-by", &[("name", Arg::Text(name))])
