@@ -87,7 +87,7 @@ sealed class SeekPreview : IDisposable
                     new MpvOption("demuxer-max-bytes", "4MiB"), new MpvOption("demuxer-max-back-bytes", "0"),
                 ]), engine, new Quiet());
             player.CompositionSize((uint)(160 * scale), (uint)(90 * scale));
-            player.Display((uint)(160 * scale), (uint)(90 * scale), scale, null);
+            player.Display((uint)(160 * scale), (uint)(90 * scale), scale, null, SoftwareRenderer.On);
             source = from;
             openedScale = scale;
             MpvOption[] options = [.. from.Options, new MpvOption("start", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture))];

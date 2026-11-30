@@ -366,7 +366,7 @@ impl Run<'_> {
                     if !picture.applied.is_empty() && ever_played {
                         let time = picture.clock.elapsed().as_secs_f64();
                         let held = tracker.is_paused() || buffering || seeking;
-                        changed |= picture.governor.sample(time, drops, held).is_some();
+                        changed |= picture.watch(time, drops, held, tracker.position());
                     }
                     if changed {
                         self.apply_picture(&mut player.picture, link, source.as_ref(), streams, index, true).await;
@@ -687,11 +687,12 @@ impl Run<'_> {
                     }
                     continue;
                 }
-                PlaybackEvent::Display { width, height, compute, .. } => {
+                PlaybackEvent::Display { width, height, compute, software, .. } => {
                     player.picture.display = Some(shaders::Display {
                         width: *width,
                         height: *height,
                         compute: *compute,
+                        software: *software,
                     });
                     self.apply_picture(
                         &mut player.picture,

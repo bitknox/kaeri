@@ -92,6 +92,10 @@ try {
       # Below normal, the app still gets all the CPU nobody else wants; the jobs answer first.
       # Upscaling off: the shader chain in software stalled playback itself (pos stood still).
       try { $p.PriorityClass = [Diagnostics.ProcessPriorityClass]::BelowNormal } catch {}
+      # And off the first core (VM only: this script runs nowhere else), so the agent's jobs
+      # always have one that WARP can't take.
+      $cores = [Environment]::ProcessorCount
+      if ($cores -gt 1) { try { $p.ProcessorAffinity = [IntPtr]((1L -shl $cores) - 2) } catch {} }
       # --natural keeps the default upscaling, to reproduce F27.
       $u = if ($Rest -contains '--natural') { '' } else { Ask 'upscaling off' 3000 10000 }
       if ($join) {

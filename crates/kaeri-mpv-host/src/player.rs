@@ -356,6 +356,7 @@ impl Player {
         scale: f64,
         refresh_hz: Option<f64>,
         compute: bool,
+        software: bool,
     ) {
         if let Some(hz) = refresh_hz {
             self.enqueue(Work::Call(MpvCall::Set {
@@ -370,6 +371,7 @@ impl Player {
             refresh_hz,
             edr_headroom: None,
             compute,
+            software,
         });
     }
 
