@@ -3808,9 +3808,17 @@ impl PlayerView {
             }
             SourceSwitch::Loading { to, at } => {
                 tracing::info!(provider = %to.provider_id, at, "switch: loading, holding the picture");
+                // A stream picked from the Sources menu loads with no Finding before it: its
+                // Loading ends the other kind's switch as a Finding would.
                 match to.translation {
-                    Some(version) => self.ui.side.versioning(version, Phase::Loading),
-                    None => self.ui.side.switching(SwitchTarget::from(to), Phase::Loading),
+                    Some(version) => {
+                        self.ui.side.end_switch();
+                        self.ui.side.versioning(version, Phase::Loading);
+                    }
+                    None => {
+                        self.ui.side.end_version();
+                        self.ui.side.switching(SwitchTarget::from(to), Phase::Loading);
+                    }
                 }
                 self.hold_picture(*at);
             }
@@ -4553,40 +4561,70 @@ mod tests {
         });
     }
 
-    /// A pick from a menu reaches the panel as the engine's Finding for it: that ends the
-    /// panel's wait for a switch of the other kind, which the engine lets go unsaid.
-    #[test]
-    fn a_finding_for_another_kind_of_switch_ends_the_wait_before_it() {
-        use kaeri_model::playback::{SourceSwitch, SwitchTo};
+    /// A view on a scratch context, and its engine events, for the switch tests.
+    fn switch_view(run: impl FnOnce(&Rc<PlayerView>) + Send + 'static) {
         crate::gtk_test::run(|| {
             let runtime = tokio::runtime::Runtime::new().expect("a runtime");
             let dir = tempfile::tempdir().expect("a scratch directory");
             let ctx = Ctx::for_tests(runtime.handle(), dir.path());
             let options =
                 PlayerOptions { audio_output: Some("null".into()), ..PlayerOptions::default() };
-            let view = PlayerView::new(&ctx, &options);
+            run(&PlayerView::new(&ctx, &options));
+        });
+    }
+
+    fn switch_to(
+        translation: Option<Translation>,
+        release: Option<&str>,
+        stream: Option<&str>,
+    ) -> kaeri_model::playback::SwitchTo {
+        let version = translation.is_some();
+        kaeri_model::playback::SwitchTo {
+            provider_id: if version { "" } else { "example" }.into(),
+            name: if version { "" } else { "Example" }.into(),
+            release: release.map(Into::into),
+            stream: stream.map(Into::into),
+            translation,
+        }
+    }
+
+    fn switch(playback: PlaybackId, state: kaeri_model::playback::SourceSwitch) -> Event {
+        Event::PlayerSwitch { playback, state }
+    }
+
+    /// A pick reaches the panel as the engine says it: a release or the other version as its
+    /// Finding, then its Loading; a stream from the Sources menu as its Loading alone. Each ends
+    /// the panel's wait for a switch of the other kind, which the engine lets go unsaid.
+    #[test]
+    fn a_switch_of_another_kind_ends_the_wait_before_it() {
+        use kaeri_model::playback::SourceSwitch::{Finding, Loading};
+        switch_view(|view| {
             let playback = PlaybackId::new(1);
             view.engine_event(&Event::PlayerUi { playback, ui: PlayerUi::SkipCleared });
-            let finding =
-                |translation: Option<Translation>, stream: Option<&str>| Event::PlayerSwitch {
-                    playback,
-                    state: SourceSwitch::Finding {
-                        to: SwitchTo {
-                            provider_id: if translation.is_some() { "" } else { "example" }
-                                .into(),
-                            name: if translation.is_some() { "" } else { "Example" }.into(),
-                            release: None,
-                            stream: stream.map(Into::into),
-                            translation,
-                        },
-                    },
-                };
-            // Dubbed from the panel, then a stream from the Sources menu.
+            let dub = switch_to(Some(Translation::Dub), None, None);
+            // Dubbed from the panel, as the engine finds it.
             assert!(view.ui.side.version_asked(Translation::Dub));
-            view.engine_event(&finding(None, Some("s1")));
+            view.engine_event(&switch(playback, Finding { to: dub }));
+            assert_eq!(view.ui.side.waits(), (false, true));
+            // A stream from the Sources menu: the engine loads it straight away.
+            let stream = switch_to(None, None, Some("1"));
+            view.engine_event(&switch(playback, Loading { to: stream, at: 42.0 }));
+            assert_eq!(view.ui.side.waits(), (true, false), "the stream's Loading ends Dubbed");
+            assert!(view.ui.side.version_asked(Translation::Dub), "no lock is left");
+            view.engine_event(&switch(
+                playback,
+                Finding { to: switch_to(Some(Translation::Dub), None, None) },
+            ));
+            // A release picked from the menu while Dubbed is found.
+            let release = switch_to(None, Some("r2"), None);
+            view.engine_event(&switch(playback, Finding { to: release.clone() }));
             assert_eq!(view.ui.side.waits(), (true, false));
-            // Subtitled from the menu while that stream is found.
-            view.engine_event(&finding(Some(Translation::Sub), None));
+            // Subtitled from the menu, found then loading, while that release loads.
+            view.engine_event(&switch(playback, Loading { to: release, at: 42.0 }));
+            let sub = switch_to(Some(Translation::Sub), None, None);
+            view.engine_event(&switch(playback, Finding { to: sub.clone() }));
+            assert_eq!(view.ui.side.waits(), (false, true));
+            view.engine_event(&switch(playback, Loading { to: sub, at: 42.0 }));
             assert_eq!(view.ui.side.waits(), (false, true));
         });
     }
