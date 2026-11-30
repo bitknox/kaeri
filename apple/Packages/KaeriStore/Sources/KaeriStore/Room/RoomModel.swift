@@ -407,6 +407,19 @@ public final class RoomModel {
     }
 
     /// "Episode 9"
+    /// The show and episode an invite link was written with (`n` and `e` after its `#`), for a
+    /// room whose look found no one to say them.
+    static func linkEpisode(_ link: String) -> (title: String?, episode: String?) {
+        guard let hash = link.firstIndex(of: "#") else { return (nil, nil) }
+        var parts = URLComponents()
+        parts.percentEncodedQuery = String(link[link.index(after: hash)...])
+        let items = parts.queryItems ?? []
+        func value(_ name: String) -> String? {
+            items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        return (value("n"), value("e"))
+    }
+
     public func episodeName(_ episode: String) -> String { RoomCopy.upNextEpisode(episode, nil) }
 
     /// The detail line on Watch together's room card, whose title already names the show: an
@@ -822,8 +835,12 @@ public final class RoomModel {
             // Only the invite this device is looking into becomes an invitation.
             guard let link = glimpse.invite, link == peeked, view == nil, let by = glimpse.by else { return }
             let episode = glimpse.roomEpisode
+            // A room no one answered in has no episode to tell: the link's own show and episode
+            // stand in, as written when it was made.
+            let written = Self.linkEpisode(link)
             invitation = RoomInvitation(
-                by: by, title: episode?.title ?? "", id: episode?.id, episode: episode?.episode ?? "",
+                by: by, title: episode?.title ?? written.title ?? "", id: episode?.id,
+                episode: episode?.episode ?? written.episode ?? "",
                 names: glimpse.members.map(\.name), full: glimpse.full, link: link)
             members = glimpse.members
             lines = []

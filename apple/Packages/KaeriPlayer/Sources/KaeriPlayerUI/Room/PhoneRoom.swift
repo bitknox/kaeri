@@ -71,13 +71,22 @@ struct PhoneRoomUpright: View {
         .modifier(PhoneRoomSheets(room: room))
     }
 
+    /// The episode and how many are in the room; an invite to a room no one answered in leaves
+    /// the count out rather than say none.
+    private var headerLine: String {
+        if let invitation = room.invitation, invitation.names.isEmpty {
+            return invitation.episode.isEmpty ? "" : room.episodeName(invitation.episode)
+        }
+        return RoomCopy.inTheRoom(room.invitation?.episode ?? room.view?.episodeNumber ?? "", room.people.count)
+    }
+
     private var titleRow: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(room.invitation?.title ?? room.view?.title ?? "")
                     .font(.showTitle(size: 15))
                     .lineLimit(1)
-                Text(RoomCopy.inTheRoom(room.invitation?.episode ?? room.view?.episodeNumber ?? "", room.people.count))
+                Text(headerLine)
                     .font(.system(size: 13))
                     .foregroundStyle(.haze)
                     .lineLimit(1)

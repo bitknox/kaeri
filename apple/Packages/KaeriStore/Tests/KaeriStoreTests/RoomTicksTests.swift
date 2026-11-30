@@ -67,6 +67,32 @@ struct RoomTicksTests {
         #expect(!room.cardDetail(status).contains("Stardust Wayfarer"))
     }
 
+    @Test func anInviteToARoomNoOneAnsweredInTakesTheLinksOwnEpisode() {
+        // The look heard no one, so it has no episode: the link's show and episode stand in,
+        // nobody is listed, and Join ends with No one answered over the player.
+        let link = "kaeri://room#v=3&k=key.example&by=Ren&n=Stardust%20Wayfarer&e=7"
+        let room = RoomModel()
+        room.open(invite: link)
+        room.apply(.roomGlimpse(RoomGlimpse(by: "Ren", invite: link)))
+        let invitation = try! #require(room.invitation)
+        #expect(invitation.title == "Stardust Wayfarer")
+        #expect(invitation.episode == "7")
+        #expect(invitation.names.isEmpty)
+        room.accept()
+        room.apply(.roomLeft(why: .failed(reason: .roomLookNoAnswer)))
+        #expect(room.failureNotice == .noAnswer)
+        // A room that answered tells its own, whatever the link was written with.
+        let answered = RoomModel()
+        answered.open(invite: link)
+        answered.apply(.roomGlimpse(RoomGlimpse(
+            by: "Ren", roomEpisode: RoomEpisodeInfo(id: 900_001, episode: "9", title: "Summer Wind"),
+            invite: link)))
+        #expect(answered.invitation?.title == "Summer Wind")
+        #expect(answered.invitation?.episode == "9")
+        // A link with neither leaves them empty.
+        #expect(RoomModel.linkEpisode("kaeri://room#invite.example") == (nil, nil))
+    }
+
     // MARK: Settings ▸ Relays
 
     private func relays(
