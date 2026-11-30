@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -122,6 +123,7 @@ import app.kaeri.tv.ui.pixels
 import app.kaeri.tv.ui.spoilerProtected
 import app.kaeri.tv.ui.tryFocus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val TitleStyle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
 private val DetailStyle = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
@@ -133,6 +135,9 @@ private const val DWELL = 250L
 private const val ROW_SCALE = 1.02f
 private const val TAB_SCALE = 1.05f
 
+/** Frames Down from a tab keeps asking the tab coming in for focus: the 300 ms crossfade and some. */
+private const val ENTRY_FRAMES = 30
+
 /** The panel column, open on [model]'s tab. */
 @Composable
 internal fun TvPlayerPanel(model: PlayerModel, modifier: Modifier) {
@@ -141,6 +146,7 @@ internal fun TvPlayerPanel(model: PlayerModel, modifier: Modifier) {
     // Each tab's own first row: both tabs are drawn while they crossfade, and Down from a tab must
     // land in the tab coming in, never in the one fading out, whose rows go with it.
     val entries = remember { PanelTab.entries.associateWith { FocusRequester() } }
+    val scope = rememberCoroutineScope()
     Column(
         modifier
             .width(panelWidth())
@@ -157,7 +163,20 @@ internal fun TvPlayerPanel(model: PlayerModel, modifier: Modifier) {
                     if (tab == PanelTab.Episodes) Strings.playerEpisodes(context) else Strings.playerSources(context),
                     selected = model.panelTab == tab,
                     onFocus = { model.panelTab = tab },
-                    onDown = { entries.getValue(model.panelTab).tryFocus() },
+                    onDown = {
+                        // While the tabs crossfade the tab coming in can refuse focus for a few
+                        // frames: Down is kept from the D-pad's own search, which would land in the
+                        // tab going out, and the tab coming in is asked again each frame.
+                        if (!entries.getValue(model.panelTab).tryFocus()) {
+                            scope.launch {
+                                repeat(ENTRY_FRAMES) {
+                                    androidx.compose.runtime.withFrameNanos { }
+                                    if (entries.getValue(model.panelTab).tryFocus()) return@launch
+                                }
+                            }
+                        }
+                        true
+                    },
                     modifier = Modifier.focusRequester(requester).testTag("tv-panel-tab-${tab.name.lowercase()}"), // i18n-skip
                 )
             }
