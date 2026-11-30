@@ -371,6 +371,15 @@ impl FakeReceiver {
                                 continue;
                             }
                             gone |= matches!(control, Control::Silence);
+                            // The app stops on the TV itself: what the next connection finds
+                            // has no app, even when the connection held now went dead and its
+                            // loop never reads the stop.
+                            if matches!(control, Control::StopApp)
+                                && let Some(was) = lock(&kept).as_mut()
+                            {
+                                was.app = None;
+                                was.playing = None;
+                            }
                             if let Some(forward) = &forward {
                                 let _ = forward.send(control);
                             }
