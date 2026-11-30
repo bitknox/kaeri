@@ -189,11 +189,59 @@ impl ConvLine {
                 RoomChatBody::Said { text } => {
                     Self::Said { who: l.from.clone(), text: text.clone(), you: l.you }
                 }
-                RoomChatBody::Reacted { reaction, at, .. } => {
-                    Self::System(super::copy::reacted(*reaction, &l.from, *at))
+                // Your own reaction is a line of its own: "You laughed at 12:04".
+                RoomChatBody::Reacted { reaction, at, .. } if l.you => {
+                    Self::System(super::copy::reacted_you(*reaction, *at))
+                }
+                // Others reacting together: "Ren and Mika laughed at 12:04".
+                RoomChatBody::Reacted { reaction, at, with } => {
+                    let mut names = vec![l.from.as_str()];
+                    names.extend(with.iter().map(String::as_str));
+                    let who = super::words::join_names(&names);
+                    Self::System(super::copy::reacted(*reaction, &who, *at))
                 }
                 RoomChatBody::Room { message } => Self::System(message.text.clone()),
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod reaction_tests {
+    use kaeri_model::room::{Reaction, RoomChatBody, RoomChatLine, RoomConversation};
+
+    use super::ConvLine;
+
+    fn reacted(from: &str, you: bool, with: &[&str]) -> RoomChatLine {
+        RoomChatLine {
+            id: 1,
+            from: from.into(),
+            you,
+            body: RoomChatBody::Reacted {
+                reaction: Reaction::Laugh,
+                at: 724.0,
+                with: with.iter().map(|w| (*w).to_owned()).collect(),
+            },
+            muted: false,
+        }
+    }
+
+    fn lines(lines: Vec<RoomChatLine>) -> Vec<ConvLine> {
+        ConvLine::from_engine(&RoomConversation { lines, marks: Vec::new(), failed: None })
+    }
+
+    #[test]
+    fn your_own_reaction_is_yours_and_others_are_joined() {
+        assert_eq!(
+            lines(vec![reacted("Ada", true, &[])]),
+            [ConvLine::System(kaeri_i18n::t::room_reacted_you_laugh("12:04"))]
+        );
+        assert_eq!(
+            lines(vec![reacted("Ren", false, &["Mika"])]),
+            [ConvLine::System(kaeri_i18n::t::room_reacted_laugh(
+                &super::super::words::join_names(&["Ren", "Mika"]),
+                "12:04"
+            ))]
+        );
     }
 }
