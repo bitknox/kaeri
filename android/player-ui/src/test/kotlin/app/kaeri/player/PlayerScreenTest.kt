@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -201,6 +203,37 @@ class PlayerScreenTest {
         compose.onNodeWithContentDescription("Enter full screen").assertIsDisplayed().performClick()
         compose.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, orientation)
+    }
+
+    // The reaction ticks on the seek line say whose reaction they are to TalkBack, in the
+    // conversation's words and the engine's clock: yours as "You", and ticks drawn as one, each.
+    @Test
+    fun theReactionTicksSayWhoseReactionTheyAreToTalkBack() {
+        compose.runOnUiThread {
+            model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
+            model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Open(true, null, null), PlayerOp.Load("/media/episode.mkv", emptyList()))))
+        }
+        val store = inARoom()
+        val laugh = app.kaeri.engine.model.Reaction.LAUGH
+        store.room.apply(
+            Event.RoomChat(
+                app.kaeri.engine.model.RoomConversation(
+                    lines = emptyList(),
+                    marks = listOf(
+                        app.kaeri.engine.model.RoomReactionMark(48.0, "Ada", laugh, "0:48", you = true),
+                        // Half a second apart on a 24 minute line: one tick, both said.
+                        app.kaeri.engine.model.RoomReactionMark(600.0, "Mika", app.kaeri.engine.model.Reaction.GASP, "10:00", you = false),
+                        app.kaeri.engine.model.RoomReactionMark(600.5, "Ren", app.kaeri.engine.model.Reaction.CLAP, "10:00", you = false),
+                    ),
+                    failed = null,
+                ),
+            ),
+        )
+        shown(store)
+        playingWithControls()
+        compose.onNodeWithContentDescription("You laughed at 0:48").assertExists()
+        compose.onNodeWithContentDescription("Mika gasped at 10:00, Ren clapped at 10:00").assertExists()
+        compose.onAllNodesWithContentDescription("Ada", substring = true).assertCountEquals(0)
     }
 
     // Call 4 on the emulator: under the rotation lock, Exit full screen left the phone sideways. The

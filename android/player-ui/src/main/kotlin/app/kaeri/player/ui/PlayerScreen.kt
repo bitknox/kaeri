@@ -550,7 +550,13 @@ fun PlayerScreen(
                 else -> null
             }
             val conversation by appRoom.conversation.collectAsStateWithLifecycle()
-            val reactionTicks = remember(conversation, roomed) { if (roomed) conversation?.marks?.map { it.at }.orEmpty() else emptyList() }
+            // Each tick says whose reaction it is, as the conversation does: "You laughed at 10:17" for yours.
+            val roomWords = remember(context) { app.kaeri.store.room.RoomCopy(context) }
+            val reactionTicks = remember(conversation, roomed, roomWords) {
+                if (!roomed) emptyList() else conversation?.marks.orEmpty().map { mark ->
+                    ReactionTick(mark.at, if (mark.you) roomWords.reactedYou(mark.reaction, mark.clock) else roomWords.reacted(mark.reaction, mark.from, mark.clock))
+                }
+            }
             // "Still watching?" is the only thing a screen reader reaches while it shows.
             AnimatedVisibility(
                 chromeVisible,

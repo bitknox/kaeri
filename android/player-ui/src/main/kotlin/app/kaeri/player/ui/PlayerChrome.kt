@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -138,8 +139,8 @@ fun PlayerChrome(
     discussion: DiscussionEntry? = null,
     /** Watch together: starts a room with what plays. Null in a room, and with nothing to start one with. */
     onPeople: (() -> Unit)? = null,
-    /** Where on the seek line somebody reacted, in seconds. */
-    ticks: List<Double> = emptyList(),
+    /** Where on the seek line somebody reacted, and what TalkBack says of it. */
+    ticks: List<ReactionTick> = emptyList(),
     /** Full screen in a room on a phone; null elsewhere. */
     fullScreen: FullScreenButton? = null,
     /** False with nothing to seek in (no source in a room): the top bar alone. */
@@ -296,7 +297,7 @@ private fun MoreMenu(model: PlayerModel, discussion: DiscussionEntry?, onSkipTim
 }
 
 @Composable
-private fun BottomBar(model: PlayerModel, preview: SeekPreview?, ticks: List<Double>, modifier: Modifier, fullScreen: FullScreenButton? = null) {
+private fun BottomBar(model: PlayerModel, preview: SeekPreview?, ticks: List<ReactionTick>, modifier: Modifier, fullScreen: FullScreenButton? = null) {
     val time = MaterialTheme.typography.labelLarge.tabular().copy(shadow = ControlShadow)
     val duration = model.duration ?: 0.0
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -357,9 +358,25 @@ private fun StepButton(icon: ImageVector, label: String, onClick: () -> Unit) {
  * 6 dp either side of a 4 × 44 amber handle. While it moves the seek line follows the finger and
  * mpv seeks by keyframes; on release it seeks exactly.
  */
+/** A reaction's tick on the seek line: where, and what TalkBack says of it ("You laughed at 10:17"). */
+data class ReactionTick(val at: Double, val label: String) {
+    companion object {
+        /** The ticks by place on a line [width] px long: those within [near] px share one place, said in turn. */
+        fun grouped(ticks: List<ReactionTick>, duration: Double, width: Float, near: Float): List<Pair<Float, String>> {
+            val places = mutableListOf<Pair<Float, MutableList<String>>>()
+            for (tick in ticks.sortedBy { it.at }) {
+                val x = (tick.at / duration).toFloat().coerceIn(0f, 1f) * width
+                val last = places.lastOrNull()
+                if (last != null && x - last.first < near) last.second += tick.label else places += x to mutableListOf(tick.label)
+            }
+            return places.map { (x, words) -> x to words.joinToString(", ") } // i18n-skip
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<Double>, modifier: Modifier) {
+private fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<ReactionTick>, modifier: Modifier) {
     val haptics = LocalHapticFeedback.current
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
@@ -413,11 +430,25 @@ private fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<Do
         Canvas(Modifier.fillMaxWidth().height(48.dp)) {
             val handle = (model.position / duration).toFloat().coerceIn(0f, 1f) * size.width
             var last = -100f
-            for (at in ticks) {
-                val x = (at / duration).toFloat().coerceIn(0f, 1f) * size.width
+            for (tick in ticks) {
+                val x = (tick.at / duration).toFloat().coerceIn(0f, 1f) * size.width
                 if (x - last < 4.dp.toPx() || kotlin.math.abs(x - handle) < 8.dp.toPx()) continue
                 last = x
                 drawRoundRect(ObiSilk.Haze, Offset(x - 1.dp.toPx(), 6.dp.toPx()), Size(2.dp.toPx(), 6.dp.toPx()), CornerRadius(1.dp.toPx()))
+            }
+        }
+        // What the ticks say to TalkBack, with nothing drawn: a node over each, and ticks within 4 dp
+        // one node naming each reaction. Where the handle hides a tick, it is still said.
+        if (sliderWidth > 0) {
+            val near = with(density) { 4.dp.toPx() }
+            val said = remember(ticks, sliderWidth, duration, near) { ReactionTick.grouped(ticks, duration, sliderWidth.toFloat(), near) }
+            for ((x, words) in said) {
+                Box(
+                    Modifier
+                        .offset { IntOffset((x - 4.dp.toPx()).roundToInt(), 4.dp.roundToPx()) }
+                        .size(8.dp, 10.dp)
+                        .semantics { contentDescription = words },
+                )
             }
         }
     }
