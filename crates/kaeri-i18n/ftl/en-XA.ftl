@@ -1989,6 +1989,9 @@ discussion-like-named =
 # Player panel, Sources tab: part of a release's detail line, a release with both the original and the dubbed audio.
 player-panel-release-dual-audio = [Šüƀƀéð àñð ðüƀƀéð~~~~~~]
 
+# Episode row in the player's panel: the playing episode's detail line while its length is not known yet, so no time left can be said.
+episode-row-playing-alone = [Þļàýîñĝ~~~]
+
 # Chip inside the invite field once an invite link is pasted: the invite's code, hidden but for its last four characters.
 linux-store-invite-chip = [Îñṽîţé ••••{ $last }~~~~~]
 

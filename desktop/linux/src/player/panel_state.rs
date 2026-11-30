@@ -361,10 +361,18 @@ pub fn detail(
     clock: &Clock,
 ) -> String {
     if current {
-        let length = playhead.duration.or(row.duration_secs.map(|s| s as f64)).unwrap_or(0.0);
-        return t::episode_row_playing(&t::time_minutes_left(minutes(
-            length - playhead.position,
-        )));
+        // With no length known yet, no time left is claimed.
+        let known = |length: &f64| *length > 0.0;
+        let length = playhead
+            .duration
+            .filter(known)
+            .or(row.duration_secs.map(|s| s as f64).filter(known));
+        return match length {
+            Some(length) => t::episode_row_playing(&t::time_minutes_left(minutes(
+                length - playhead.position,
+            ))),
+            None => t::episode_row_playing_alone(),
+        };
     }
     let mut parts = Vec::new();
     match row.kind {
@@ -765,6 +773,13 @@ mod tests {
     fn the_detail_line_says_the_row_as_it_is() {
         let playhead = Playhead { position: 724.0, duration: Some(1420.0) };
         assert_eq!(say(&row("7"), true, false, playhead, 0), "Playing · 12 min left");
+        // Neither mpv nor the table knows the length yet: no time left is claimed.
+        let unknown = Playhead { position: 30.0, duration: None };
+        let untimed = EpisodeRow { duration_secs: None, ..row("7") };
+        assert_eq!(say(&untimed, true, false, unknown, 0), "Playing");
+        let zero = Playhead { position: 0.0, duration: Some(0.0) };
+        assert_eq!(say(&untimed, true, false, zero, 0), "Playing");
+        assert_eq!(say(&row("7"), true, false, unknown, 0), "Playing · 23 min left");
         assert_eq!(say(&row("8"), false, false, playhead, 0), "24 min");
         let started = EpisodeRow { watched: 0.42, ..row("3") };
         assert_eq!(say(&started, false, false, playhead, 0), "14 min left");

@@ -140,3 +140,8 @@ discussion-like-named = { $count ->
 # @only linux
 # @max 30
 player-panel-release-dual-audio = { -subbed-cap } and { -dubbed }
+
+# Episode row in the player's panel: the playing episode's detail line while its length is not known yet, so no time left can be said.
+# @only linux
+# @max 30
+episode-row-playing-alone = Playing

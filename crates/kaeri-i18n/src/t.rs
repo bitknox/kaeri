@@ -3020,6 +3020,11 @@ pub fn player_panel_release_dual_audio() -> String {
     text("player-panel-release-dual-audio", &[])
 }
 
+/// Episode row in the player's panel: the playing episode's detail line while its length is not known yet, so no time left can be said.
+pub fn episode_row_playing_alone() -> String {
+    text("episode-row-playing-alone", &[])
+}
+
 /// Chip inside the invite field once an invite link is pasted: the invite's code, hidden but for its last four characters.
 pub fn linux_store_invite_chip(last: &str) -> String {
     text("linux-store-invite-chip", &[("last", Arg::Text(last))])
