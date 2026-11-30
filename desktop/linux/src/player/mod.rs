@@ -713,12 +713,8 @@ impl PlayerView {
             MediaAction::Rate(rate) => self
                 .send(PlayerCommand::SpeedTo(rate.clamp(SPEEDS[0], SPEEDS[SPEEDS.len() - 1]))),
             MediaAction::Volume(level) => {
-                let now = self
-                    .player
-                    .as_ref()
-                    .and_then(|p| p.mpv().get("volume"))
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(100.0);
+                // As observed: never asked of mpv on this thread (see `read_speed`).
+                let now = self.state.borrow().volume.unwrap_or(100.0);
                 self.send(PlayerCommand::Volume(level * 100.0 - now));
             }
         }
@@ -2072,13 +2068,12 @@ impl PlayerView {
         }
     }
 
-    /// The speed mpv plays at, onto the speed button, its menu and the media controls.
+    /// The speed the viewer plays at, onto the speed button, its menu and the media controls:
+    /// mpv's, as the host observed it (asking mpv here, on the main thread, can deadlock with
+    /// its core waiting for this thread to draw), without a room's nudge.
     fn read_speed(&self) {
-        let Some(speed) =
-            self.player.as_ref().and_then(|p| p.mpv().get("speed")).and_then(|v| v.as_f64())
-        else {
-            return;
-        };
+        let Some(speed) = self.state.borrow().speed else { return };
+        let speed = shown_speed(speed, self.in_room());
         if (speed - self.speed.replace(speed)).abs() < 0.001 && self.ui.speed.label().is_some()
         {
             return;
@@ -2752,12 +2747,7 @@ impl PlayerView {
             let weak = Rc::downgrade(self);
             move |_, _, value| {
                 if let Some(view) = weak.upgrade() {
-                    let now = view
-                        .player
-                        .as_ref()
-                        .and_then(|p| p.mpv().get("volume"))
-                        .and_then(|v| v.as_f64())
-                        .unwrap_or(100.0);
+                    let now = view.state.borrow().volume.unwrap_or(100.0);
                     view.send(PlayerCommand::Volume(value - now));
                 }
                 glib::Propagation::Proceed
@@ -3926,6 +3916,12 @@ fn episode_line(number: &str, translation: Option<Translation>, title: Option<&s
 }
 
 /// A speed as its button and menu say it: "1×", "1.25×".
+/// The speed the viewer chose, as the button says it: in a room, a player nudged to 0.95× or
+/// 1.05× toward the others still plays at normal speed as far as the viewer is concerned.
+fn shown_speed(speed: f64, in_room: bool) -> f64 {
+    if in_room && (speed - 1.0).abs() <= 0.051 { 1.0 } else { speed }
+}
+
 fn speed_label(speed: f64) -> String {
     let text = format!("{speed:.2}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
@@ -4964,6 +4960,11 @@ mod tests {
 
     #[test]
     fn speeds_read_without_trailing_zeros() {
+        // A room's nudge toward the others is not the viewer's speed (F37).
+        assert_eq!(shown_speed(1.05, true), 1.0);
+        assert_eq!(shown_speed(0.95, true), 1.0);
+        assert_eq!(shown_speed(1.05, false), 1.05);
+        assert_eq!(shown_speed(1.5, false), 1.5);
         assert_eq!(speed_label(1.0), "1×");
         assert_eq!(speed_label(1.25), "1.25×");
         assert_eq!(speed_label(0.5), "0.5×");

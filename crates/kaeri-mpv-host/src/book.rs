@@ -22,6 +22,9 @@ pub struct PlayerState {
     pub frame_drops: i64,
     /// mpv's `volume`, 0 to its `volume-max`, including the level a session started at.
     pub volume: Option<f64>,
+    /// mpv's `speed` as observed: read here, never asked of mpv on the app's own thread, where
+    /// a synchronous call can wait on a core that waits for that thread to draw.
+    pub speed: Option<f64>,
     /// The file's audio and subtitle tracks, from `track-list`.
     pub tracks: Vec<ops::PlayerTrack>,
     /// The picture's place in the frame, from `osd-dimensions`, and where the subtitle track's
