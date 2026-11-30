@@ -265,7 +265,7 @@ sealed class RoomColumn : Grid
 
     public void Show(RoomScene scene, RoomConversation? conversation, RoomChatState? state, bool chatHidden)
     {
-        ShowLine(Rooms.Line(scene));
+        ShowLine(Rooms.ColumnLine(scene));
         ShowPeople(scene);
         ShowChat(conversation);
         // Before joining, the chat waits for the room.
@@ -341,7 +341,7 @@ sealed class RoomColumn : Grid
             // A fade, so it stays with Reduce Motion: nothing here moves.
             Motion.FadeTo(target, 1, Motion.FadeInTime);
             Motion.FadeTo(old, 0, Motion.FadeOutTime);
-            announcer.Text = $"{line.Title}. {line.Detail}";
+            announcer.Text = line.Detail.Length == 0 ? line.Title : $"{line.Title}. {line.Detail}";
         }
         else if (lineKind.Length == 0)
             target.Opacity = 1;
@@ -387,8 +387,12 @@ sealed class RoomColumn : Grid
     {
         if (line.Children[0] is TextBlock title && title.Text != words.Title)
             title.Text = words.Title;
-        if (line.Children[1] is TextBlock detail && detail.Text != words.Detail)
-            detail.Text = words.Detail;
+        if (line.Children[1] is TextBlock detail)
+        {
+            if (detail.Text != words.Detail)
+                detail.Text = words.Detail;
+            detail.Visibility = words.Detail.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
     }
 
     /// <summary>The rows by id, kept as elements so a row that only changes its word keeps its place and focus.</summary>

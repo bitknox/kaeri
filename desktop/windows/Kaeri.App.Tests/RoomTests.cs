@@ -184,6 +184,9 @@ public class RoomTests
         var over = Rooms.Line(Invited(10));
         Assert.Equal("10 people are here already · rooms work best with 10 or fewer", over.Detail);
         Assert.Equal(RoomAsk.JoinAnyway, over.Ask);
+        // In the player's column the card over the video already says the show and the episode.
+        Assert.Equal(("Mika invited you", ""), Pair(Rooms.ColumnLine(Invited(3))));
+        Assert.Equal(over.Detail, Rooms.ColumnLine(Invited(10)).Detail);
     }
 
     [Fact]

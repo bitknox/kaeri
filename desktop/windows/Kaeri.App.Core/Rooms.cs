@@ -124,6 +124,16 @@ public static class Rooms
 
     static RoomMember? Me(RoomScene s) => s.Members.FirstOrDefault(m => m.You);
 
+    /// <summary>
+    /// The room's line in the player's column. An invite there says only who invited you: the card
+    /// over the video already shows the show and the episode. Past ten people its warning stays.
+    /// </summary>
+    public static RoomLine ColumnLine(RoomScene s)
+    {
+        var line = Line(s);
+        return line.Kind == "invited" && s.Invited is { Full: false } ? line with { Detail = "" } : line;
+    }
+
     /// <summary>The room's line, highest first as the board orders it.</summary>
     public static RoomLine Line(RoomScene s)
     {
