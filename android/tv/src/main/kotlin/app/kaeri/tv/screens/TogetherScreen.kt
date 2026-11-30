@@ -92,7 +92,9 @@ fun TogetherScreen(nav: TvNavigator, memory: FocusMemory) {
     LaunchedEffect(answered, view) {
         val left = answered ?: return@LaunchedEffect
         if (left && view != null) return@LaunchedEffect
-        repeat(3) {
+        // The question closing and, once left, the room's block going re-lay the cards: a few
+        // frames, as EnterFocus allows.
+        repeat(10) {
             withFrameNanos { }
             val home = if (left) pairFocus.tryFocus() || firstRoomFocus.tryFocus() else leaveFocus.tryFocus()
             if (home) {
