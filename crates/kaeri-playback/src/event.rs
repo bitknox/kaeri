@@ -54,6 +54,8 @@ pub enum PlaybackEvent {
         /// player says: for Stats for nerds.
         refresh_hz: Option<f64>,
         edr_headroom: Option<f64>,
+        /// The renderer draws in software (WARP, the Basic Render Driver): no upscaling shaders.
+        software: bool,
     },
     /// A property Stats for nerds reads, raw, as the player reported or was asked for it.
     Sampled {

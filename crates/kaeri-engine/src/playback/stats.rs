@@ -997,7 +997,7 @@ mod tests {
     #[test]
     fn the_upscaling_row_says_why_in_the_engine_s_words() {
         let hd = Source { width: 1280, height: 720, hdr: None, planar: true };
-        let screen = Display { width: 2560, height: 1440, compute: true };
+        let screen = Display { width: 2560, height: 1440, compute: true, software: false };
         let up = Upscale {
             look: Look::Natural,
             shaders: true,
