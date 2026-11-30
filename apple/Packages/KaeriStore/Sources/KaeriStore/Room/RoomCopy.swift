@@ -133,9 +133,17 @@ public enum RoomCopy {
 
     public static var chatOpensWhenJoin: String { L.roomChatOpens }
     public static var notSent: String { L.roomChatNotSent }
-    /// "Ren laughed at 11:52"
-    public static func reacted(_ name: String, _ reaction: Reaction, _ at: String) -> String {
-        switch reaction {
+    /// "Ren laughed at 11:52", or "You laughed at 11:52" for your own reaction.
+    public static func reacted(_ name: String, _ reaction: Reaction, _ at: String, you: Bool = false) -> String {
+        if you {
+            return switch reaction {
+            case .laugh: L.roomReactedYouLaugh(at: at)
+            case .gasp: L.roomReactedYouGasp(at: at)
+            case .clap: L.roomReactedYouClap(at: at)
+            case .cry: L.roomReactedYouCry(at: at)
+            }
+        }
+        return switch reaction {
         case .laugh: L.roomReactedLaugh(name: name, at: at)
         case .gasp: L.roomReactedGasp(name: name, at: at)
         case .clap: L.roomReactedClap(name: name, at: at)

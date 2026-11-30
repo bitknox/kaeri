@@ -29,6 +29,27 @@ struct RoomTicksTests {
         #expect(ticks[0].x == 80)
     }
 
+    /// Your own reaction, once a relay echoes it: "You laughed at 12:04" in your chat, someone
+    /// else's in theirs, and a tick for each on the seek bar (call 11).
+    @Test func yourOwnReactionIsAYouLineAndATick() {
+        let room = joined()
+        room.apply(.roomChat(RoomConversation(
+            lines: [
+                RoomChatLine(id: 1, from: "Ada", you: true,
+                             body: .reacted(reaction: .laugh, at: 724, with: []), muted: false),
+                RoomChatLine(id: 2, from: "Mika", you: false,
+                             body: .reacted(reaction: .gasp, at: 730, with: []), muted: false),
+            ],
+            marks: [RoomReactionMark(at: 724, from: "Ada", reaction: .laugh)], failed: nil)))
+        #expect(room.lines.map(\.kind) == [
+            .reaction(from: "Ada", reaction: .laugh, at: "12:04", you: true),
+            .reaction(from: "Mika", reaction: .gasp, at: "12:10", you: false),
+        ])
+        #expect(RoomCopy.reacted("Ada", .laugh, "12:04", you: true) == "You laughed at 12:04")
+        #expect(RoomCopy.reacted("Mika", .gasp, "12:10") == "Mika gasped at 12:10")
+        #expect(room.ticks(duration: 1440, width: 600).map(\.at) == [724])
+    }
+
     @Test func noTicksWithChatHiddenOrOutsideARoom() {
         let room = joined()
         reacted(room, [(8, "Mika")])
