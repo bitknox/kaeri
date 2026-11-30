@@ -11955,6 +11955,15 @@ public enum L {
     /// Line under it.
     public static var roomErrorNobodyAnsweredLine: String { string("room-error-nobody-answered-line", fallback: "If someone made a new invite, the old one stopped working. Ask them for the new link.") }
 
+    /// Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it.
+    public static var roomErrorReplacedTitle: String { string("room-error-replaced-title", fallback: "This invite was replaced") }
+
+    /// Line under room-error-replaced-title: what to do.
+    public static var roomErrorReplacedLine: String { string("room-error-replaced-line", fallback: "Ask whoever sent it for a new invite.") }
+
+    /// Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title.
+    public static var roomErrorNoAnswerTitle: String { string("room-error-no-answer-title", fallback: "No one answered") }
+
     /// Notice when the room already has 10 people and you can't join.
     public static var roomErrorFull: String { string("room-error-full", fallback: "This room is full") }
 
