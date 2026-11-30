@@ -1673,9 +1673,9 @@ class TvShots {
     /** In a room, Leave on the place: it asks first, and the D-pad stays on the question's buttons. */
     @Test
     fun together_leave_asks() = shoot("tv-together-leave", start = Destination.Together, before = ::inPlaceRoom) {
-        // Opened in a room, focus starts on Open the player; Leave is beside it.
+        // Opened in a room, focus starts on Open the player; Leave the room is beside it.
         press(Key.DirectionRight)
-        assertEquals(listOf("Leave"), focusedTexts())
+        assertEquals(listOf("Leave the room"), focusedTexts())
         press(Key.DirectionCenter)
         compose.onNodeWithText("Leave the room?").assertExists()
         assertTrue(shot.room.view.value != null)
@@ -1693,13 +1693,13 @@ class TvShots {
     @Test
     fun together_leave_cancel_then_leave() = shoot(null, start = Destination.Together, before = ::inPlaceRoom) {
         press(Key.DirectionRight)
-        assertEquals(listOf("Leave"), focusedTexts())
+        assertEquals(listOf("Leave the room"), focusedTexts())
         press(Key.DirectionCenter)
         press(Key.DirectionRight)
         press(Key.DirectionCenter)
         compose.onNodeWithText("Leave the room?").assertDoesNotExist()
         assertTrue(shot.room.view.value != null)
-        assertEquals(listOf("Leave"), focusedTexts())
+        assertEquals(listOf("Leave the room"), focusedTexts())
         press(Key.DirectionCenter)
         press(Key.DirectionCenter)
         settle()
