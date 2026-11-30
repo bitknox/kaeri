@@ -22,12 +22,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  * phone's few MediaCodec instances to the player. Opened on the first scrub of a file, kept for
  * the next, closed with the file; one seek at a time, the newest waiting while mpv works.
  */
-class SeekPreview(private val context: Context, private val scope: CoroutineScope, private val width: Int = 320) {
+class SeekPreview internal constructor(private val scope: CoroutineScope, private val connect: () -> PreviewMpv) {
+    constructor(context: Context, scope: CoroutineScope, width: Int = 320) : this(scope, { ClientPreview(context, options(width)) })
+
     /** The frame at the last place asked for, once there is one. */
     var frame by mutableStateOf<Bitmap?>(null)
         private set
 
-    private var mpv: MpvClient? = null
+    private var mpv: PreviewMpv? = null
     private var source: MpvCall.Load? = null
     private var target: Double? = null
     private var busy = false
@@ -42,19 +44,16 @@ class SeekPreview(private val context: Context, private val scope: CoroutineScop
 
     private fun open(of: MpvCall.Load, seconds: Double) {
         close()
-        val mpv = MpvClient("preview")
+        val mpv = connect()
         mpv.listener = { event -> if (event.id == MpvNative.Event.PLAYBACK_RESTART) restarts.trySend(Unit) }
         this.mpv = mpv
         source = of
         busy = true
         scope.launch {
             try {
-                mpv.start(MpvSetup.baseOptions(context) + options(), emptyList(), logLevel = "error")
-                val arguments = mutableMapOf<String, MpvValue>("url" to MpvValue.Text(of.url), "flags" to MpvValue.Text("replace")) // i18n-skip
-                arguments["options"] = MpvValue.Map((of.options + ("start" to seconds.toString())).mapValues { MpvValue.Text(it.value) })
-                mpv.command("loadfile", arguments)
+                mpv.open(of.url, of.options + ("start" to seconds.toString()))
                 withTimeoutOrNull(OPEN_MS) { restarts.receive() }
-                if (mpv === this@SeekPreview.mpv) mpv.screenshot("video")?.let { frame = it }
+                if (mpv === this@SeekPreview.mpv) mpv.frame()?.let { frame = it }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w(PlayerModel.TAG, "the seek preview did not open: $e")
@@ -75,9 +74,9 @@ class SeekPreview(private val context: Context, private val scope: CoroutineScop
         scope.launch {
             try {
                 while (restarts.tryReceive().isSuccess) Unit
-                mpv.command("seek", seconds.toString(), "absolute+keyframes")
+                mpv.seek(seconds, exact = false)
                 withTimeoutOrNull(SEEK_MS) { restarts.receive() }
-                if (mpv === this@SeekPreview.mpv) mpv.screenshot("video")?.let { frame = it }
+                if (mpv === this@SeekPreview.mpv) mpv.frame()?.let { frame = it }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
             }
@@ -100,27 +99,67 @@ class SeekPreview(private val context: Context, private val scope: CoroutineScop
         frame = null
     }
 
-    private fun options(): List<Pair<String, String>> = listOf(
-        "vo" to "null",
-        "ao" to "null",
-        "aid" to "no",
-        "sid" to "no",
-        "pause" to "yes",
-        "keep-open" to "always",
-        "hwdec" to "no",
-        "vd-lavc-threads" to "2",
-        "vd-lavc-fast" to "yes",
-        "vd-lavc-skiploopfilter" to "all",
-        "hr-seek" to "no",
-        "demuxer-readahead-secs" to "0",
-        "demuxer-max-bytes" to "${4 * 1024 * 1024}",
-        "demuxer-max-back-bytes" to "0",
-        "sws-scaler" to "fast-bilinear",
-        "vf" to "scale=w=$width:h=-2",
-    )
-
-    private companion object {
+    internal companion object {
         const val OPEN_MS = 10_000L
         const val SEEK_MS = 4_000L
+
+        fun options(width: Int): List<Pair<String, String>> = listOf(
+            "vo" to "null",
+            "ao" to "null",
+            "aid" to "no",
+            "sid" to "no",
+            "pause" to "yes",
+            "keep-open" to "always",
+            "hwdec" to "no",
+            "vd-lavc-threads" to "2",
+            "vd-lavc-fast" to "yes",
+            "vd-lavc-skiploopfilter" to "all",
+            "hr-seek" to "no",
+            "demuxer-readahead-secs" to "0",
+            "demuxer-max-bytes" to "${4 * 1024 * 1024}",
+            "demuxer-max-back-bytes" to "0",
+            "sws-scaler" to "fast-bilinear",
+            "vf" to "scale=w=$width:h=-2",
+        )
     }
+}
+
+/** The second mpv as the preview drives it: open a file paused, seek, take the frame. */
+internal interface PreviewMpv {
+    var listener: ((MpvEvent) -> Unit)?
+
+    /** Start mpv and load [url] with [options], paused. */
+    suspend fun open(url: String, options: Map<String, String>)
+
+    /** Seek to [seconds]: to the keyframe before it, or [exact]ly there. */
+    suspend fun seek(seconds: Double, exact: Boolean)
+
+    /** The frame it shows, scaled. */
+    suspend fun frame(): Bitmap?
+
+    suspend fun shutdown()
+}
+
+/** [PreviewMpv] on an [MpvClient] of its own. */
+private class ClientPreview(private val context: Context, private val options: List<Pair<String, String>>) : PreviewMpv {
+    private val mpv = MpvClient("preview")
+
+    override var listener: ((MpvEvent) -> Unit)?
+        get() = mpv.listener
+        set(value) { mpv.listener = value }
+
+    override suspend fun open(url: String, options: Map<String, String>) {
+        mpv.start(MpvSetup.baseOptions(context) + this.options, emptyList(), logLevel = "error")
+        val arguments = mutableMapOf<String, MpvValue>("url" to MpvValue.Text(url), "flags" to MpvValue.Text("replace")) // i18n-skip
+        arguments["options"] = MpvValue.Map(options.mapValues { MpvValue.Text(it.value) })
+        mpv.command("loadfile", arguments)
+    }
+
+    override suspend fun seek(seconds: Double, exact: Boolean) {
+        mpv.command("seek", seconds.toString(), if (exact) "absolute+exact" else "absolute+keyframes")
+    }
+
+    override suspend fun frame(): Bitmap? = mpv.screenshot("video")
+
+    override suspend fun shutdown() = mpv.shutdown()
 }
