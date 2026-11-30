@@ -142,6 +142,12 @@ public static class Rooms
         return line.Kind == "invited" && s.Invited is { Full: false } ? line with { Detail = "" } : line;
     }
 
+    /// <summary>
+    /// Whether the column offers Leave: only in a room this device is in. While an invite shows,
+    /// there is nothing of its own to leave, and Leave would leave a room the viewer isn't looking at.
+    /// </summary>
+    public static bool OffersLeave(RoomScene s) => s.Invited is null;
+
     /// <summary>The room's line, highest first as the board orders it.</summary>
     public static RoomLine Line(RoomScene s)
     {

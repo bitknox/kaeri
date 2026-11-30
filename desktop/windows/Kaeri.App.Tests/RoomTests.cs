@@ -204,6 +204,9 @@ public class RoomTests
         // In the player's column the card over the video already says the show and the episode.
         Assert.Equal(("Mika invited you", ""), Pair(Rooms.ColumnLine(Invited(3))));
         Assert.Equal(over.Detail, Rooms.ColumnLine(Invited(10)).Detail);
+        // F39: an invite has no Leave; a room this device is in has.
+        Assert.False(Rooms.OffersLeave(Invited(3)));
+        Assert.True(Rooms.OffersLeave(Scene(View(), Three(MemberState.Watching))));
     }
 
     [Fact]

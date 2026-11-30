@@ -276,6 +276,7 @@ sealed class RoomColumn : Grid
         if (headTitle.Text != heading)
             headTitle.Text = heading;
         inviteButton.IsEnabled = detailsButton.IsEnabled = joined;
+        leaveButton.Visibility = Rooms.OffersLeave(scene) ? Visibility.Visible : Visibility.Collapsed;
         ShowChatState(state, chatHidden);
     }
 
