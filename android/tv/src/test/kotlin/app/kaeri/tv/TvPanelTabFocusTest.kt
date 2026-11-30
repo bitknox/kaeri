@@ -95,7 +95,7 @@ class TvPanelTabFocusTest {
     private fun press(key: Key) = compose.onNode(isFocused()).performKeyInput { pressKey(key) }
 
     /** [keys] one after another before any frame, as presses that come between two frames. */
-    private fun inOneFrame(vararg keys: Key) = compose.onNode(isFocused()).performKeyInput {
+    private fun inOneFrame(keys: List<Key>) = compose.onNode(isFocused()).performKeyInput {
         for (key in keys) {
             keyDown(key)
             keyUp(key)
@@ -133,7 +133,7 @@ class TvPanelTabFocusTest {
     fun rightAndDownInOneFrameLandInTheTabComingIn() {
         panelOnTheEpisodesTab()
         // Both keys before a frame: Sources' rows are not laid out when Down comes.
-        inOneFrame(Key.DirectionRight, Key.DirectionDown)
+        inOneFrame(listOf(Key.DirectionRight, Key.DirectionDown))
         settle()
         assertEquals(PanelTab.Sources, model.panelTab)
         compose.onNode(isFocused() and hasAnyAncestor(hasTestTag("tv-panel-sources"))).assertExists()
@@ -143,7 +143,7 @@ class TvPanelTabFocusTest {
     fun aTabLeftBeforeItsRowsCameKeepsFocusOnTheTabs() {
         panelOnTheEpisodesTab()
         // Down waits for Sources' rows; Left back to Episodes before they come ends that wait.
-        inOneFrame(Key.DirectionRight, Key.DirectionDown, Key.DirectionLeft)
+        inOneFrame(listOf(Key.DirectionRight, Key.DirectionDown, Key.DirectionLeft))
         settle()
         assertEquals(PanelTab.Episodes, model.panelTab)
         compose.onNodeWithTag("tv-panel-tab-episodes").assertIsFocused()
