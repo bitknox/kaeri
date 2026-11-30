@@ -495,6 +495,9 @@ pub struct RoomReactionMark {
     /// `at` as every platform says it ([`clock`]), for the tick's label.
     #[cfg_attr(feature = "ffi", uniffi(default))]
     pub clock: String,
+    /// This device's own reaction: its tick names you ("You"), never `from`.
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub you: bool,
 }
 
 /// A moment in the episode as the room says it on every platform: floored to the whole second,
