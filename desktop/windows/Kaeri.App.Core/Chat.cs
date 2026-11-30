@@ -90,15 +90,15 @@ public static class Chat
     /// <paramref name="duration"/> long: marks within <paramref name="near"/> of the tick before
     /// them share it.
     /// </summary>
-    /// <remarks><paramref name="you"/>: this device's name in the room, which the tick says as "You".</remarks>
-    public static IReadOnlyList<Tick> Ticks(IEnumerable<RoomReactionMark> marks, double duration, double width, double near, string? you = null)
+    public static IReadOnlyList<Tick> Ticks(IEnumerable<RoomReactionMark> marks, double duration, double width, double near)
     {
         var ticks = new List<(double At, string Clock, List<string> Who)>();
         if (duration <= 0 || width <= 0)
             return [];
         foreach (var mark in marks.OrderBy(m => m.At))
         {
-            var from = you is not null && mark.From == you ? T.RoomYou : mark.From;
+            // This device's own reaction says "You", by the engine's flag, never by a name like yours.
+            var from = mark.You ? T.RoomYou : mark.From;
             if (ticks.Count > 0 && (mark.At - ticks[^1].At) / duration * width <= near)
             {
                 if (!ticks[^1].Who.Contains(from))

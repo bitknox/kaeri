@@ -509,8 +509,7 @@ public sealed partial class PlayerView
         if (ChatHidden || !RoomKnown || chatMarks.Length == 0 || duration <= 0)
             return;
         var haze = (Brush)Application.Current.Resources["HazeBrush"];
-        var you = ctx?.Known.RoomMembers.FirstOrDefault(m => m.You)?.Name;
-        foreach (var tick in Chat.Ticks(chatMarks, duration, width, TickNear, you))
+        foreach (var tick in Chat.Ticks(chatMarks, duration, width, TickNear))
         {
             var at = x(tick.At);
             var mark = NextBar();

@@ -62,10 +62,14 @@ public class ChatTests
         // Someone else's line is as ever, even by a name like yours.
         Assert.Equal("Ada laughed at 12:04", Chat.ReactionLine(Reacted(8, "Ada", Reaction.Laugh, 724, "12:04")));
 
-        RoomReactionMark[] marks = [new(100, "Ada", Reaction.Laugh, "1:40"), new(102, "Mika", Reaction.Laugh, "1:42")];
-        var ticks = Chat.Ticks(marks, 600, 600, 4, you: "Ada");
-        Assert.Equal("1:40 · You and Mika", ticks.Single().Label());
-        Assert.Equal("1:40 · Ada and Mika", Chat.Ticks(marks, 600, 600, 4).Single().Label());
+        // Call 19: your own mark, flagged yours by the engine, says You on its tick, alone or shared.
+        RoomReactionMark[] yours = [new(100, "Ada", Reaction.Laugh, "1:40", You: true)];
+        Assert.Equal("1:40 · You", Chat.Ticks(yours, 600, 600, 4).Single().Label());
+        RoomReactionMark[] shared = [new(100, "Ada", Reaction.Laugh, "1:40", You: true), new(102, "Ren", Reaction.Laugh, "1:42")];
+        Assert.Equal("1:40 · You and Ren", Chat.Ticks(shared, 600, 600, 4).Single().Label());
+        // Someone else's mark keeps their name, even a name like yours.
+        RoomReactionMark[] theirs = [new(100, "Ada", Reaction.Laugh, "1:40"), new(102, "Mika", Reaction.Laugh, "1:42")];
+        Assert.Equal("1:40 · Ada and Mika", Chat.Ticks(theirs, 600, 600, 4).Single().Label());
     }
 
     [Fact]
