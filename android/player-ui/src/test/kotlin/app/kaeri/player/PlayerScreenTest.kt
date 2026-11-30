@@ -31,6 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
 import app.kaeri.design.KaeriTheme
 import app.kaeri.engine.model.Ending
@@ -207,7 +208,10 @@ class PlayerScreenTest {
 
     // The reaction ticks on the seek line say whose reaction they are to TalkBack, in the
     // conversation's words and the engine's clock: yours as "You", and ticks drawn as one, each.
+    // Native graphics: the view works out which nodes another covers with Region, which the legacy
+    // graphics only stub, so there it hands TalkBack every node.
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun theReactionTicksSayWhoseReactionTheyAreToTalkBack() {
         compose.runOnUiThread {
             model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
@@ -231,9 +235,17 @@ class PlayerScreenTest {
         )
         shown(store)
         playingWithControls()
-        compose.onNodeWithContentDescription("You laughed at 0:48").assertExists()
-        compose.onNodeWithContentDescription("Mika gasped at 10:00, Ren clapped at 10:00").assertExists()
+        // As TalkBack gets them: a node the slider covered whole never reached it on the phone.
+        assertEquals("You laughed at 0:48", talkBackSays("You laughed at 0:48"))
+        assertEquals("Mika gasped at 10:00, Ren clapped at 10:00", talkBackSays("Mika gasped at 10:00, Ren clapped at 10:00"))
         compose.onAllNodesWithContentDescription("Ada", substring = true).assertCountEquals(0)
+    }
+
+    /** What the view hands TalkBack for the node saying [words]: null when it leaves the node out. */
+    private fun talkBackSays(words: String): String? {
+        val node = compose.onNodeWithContentDescription(words).fetchSemanticsNode()
+        val view = (node.root as androidx.compose.ui.platform.ViewRootForTest).view
+        return compose.runOnIdle { view.accessibilityNodeProvider?.createAccessibilityNodeInfo(node.id)?.contentDescription?.toString() }
     }
 
     // Call 4 on the emulator: under the rotation lock, Exit full screen left the phone sideways. The

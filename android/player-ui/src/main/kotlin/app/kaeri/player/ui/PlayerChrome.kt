@@ -437,20 +437,6 @@ private fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<Re
                 drawRoundRect(ObiSilk.Haze, Offset(x - 1.dp.toPx(), 6.dp.toPx()), Size(2.dp.toPx(), 6.dp.toPx()), CornerRadius(1.dp.toPx()))
             }
         }
-        // What the ticks say to TalkBack, with nothing drawn: a node over each, and ticks within 4 dp
-        // one node naming each reaction. Where the handle hides a tick, it is still said.
-        if (sliderWidth > 0) {
-            val near = with(density) { 4.dp.toPx() }
-            val said = remember(ticks, sliderWidth, duration, near) { ReactionTick.grouped(ticks, duration, sliderWidth.toFloat(), near) }
-            for ((x, words) in said) {
-                Box(
-                    Modifier
-                        .offset { IntOffset((x - 4.dp.toPx()).roundToInt(), 4.dp.roundToPx()) }
-                        .size(8.dp, 10.dp)
-                        .semantics { contentDescription = words },
-                )
-            }
-        }
     }
     if (active && scrubbing != null) {
         val handle = (scrubbing / duration).toFloat().coerceIn(0f, 1f) * sliderWidth
@@ -534,6 +520,22 @@ private fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<Re
         },
         track = { SeekTrack(it, segments, model.buffered, duration, trackHeight, model.provisional) },
     )
+    // What the ticks say to TalkBack, with nothing drawn: a node over each, and ticks within 4 dp
+    // one node naming each reaction. Where the handle hides a tick, it is still said. Over the
+    // slider, not under it: TalkBack never sees a node that a later one covers whole, and the
+    // slider covers its 48 dp. They take no touches, so the slider still gets every one.
+    if (ticks.isNotEmpty() && sliderWidth > 0) {
+        val near = with(density) { 4.dp.toPx() }
+        val said = remember(ticks, sliderWidth, duration, near) { ReactionTick.grouped(ticks, duration, sliderWidth.toFloat(), near) }
+        for ((x, words) in said) {
+            Box(
+                Modifier
+                    .offset { IntOffset((x - 4.dp.toPx()).roundToInt(), 4.dp.roundToPx()) }
+                    .size(8.dp, 10.dp)
+                    .semantics { contentDescription = words },
+            )
+        }
+    }
     }
 }
 
