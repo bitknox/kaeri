@@ -325,6 +325,16 @@ public final class SessionDrive {
             guard player.isPresented else { return fail("no player") }
             player.pinnedControls = rest != "off"
             return ok()
+        case "scrub":
+            // A finger held on the seek line at `rest` seconds, as a press-and-drag stops there:
+            // the preview shows the frame there once it settles. `end` lifts the finger.
+            guard player.isPresented else { return fail("no player") }
+            if rest == "end" { player.endScrub(); return ok() }
+            guard let seconds = Double(rest) else { return fail("scrub <seconds>|end") }
+            player.pinnedControls = true
+            player.scrub(to: seconds)
+            await player.preview.settled()
+            return ok(String(format: "%.3f preview=%@", seconds, player.preview.ready ? "ready" : "waiting"))
         case "hover-tick":
             // The pointer over the seek line at the room's newest reaction, as a person hovers a
             // tick; prints the tick's label. `off` takes the pointer away.
@@ -399,7 +409,8 @@ public final class SessionDrive {
             let state = player.paused ? "paused" : "playing"
             return ok(String(format: "%.3f %@ picture=%@ room=%@ episode=%@ muted=%@", player.position, state,
                              player.hasPicture ? "yes" : "no", room.inRoom ? "in" : "out", player.staged?.episode ?? "-",
-                             player.muted ? "yes" : "no"))
+                             player.muted ? "yes" : "no")
+                + " speed=\(speedLabel(player.speed)) rate=\(player.rate)")
         case "upscaling":
             // The Simulators' emulated GPU can't run the upscaling shaders in real time.
             guard ["off", "natural", "sharp"].contains(rest) else { return fail("off, natural or sharp") }

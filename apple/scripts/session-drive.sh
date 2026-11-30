@@ -15,7 +15,7 @@
 #                            started room it returns once the picture is up within 2 s of the
 #                            room's place: OK join <ms> <link> picture=<ms it took> off=<s>
 #   play | pause | seek <s> | dont-wait | carry-on | chat <text> | next | new-invite | leave
-#   pos | status             the player's position (and whether a picture is up), the room as the app holds it
+#   pos | status             the player's position (and whether a picture is up), the speed button's text (speed=) and mpv's rate; the room as the app holds it
 #   place-join <link>        Watch together's Join with the link in its field; asked=yes when it
 #                            asks Leave the room? first. answer-leave answers Leave to that question
 #   open-invite <link>       an invite opened from outside (the URL handler's path): the room's
@@ -32,6 +32,7 @@
 #   type <text>              text inserted where the keys go now; prints the room's draft
 #   react laugh|gasp|clap|cry  a reaction, as its button; prints your own line once echoed
 #   hover-tick [off]         the pointer over the newest reaction's tick; prints its label
+#   scrub <seconds>|end      a finger held on the seek line there, the preview settled; end lifts it
 #   popover invite|details|relays|none    a column popover; column on|off  the bar's room button
 #   upscaling off|natural|sharp   the player's upscaling (launch turns it off on the Simulators)
 #   size [WxH]               (Mac) the window's content size, 1000x640 unless given
@@ -208,6 +209,7 @@ case "$verb" in
   controls) ask controls "${1:-on}" ;;
   react) ASK_WAIT="${ASK_WAIT:-10}" ask react "${1:-laugh}" ;;
   hover-tick) ask hover-tick "${1:-on}" ;;
+  scrub) [[ -n "${1:-}" ]] || fail "scrub needs seconds or end"; ASK_WAIT="${ASK_WAIT:-20}" ask scrub "$1" ;;
   place-rejoin) ASK_WAIT="${ASK_WAIT:-10}" ask place-rejoin ;;
   place-join) [[ -n "${1:-}" ]] || fail "place-join needs a link"; ask place-join "$1" ;;
   place-fill) [[ -n "${1:-}" ]] || fail "place-fill needs a link"; ask place-fill "$1" ;;
