@@ -1,7 +1,8 @@
 //! One relay connection: it connects, subscribes, sends what the pool gives it and reports what
-//! the relay says. It reconnects after 1, 2, 4, 8 and then every 15 s for as long as the room
-//! lasts, pings every 20 s, and answers NIP-42 AUTH with the session key: after `auth-required:`
-//! it sends the subscription again and the refused event once, if it's under 60 s old.
+//! the relay says. It reconnects after 1, 2, 3 and then 5 s for about a minute ([`BACKOFF_S`]),
+//! then every 15 s for as long as the room lasts, pings every 20 s, and answers NIP-42 AUTH with
+//! the session key: after `auth-required:` it sends the subscription again and the refused event
+//! once, if it's under 60 s old.
 //! `restricted:` after a good AUTH makes the relay unusable for this room, with no reconnect loop.
 //! It never sends a refused event again for any other reason.
 
