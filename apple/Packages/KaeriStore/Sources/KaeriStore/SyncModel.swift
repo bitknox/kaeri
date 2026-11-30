@@ -455,6 +455,14 @@ public final class SyncModel {
     /// The restore screen went: a start-over's steps and its key go with it.
     public func restoreClosed() {
         guard !isRestore(sheet) else { return }
+        // A start over still waiting on its sign-in goes with the sheet: nothing else would end
+        // it (a directory or WebDAV set-up doesn't), and it would wait on unseen.
+        if let startedOver, let signIn, signIn.service == startedOver, cloudTarget?.underWay == true {
+            switch signIn.step {
+            case .clearing, .finishing: break
+            default: cancelSignIn()
+            }
+        }
         resetCloudStep()
         startedOver = nil
         confirmingStartOver = false
