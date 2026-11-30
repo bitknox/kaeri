@@ -12,6 +12,9 @@ public static class RoomWords
 
     // The column's header
     public static string Title => T.RoomSettingsGroup;
+
+    /// <summary>The room's heading while an invite is open and not yet joined: "Invitation".</summary>
+    public static string Invitation => T.RoomInvitation;
     public static string Invite => T.RoomInvite;
     public static string Details => T.RoomDetails;
     public static string Leave => T.ActionLeave;

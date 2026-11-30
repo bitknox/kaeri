@@ -57,6 +57,7 @@ sealed class RoomColumn : Grid
     bool joined;
     readonly Button send = new() { Content = RoomWords.Send, Height = 32, Padding = new Thickness(12, 0, 12, 0) };
     readonly Button inviteButton, detailsButton, leaveButton;
+    readonly TextBlock headTitle;
     readonly Dictionary<string, PersonRow> rows = [];
     /// <summary>People whose Left row has closed, while the room still lists them as Left.</summary>
     readonly HashSet<string> closed = [];
@@ -102,9 +103,9 @@ sealed class RoomColumn : Grid
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var title = new TextBlock { Text = RoomWords.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
-        head.Children.Add(title);
+        headTitle = new TextBlock { Text = RoomWords.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        AutomationProperties.SetHeadingLevel(headTitle, AutomationHeadingLevel.Level2);
+        head.Children.Add(headTitle);
         inviteButton = HeadIcon("", RoomWords.Invite, 1, () => InviteClicked?.Invoke());
         detailsButton = HeadIcon("", RoomWords.Details, 2, () => DetailsClicked?.Invoke());
         head.Children.Add(inviteButton);
@@ -270,6 +271,10 @@ sealed class RoomColumn : Grid
         ShowChat(conversation);
         // Before joining, the chat waits for the room.
         joined = scene.Invited is null;
+        // While invited the heading says so: the card over the video names the show and the episode.
+        var heading = joined ? RoomWords.Title : RoomWords.Invitation;
+        if (headTitle.Text != heading)
+            headTitle.Text = heading;
         inviteButton.IsEnabled = detailsButton.IsEnabled = joined;
         ShowChatState(state, chatHidden);
     }
