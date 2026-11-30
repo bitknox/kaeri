@@ -305,7 +305,8 @@ public sealed partial class TogetherPage : Page
     /// <summary>An invite looked into: who invited, what the room watches and who is there, with Join and Not now.</summary>
     void Invited(RoomGlimpse glimpse)
     {
-        var line = Rooms.Line(Rooms.Invited(glimpse, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        var link = ctx.Window.RoomInvite is { } invite ? KaeriFfiMethods.ParseRoomTarget(invite) : null;
+        var line = Rooms.Line(Rooms.Invited(glimpse, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), link));
         Block("invited", () => new Border
         {
             Background = Ui.Res<Brush>("RaisedBrush"),

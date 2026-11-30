@@ -175,6 +175,23 @@ public class RoomTests
         Assert.Equal("Ada (you), Ready", rows[0].Spoken);
     }
 
+    /// <summary>F32: a room where nobody answered has no episode in its glimpse; the card says the
+    /// invite link's own title and episode, never a blank one.</summary>
+    [Fact]
+    public void ASilentRoomsInviteSaysTheLinksTitleAndEpisode()
+    {
+        var silent = new RoomGlimpse(null, "Mika", [], null, false, false);
+        var link = new RoomTarget("https://room.example/join/a", By: "Mika", Title: "Natsukaze Relay", Episode: "9");
+        var scene = Rooms.Invited(silent, Now, link);
+        Assert.Equal(("Natsukaze Relay", "9"), (scene.View.RoomEpisode?.Title, scene.Episode));
+        Assert.Equal(("Mika invited you", "Natsukaze Relay · Episode 9"), Pair(Rooms.Line(scene)));
+        // The room's own episode, when it answers, wins over the link's.
+        var answered = Rooms.Invited(silent with { RoomEpisode = new RoomEpisodeInfo(1, "10", "Natsukaze Relay") }, Now, link);
+        Assert.Equal("10", answered.Episode);
+        // A link without them leaves the glimpse as it is.
+        Assert.Null(Rooms.Invited(silent, Now, new RoomTarget("https://room.example/join/a")).View.RoomEpisode);
+    }
+
     [Fact]
     public void AnInviteAsksToJoinAndPastTenWarnsFirst()
     {

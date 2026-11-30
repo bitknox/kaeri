@@ -118,9 +118,17 @@ public static class Rooms
     public static Command Open(Event.RoomStarted started) => new Command.Play(started.Id, started.Episode, FromStart: true);
 
     /// <summary>An invite looked into, as a room not yet joined: its episode and who is there.</summary>
-    public static RoomScene Invited(RoomGlimpse glimpse, long nowMs) =>
-        new(new RoomView(glimpse.RoomId ?? "", "", new RoomConnection.Joining(), RoomEpisode: glimpse.RoomEpisode, Playing: glimpse.Playing),
+    /// <remarks>
+    /// A room where nobody answered has no episode in its glimpse: the invite link's own title and
+    /// episode stand in (<paramref name="link"/>), so the card is never blank.
+    /// </remarks>
+    public static RoomScene Invited(RoomGlimpse glimpse, long nowMs, RoomTarget? link = null)
+    {
+        if (glimpse.RoomEpisode is null && link is { Title: { Length: > 0 } title, Episode: { Length: > 0 } episode })
+            glimpse = glimpse with { RoomEpisode = new RoomEpisodeInfo(0, episode, title) };
+        return new(new RoomView(glimpse.RoomId ?? "", "", new RoomConnection.Joining(), RoomEpisode: glimpse.RoomEpisode, Playing: glimpse.Playing),
             glimpse.Members ?? [], nowMs, Invited: glimpse);
+    }
 
     static RoomMember? Me(RoomScene s) => s.Members.FirstOrDefault(m => m.You);
 

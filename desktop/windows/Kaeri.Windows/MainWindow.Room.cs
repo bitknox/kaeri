@@ -207,7 +207,7 @@ public sealed partial class MainWindow
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var known = ctx.Known;
         RoomScene? scene = known.Room is { } view ? new RoomScene(view, known.RoomMembers, now, Offer: known.RoomMoveOffer)
-            : known.RoomGlimpse is { } glimpse && RoomInvite is not null ? Rooms.Invited(glimpse, now)
+            : known.RoomGlimpse is { } glimpse && RoomInvite is { } invite ? Rooms.Invited(glimpse, now, KaeriFfiMethods.ParseRoomTarget(invite))
             : null;
         if (scene is null || !Player.Showing)
         {
