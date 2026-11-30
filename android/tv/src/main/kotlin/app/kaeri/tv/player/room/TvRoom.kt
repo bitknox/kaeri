@@ -152,6 +152,11 @@ class TvRoomState(start: TvRoomMode = TvRoomMode.Full) {
  * The TV room around the player's picture. [state] says where it is; the player sends it Down,
  * Up and Back. [video] draws the picture into the box it is given, which moves between the full
  * screen and the rail, so it is drawn once.
+ *
+ * The player draws its picture through here in a room and out of one: with no room only the box
+ * shows, at the full screen. The picture's view then keeps one place in the window as a room comes
+ * and goes. Taken out of the window, a SurfaceView loses its surface and mpv's picture goes black
+ * until a new one comes.
  */
 @Composable
 fun TvRoom(
@@ -173,15 +178,15 @@ fun TvRoom(
     val offer by room.offer.collectAsStateWithLifecycle()
     val now = rememberRoomNow()
     val c = tvRoomCopy()
-    val v = view ?: return
-    val carry = RoomWords.carryLabel(c, v, now)
+    val v = view
+    val carry = v?.let { RoomWords.carryLabel(c, it, now) }
     val carryFocus = state.carryFocus
     SideEffect { state.carry = carry != null }
     LaunchedEffect(focusCarry, carry != null) { if (focusCarry && carry != null) runCatching { carryFocus.requestFocus() } }
     val mode = state.mode
     // As on the phone, the strip shows for 8 s after anyone's state changes; and while this device
     // is paused with the room, since the controls stay down then.
-    val change = members.map { it.id to it.state } to v.waiting.map { it.id }
+    val change = members.map { it.id to it.state } to v?.waiting.orEmpty().map { it.id }
     var recent by remember { mutableStateOf(false) }
     LaunchedEffect(change) {
         recent = true
@@ -194,10 +199,10 @@ fun TvRoom(
         // One video box, drawn once, that moves between the full screen and the rail's 640 x 360,
         // so the picture's surface lives on; the rail's words crossfade around it.
         val removed = rememberAnimationsRemoved()
-        val rail = state.rail
+        val rail = v != null && state.rail
         // Still a crossfade with Remove animations, at full speed: the rail's words and the picture both drawn.
         val railAlpha = app.kaeri.design.animateKeptAlpha(rail)
-        if (rail || railAlpha > 0f) {
+        if (v != null && (rail || railAlpha > 0f)) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = railAlpha }) {
                 TvRail(v, members, now, positionS, durationS, episodeLine, carry, carryFocus) { room.send(RoomCommand.CarryOn) }
             }
@@ -214,12 +219,12 @@ fun TvRoom(
             video(Modifier.fillMaxSize())
             // Before play the room waits on this screen: Play for everyone shows on the full picture too,
             // focused, so OK starts the room rather than this player alone.
-            if (v.beforePlay) {
+            if (v != null && v.beforePlay) {
                 TvBeforePlay(v.roomEpisode?.title ?: v.name, episodeLine, started = v.startsAtMs != null || v.waiting.isNotEmpty()) { room.send(RoomCommand.Play(true)) }
             }
         }
         val top = moving(stripTop, "tv-strip-top") // i18n-skip
-        if (!rail) {
+        if (v != null && !rail) {
             val o = offer
             val wanted = forceStrip || recent || paused || RoomWords.stripWanted(v, members) || o != null || carry != null
             KeptFade(if (wanted) v else null, Modifier.align(Alignment.TopEnd).padding(top = top, end = 48.dp)) { sv ->
@@ -229,7 +234,7 @@ fun TvRoom(
                 }
             }
         }
-        if (mode == TvRoomMode.Leave) {
+        if (v != null && mode == TvRoomMode.Leave) {
             TvLeaveDialog(onLeave = { room.send(RoomCommand.Leave); onLeft() }, onKeep = { state.mode = state.under })
         }
     }

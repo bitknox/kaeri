@@ -229,11 +229,25 @@ class TvPlayerScreenTest {
 
     @Test
     fun joiningAndLeavingARoomKeepsOnePictureSurface() {
-        // The picture's view is made once: a room joined while it plays, then left, moves it.
+        // The picture's view is made once and stays in the window: a room joined while it plays,
+        // then left. A SurfaceView taken out of the window loses its surface, and mpv's picture
+        // goes black until a new one comes, so moving the view to another parent is not enough.
         var made = 0
+        var detached = 0
         val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
         playing(store = store, video = { modifier ->
-            androidx.compose.ui.viewinterop.AndroidView(factory = { made++; android.view.View(it) }, modifier = modifier)
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = {
+                    made++
+                    android.view.View(it).apply {
+                        addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                            override fun onViewAttachedToWindow(v: android.view.View) {}
+                            override fun onViewDetachedFromWindow(v: android.view.View) { detached++ }
+                        })
+                    }
+                },
+                modifier = modifier,
+            )
         })
         assertEquals(1, made)
         val view = RoomView(
@@ -247,8 +261,10 @@ class TvPlayerScreenTest {
         )
         compose.runOnUiThread { store.room.show(view, listOf(RoomMember("tv", "Living room", true, MemberState.WATCHING))) }
         compose.waitForIdle()
+        assertEquals("joining took the picture out of the window", 0, detached)
         compose.runOnUiThread { store.room.apply(Event.RoomLeft(app.kaeri.engine.model.RoomLeftWhy.Left)) }
         compose.waitForIdle()
+        assertEquals("leaving took the picture out of the window", 0, detached)
         assertEquals(1, made)
     }
 }

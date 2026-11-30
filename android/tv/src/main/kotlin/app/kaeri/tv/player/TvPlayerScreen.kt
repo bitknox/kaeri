@@ -170,10 +170,6 @@ fun TvPlayerScreen(
 ) {
     val root = remember { FocusRequester() }
     val context = LocalContext.current
-    // One picture surface across joining and leaving a room: the video moves into the room's box
-    // and back out, rather than being torn down and made again as the room syncs.
-    val currentVideo by androidx.compose.runtime.rememberUpdatedState(video)
-    val movingVideo = remember { androidx.compose.runtime.movableContentOf { m: Modifier -> currentVideo(m) } }
     // The corner card's button (Play now, or Switch source), which keeps focus as the chrome goes.
     val cardFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
@@ -438,21 +434,19 @@ fun TvPlayerScreen(
             .onFocusChanged { onRoot = it.isFocused }
             .focusable(),
     ) {
-        if (inRoom) {
-            app.kaeri.tv.player.room.TvRoom(
-                store.room,
-                positionS = model.position,
-                episodeLine = model.episodeLine(context),
-                durationS = model.duration ?: 0.0,
-                video = movingVideo,
-                state = roomState,
-                // Under the clock while the controls are up, and under the player's own alert.
-                stripTop = if (chrome || model.alert != null) 104.dp else 27.dp,
-                onLeft = { model.viewerClosed() },
-            )
-        } else {
-            movingVideo(Modifier.fillMaxSize())
-        }
+        // In a room and out of one: the picture keeps one place in the window as a room comes and
+        // goes, so its surface lives on (TvRoom draws only the picture's box with no room).
+        app.kaeri.tv.player.room.TvRoom(
+            store.room,
+            positionS = model.position,
+            episodeLine = model.episodeLine(context),
+            durationS = model.duration ?: 0.0,
+            video = video,
+            state = roomState,
+            // Under the clock while the controls are up, and under the player's own alert.
+            stripTop = if (chrome || model.alert != null) 104.dp else 27.dp,
+            onLeft = { model.viewerClosed() },
+        )
         if (!rail) TvHeldPicture(model, Modifier.fillMaxSize())
         // Closing a failed start in a room keeps the room: the others read "Player closed".
         StartingLayer(model, starting, startFocus, onClose = {
