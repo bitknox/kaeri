@@ -325,6 +325,15 @@ public final class SessionDrive {
             guard player.isPresented else { return fail("no player") }
             player.pinnedControls = rest != "off"
             return ok()
+        case "hover-tick":
+            // The pointer over the seek line at the room's newest reaction, as a person hovers a
+            // tick; prints the tick's label. `off` takes the pointer away.
+            guard player.isPresented else { return fail("no player") }
+            if rest == "off" { player.hover(at: nil); return ok() }
+            guard let mark = room.marks.last else { return fail("no reaction on the seek line") }
+            player.hover(at: mark.at)
+            let ticks = room.ticks(duration: 1_000_000, width: 1_000_000, merge: 0)
+            return ok(ticks.first { $0.at == mark.at }?.label ?? "no tick")
         case "panel":
             // sources or episodes: the player's Episodes and Sources panel on that tab.
             guard player.isPresented else { return fail("no player") }

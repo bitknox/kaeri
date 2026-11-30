@@ -31,6 +31,7 @@
 #   place-fill <link>        Watch together with the link in Join a room's field, not pressed
 #   type <text>              text inserted where the keys go now; prints the room's draft
 #   react laugh|gasp|clap|cry  a reaction, as its button; prints your own line once echoed
+#   hover-tick [off]         the pointer over the newest reaction's tick; prints its label
 #   popover invite|details|relays|none    a column popover; column on|off  the bar's room button
 #   upscaling off|natural|sharp   the player's upscaling (launch turns it off on the Simulators)
 #   size [WxH]               (Mac) the window's content size, 1000x640 unless given
@@ -206,6 +207,7 @@ case "$verb" in
   panel) ask panel "${1:-sources}" ;;
   controls) ask controls "${1:-on}" ;;
   react) ASK_WAIT="${ASK_WAIT:-10}" ask react "${1:-laugh}" ;;
+  hover-tick) ask hover-tick "${1:-on}" ;;
   place-rejoin) ASK_WAIT="${ASK_WAIT:-10}" ask place-rejoin ;;
   place-join) [[ -n "${1:-}" ]] || fail "place-join needs a link"; ask place-join "$1" ;;
   place-fill) [[ -n "${1:-}" ]] || fail "place-fill needs a link"; ask place-fill "$1" ;;
