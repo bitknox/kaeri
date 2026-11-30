@@ -1887,6 +1887,9 @@ public static partial class T
     /// <summary>Part of a release's detail line in the player's Sources panel: a release with both the original and the dubbed audio.</summary>
     public static string PlayerPanelDualAudio => Get("PlayerPanelDualAudio");
 
+    /// <summary>Episode row in the player's panel: the playing episode's detail line while its length is not known yet, so no time left can be said.</summary>
+    public static string PlayerPanelRowPlaying => Get("PlayerPanelRowPlaying");
+
     /// <summary>Name and tooltip of the Aa button in the reader's group, which opens the reader's settings.</summary>
     public static string WindowsReaderSettingsOpen => Get("WindowsReaderSettingsOpen");
 
@@ -13226,6 +13229,7 @@ public static partial class T
         ["PlayerExitFullscreen"] = "Exit full screen",
         ["AccountsPaneName"] = "Account, {state}",
         ["PlayerPanelDualAudio"] = "Subbed and dubbed",
+        ["PlayerPanelRowPlaying"] = "Playing",
         ["WindowsReaderSettingsOpen"] = "Reader settings",
         ["WindowsReaderOpening"] = "Opening {chapter}",
         ["WindowsReaderOpeningSlow"] = "Finding a source · {seconds} s",

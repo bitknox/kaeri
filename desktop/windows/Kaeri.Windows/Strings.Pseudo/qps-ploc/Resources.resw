@@ -2703,6 +2703,10 @@
     <value>[Šüƀƀéð àñð ðüƀƀéð~~~~~~]</value>
     <comment>Part of a release's detail line in the player's Sources panel: a release with both the original and the dubbed audio.</comment>
   </data>
+  <data name="PlayerPanelRowPlaying" xml:space="preserve">
+    <value>[Þļàýîñĝ~~~]</value>
+    <comment>Episode row in the player's panel: the playing episode's detail line while its length is not known yet, so no time left can be said.</comment>
+  </data>
   <data name="WindowsReaderSettingsOpen" xml:space="preserve">
     <value>[Ŕéàðéŕ šéţţîñĝš~~~~~]</value>
     <comment>Name and tooltip of the Aa button in the reader's group, which opens the reader's settings.</comment>

@@ -382,6 +382,50 @@ public class PlayerPanelTests
     }
 
     [Fact]
+    public void ALoadingWithNoFindingBeforeItEndsTheOtherKindToo()
+    {
+        // A guard: the engine's FileOutcome::Switch says Loading with no Finding first.
+        var panel = new PanelState { Open = true };
+        panel.Playing(7, "5");
+        panel.PickedVersion(Translation.Dub, Translation.Sub, 0);
+        Assert.Equal(PanelState.Effect.Hold, panel.Switched(new SourceSwitch.Loading(new SwitchTo("tidewater", "Tidewater", "b", null), 600), 100));
+        Assert.Null(panel.Version);
+        Assert.IsType<PanelPhase.Loading>(panel.Switch?.Phase);
+        panel.Switched(new SourceSwitch.Loading(new SwitchTo("harbor", "Harbor Mirror", null, null, Translation.Dub), 600), 200);
+        Assert.Null(panel.Switch);
+        Assert.IsType<PanelPhase.Loading>(panel.Version?.Phase);
+    }
+
+    [Fact]
+    public void ANewPlaybackOfTheSameEpisodeEndsAVersionOnItsWay()
+    {
+        // A guard: played again from the start, the sub/dub switch the old playback was finding
+        // never lands, so the new playback lets it go as it does a release.
+        var panel = new PanelState { Open = true };
+        panel.Playing(7, "5");
+        panel.PickedVersion(Translation.Dub, Translation.Sub, 0);
+        panel.Switched(new SourceSwitch.Finding(new SwitchTo("", "", null, null, Translation.Dub)), 100);
+        Assert.NotNull(panel.Version);
+        panel.Playing(7, "5");
+        panel.Replaced();
+        Assert.Null(panel.Version);
+        Assert.Null(panel.Switch);
+    }
+
+    [Fact]
+    public void ThePlayingRowClaimsNoTimeLeftWhileItsLengthIsUnknown()
+    {
+        var row = new EpisodeRow("5", Title: "The Lantern Fair", Source: "Harbor Mirror");
+        Assert.Equal(T.PlayerPanelRowPlaying, PanelWords.Detail(row, true, false, 30, null, Now));
+        Assert.Equal(T.PlayerPanelRowPlaying, PanelWords.Detail(row, true, false, 30, 0, Now));
+        Assert.Equal(T.PlayerPanelRowPlaying, PanelWords.Detail(row with { DurationSecs = 0 }, true, false, 30, null, Now));
+        // mpv's length, else the table's.
+        var eleven = T.EpisodeRowPlaying(T.TimeMinutesLeft(11));
+        Assert.Equal(eleven, PanelWords.Detail(row, true, false, 780, 1440, Now));
+        Assert.Equal(eleven, PanelWords.Detail(row with { DurationSecs = 1440 }, true, false, 780, null, Now));
+    }
+
+    [Fact]
     public void TheOtherVersionWaitsInSilenceThenSpinsThenCounts()
     {
         var version = new VersionSwitch(Translation.Dub, new PanelPhase.Finding(), 0);

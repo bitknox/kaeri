@@ -190,15 +190,16 @@ public static class PanelWords
 
     /// <summary>
     /// The row's one detail line, from the table's own fields: "Playing · 11 min left" on the
-    /// playing row, else the kind, then airs, unsourced, watched, time left or length, and the
+    /// playing row ("Playing" until a length is known), else the kind, then airs, unsourced, watched, time left or length, and the
     /// source that fills it in. <paramref name="now"/> is Unix seconds.
     /// </summary>
     public static string Detail(EpisodeRow row, bool current, bool metadataOnly, double position, double? duration, long now, Func<long, string>? airs = null)
     {
         if (current)
         {
-            var length = duration is { } d && d > 0 ? d : row.DurationSecs ?? 0;
-            return T.EpisodeRowPlaying(T.TimeMinutesLeft(Minutes(length - position)));
+            // With no length known yet, no time left is claimed.
+            var length = duration is { } d && d > 0 ? d : row.DurationSecs is { } secs && secs > 0 ? secs : (double?)null;
+            return length is { } known ? T.EpisodeRowPlaying(T.TimeMinutesLeft(Minutes(known - position))) : T.PlayerPanelRowPlaying;
         }
         airs ??= at => AirsWords(at, now);
         var parts = new List<string>();

@@ -111,3 +111,9 @@ accounts-pane-name = Account, { $state }
 # and the dubbed audio.
 # @only windows
 player-panel-dual-audio = { -subbed-cap } and { -dubbed }
+
+# Episode row in the player's panel: the playing episode's detail line while its length is not known
+# yet, so no time left can be said.
+# @only windows
+# @max 30
+player-panel-row-playing = Playing
