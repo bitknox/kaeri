@@ -220,14 +220,20 @@ class PlayerScreenTest {
         val title = compose.onNodeWithText("Stardust Wayfarer", useUnmergedTree = true).fetchSemanticsNode()
         val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         title.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layout)
-        assertFalse("the title is cut: ${title.boundsInRoot}", layout.single().hasVisualOverflow)
+        // Its ellipsis, not hasVisualOverflow: the layout this hands back is laid out again at the
+        // slot's whole width but keeps the measured size, so it reads as overflowing when it fits.
+        val l = layout.single()
+        assertFalse("the title is cut: ${title.boundsInRoot} in ${l.layoutInput.constraints}", l.isLineEllipsized(0))
         val line = compose.onNodeWithContentDescription("Position").fetchSemanticsNode().boundsInRoot
         val dp = compose.activity.resources.displayMetrics.density
         assertTrue("the seek line is ${line.width / dp} dp long", line.width / dp >= 140f)
         val time = compose.onNodeWithText("0:00", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("the time hangs under the line: $time against $line", time.top >= line.center.y && time.left >= line.left - 1f)
         compose.onAllNodesWithContentDescription("Subtitles, audio and picture").assertCountEquals(0)
-        compose.onNodeWithContentDescription("More").performClick()
+        // The player's More, over the room's own ⋮ (also More) further down.
+        val mores = compose.onAllNodesWithContentDescription("More")
+        val player = mores.fetchSemanticsNodes().withIndex().minBy { it.value.boundsInRoot.top }.index
+        mores[player].performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Subtitles, audio and picture").assertExists()
     }
