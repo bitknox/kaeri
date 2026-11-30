@@ -238,6 +238,18 @@ public enum RoomCopy {
     /// The bold start of the place's failure line, with its stop: the hint follows on the line.
     public static var relaysUnreachableLead: String { L.roomErrorUnreachableLead }
     /// What Join tried, in seconds per relay.
+    /// What a Join that didn't happen says: the title by its reason, and what to do. Couldn't
+    /// reach is only for relays that didn't answer.
+    public static func failure(_ failure: RoomJoinFailure) -> (title: String, hint: String) {
+        switch failure {
+        case .unreachable: (unreachableTitle, relaysUnreachableHint(8))
+        case .replaced: (replacedTitle, replacedLine)
+        case .noAnswer: (noAnswerTitle, nobodyAnsweredHint)
+        case .full: (full, "")
+        case .oldInvite: (oldInvite, "")
+        case .failed(let reason): (reason, "")
+        }
+    }
     public static func relaysUnreachableHint(_ seconds: Int) -> String { "\(L.roomErrorAskNewInvite) \(L.roomErrorTried(seconds: seconds))" }
     public static var nobodyAnswered: String { L.roomErrorNobodyAnswered }
     public static var nobodyAnsweredLead: String { L.roomErrorNobodyAnsweredLead }

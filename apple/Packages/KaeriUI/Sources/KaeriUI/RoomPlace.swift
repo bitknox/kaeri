@@ -97,7 +97,7 @@ struct RoomPlace: View {
             }
             .frame(maxWidth: 640)
             if failed {
-                let words = Self.words(room.joinFailure ?? .unreachable)
+                let words = RoomCopy.failure(room.joinFailure ?? .unreachable)
                 failure(words.title, words.hint, size: 13)
                     .frame(maxWidth: 640, alignment: .leading)
             }
@@ -134,19 +134,6 @@ struct RoomPlace: View {
                 .opacity(busy ? 1 : 0)
                 .accessibilityHidden(!busy)
             }
-        }
-    }
-
-    /// What a Join that didn't happen says: the title by its reason, and what to do. Couldn't
-    /// reach is only for relays that didn't answer.
-    static func words(_ failure: RoomJoinFailure) -> (title: String, hint: String) {
-        switch failure {
-        case .unreachable: (RoomCopy.unreachableTitle, RoomCopy.relaysUnreachableHint(8))
-        case .replaced: (RoomCopy.replacedTitle, RoomCopy.replacedLine)
-        case .noAnswer: (RoomCopy.noAnswerTitle, RoomCopy.nobodyAnsweredHint)
-        case .full: (RoomCopy.full, "")
-        case .oldInvite: (RoomCopy.oldInvite, "")
-        case .failed(let reason): (reason, "")
         }
     }
 

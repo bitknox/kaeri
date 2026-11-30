@@ -271,6 +271,44 @@ struct RoomLeaveDialog: View {
     }
 }
 
+/// A Join or opened invite that failed while the player covers Watch together's page: the same
+/// title and advice the page gives, over the player, until Done.
+struct RoomFailureDialog: View {
+    let room: RoomModel
+    let failure: RoomJoinFailure
+    var touch = false
+
+    var body: some View {
+        let words = RoomCopy.failure(failure)
+        ZStack {
+            Color.black.opacity(touch ? 0.35 : 0.25).ignoresSafeArea().contentShape(.rect).onTapGesture {}
+            VStack(spacing: 0) {
+                Text(words.title).font(.system(size: touch ? 17 : 15, weight: touch ? .semibold : .bold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !words.hint.isEmpty {
+                    Text(words.hint)
+                        .font(.system(size: touch ? 15 : 13)).foregroundStyle(.haze).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 6)
+                }
+                Button(RoomCopy.done) { room.noticeRead() }
+                    .buttonStyle(RoomButtonStyle(kind: .primary, height: touch ? 48 : 32, size: touch ? 17 : 13, wide: true))
+                    .keyboardShortcut(.defaultAction)
+                    .padding(.top, touch ? 18 : 16)
+            }
+            .padding(.top, 22)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 16)
+            .frame(width: 300)
+            .roomDialogGlass(radius: touch ? 32 : 26)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+        }
+        .transition(.opacity)
+    }
+}
+
 extension View {
     func roomDialogGlass(radius: CGFloat) -> some View {
         background(.ultraThinMaterial, in: .rect(cornerRadius: radius))
