@@ -705,6 +705,7 @@ fun PlayerScreen(
             roomOpen = roomOpen,
             onRoomClose = { roomOpen = false },
             pip = model.inPip,
+            playerPanel = model.panelOpen,
             positionS = model.position,
             controls = model.controlsVisible,
             player = playerBox,

@@ -1,5 +1,6 @@
 // In a room, Picture in Picture shows the picture alone: no strip, panel or side room over a
-// window nobody can tap. Sideways outside it they lie over the picture as before.
+// window nobody can tap. Sideways outside it they lie over the picture as before, except the
+// strip, which steps aside while the player's Episodes and Sources panel is open.
 
 package app.kaeri.player.ui.room
 
@@ -50,7 +51,7 @@ class RoomPipTest {
         RoomMember("mika", "Mika", you = false, state = MemberState.WATCHING),
     )
 
-    private fun around(pip: Boolean) {
+    private fun around(pip: Boolean, playerPanel: Boolean = false) {
         val room = RoomModel()
         room.apply(Event.RoomJoined(view()))
         room.apply(Event.RoomMembers(people))
@@ -65,6 +66,7 @@ class RoomPipTest {
                     player = { Box(it) },
                     panel = { Text("Room panel") },
                     pip = pip,
+                    playerPanel = playerPanel,
                 )
             }
         }
@@ -76,6 +78,13 @@ class RoomPipTest {
         around(pip = false)
         compose.onNodeWithText("Room panel").assertIsDisplayed()
         assertEquals(1, compose.onAllNodes(hasContentDescription("Mika", substring = true)).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun sidewaysTheStripStepsAsideWhileThePlayersPanelIsOpen() {
+        around(pip = false, playerPanel = true)
+        compose.onNodeWithText("Room panel").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodes(hasContentDescription("Mika", substring = true)).fetchSemanticsNodes().size)
     }
 
     @Test

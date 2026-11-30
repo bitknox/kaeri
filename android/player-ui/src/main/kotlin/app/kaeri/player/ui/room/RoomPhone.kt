@@ -529,6 +529,8 @@ fun RoomAround(
     roomOpen: Boolean = false,
     onRoomClose: () -> Unit = {},
     pip: Boolean = false,
+    /** The player's own Episodes and Sources panel is open at the end edge, under the strip's place. */
+    playerPanel: Boolean = false,
 ) {
     val removed = rememberAnimationsRemoved()
     val shown = inRoom && !pip
@@ -556,9 +558,10 @@ fun RoomAround(
             // Before play, No source and your own loading lie over the video sideways too.
             if (shown) panel?.invoke(Modifier.fillMaxSize())
         }
-        // The strip steps aside while the room is open beside the picture, which shows the same.
+        // The strip steps aside while the room is open beside the picture, which shows the same, and
+        // while the player's panel is open, which it would lie over.
         val stripAlpha = app.kaeri.design.animateKeptAlpha(
-            !roomOpen,
+            !roomOpen && !playerPanel,
             if (removed) app.kaeri.design.Motion.fadeIn() else app.kaeri.design.Motion.standard(),
         )
         if (shown && sideways && stripAlpha > 0f) {
