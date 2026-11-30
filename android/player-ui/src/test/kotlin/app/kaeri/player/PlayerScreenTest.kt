@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.CoroutineScope
@@ -239,6 +240,25 @@ class PlayerScreenTest {
         val choosing = sent(store).filterIsInstance<app.kaeri.engine.model.Command.Room>().map { it.v1 }
             .filterIsInstance<app.kaeri.engine.model.RoomCommand.ChoosingSource>().map { it.open }
         assertEquals(listOf(true), choosing.dropWhile { !it })
+    }
+
+    // With no source asked, why stands in for the rows: it starts where the heading above it and
+    // the order line below it start, not 6 dp further out.
+    @Config(qualifiers = "w915dp-h412dp-land-420dpi")
+    @Test
+    fun whyNoSourceWasAskedLinesUpWithTheOtherSourcesHeading() {
+        compose.runOnUiThread {
+            model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
+            model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Open(true, null, null), PlayerOp.Load("/media/episode.mkv", emptyList()))))
+        }
+        shown()
+        compose.runOnUiThread { model.openPanel(PanelTab.Sources) }
+        compose.waitForIdle()
+        compose.runOnUiThread { model.apply(Event.SourcesFailed(900_001u, "7", app.kaeri.engine.model.Msg.StartLookingUpTitle)) }
+        compose.waitForIdle()
+        val why = compose.onNodeWithTag("panel-sources-failed", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left // i18n-skip
+        val heading = compose.onNodeWithText("Other sources", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left // i18n-skip
+        assertEquals("the reason's start against the heading's, in px", heading, why, 0.5f)
     }
 
     @Test
