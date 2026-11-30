@@ -96,7 +96,8 @@ fun TogetherScreen(nav: TvNavigator, memory: FocusMemory) {
         // frames, as EnterFocus allows.
         repeat(10) {
             withFrameNanos { }
-            val home = if (left) pairFocus.tryFocus() || firstRoomFocus.tryFocus() else leaveFocus.tryFocus()
+            // With no phone to pair and no recent room under it, the rail, as Back opens it.
+            val home = if (left) pairFocus.tryFocus() || firstRoomFocus.tryFocus() || (it == 9 && nav.openRail()) else leaveFocus.tryFocus()
             if (home) {
                 answered = null
                 return@LaunchedEffect
