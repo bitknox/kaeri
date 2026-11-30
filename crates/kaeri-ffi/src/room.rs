@@ -270,6 +270,12 @@ mod fake {
             kaeri_engine::playback::seat::testing_seat_late(TITLE, &episode, ms);
         }
 
+        /// `name` comes back on its player not ready for the room's wait, and the Status that
+        /// would make it ready is lost (session F20).
+        pub fn member_rejoins_with_lost_status(&self, name: String) {
+            self.run(|f| f.member_rejoins_with_lost_status(&name));
+        }
+
         /// `name`'s Up next count ended: it moves the room on to `episode`.
         pub fn member_moves_on(&self, name: String, episode: String) {
             let next = episode.parse::<u32>().ok().map(|n| ep(&(n + 1).to_string()));

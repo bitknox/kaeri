@@ -3071,3 +3071,121 @@ fn behind_ends_in_a_paused_room_and_comes_back_after_the_resume_if_still_behind(
     std::mem::forget(room);
     engine.shutdown();
 }
+
+/// t16's lead (b): at an episode's end the starter sat on the last frame with no Up next. Read
+/// with session F20: after a wait (Mika's seek), Ren came back on his player not ready, and the
+/// Status that would have made him ready was lost. This seat held the room for Ren, alone, and
+/// a held room never counts Up next. The wait was over: the room plays on, counts and rolls on.
+#[test]
+fn a_rejoiner_whose_ready_status_is_lost_never_stops_up_next() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    // A wait: Mika seeks. No player is seated here yet, so this device is ready at once; Ren
+    // readies by himself. The room plays again: the wait is over.
+    room.member_seeks("Mika".into(), 600.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.playing && v.waiting.is_empty() && v.position.is_some_and(|p| p >= 600.0)
+    });
+    // Ren comes back not ready, and the Status that would make him ready never arrives.
+    room.member_rejoins_with_lost_status("Ren".into());
+    thread::sleep(Duration::from_millis(500));
+    // The app opens its player at the room's place, as on RoomStarted.
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let report =
+        |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    report(PlayerReport::FileLoaded);
+    let property = |name: &str, json: &str| {
+        report(PlayerReport::Property { name: name.into(), json: json.into() })
+    };
+    property("duration", "1440.0");
+    property("pause", "false");
+    property("time-pos", &format!("{:.2}", view.position.unwrap_or(600.0)));
+    let (view, members, _) =
+        until_from(&engine, (Some(view), members), |_, _, r| r.iter().any(|e| lists(e, "10")));
+    // The episode's end: everyone's Up next point, this device's at its file's end.
+    room.member_reaches_up_next("Mika".into());
+    room.member_reaches_up_next("Ren".into());
+    property("time-pos", "1439.9");
+    report(PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof });
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.up_next.as_ref().is_some_and(|u| u.ends_at_ms.is_some())
+    });
+    assert!(view.waiting.is_empty(), "held for {:?}", view.waiting);
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    assert!(
+        read.iter()
+            .any(|e| matches!(e, Event::RoomStarted { kind: RoomStartKind::MoveOn, .. })),
+        "{read:?}"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// t16's lead (b), plain: this device starts the room from its playing player, alone, and its
+/// file plays to the end. Up next counts and the room rolls on, never the last frame for good.
+#[test]
+fn a_room_started_alone_rolls_on_at_the_episodes_end() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    let id = kaeri_core::ids::AnilistId::new(900_001);
+    engine.send(Command::Play {
+        id,
+        episode: "9".into(),
+        from_start: false,
+        translation: None,
+    });
+    let read = before_the_room(&engine, |e| loads(e).is_some());
+    let playback = read.iter().find_map(loads).unwrap();
+    let report =
+        |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    report(PlayerReport::FileLoaded);
+    let property = |name: &str, json: &str| {
+        report(PlayerReport::Property { name: name.into(), json: json.into() })
+    };
+    property("duration", "1440.0");
+    property("pause", "false");
+    property("time-pos", "1400.0");
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode { id, episode: "9".into() }),
+        anyway: false,
+    }));
+    let (view, members, read) =
+        until(&engine, |v, _, r| v.playing && r.iter().any(|e| lists(e, "10")));
+    let (view, members) = if read.iter().any(|e| lists(e, "10")) {
+        (view, members)
+    } else {
+        let (v, m, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+            r.iter().any(|e| lists(e, "10"))
+        });
+        (v, m)
+    };
+    property("time-pos", "1439.9");
+    report(PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof });
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.up_next.as_ref().is_some_and(|u| u.ends_at_ms.is_some())
+    });
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    assert!(
+        read.iter()
+            .any(|e| matches!(e, Event::RoomStarted { kind: RoomStartKind::MoveOn, .. })),
+        "{read:?}"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
