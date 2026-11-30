@@ -164,7 +164,8 @@ correction then brings its player along: more than 0.5 s off, behind or ahead, t
 1.05× or 0.95× until it is within 0.1 s, each change held at most as long as the gap takes to close
 and followed by 3 s at normal speed before the next; more than 5 s off, it seeks to the room. A 2 s
 settle follows any seek. A jump the player makes within 1 s of this device applying someone
-else's write is the player settling on it, never the viewer's seek: drift brings it in. A paused
+else's write or of its own, is the player settling on it, never the viewer's seek: drift brings
+it in. A seek asked for in the app's own controls after that write is the viewer's. A paused
 room that plays again moves every player more than 0.25 s from its place there first, the
 presser's too. An engine that slept (its 500 ms tick or a player sample more than 3 s after the
 last, as in Android's Doze) puts a player it sped up or slowed down back to normal speed at once

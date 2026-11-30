@@ -1198,6 +1198,108 @@ fn a_seek_from_the_controls_just_after_a_room_write_is_still_the_viewers() {
     engine.shutdown();
 }
 
+/// Session F30b: Linux sought with the app's seek bar while paused, resumed itself 4.4 s later,
+/// and 200 ms on its player jumped 2.58 s by itself: taken for the viewer's seek (the controls'
+/// seek still counted), every seat moved 2.58 s after each resume. A jump that soon after this
+/// seat's own write is the player settling; only a controls seek made after the write is the
+/// viewer's.
+#[test]
+fn a_jump_just_after_your_own_resume_is_the_player_settling_not_a_seek() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..16 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // Mika pauses; the player follows.
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    let at = view.position.unwrap();
+    property("pause", "true".into());
+    // Exactly where the room paused, as Linux's player was (900.000 against 900.013): the
+    // resume cues no seek of its own.
+    property("time-pos", format!("{at:.3}"));
+    thread::sleep(Duration::from_millis(1_500));
+    // As the Linux session did: a seek from the app's seek bar while paused (the room's, a
+    // Playhead), 4.4 s of nothing, then this seat resumes: its sample says the press and no
+    // seek, and 200 ms on the player jumps 2.58 s by itself.
+    let sought = at + 30.0;
+    engine.send(Command::Control {
+        playback,
+        command: kaeri_model::command::PlayerCommand::SeekTo(sought),
+    });
+    // The player lands at once, and only then says `seeking` for it, in a sample of its own
+    // (Linux: ViewerSeek at …068862, then seeked=true again at …068863): one seek said twice.
+    thread::sleep(Duration::from_millis(50));
+    property("time-pos", format!("{sought:.3}"));
+    thread::sleep(Duration::from_millis(300));
+    property("seeking", "true".into());
+    property("seeking", "false".into());
+    property("time-pos", format!("{sought:.3}"));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::Seeked { .. })))
+    });
+    thread::sleep(Duration::from_millis(4_400));
+    engine.send(Command::Room(RoomCommand::Play { play: true }));
+    let (view, members, early) =
+        until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    // Whatever the resume cued, the player does as a real one: lands where it was told.
+    let cued = early.iter().rev().find_map(|e| match e {
+        Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
+            PlayerOp::Seek { seconds, .. } => Some(*seconds),
+            _ => None,
+        }),
+        _ => None,
+    });
+    let landed = cued.unwrap_or(sought);
+    if cued.is_some() {
+        property("seeking", "true".into());
+        property("time-pos", format!("{landed:.3}"));
+        property("seeking", "false".into());
+    }
+    property("pause", "false".into());
+    thread::sleep(Duration::from_millis(200));
+    property("time-pos", format!("{:.2}", landed + 2.58));
+    for i in 1..8 {
+        thread::sleep(Duration::from_millis(250));
+        property("time-pos", format!("{:.2}", landed + 2.58 + f64::from(i) * 0.25));
+    }
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let seeks: Vec<_> = lines(&read)
+        .into_iter()
+        .filter(|k| matches!(k, RoomMessageKind::Seeked { .. }))
+        .collect();
+    assert!(seeks.is_empty(), "the player's settling was written as a seek: {seeks:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn your_own_loading_scene_holds_against_your_players_reports() {
     // Apple's ownwait: the app's real player opened and reported Watching, or followed Mika's
