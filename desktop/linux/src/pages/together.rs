@@ -172,6 +172,7 @@ impl Page {
         };
         let now = Self::now_ms();
         let failed = self.rejoin_failed.borrow().clone();
+        let rejoining = self.rejoining.borrow().clone();
         let recent = self
             .recent
             .borrow()
@@ -182,6 +183,7 @@ impl Page {
                 cover: r.cover_url.clone(),
                 here: self.here.borrow().get(&r.room_id).cloned(),
                 failed: failed.as_deref() == Some(r.room_id.as_str()),
+                rejoining: rejoining.as_deref() == Some(r.room_id.as_str()),
             })
             .collect();
         let place = Place { room, join_failed: self.failed.borrow().clone(), recent };
@@ -246,10 +248,9 @@ impl Page {
                     return;
                 };
                 self.rejoining.replace(Some(room_id.clone()));
-                if self.rejoin_failed.take().is_some() {
-                    self.shown.replace(None);
-                    self.refresh();
-                }
+                self.rejoin_failed.take();
+                // The row's Rejoin says Joining… until the room answers.
+                self.refresh();
                 self.ctx.hub.send(Command::Room(RoomCommand::Rejoin { room_id }));
             }
             PlaceAct::LookIn(i) => {

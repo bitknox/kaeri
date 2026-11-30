@@ -285,7 +285,11 @@ impl Room {
             Act::Join => {
                 let glimpse = self.glimpse.borrow().clone();
                 if let Some((invite, glimpse)) = glimpse {
+                    if self.joining.get() {
+                        return;
+                    }
                     self.joining.set(true);
+                    self.column.set_joining(true);
                     self.send(RoomCommand::Lobby {
                         invite: Some(invite),
                         name: None,
@@ -328,6 +332,7 @@ impl Room {
             Event::RoomJoined(view) | Event::RoomState(view) => {
                 if matches!(event, Event::RoomJoined(_)) {
                     self.joining.set(false);
+                    self.column.set_joining(false);
                     self.glimpse.replace(None);
                     self.members.replace(Vec::new());
                 }
@@ -391,6 +396,7 @@ impl Room {
             Event::RoomLeft { why } => {
                 // Joining the invite shown here failed (no room was joined yet): its relays
                 // didn't answer, or the player says why.
+                self.column.set_joining(false);
                 if self.engine_view.borrow().is_none() && self.joining.take() {
                     let invite = self.glimpse.take().map(|(invite, _)| invite);
                     self.glimpse_heard.set(false);
@@ -418,6 +424,7 @@ impl Room {
     pub fn peek(&self, invite: &str) {
         self.glimpse_heard.set(false);
         self.joining.set(false);
+        self.column.set_joining(false);
         self.glimpse.replace(Some((
             invite.to_owned(),
             RoomGlimpse {
@@ -452,6 +459,7 @@ impl Room {
     fn after_invite(self: &Rc<Self>) {
         self.glimpse_heard.set(false);
         self.joining.set(false);
+        self.column.set_joining(false);
         if self.engine_view.borrow().is_none() {
             self.clear();
             self.pass(Act::InviteGone);
@@ -465,6 +473,7 @@ impl Room {
         if self.glimpse.borrow_mut().take().is_some() {
             self.glimpse_heard.set(false);
             self.joining.set(false);
+            self.column.set_joining(false);
             if self.engine_view.borrow().is_none() {
                 self.clear();
             } else {

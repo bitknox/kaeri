@@ -94,6 +94,9 @@ pub struct Column {
     pub details: gtk::MenuButton,
     /// Leave in the header: away while an invite shows, which Not now answers.
     leave: gtk::Button,
+    /// Join the room (or Join anyway) as drawn, with its label, and whether a join is under way.
+    join: RefCell<Option<(gtk::Button, String)>>,
+    joining: Cell<bool>,
     invite_pop: super::popovers::Invite,
     details_pop: super::popovers::Details,
     act: ActCell,
@@ -289,6 +292,8 @@ impl Column {
             invite,
             details,
             leave: leave.clone(),
+            join: RefCell::default(),
+            joining: Cell::new(false),
             invite_pop,
             details_pop,
             act,
@@ -400,6 +405,7 @@ impl Column {
         while let Some(child) = self.buttons.first_child() {
             self.buttons.remove(&child);
         }
+        self.join.replace(None);
         let add = |label: &str, pri: bool, a: Act| {
             let b = gtk::Button::with_label(label);
             b.add_css_class("pill");
@@ -431,7 +437,10 @@ impl Column {
                 add(&c::dont_wait(), false, Act::DontWait);
             }
             LineButtons::Join { anyway } => {
-                add(&if *anyway { c::join_anyway() } else { c::join_room() }, true, Act::Join);
+                let label = if *anyway { c::join_anyway() } else { c::join_room() };
+                let b = add(&label, true, Act::Join);
+                self.join.replace(Some((b, label)));
+                self.show_joining();
                 add(&c::not_now(), false, Act::NotNow);
             }
             LineButtons::Move => {
@@ -440,6 +449,18 @@ impl Column {
             }
         }
         self.buttons.set_visible(*buttons != LineButtons::None);
+    }
+
+    /// A join under way, from Join the room until the room answers or the join fails.
+    pub fn set_joining(&self, on: bool) {
+        self.joining.set(on);
+        self.show_joining();
+    }
+
+    fn show_joining(&self) {
+        if let Some((b, label)) = self.join.borrow().as_ref() {
+            crate::widgets::joining(b, label, self.joining.get());
+        }
     }
 
     fn show_people(&self, view: &RoomView, now_ms: i64) {

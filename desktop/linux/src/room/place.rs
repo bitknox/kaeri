@@ -25,6 +25,8 @@ pub struct Recent {
     pub here: Option<String>,
     /// Nobody answered the last Rejoin.
     pub failed: bool,
+    /// Its Rejoin is under way.
+    pub rejoining: bool,
 }
 
 /// What the place shows.
@@ -270,8 +272,16 @@ pub fn build_live(
         }
         let b = gtk::Button::with_label(&if r.failed { c::try_again() } else { c::rejoin() });
         b.set_valign(gtk::Align::Center);
+        if r.rejoining {
+            crate::widgets::joining(&b, &c::rejoin(), true);
+        }
         let a = Rc::clone(&act);
-        b.connect_clicked(move |_| a(PlaceAct::Rejoin(i)));
+        let rejoining = r.rejoining;
+        b.connect_clicked(move |_| {
+            if !rejoining {
+                a(PlaceAct::Rejoin(i));
+            }
+        });
         row.add_suffix(&b);
         // More: Remove from recent rooms.
         let menu = gtk::gio::Menu::new();
