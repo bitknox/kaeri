@@ -88,6 +88,26 @@ impl Default for PartyHub {
     }
 }
 
+/// A playback of this episode takes its seat at a party that opens this late after it opens
+/// (testing builds only): a slow device, its player busy a moment as the room starts. Once.
+#[cfg(feature = "testing")]
+static SEAT_LATE: std::sync::Mutex<Option<(u32, String, u64)>> = std::sync::Mutex::new(None);
+
+/// See [`SEAT_LATE`].
+#[cfg(feature = "testing")]
+pub fn testing_seat_late(id: u32, episode: &str, ms: u64) {
+    *SEAT_LATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some((id, episode.to_owned(), ms));
+}
+
+/// How late a playback of this episode takes its seat: see [`SEAT_LATE`].
+#[cfg(feature = "testing")]
+pub(crate) fn seat_late(id: u32, episode: &str) -> Option<std::time::Duration> {
+    let mut late = SEAT_LATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_, _, ms) = late.take_if(|(i, e, _)| *i == id && e == episode)?;
+    Some(std::time::Duration::from_millis(ms))
+}
+
 impl std::fmt::Debug for PartyHub {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PartyHub").field("open", &self.is_open()).finish()

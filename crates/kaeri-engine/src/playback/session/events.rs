@@ -479,6 +479,13 @@ impl Run<'_> {
                         parties_open = false;
                         continue;
                     }
+                    #[cfg(feature = "testing")]
+                    if let Some(late) = crate::playback::seat::seat_late(
+                        context.anilist_id.get(),
+                        &context.episode,
+                    ) {
+                        tokio::time::sleep(late).await;
+                    }
                     seat = settings.party.seat();
                     self.in_party = seat.is_some();
                     seated_playing = ever_played;
