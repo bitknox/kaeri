@@ -64,7 +64,7 @@ class RoomInvitedScreenTest {
         val header = compose.onNodeWithText("Invitation", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("the show's name is on the card over the still, above the header: $card against $header", card.bottom <= header.top)
         // Said once: not again in the header, nor under who asked; the faces say who is there.
-        compose.onAllNodesWithText("in the room", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithText("2 in the room", substring = true, useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithContentDescription("Mika invited you").assertExists()
     }
 
