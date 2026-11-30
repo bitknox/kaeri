@@ -394,10 +394,13 @@ impl Column {
         if same_words {
             // The seconds count in place.
             self.lines[front].1.set_label(&line.sub);
+            self.lines[front].1.set_visible(!line.sub.is_empty());
         } else {
             let back = if shown.is_none() { front } else { 1 - front };
             self.lines[back].0.set_label(&line.title);
             self.lines[back].1.set_label(&line.sub);
+            // No line under the title takes no room: an invite's, which the card says.
+            self.lines[back].1.set_visible(!line.sub.is_empty());
             self.line_stack.set_visible_child_name(if back == 0 { "0" } else { "1" });
             self.front.set(back);
             self.show_buttons(&line.buttons);

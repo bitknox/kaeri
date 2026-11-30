@@ -247,6 +247,15 @@ async fn run(shell: &Rc<Shell>, verb: &str, arg: &str) -> Result<String, String>
             }
             Ok(String::new())
         }
+        // A laugh, as the reactions' button sends it.
+        "react" => {
+            shell.ctx.hub.send(kaeri_model::command::Command::Room(
+                kaeri_model::room::RoomCommand::React {
+                    reaction: kaeri_model::room::Reaction::Laugh,
+                },
+            ));
+            Ok(position(p))
+        }
         "pos" => Ok(position(p)),
         "link" => p.room.link().ok_or_else(|| "not in a room".into()), // i18n-skip
         _ => Err("this verb is the script's, or unknown".into()),      // i18n-skip
