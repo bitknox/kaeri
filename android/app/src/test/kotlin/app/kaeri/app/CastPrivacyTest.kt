@@ -4,11 +4,19 @@
 package app.kaeri.app
 
 import app.kaeri.app.tv.CastSessionPlayer
+import app.kaeri.app.tv.PrivateNowPlaying
 import app.kaeri.app.tv.TvSessionPlayer
 import app.kaeri.engine.ffi.FfiNowCard
+import app.kaeri.engine.model.Event
+import app.kaeri.engine.model.PrivateTitle
+import app.kaeri.store.AppStore
 import app.kaeri.i18n.Strings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -52,5 +60,29 @@ class CastPrivacyTest {
         assertNull(held.subtitle)
         val open = TvSessionPlayer.metadata(context, now, "Living room", privately = false) // i18n-skip
         assertEquals("The Lantern Road", open.title?.toString()) // i18n-skip
+    }
+
+    // What both services hand their session player and follow, on the privacy the engine says.
+    // The services' own wiring needs a cast or a TV on a media session, which the JVM can't run.
+    @Test
+    fun theSessionsFollowPrivateModeAndAShowsOwnFlagAtOnce() {
+        val store = AppStore(CoroutineScope(Dispatchers.Unconfined), artworkWithoutEngine = { null })
+        val hides = PrivateNowPlaying.hides(store.privacy)
+        var refreshed = 0
+        PrivateNowPlaying.follow(CoroutineScope(Dispatchers.Unconfined), store.privacy) { refreshed += 1 }
+        val first = refreshed
+        assertFalse(hides(now.id))
+
+        store.apply(Event.Private(true))
+        assertTrue("private mode hides the show", hides(now.id))
+        assertTrue("and the controls refresh at once", refreshed > first)
+
+        store.apply(Event.Private(false))
+        assertFalse(hides(now.id))
+        val beforeFlag = refreshed
+        store.apply(Event.AlwaysPrivate(PrivateTitle.Show(now.id), true))
+        assertTrue("an always-private show stays hidden with the mode off", hides(now.id))
+        assertTrue(refreshed > beforeFlag)
+        assertFalse("another show is not", hides(900002u))
     }
 }

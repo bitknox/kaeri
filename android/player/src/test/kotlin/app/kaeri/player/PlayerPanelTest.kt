@@ -8,12 +8,14 @@ import android.graphics.Bitmap
 import app.kaeri.engine.core.SourceCandidate
 import app.kaeri.engine.core.Translation
 import app.kaeri.engine.model.Command
+import app.kaeri.engine.model.Ending
 import app.kaeri.engine.model.Event
 import app.kaeri.engine.model.MpvOption
 import app.kaeri.engine.model.Msg
 import app.kaeri.engine.model.PlayerChoice
 import app.kaeri.engine.model.PlayerCommand
 import app.kaeri.engine.model.PlayerOp
+import app.kaeri.engine.model.PlayerUi
 import app.kaeri.engine.model.SourceSwitch
 import app.kaeri.engine.model.SwitchTo
 import kotlinx.coroutines.test.TestScope
@@ -344,12 +346,67 @@ class PlayerPanelTest {
         rig.model.switchTo(harbor)
         rig.switch(SourceSwitch.Loading(toHarbor, 600.0))
         rig.ops(1u, PlayerOp.Load("/media/harbor.mkv", listOf(MpvOption("start", "600"))))
+        assertTrue(rig.model.holding)
         rig.ops(1u, PlayerOp.Close)
-        advanceTimeBy(30_000)
-        rig.settle()
-        assertFalse(rig.model.isPresented)
+        // mpv is gone before the new stream showed a frame: the starting screen waits for the
+        // engine's verdict, with no frozen frame of a stream that no longer plays.
+        assertTrue("the screen waits for how it ended", rig.model.isPresented)
         assertFalse(rig.model.holding)
         assertNull(rig.model.heldPicture)
+        // It failed: the card goes up with nothing held under it.
+        rig.model.apply(Event.PlaybackEnded(false, Ending.Failed, false))
+        assertNotNull(rig.model.failure)
+        assertFalse(rig.model.holding)
+        assertNull(rig.model.heldPicture)
+    }
+
+    @Test
+    fun theEpisodeStartedAgainMidSwitchEndsThePendingSwitch() = runTest {
+        val rig = playing()
+        rig.model.switchTo(harbor)
+        rig.switch(SourceSwitch.Finding(toHarbor))
+        assertNotNull(rig.model.panelSwitch)
+
+        // The same episode plays again, a new playback: the engine says nothing more of the old
+        // playback's switch, so its row stops spinning.
+        rig.model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
+        rig.ui(2u, PlayerUi.Starting(900_001u, "Stardust Wayfarer", "7", null, null, null))
+        assertNull(rig.model.panelSwitch)
+        assertNull(rig.model.versionSwitch)
+        rig.model.switchTo(Translation.DUB)
+        assertEquals("the version control works", Translation.DUB, rig.model.versionSwitch?.to)
+    }
+
+    @Test
+    fun aNewPlaybackWithNoStagingEndsThePendingSwitches() = runTest {
+        val rig = playing()
+        rig.model.switchTo(harbor)
+        rig.switch(SourceSwitch.Finding(toHarbor))
+        // The engine's next playback speaks first, with no staging of its own.
+        rig.ui(2u, PlayerUi.Starting(900_001u, "Stardust Wayfarer", "7", null, null, null))
+        assertNull(rig.model.panelSwitch)
+    }
+
+    @Test
+    fun aPickWhileTheNextPlaybackIsStagedStaysWithIt() = runTest {
+        val rig = playing()
+        rig.model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "7", null, 1.0))
+        rig.model.switchTo(harbor)
+        rig.ui(2u, PlayerUi.Starting(900_001u, "Stardust Wayfarer", "7", null, null, null))
+        assertNotNull("picked for the playback starting", rig.model.panelSwitch)
+    }
+
+    @Test
+    fun aLoadingForAnotherTargetEndsTheSwitchBeforeIt() = runTest {
+        val rig = playing()
+        // The engine's stream switch says Loading with no Finding first.
+        rig.model.switchTo(Translation.DUB)
+        rig.switch(SourceSwitch.Loading(toTidewater, 600.0))
+        assertNull(rig.model.versionSwitch)
+        assertNotNull(rig.model.panelSwitch)
+        rig.model.switchTo(harbor)
+        rig.switch(SourceSwitch.Loading(toDub, 600.0))
+        assertNull(rig.model.panelSwitch)
     }
 
     @Test
