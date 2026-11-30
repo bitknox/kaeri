@@ -143,6 +143,9 @@ struct BusState {
     /// The members' playhead writes reach the devices this long after they were written, ms
     /// (a phone back from a freeze hears them together): their `t` as of then.
     writes_late_ms: i64,
+    /// The members' playhead writes don't reach the devices (a seat in the background, its
+    /// sockets closed): it learns them later, from what comes after.
+    writes_unheard: bool,
 }
 
 struct Bus {
@@ -304,7 +307,9 @@ impl Bus {
                     }
                 }
             }
-            for device in state.devices.values() {
+            let unheard =
+                scripted && state.writes_unheard && matches!(heard.m, Message::Playhead(_));
+            for device in state.devices.values().filter(|_| !unheard) {
                 let _ = device.tx.send(Heard::Body(Box::new(heard.clone())));
             }
             let mut answered_sync = false;
@@ -880,6 +885,21 @@ impl FakeRoom {
         }
     }
 
+    /// `name`'s device went silent long enough ago to be Left now (past [`crate::room::LEFT_AFTER`]),
+    /// with no word: a member who died, or a ghost.
+    pub fn member_dies(&self, name: &str) {
+        let mut state = self.bus.lock();
+        let Some(m) = state.members.get_mut(name) else { return };
+        m.silent = true;
+        let mid = m.mid.clone();
+        for device in state.devices.values() {
+            let _ = device.tx.send(Heard::Backdate {
+                mid: mid.clone(),
+                ms: crate::room::LEFT_AFTER + 1_000,
+            });
+        }
+    }
+
     /// `name` comes back after a drop.
     pub fn member_returns(&self, name: &str) {
         if let Some(m) = self.bus.lock().members.get_mut(name) {
@@ -1150,6 +1170,11 @@ impl FakeRoom {
         for device in self.bus.lock().devices.values() {
             let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
         }
+    }
+
+    /// The members' playhead writes don't reach the devices while `on`.
+    pub fn writes_unheard(&self, on: bool) {
+        self.bus.lock().writes_unheard = on;
     }
 
     /// The members' playhead writes reach the devices `ms` after they were written.

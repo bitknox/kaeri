@@ -2387,6 +2387,107 @@ fn a_joiner_hearing_old_answers_is_placed_where_the_room_is() {
     engine.shutdown();
 }
 
+/// Session F2: "Ada paused at 11:04" twice in every feed, "carried on" twice (the second on a
+/// SyncAns 8 s later). A second write of the same change (a pause while paused, a carry-on of
+/// a wait already carried on) is said once: only a change of the room's state is a line.
+#[test]
+fn the_same_change_written_twice_is_said_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::CarriedOn));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    // Carried on already; Mika carries on again (another device's word of the same).
+    room.member_carries_on("Mika".into());
+    thread::sleep(Duration::from_millis(500));
+    // Mika pauses, then a second pause comes while paused.
+    room.member_pauses("Mika".into());
+    let (view, members, mut read) =
+        until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    room.member_pauses("Mika".into());
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    read.extend(later);
+    let said = lines(&read);
+    let paused = said.iter().filter(|k| matches!(k, RoomMessageKind::Paused { .. })).count();
+    assert_eq!(paused, 1, "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F12: a seat back from the background said "Ada jumped from 10:05" (the pause before
+/// a resume it never heard) where Ada sought from 10:31. A seat that missed writes before a seek
+/// doesn't know where it came from: it says no "from" it can't stand behind.
+#[test]
+fn a_seek_after_writes_this_seat_missed_never_names_a_stale_from() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    let paused_at = view.position.unwrap();
+    // In the background: Mika's resume never reaches this seat.
+    room.writes_unheard(true);
+    room.member_plays("Mika".into());
+    thread::sleep(Duration::from_millis(300));
+    room.writes_unheard(false);
+    thread::sleep(Duration::from_secs(3));
+    room.member_seeks("Mika".into(), paused_at + 100.0);
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let stale: Vec<_> = lines(&read)
+        .into_iter()
+        .filter(|k| matches!(k, RoomMessageKind::Seeked { from, .. } if (from - paused_at).abs() < 1.0))
+        .collect();
+    assert!(stale.is_empty(), "said from the pause it last knew: {stale:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F21: a countdown nobody pressed read "Linux put on episode 8" (the device whose count
+/// ran out wrote the move); the "Up next: episode 8 for everyone" line already said it.
+#[test]
+fn up_next_running_out_puts_no_ones_name_on_the_next_episode() {
+    let (_root, engine) = staged(FfiRoomScene::UpNext);
+    let (_, _, read) = until(&engine, |v, _, r| {
+        v.room_episode.as_ref().is_some_and(|e| e.episode == "10")
+            && r.iter()
+                .any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    let said = lines(&read);
+    assert!(
+        !said.iter().any(|k| matches!(k, RoomMessageKind::EpisodeChanged { .. })),
+        "a count nobody pressed was said as someone's: {said:?}"
+    );
+    engine.shutdown();
+}
+
+/// Session F21: a member who died (or a ghost) left the list with no line.
+#[test]
+fn a_member_gone_silent_until_left_is_said_to_have_left() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |_, m, _| state(m, "Ren") == Some(MemberState::Watching));
+    room.member_dies("Ren".into());
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(&m.kind, RoomMessageKind::Left { name } if name == "Ren")))
+    });
+    assert!(!read.is_empty());
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);
@@ -2707,12 +2808,14 @@ fn counts_ending_together_put_the_next_episode_on_once() {
     let (view, members, events) = until_from(&engine, (Some(view), members), |_, _, events| {
         said(events, "after the move")
     });
-    assert_eq!(put_on(&events, "10"), Some(1), "one line for the move on");
+    // Neither move is a line: the count ran out, nobody put the episode on (F21), and "Up
+    // next: episode 10 for everyone" said it. Only once (F28) either way.
+    assert_eq!(put_on(&events, "10"), Some(0), "no one's name on a count that ran out");
     // Picking another episode is a line of its own.
     room.member_starts("Mika".into(), "11".into(), true);
     let (_, _, events) = until_from(&engine, (Some(view), members), |_, _, events| {
         put_on(events, "11") == Some(1)
     });
-    assert_eq!(put_on(&events, "10"), Some(1));
+    assert_eq!(put_on(&events, "10"), Some(0));
     engine.shutdown();
 }

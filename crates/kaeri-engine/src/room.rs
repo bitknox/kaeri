@@ -253,6 +253,10 @@ const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
 /// An unanswered join by a link asks the room again this often while it waits.
 const SYNC_ASK_AGAIN_MS: i64 = 5_000;
 
+/// Up next's count is taken to have run out within this of its end, seconds: a device's 500 ms
+/// tick ends it a little early or late.
+const COUNT_SLACK_SECONDS: f64 = 1.0;
+
 /// A jump the player makes this soon after this seat applied someone's write, or wrote one
 /// itself, is the player settling on it, never the viewer's seek (unless the app's controls
 /// asked for a seek after that write), ms.
@@ -971,10 +975,18 @@ impl Task {
         seek_from: Option<f64>,
     ) -> Option<RoomMessageKind> {
         match new.cause {
-            Cause::Pause => Some(RoomMessageKind::Paused { by, at }),
+            // Only a pause of a room that played: a second pause written while paused (a press
+            // and the room's own pause at once, another device's word of it) says nothing again.
+            Cause::Pause => {
+                old.is_none_or(|o| o.play).then_some(RoomMessageKind::Paused { by, at })
+            }
             // Play before the room ever played starts the count, not a resume.
             Cause::Play if self.room.before_play() => None,
             Cause::Play => old.filter(|o| !o.play).map(|_| RoomMessageKind::Resumed { by }),
+            // A seek after writes this seat missed (back from the background, its sockets
+            // closed; a gap the relays didn't fill): where it came from isn't known here, and
+            // the last place this seat held is stale ("from 10:05" for a seek from 10:31).
+            Cause::Seek if old.is_some_and(|o| new.seq > o.seq + 1) => None,
             Cause::Seek => {
                 // From where the room was, not where its last playhead was written; a seek that
                 // moved nothing is not one.
@@ -994,7 +1006,17 @@ impl Task {
                         && matches!(o.cause, Cause::Episode | Cause::MoveOn)
                         && (o.pos - new.pos).abs() <= kaeri_room::drift::LANDED
                 });
-                (!again)
+                // Up next's count ran out: nobody put the episode on ("Linux put on episode 8"
+                // for the device whose count ended first); "Up next: … for everyone" said it.
+                let counted = new.cause == Cause::MoveOn
+                    && old.is_some_and(|o| match o.up {
+                        Up::Counting { from_pos } => seek_from.is_some_and(|at| {
+                            at >= from_pos + kaeri_room::room::UP_NEXT_SECONDS
+                                - COUNT_SLACK_SECONDS
+                        }),
+                        _ => false,
+                    });
+                (!again && !counted)
                     .then(|| RoomMessageKind::EpisodeChanged { by, episode: new.ep.1.clone() })
             }
             Cause::CarryOn => {
@@ -1008,7 +1030,14 @@ impl Task {
                     .filter(|m| **m == self.me || self.room.member(m).is_some())
                     .map(|m| self.who_in_list(m))
                     .collect();
-                (!past.is_empty()).then_some(RoomMessageKind::CarriedOn { by, past })
+                // The same carry-on again (another device's word of it, heard in a sync answer
+                // seconds later): it names no one the room hadn't already carried on without.
+                let again = old.is_some_and(|o| {
+                    o.cause == Cause::CarryOn
+                        && o.wseq == new.wseq
+                        && new.carry.iter().all(|m| o.carry.contains(m))
+                });
+                (!past.is_empty() && !again).then_some(RoomMessageKind::CarriedOn { by, past })
             }
             Cause::UpNext => {
                 new.next.as_ref().map(|n| RoomMessageKind::UpNext { episode: n.1.clone() })
@@ -1493,6 +1522,11 @@ impl Task {
         let now = self.now();
         self.ran(now);
         self.room.settle(now);
+        // Gone silent until Left (died, or a ghost): said as any leaving is.
+        for mid in self.room.take_expired() {
+            let name = self.name_of(&mid);
+            self.message(RoomMessageKind::Left { name });
+        }
         if self.joined {
             self.up_next(now);
             self.stall(now);
@@ -1638,8 +1672,10 @@ impl Task {
                 // A seek heard is said from where the room had played to, not from its last
                 // playhead's place: "jumped from 10:05" for a seek from 10:31, 26 s after the
                 // room resumed at 10:05.
+                // Heard late, from where the room was when it was written, not on hearing.
                 if matches!(body.m, Message::Playhead(_)) {
-                    self.seek_from = self.room.position(now);
+                    let late = self.room.lateness(&body.mid, now - body.t).clamp(0, 60_000);
+                    self.seek_from = self.room.position(now - late);
                 }
                 for happening in self.room.receive(*body, now) {
                     self.on_happening(happening);
@@ -1996,6 +2032,10 @@ impl Task {
                     Sampled::Pressed(_) if !by_viewer => {
                         self.pause.forget();
                         self.cue_play();
+                    }
+                    // The room is paused already (the app paused it too): nothing to write.
+                    Sampled::Pressed(true) if !self.room.playhead().is_some_and(|h| h.play) => {
+                        self.last_pause_at = Some(self.now());
                     }
                     Sampled::Pressed(true) => {
                         self.last_pause_at = Some(self.now());

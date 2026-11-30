@@ -185,6 +185,8 @@ pub struct Room {
     /// A write heard late that plays: when it took effect, on this device's clock, for the run
     /// to start from rather than from when it was heard.
     run_from: Option<i64>,
+    /// Members gone Left by silence, not yet taken ([`Room::take_expired`]).
+    expired: Vec<Mid>,
     relays: Vec<String>,
     relays_seq: u64,
     /// Sync requests this device answers when their time comes (`rank × 400 ms`), unless an
@@ -247,6 +249,7 @@ impl Room {
             answer_at: None,
             delays: std::collections::HashMap::new(),
             run_from: None,
+            expired: Vec::new(),
             relays: Vec::new(),
             relays_seq: 0,
             answers: Vec::new(),
@@ -569,6 +572,12 @@ impl Room {
         }
     }
 
+    /// Members gone Left by silence since the last call: a member who died, or a ghost, is
+    /// said to have left like one who said so.
+    pub fn take_expired(&mut self) -> Vec<Mid> {
+        std::mem::take(&mut self.expired)
+    }
+
     /// Mark the silent as Left.
     fn expire(&mut self, now: i64) {
         for m in self.members.values_mut() {
@@ -578,6 +587,7 @@ impl Room {
             let limit = if m.status.bg { LEFT_AFTER_BACKGROUND } else { LEFT_AFTER };
             if now - m.heard_at > limit {
                 m.left_at = Some(m.heard_at + limit);
+                self.expired.push(m.mid.clone());
             }
         }
     }

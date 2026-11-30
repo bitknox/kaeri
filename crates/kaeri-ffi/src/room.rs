@@ -354,6 +354,11 @@ mod fake {
             self.run(|f| f.member_carries_on_without_a_stranger(&name));
         }
 
+        /// `name`'s device went silent long enough ago to be Left now, with no word.
+        pub fn member_dies(&self, name: String) {
+            self.run(|f| f.member_dies(&name));
+        }
+
         pub fn member_returns(&self, name: String) {
             self.run(|f| f.member_returns(&name));
         }
@@ -421,6 +426,12 @@ mod fake {
 
         pub fn relay_refuses(&self, index: u32, reason: String) {
             self.run(|f| f.relay_refuses(index as usize, &reason));
+        }
+
+        /// The members' playhead writes don't reach the device while `on` (a seat in the
+        /// background).
+        pub fn writes_unheard(&self, on: bool) {
+            self.run(|f| f.writes_unheard(on));
         }
 
         /// The members' playhead writes reach the device `ms` after they were written.
