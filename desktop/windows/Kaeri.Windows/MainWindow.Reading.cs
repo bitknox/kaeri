@@ -193,6 +193,9 @@ public sealed partial class MainWindow
             || show.StartsWith("sync-", StringComparison.Ordinal) || show.StartsWith("startover-", StringComparison.Ordinal)
             || show.StartsWith("starting-", StringComparison.Ordinal) || show.StartsWith("room-", StringComparison.Ordinal)))
             return;
+        // The cross-device session (--room-live) shows the room, which the question would cover.
+        if (options.RoomLive)
+            return;
 #endif
         askingMedium = true;
         ui.TryEnqueue(DispatcherQueuePriority.Low, async () =>

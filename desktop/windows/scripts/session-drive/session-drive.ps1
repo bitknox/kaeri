@@ -172,6 +172,14 @@ public static class SdBreakaway {
         Say "OK log $(($r -split ' ')[2]) $dir"
       } else { Say $r }
     }
+    'applog' {
+      $r = Guest 'applog' ''
+      if ($r -like 'OK applog *') {
+        $dir = Join-Path $Home_ ('logs\app-' + (Get-Date -Format 'MMdd-HHmmss'))
+        foreach ($f in $script:GuestFiles) { $null = Fetch $f (Join-Path $dir $f) }
+        Say "OK applog $(($r -split ' ')[2]) $dir"
+      } else { Say $r }
+    }
     { $_ -in 'launch', 'start', 'join' } { Say (Guest $Verb $text -sec 100) }
     '' { Say 'FAIL - usage: session-drive.cmd <verb> [args] (see the head of session-drive.ps1)' }
     default { Say (Guest $Verb $text) }

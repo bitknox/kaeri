@@ -61,6 +61,15 @@ try {
       if (-not (Test-Path $media)) { Reply "FAIL launch no $media"; break }
       Kaeri-Procs | Stop-Process -Force
       Start-Sleep -Milliseconds 500
+      # --plain: Fixtures playback with no room and no driver pipe (the playing scene, --play),
+      # to tell the room's part from the player's; it is measured with stat.
+      if ($Rest -contains '--plain') {
+        $p = Start-Process -FilePath $exe -WorkingDirectory $here -PassThru `
+          -ArgumentList (@('--scene=playing', "--media=`"$media`"", '--play') + $mute)
+        if ($Rest -contains '--low') { Start-Sleep -Seconds 3; try { $p.PriorityClass = [Diagnostics.ProcessPriorityClass]::BelowNormal } catch {} }
+        Reply "OK launch $(Now) pid=$($p.Id) plain=1 muted=$([int]($mute.Count -gt 0))"
+        break
+      }
       # A fresh Fixtures home every launch (the app makes one under %TEMP% for any --scene).
       $p = Start-Process -FilePath $exe -WorkingDirectory $here -PassThru `
         -ArgumentList (@('--scene=watching', "--media=`"$media`"", '--room-live') + $mute)
@@ -78,12 +87,19 @@ try {
         break
       }
       $up = [int]((Now) - $at)
+      # The VM has no GPU: mpv and WinUI draw through WARP, which takes every core it is given,
+      # and on 30 November that starved this script's own jobs (pos, shot, quit) for minutes.
+      # Below normal, the app still gets all the CPU nobody else wants; the jobs answer first.
+      # Upscaling off: the shader chain in software stalled playback itself (pos stood still).
+      try { $p.PriorityClass = [Diagnostics.ProcessPriorityClass]::BelowNormal } catch {}
+      # --natural keeps the default upscaling, to reproduce F27.
+      $u = if ($Rest -contains '--natural') { '' } else { Ask 'upscaling off' 3000 10000 }
       if ($join) {
         $j = Ask "join $join" 3000 30000
         if ($j -notlike 'OK *') { Reply "FAIL launch up in $up ms, then: $j"; break }
-        Reply "OK launch $at pid=$($p.Id) up_ms=$up muted=$([int]($mute.Count -gt 0)) $($j -replace '^OK join \d+ ?', 'joined ')"
+        Reply "OK launch $at pid=$($p.Id) up_ms=$up muted=$([int]($mute.Count -gt 0)) upscaling=$(if ($u -like "OK *") { "off" } else { "?" }) $($j -replace '^OK join \d+ ?', 'joined ')"
       } else {
-        Reply "OK launch $at pid=$($p.Id) up_ms=$up muted=$([int]($mute.Count -gt 0))"
+        Reply "OK launch $at pid=$($p.Id) up_ms=$up muted=$([int]($mute.Count -gt 0)) upscaling=$(if ($u -like "OK *") { "off" } else { "?" })"
       }
     }
     'shot' {
@@ -130,6 +146,39 @@ public static class SdWin {
       Reply "OK log $(Now) $(@($files | ForEach-Object { $_.Name -replace '[^A-Za-z0-9._-]', '_' }) -join ',')"
     }
     'clock' { Reply "OK clock $(Now)" }
+    # The app's busiest threads over 2 s (100% is one core), with their state, for a spin.
+    'threads' {
+      $p = Kaeri-Procs | Select-Object -First 1
+      if (-not $p) { Reply 'FAIL threads the app is not running'; break }
+      $before = @{}
+      foreach ($t in $p.Threads) { try { $before[$t.Id] = $t.TotalProcessorTime.TotalMilliseconds } catch {} }
+      Start-Sleep -Seconds 2
+      $p.Refresh()
+      $rows = foreach ($t in $p.Threads) {
+        try {
+          if ($before.ContainsKey($t.Id)) {
+            $why = if ($t.ThreadState -eq 'Wait') { "$($t.WaitReason)" } else { "$($t.ThreadState)" }
+            [pscustomobject]@{ Id = $t.Id; Cpu = ($t.TotalProcessorTime.TotalMilliseconds - $before[$t.Id]) / 20; Why = $why; Pri = $t.CurrentPriority; Start = '{0:X}' -f [int64]$t.StartAddress }
+          }
+        } catch {}
+      }
+      $top = ($rows | Sort-Object Cpu -Descending | Select-Object -First 8 | ForEach-Object { '{0}:{1:N0}%:{2}:p{3}:{4}' -f $_.Id, $_.Cpu, $_.Why, $_.Pri, $_.Start }) -join ' '
+      $mods = ($p.Modules | Where-Object { $_.ModuleName -match 'mpv|d3d|warp|kaeri' } | ForEach-Object { '{0}@{1:X}' -f $_.ModuleName, [int64]$_.BaseAddress }) -join ' '
+      Reply "OK threads $(Now) n=$($p.Threads.Count) $top modules: $mods"
+    }
+    # The app's own logs from its Fixtures home (any --scene makes one under %TEMP%), newest first.
+    'applog' {
+      $dir = Get-ChildItem $env:TEMP -Directory -Recurse -Filter logs -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match 'kaeri' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+      if (-not $dir) { Reply 'FAIL applog no logs folder under %TEMP%'; break }
+      $files = @(Get-ChildItem -LiteralPath $dir.FullName -File)
+      foreach ($f in $files) {
+        $src = [IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite')
+        $dst = [IO.File]::Create((Join-Path $Out ($f.Name -replace '[^A-Za-z0-9._-]', '_')))
+        $src.CopyTo($dst); $dst.Close(); $src.Close()
+      }
+      Reply "OK applog $(Now) $($dir.FullName) $(@($files | ForEach-Object { $_.Name -replace '[^A-Za-z0-9._-]', '_' }) -join ',')"
+    }
     # The guest's load, for a hang: each process's CPU over 2 s (100% is one core), busiest first.
     'stat' {
       $before = @{}
