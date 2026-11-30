@@ -89,11 +89,10 @@ pub fn line(view: &RoomView, moves: &Moves, now_ms: i64) -> Line {
         return plain(c::line_moved_away(by), c::line_went_along(&join_names(&went)));
     }
     if let Some(by) = &view.invited_by {
-        let sub = if view.over_cap {
-            c::line_over_cap(view.members.len())
-        } else {
-            c::line_invited_detail(&view.title, &view.episode)
-        };
+        // The show and its episode are the card's, once: under the invite only a full room's
+        // warning.
+        let sub =
+            if view.over_cap { c::line_over_cap(view.members.len()) } else { String::new() };
         return Line {
             title: c::line_invited(by),
             sub,

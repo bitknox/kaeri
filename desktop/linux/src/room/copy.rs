@@ -107,11 +107,11 @@ pub fn line_starting_in(secs: u32) -> String {
 pub fn line_everyone_ready() -> String {
     t::room_line_everyone_ready()
 }
+pub fn invitation() -> String {
+    t::room_invitation()
+}
 pub fn line_invited(by: &str) -> String {
     t::room_invited_by(by)
-}
-pub fn line_invited_detail(title: &str, episode: &str) -> String {
-    t::room_invited_detail(title, episode)
 }
 pub fn line_over_cap(count: usize) -> String {
     t::room_invited_over(n(count))
