@@ -460,9 +460,14 @@ fn hdr_properties(peak: Option<f64>) -> [(&'static str, Value); 2] {
 /// One op's call on mpv, on the worker thread.
 fn run(shared: &Shared, work: Work) {
     let mpv = &shared.mpv;
+    // Every call to mpv, at debug under `mpv_calls`: a playback replayed in plain mpv (F29).
+    if let Work::Call(call) = &work {
+        tracing::debug!(target: "mpv_calls", ?call);
+    }
     let result = match work {
         Work::Stop => mpv.command(&["stop"]),
         Work::Load { playback, call } => {
+            tracing::debug!(target: "mpv_calls", load = ?call.command_node());
             let answer = mpv.command_node_answered(&call.command_node().expect("a command"));
             let entry =
                 answer.as_ref().ok().and_then(|answer| answer["playlist_entry_id"].as_i64());
