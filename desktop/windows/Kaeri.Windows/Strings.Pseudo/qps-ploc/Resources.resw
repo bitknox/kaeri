@@ -11744,6 +11744,10 @@
     <value>[Ŵàîţîñĝ ƒöŕ ƒîŕšţ ƒŕàɱéš~~~~~~~~]</value>
     <comment>Line under the play button after Play was pressed, on a phone.</comment>
   </data>
+  <data name="RoomInvitation" xml:space="preserve">
+    <value>[Îñṽîţàţîöñ~~~]</value>
+    <comment>Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together.</comment>
+  </data>
   <data name="RoomInvitedBy" xml:space="preserve">
     <value>[{name} îñṽîţéð ýöü~~~~~]</value>
     <comment>First line of the room when an invite link opened it.</comment>

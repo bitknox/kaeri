@@ -8387,6 +8387,9 @@ public static partial class T
     /// <summary>Line under the play button after Play was pressed, on a phone.</summary>
     public static string RoomWaitingFirstFramesShort => Get("RoomWaitingFirstFramesShort");
 
+    /// <summary>Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together.</summary>
+    public static string RoomInvitation => Get("RoomInvitation");
+
     /// <summary>First line of the room when an invite link opened it.</summary>
     public static string RoomInvitedBy(string name) => Fill(Get("RoomInvitedBy"), ("name", name));
 
@@ -16310,6 +16313,7 @@ public static partial class T
         ["RoomPlaying"] = "Playing…",
         ["RoomWaitingFirstFrames"] = "Waiting for everyone's first frame",
         ["RoomWaitingFirstFramesShort"] = "Waiting for first frames",
+        ["RoomInvitation"] = "Invitation",
         ["RoomInvitedBy"] = "{name} invited you",
         ["RoomInvitedDetail"] = "{title} · Episode {episode}",
         ["RoomInvitedOver"] = "{count} people are here already · rooms work best with 10 or fewer",

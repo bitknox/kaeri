@@ -12085,6 +12085,9 @@ room-waiting-first-frames = Waiting for everyone's first frame
 # Line under the play button after Play was pressed, on a phone.
 room-waiting-first-frames-short = Waiting for first frames
 
+# Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together.
+room-invitation = Invitation
+
 # First line of the room when an invite link opened it.
 room-invited-by = { $name } invited you
 

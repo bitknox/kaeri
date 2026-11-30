@@ -11424,6 +11424,9 @@ public enum L {
     /// Line under the play button after Play was pressed, on a phone.
     public static var roomWaitingFirstFramesShort: String { string("room-waiting-first-frames-short", fallback: "Waiting for first frames") }
 
+    /// Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together.
+    public static var roomInvitation: String { string("room-invitation", fallback: "Invitation") }
+
     /// First line of the room when an invite link opened it.
     public static func roomInvitedBy(name: String) -> String {
         Self.format("room-invited-by", fallback: "%1$@ invited you", name)
