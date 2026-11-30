@@ -718,6 +718,8 @@ struct Task {
     held_cues: std::cell::RefCell<Option<HeldCues>>,
     /// When this seat last applied someone else's playhead write ([`SETTLING_MS`]).
     applied_at: Option<i64>,
+    /// When the app's own controls last asked for a seek here: never held back as settling.
+    asked_at: Option<i64>,
     /// What this device's player says it is doing.
     status: Status,
     status_at: i64,
@@ -1891,7 +1893,10 @@ impl Task {
                     });
                 }
             }
-            SeatReport::Sample { position, paused, speed, seeked, pressed } => {
+            SeatReport::Sample { position, paused, speed, seeked, pressed, asked } => {
+                if asked {
+                    self.asked_at = Some(self.now());
+                }
                 if seeked {
                     self.drift.viewer_seeked(self.now());
                 }
@@ -2055,7 +2060,10 @@ impl Task {
         // A jump right after this seat applied someone's write is the player settling on it
         // (Linux's jumped 2.25 s within 0.2 s of a resume, and said it seeked): never the
         // viewer's seek for the room. Drift brings it in like any other.
-        if self.applied_at.is_some_and(|at| now - at <= SETTLING_MS) {
+        // A seek asked for in the app's own controls is the viewer's whenever it comes.
+        let asked =
+            self.asked_at.is_some_and(|at| now - at <= kaeri_room::drift::VIEWER_SEEK_MS);
+        if !asked && self.applied_at.is_some_and(|at| now - at <= SETTLING_MS) {
             acts.retain(|act| {
                 let settling = matches!(act, kaeri_room::drift::Act::ViewerSeek(_));
                 if settling && session_log() {
@@ -2855,6 +2863,7 @@ async fn run(
         cues: None,
         held_cues: std::cell::RefCell::new(None),
         applied_at: None,
+        asked_at: None,
         status: Status::default(),
         status_at: now,
         infos: HashMap::new(),

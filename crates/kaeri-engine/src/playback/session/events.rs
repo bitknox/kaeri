@@ -207,6 +207,8 @@ impl Run<'_> {
         let mut cued_seek: Option<(f64, tokio::time::Instant)> = None;
         let mut cued_pause: Option<(bool, tokio::time::Instant)> = None;
         let mut viewer_seeked = false;
+        // The viewer's seek came from the app's controls (`PlayerCommand::Seek`/`SeekTo`).
+        let mut viewer_asked = false;
         // When the room's first cue reached this player: before then, and just after, it is
         // still opening.
         let mut first_cue: Option<tokio::time::Instant> = None;
@@ -479,6 +481,7 @@ impl Run<'_> {
                                 speed: tracker.speed(),
                                 seeked: false,
                                 pressed: false,
+                                asked: false,
                             });
                         }
                     }
@@ -597,6 +600,7 @@ impl Run<'_> {
                                     && matches!(command, PlayerCommand::Seek(_) | PlayerCommand::SeekTo(_))
                                 {
                                     viewer_seeked = true;
+                                    viewer_asked = true;
                                     cued_seek = None;
                                 }
                                 if let Some(command) =
@@ -1086,6 +1090,7 @@ impl Run<'_> {
                         speed: tracker.speed(),
                         seeked: std::mem::take(&mut viewer_seeked),
                         pressed: std::mem::take(&mut viewer_pressed),
+                        asked: std::mem::take(&mut viewer_asked),
                     });
                 }
             }
