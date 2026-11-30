@@ -228,7 +228,9 @@ class PlayerScreenTest {
         val dp = compose.activity.resources.displayMetrics.density
         assertTrue("the seek line is ${line.width / dp} dp long", line.width / dp >= 140f)
         val time = compose.onNodeWithText("0:00", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("the time hangs under the line: $time against $line", time.top >= line.center.y && time.left >= line.left - 1f)
+        // Under the handle too: it is 44 dp tall on the line's middle and moves to either end, where
+        // it would cross "0:00" or the time left (the emulator's shot at 1:06 of 1:07).
+        assertTrue("the time hangs under the line and its handle: $time against $line", time.top >= line.center.y + 22f * dp && time.left >= line.left - 1f)
         compose.onAllNodesWithContentDescription("Subtitles, audio and picture").assertCountEquals(0)
         // The player's More, over the room's own ⋮ (also More) further down.
         val mores = compose.onAllNodesWithContentDescription("More")

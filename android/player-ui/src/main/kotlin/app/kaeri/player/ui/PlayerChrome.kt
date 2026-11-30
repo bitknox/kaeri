@@ -355,8 +355,10 @@ private fun BottomBar(
         if (timesUnder) {
             Box(Modifier.weight(1f)) {
                 SeekSlider(model, preview, ticks, Modifier.padding(horizontal = 12.dp))
-                // Under the track (16 dp in the slider's middle), hanging past the row: the row keeps its height.
-                Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp).offset(y = 10.dp)) {
+                // Under the handle, hanging past the row (the row keeps its height): the handle is 44 dp
+                // on the slider's 48, so it reaches 2 dp above the slider's bottom, and the times start
+                // 2 dp under it. Any higher and the handle crosses them at either end of the line.
+                Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp).offset(y = 20.dp)) {
                     Text(PlayerClock.label(model.position), style = time, color = ObiSilk.Silk)
                     Spacer(Modifier.weight(1f))
                     Text(PlayerClock.remaining(maxOf(0.0, duration - model.position)), style = time, color = ObiSilk.Silk, textAlign = TextAlign.End)
