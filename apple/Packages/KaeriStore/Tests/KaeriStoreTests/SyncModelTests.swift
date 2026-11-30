@@ -181,6 +181,32 @@ struct SyncModelTests {
         #expect(sync.sheet == nil)
     }
 
+    /// The restore sheet swiped away while its start over waits on a sign-in: the sign-in is
+    /// cancelled, so it doesn't wait on under a folder set up another way (a directory or WebDAV
+    /// set-up doesn't end it). A start over past its sign-in sends nothing.
+    @Test func swipingAwayAStartOverWaitingOnItsSignInCancelsTheSignIn() {
+        let clock = SteppedClock()
+        var sent: [Command] = []
+        let sync = Self.restoring(clock) { sent.append($0) }
+        sync.startOver(.googleDrive, deviceName: "Kim’s Mac")
+        sync.apply(.syncSignIn(service: .googleDrive, step: .sheet(url: "https://auth.example/start", callbackScheme: "kaeri")))
+        Self.advance(sync, clock, 600)
+        sent = []
+        sync.sheet = nil
+        sync.restoreClosed()
+        #expect(sent == [.cancelSyncSignIn])
+        #expect(sync.signIn == nil)
+
+        let past = Self.restoring(clock) { sent.append($0) }
+        past.startOver(.googleDrive, deviceName: "Kim’s Mac")
+        past.apply(.syncSignIn(service: .googleDrive, step: .clearing))
+        Self.advance(past, clock, 600)
+        sent = []
+        past.sheet = nil
+        past.restoreClosed()
+        #expect(sent.isEmpty)
+    }
+
     @Test func cancelOnAStartOverThatStoppedGoesBackToTheKeyFieldAndSendsNothing() {
         let clock = SteppedClock()
         var sent: [Command] = []
