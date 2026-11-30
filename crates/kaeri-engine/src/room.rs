@@ -253,8 +253,9 @@ const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
 /// An unanswered join by a link asks the room again this often while it waits.
 const SYNC_ASK_AGAIN_MS: i64 = 5_000;
 
-/// A jump the player makes this soon after this seat applied someone's write is the player
-/// settling on it, never the viewer's seek, ms.
+/// A jump the player makes this soon after this seat applied someone's write, or wrote one
+/// itself with no seek said for the jump, is the player settling on it, never the viewer's
+/// seek, ms.
 const SETTLING_MS: i64 = 1_000;
 
 /// A paused room resuming moves a player held further than this from its place, seconds.
@@ -736,6 +737,8 @@ struct Task {
     applied_at: Option<i64>,
     /// When the app's own controls last asked for a seek here: never held back as settling.
     asked_at: Option<i64>,
+    /// When this seat last wrote a playhead itself (play, pause, seek): see [`SETTLING_MS`].
+    wrote_at: Option<i64>,
     /// What this device's player says it is doing.
     status: Status,
     status_at: i64,
@@ -898,6 +901,7 @@ impl Task {
         let old = self.room.playhead().cloned();
         self.seek_from = self.room.position(now);
         if let Some(head) = self.room.write(now, now, change, ep) {
+            self.wrote_at = Some(now);
             // Ready for a seek's wait the viewer made here: the player is already there.
             if head.wseq == head.seq
                 && head.cause == Cause::Seek
@@ -2116,7 +2120,11 @@ impl Task {
         // A seek asked for in the app's own controls is the viewer's whenever it comes.
         let asked =
             self.asked_at.is_some_and(|at| now - at <= kaeri_room::drift::VIEWER_SEEK_MS);
-        if !asked && self.applied_at.is_some_and(|at| now - at <= SETTLING_MS) {
+        let soon = |at: Option<i64>| at.is_some_and(|at| now - at <= SETTLING_MS);
+        // After this seat's own write too (its own resume: Linux's player jumped 2.5 s 200 ms
+        // after each), unless the player said a seek for this very jump.
+        let settling = soon(self.applied_at) || (soon(self.wrote_at) && !seeked);
+        if !asked && settling {
             acts.retain(|act| {
                 let settling = matches!(act, kaeri_room::drift::Act::ViewerSeek(_));
                 if settling && session_log() {
@@ -2918,6 +2926,7 @@ async fn run(
         held_cues: std::cell::RefCell::new(None),
         applied_at: None,
         asked_at: None,
+        wrote_at: None,
         status: Status::default(),
         status_at: now,
         infos: HashMap::new(),
