@@ -117,7 +117,8 @@ is `wss://relay.primal.net`, `wss://relay.snort.social` and `wss://nostr.data.ha
 `wss://relay.nostr.net`, `wss://nos.lol` and `wss://relay.ditto.pub`. None of them is Kaeri's;
 Settings calls them "public relays run by others". Settings ▸ Playback ▸ Relays sets the list for
 new rooms; a room's Details ▸ Edit relays changes that room's list for everyone in it. Plain
-`ws://` works only for `localhost` and `.local`.
+`ws://` works only for `localhost` and `.local`. A list with no relay a room can use changes
+nothing: Edit relays keeps the room's list, and a device that hears such a list keeps its own.
 
 - A relay is healthy when its socket is open and the device's own events come back on its
   subscription, and it hasn't refused three of them running (for any reason but `rate-limited:`

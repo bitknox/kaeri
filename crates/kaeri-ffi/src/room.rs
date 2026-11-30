@@ -264,6 +264,12 @@ mod fake {
             self.run(|f| f.member_starts(&name, ep(&episode), next, play));
         }
 
+        /// `name`'s Up next count ended: it moves the room on to `episode`.
+        pub fn member_moves_on(&self, name: String, episode: String) {
+            let next = episode.parse::<u32>().ok().map(|n| ep(&(n + 1).to_string()));
+            self.run(|f| f.member_moves_on(&name, ep(&episode), next));
+        }
+
         /// `name` started Up next's count at the same moment as the room's last write, and wins.
         pub fn member_ties_up_next(&self, name: String) {
             self.run(|f| f.member_ties_up_next(&name));

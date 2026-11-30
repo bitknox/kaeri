@@ -703,6 +703,27 @@ impl FakeRoom {
         self.act(name, |_, _| Some(Message::Status));
     }
 
+    /// `name`'s Up next count ended: it moves the room on to `ep`, as the engine does, from
+    /// the room as it holds it (one that already moved there repeats the move a seq later).
+    pub fn member_moves_on(&self, name: &str, ep: Ep, next: Option<Ep>) {
+        self.act(name, |m, now| {
+            let head = m.room.write(
+                now,
+                now,
+                |h| {
+                    h.cause = Cause::MoveOn;
+                    h.pos = 0.0;
+                    h.play = true;
+                    h.up = crate::wire::Up::None;
+                    h.next = next;
+                },
+                Some(ep),
+            )?;
+            m.watch(now);
+            Some(Message::Playhead(head))
+        });
+    }
+
     /// `name`'s own Up next point came; once everyone's has, the count starts.
     pub fn member_reaches_up_next(&self, name: &str) {
         self.act(name, |m, now| {

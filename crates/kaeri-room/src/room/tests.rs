@@ -974,3 +974,35 @@ fn a_newcomer_to_a_paused_room_holds_no_one_when_it_resumes() {
     }
     assert_eq!(views(&seats, 29_000), [(true, Some(23.0)); 4]);
 }
+
+#[test]
+fn a_relay_list_with_no_usable_relay_is_never_taken() {
+    // From an older or hostile member: an empty list, or none a room could use, would cut the
+    // room off. Every device keeps the list it has.
+    let mut room = room(&["m"]);
+    let ours = vec!["wss://one.example".to_owned(), "wss://two.example".to_owned()];
+    room.set_relays(ours.clone(), 1);
+    for (seq, list) in [
+        (2, vec![]),
+        (
+            3,
+            vec![
+                "https://web.example".to_owned(),
+                "ws://plain.example".to_owned(),
+                String::new(),
+            ],
+        ),
+    ] {
+        let heard =
+            room.receive(body("m", Message::Relays { seq, list }, Status::default()), 0);
+        assert!(!heard.iter().any(|h| matches!(h, Happening::Relays { .. })), "seq {seq}");
+        assert_eq!(room.relays(), ours, "seq {seq}");
+    }
+    let next = vec!["wss://three.example".to_owned()];
+    let heard = room.receive(
+        body("m", Message::Relays { seq: 4, list: next.clone() }, Status::default()),
+        0,
+    );
+    assert!(heard.iter().any(|h| matches!(h, Happening::Relays { .. })));
+    assert_eq!(room.relays(), next);
+}
