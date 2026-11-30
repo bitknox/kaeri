@@ -425,7 +425,8 @@ fun TvLeaveDialog(onLeave: () -> Unit, onKeep: () -> Unit, keep: String? = null)
  */
 @Composable
 fun TvRoomLeftAlert(why: app.kaeri.engine.model.RoomLeftWhy, onClose: () -> Unit) {
-    val (title, body) = tvRoomCopy().leftAlert(why) ?: return
+    val c = tvRoomCopy()
+    val (title, body) = c.leftAlert(why) ?: return
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     androidx.activity.compose.BackHandler(onBack = onClose)
