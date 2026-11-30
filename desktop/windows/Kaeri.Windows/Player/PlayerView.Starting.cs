@@ -837,8 +837,9 @@ public sealed partial class PlayerView
         if (start is { } s && ctx is { } c && (findingFor is not null || s.Failed || !s.StreamFound))
         {
             still.Input();
-            c.Send(new Command.SetTranslation(translation));
-            c.Send(new Command.Play(findingFor ?? s.Id, s.Episode, false));
+            // Sub or dub for this play only (and the episodes it rolls on to): Settings and every
+            // other title keep theirs.
+            c.Send(new Command.Play(findingFor ?? s.Id, s.Episode, false, translation));
             return;
         }
         Send(new PlayerCommand.Choose(new PlayerChoice.Translation(translation)));
