@@ -8,11 +8,18 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import app.kaeri.design.KaeriTheme
 import app.kaeri.store.AppStore
+import app.kaeri.engine.model.MemberState
+import app.kaeri.engine.model.RoomConnection
+import app.kaeri.engine.model.RoomEpisode
+import app.kaeri.engine.model.RoomMember
+import app.kaeri.engine.model.RoomView
+import app.kaeri.store.room.RoomCopy
 import app.kaeri.store.room.RoomInvited
 import app.kaeri.store.room.RoomModel
 import app.kaeri.testkit.FixtureArt
@@ -42,12 +49,12 @@ class RoomInvitedScreenTest {
 
     private val link = "https://kaeri.app/r#v1.room-1"
 
-    private fun shown(invited: RoomInvited) {
+    private fun shown(invited: RoomInvited, room: RoomModel = RoomModel {}) {
         val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
         compose.setContent {
             KaeriTheme {
                 CompositionLocalProvider(LocalAppStore provides store) {
-                    RoomInvitedScreen(RoomModel {}, invited, onClose = {})
+                    RoomInvitedScreen(room, invited, onClose = {})
                 }
             }
         }
@@ -94,6 +101,44 @@ class RoomInvitedScreenTest {
         shown(RoomInvited(link, "Mika", "", "", glimpse = silent()))
         compose.onAllNodesWithText("Episode", substring = true, useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithContentDescription("Mika invited you").assertExists()
+    }
+
+    // F39: not joined yet, so nothing on the invite page is this device's to leave, invite to or move.
+    private fun assertNothingToLeave() {
+        val c = RoomCopy(compose.activity)
+        compose.onNodeWithText(c.INVITATION, useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithContentDescription(c.MORE).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription(c.INVITE).assertCountEquals(0)
+        compose.onAllNodesWithText(c.LEAVE_MORE, useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithText(c.LEAVE, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun theInvitePageOffersNoMoreAndNoLeaveInNoRoom() {
+        shown(RoomInvited(link, "Mika", "Stardust Wayfarer", "9", listOf("Mika", "Ren")))
+        assertNothingToLeave()
+    }
+
+    @Test
+    fun theInvitePageOffersNoMoreAndNoLeaveOverARoomThisDeviceIsIn() {
+        val room = RoomModel {}
+        room.show(
+            RoomView(
+                roomId = "room-a",
+                name = "Ada's room",
+                episode = RoomEpisode(900002u, "3"),
+                position = 41.0,
+                positionAtMs = 0,
+                connection = RoomConnection.Connected,
+                link = "https://kaeri.app/r#v1.room-a",
+                playing = true,
+                pausedBy = null,
+                pausedByYou = false,
+            ),
+            listOf(RoomMember("you", "Ada", you = true, state = MemberState.WATCHING)),
+        )
+        shown(RoomInvited(link, "Mika", "Stardust Wayfarer", "9", listOf("Mika", "Ren")), room)
+        assertNothingToLeave()
     }
 
     @Test
