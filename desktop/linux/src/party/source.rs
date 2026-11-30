@@ -12,7 +12,6 @@ use kaeri_i18n::t;
 use kaeri_model::{
     command::Command,
     event::Event,
-    notice::NoticeKind,
     party::NoSourceWhy,
     starting::{ListingMiss, MissedListing, SourceHold},
 };
@@ -243,11 +242,12 @@ pub fn choose(ctx: &Rc<Ctx>, id: AnilistId, episode: &str) {
                 {
                     state.listed(candidates, missed);
                 }
-                // The engine says why it found nothing as an alert, not as an empty list.
-                Event::Toast(notice)
-                    if state.looking.get() && notice.kind == NoticeKind::Alert =>
+                // The listing could not even start: the engine says why with its end. Its alert
+                // is a toast like any other, and another alert says nothing of this listing.
+                Event::SourcesFailed { id, episode, why }
+                    if state.looking.get() && *id == state.id && *episode == state.episode =>
                 {
-                    state.failed(&notice.msg.as_ref().map(crate::say::msg).unwrap_or_default());
+                    state.failed(&crate::say::msg(why));
                 }
                 _ => {}
             }
@@ -435,7 +435,8 @@ mod tests {
     }
 
     /// Choose source whose listing the engine could not even start (no source set up, or the
-    /// episode not aired) ends its wait with the reason and Try again, not "Looking" for ever.
+    /// episode not aired) ends its wait with the reason and Try again, not "Looking" for ever,
+    /// on the listing's own end: an alert about something else leaves it looking.
     #[test]
     fn choose_source_ends_its_wait_when_the_sources_fail() {
         crate::gtk_test::run(|| {
@@ -449,12 +450,23 @@ mod tests {
             // look from the content itself.
             let content = dialog.child().expect("the picker's content");
             assert!(says(&content, &t::party_looking_sources()));
+            // An alert from anything else, and another episode's listing failing, say nothing of
+            // this one: it keeps looking.
+            let other = kaeri_model::Msg::verbatim("The download stopped."); // i18n-skip
             let why = kaeri_model::Msg::verbatim("No source is set up."); // i18n-skip
-            // What the engine sends: the alert, then the end of the listing.
             ctx.hub.take(vec![
-                Event::Toast(kaeri_model::notice::Notice::alert(why.clone())),
-                Event::SourcesFailed { id, episode: "7".into(), why: why.clone() },
+                Event::Toast(kaeri_model::notice::Notice::alert(other.clone())),
+                Event::SourcesFailed { id, episode: "8".into(), why: other.clone() },
             ]);
+            crate::gtk_test::pump(50);
+            assert!(says(&content, &t::party_looking_sources()), "still looking");
+            assert!(!says(&content, &crate::say::msg(&other)));
+            // The end of this listing alone ends the wait: the alert beside it is the window's.
+            ctx.hub.take(vec![Event::SourcesFailed {
+                id,
+                episode: "7".into(),
+                why: why.clone(),
+            }]);
             crate::gtk_test::pump(50);
             assert!(says(&content, &crate::say::msg(&why)), "the reason shows");
             assert!(says(&content, &t::action_try_again()), "with Try again");
