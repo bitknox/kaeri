@@ -198,6 +198,7 @@ fun RoomUpright(
             // Not joined yet: nothing in the room is yours to invite to, move or leave.
             onInvite = if (invited != null) null else { { open = RoomOpen.Invite } },
             onMore = if (invited != null) null else { { open = RoomOpen.Menu } },
+            heading = if (invited != null) c.INVITATION else null,
             menu = {
                 RoomMenu(
                     expanded = open == RoomOpen.Menu,
@@ -216,7 +217,8 @@ fun RoomUpright(
         val inv = invited
         val off = offer
         if (inv != null) {
-            line = RoomLine(inv.by?.let { c.invited(it) } ?: c.JOIN, if (inv.over) c.overCap(inv.names.size) else c.titleEpisode(inv.title, inv.episode))
+            // The card over the still names the show and the episode; the line says who asked, and the cap past it.
+            line = RoomLine(inv.by?.let { c.invited(it) } ?: c.JOIN, if (inv.over) c.overCap(inv.names.size) else "")
             buttons = {
                 Column {
                     PairButtons(if (inv.over) c.JOIN_ANYWAY else c.JOIN, c.NOT_NOW, { room.join(inv.over) }, { room.notNow(); onBack() }, joining = joiningFor != null && joiningFor == inv.invite)
@@ -266,17 +268,21 @@ fun RoomUpright(
     }
 }
 
-/** The header row, 64 dp: back, the show and "Episode 9 · 3 in the room", Invite, More. */
+/**
+ * The header row, 64 dp: back, the show and "Episode 9 · 3 in the room", Invite, More. With
+ * [heading] (the Join screen's "Invitation") it says that alone: the invite's card below names the
+ * show and the episode, and the room's count is its faces'.
+ */
 @Composable
-internal fun RoomHeader(view: RoomView, count: Int, onBack: () -> Unit, onInvite: (() -> Unit)?, onMore: (() -> Unit)?, backLabel: String? = null, menu: @Composable () -> Unit) {
+internal fun RoomHeader(view: RoomView, count: Int, onBack: () -> Unit, onInvite: (() -> Unit)?, onMore: (() -> Unit)?, backLabel: String? = null, heading: String? = null, menu: @Composable () -> Unit) {
     val c = roomCopy()
     Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
             Icon(RoomGlyphs.Back, contentDescription = backLabel ?: c.CLOSE_TO_BAR, tint = ObiSilk.Silk, modifier = Modifier.size(24.dp))
         }
         Column(Modifier.weight(1f).padding(start = 4.dp)) {
-            Text(view.roomEpisode?.title ?: view.name, style = ShowTitle.row.copy(lineHeight = 22.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
+            Text(heading ?: view.roomEpisode?.title ?: view.name, style = ShowTitle.row.copy(lineHeight = 22.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (heading == null) Text(
                 c.inTheRoom(view.episode?.episode ?: "", count),
                 style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp).tabular(),
                 color = ObiSilk.Haze,
@@ -331,7 +337,7 @@ internal fun RoomMenu(
  */
 @Composable
 fun RoomLineBlock(line: RoomLine, modifier: Modifier = Modifier, titleSize: Int = 22, titleLine: Int = 28) {
-    val words = line.title + ". " + line.detail // i18n-skip
+    val words = if (line.detail.isEmpty()) line.title else line.title + ". " + line.detail // i18n-skip
     val live = roomLineLive(words, remember(line.key) { words })
     Column(
         modifier.fillMaxWidth().clearAndSetSemantics {
@@ -340,7 +346,7 @@ fun RoomLineBlock(line: RoomLine, modifier: Modifier = Modifier, titleSize: Int 
         },
     ) {
         Text(line.title, style = TextStyle(fontSize = titleSize.sp, lineHeight = titleLine.sp, fontWeight = FontWeight.Medium), color = ObiSilk.Silk)
-        Text(line.detail, style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp).tabular(), color = ObiSilk.Haze)
+        if (line.detail.isNotEmpty()) Text(line.detail, style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp).tabular(), color = ObiSilk.Haze)
     }
 }
 
@@ -606,8 +612,9 @@ fun RoomAround(
 val RoomSideWidth = 412.dp
 
 /**
- * A room an invite opened, before joining, as its own upright screen over the app: the still,
- * who invited, what it watches and who is there, then Join and Not now.
+ * A room an invite opened, before joining, as its own upright screen over the app: the still with
+ * its card (the show and the episode), "Invitation" over who invited, then Join and Not now, and
+ * who is there.
  */
 @Composable
 fun RoomInvitedScreen(room: RoomModel, invited: RoomInvited, onClose: () -> Unit, joinOnTv: Pair<String, () -> Unit>? = null) {
@@ -617,10 +624,12 @@ fun RoomInvitedScreen(room: RoomModel, invited: RoomInvited, onClose: () -> Unit
         if (glimpse.invited.value != invited) glimpse.show(invited.asView(), invited.glimpse?.members.orEmpty(), invited)
     }
     val art = invited.glimpse?.roomEpisode?.let { it.bannerUrl ?: it.coverUrl }
+    val c = roomCopy()
     RoomUpright(
         glimpse,
         positionS = 0.0,
         video = { m -> app.kaeri.ui.ArtworkImage(art, ObiSilk.Raised, app.kaeri.ui.pixels(RoomVideoHeight * 2), m) },
+        panel = { m -> InvitedPanel(invited.title, c.invitedEpisode(invited.episode, invited.glimpse?.roomEpisode?.name), m) },
         onBack = onClose,
         joinOnTv = joinOnTv,
         invited = invited,

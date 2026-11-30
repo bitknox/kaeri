@@ -1,0 +1,78 @@
+// The Join screen an invite opens, as the app draws it (not the shots, which pass their own card):
+// the card over the still names the show and the episode once, the header says Invitation, and
+// the line under it says who asked.
+
+package app.kaeri.player.ui.room
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import app.kaeri.design.KaeriTheme
+import app.kaeri.store.AppStore
+import app.kaeri.store.room.RoomInvited
+import app.kaeri.store.room.RoomModel
+import app.kaeri.testkit.FixtureArt
+import app.kaeri.ui.LocalAppStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-port-420dpi")
+class RoomInvitedScreenTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    @After
+    fun tearDown() = scope.cancel()
+
+    private val link = "https://kaeri.app/r#v1.room-1"
+
+    private fun shown(invited: RoomInvited) {
+        val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
+        compose.setContent {
+            KaeriTheme {
+                CompositionLocalProvider(LocalAppStore provides store) {
+                    RoomInvitedScreen(RoomModel {}, invited, onClose = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun theCardOverTheStillNamesTheShowAndTheHeaderSaysInvitation() {
+        shown(RoomInvited(link, "Mika", "Stardust Wayfarer", "9", listOf("Mika", "Ren")))
+        // The card, which the screen once left to the shots: the show and the episode over the still.
+        compose.onAllNodesWithText("Stardust Wayfarer", useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithText("Episode 9", useUnmergedTree = true).assertExists()
+        val card = compose.onNodeWithText("Stardust Wayfarer", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val header = compose.onNodeWithText("Invitation", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the show's name is on the card over the still, above the header: $card against $header", card.bottom <= header.top)
+        // Said once: not again in the header, nor under who asked; the faces say who is there.
+        compose.onAllNodesWithText("in the room", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithContentDescription("Mika invited you").assertExists()
+    }
+
+    @Test
+    fun pastTheCapTheLineUnderWhoAskedStillSaysSo() {
+        val ten = listOf("Mika", "Ren", "Sora", "Kenji", "Noa", "Yui", "Taro", "Hana", "Kai", "Rio")
+        shown(RoomInvited(link, "Mika", "Stardust Wayfarer", "9", ten))
+        compose.onNodeWithContentDescription("Mika invited you. 10 people are here already", substring = true).assertExists()
+        compose.onAllNodesWithText("Stardust Wayfarer", useUnmergedTree = true).assertCountEquals(1)
+    }
+}

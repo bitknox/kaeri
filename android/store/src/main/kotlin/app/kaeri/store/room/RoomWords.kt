@@ -185,9 +185,12 @@ class RoomCopy(private val context: Context) {
     fun upNextCount(s: Int) = Strings.roomUpNextCount(x, s)
     fun upNextEpisode(episode: String, title: String?) = if (title.isNullOrEmpty()) Strings.roomUpNextEpisodePlain(x, ep(episode)) else Strings.roomUpNextEpisode(x, ep(episode), title)
     fun upNextWaiting(name: String) = Strings.roomUpNextWaiting(x, name)
+    val INVITATION get() = Strings.roomInvitation(x)
     fun invited(by: String) = Strings.roomInvitedBy(x, by)
     fun overCap(n: Int) = Strings.roomInvitedOver(x, n)
     fun titleEpisode(title: String, episode: String) = Strings.roomInvitedDetail(x, title, ep(episode))
+    /** The invite card's episode line: "Episode 9 · The Long Leg", or "Episode 9" before the relays name it. */
+    fun invitedEpisode(episode: String, name: String?) = upNextEpisode(episode, name)
     fun carryOn(name: String) = Strings.roomCarryOnWithout(x, name)
     fun startWithout(name: String) = Strings.roomStartWithout(x, name)
     fun relaysAnswering(up: Int, of: Int) = if (up == of) Strings.roomRelaysAnswering(x, up) else Strings.roomRelaysAnsweringOf(x, up, of)
