@@ -191,6 +191,11 @@ public sealed partial class MainWindow
             }
             case "log":
                 return Ok(SessionDrive.Now(), Path.Combine(dirs.Cache, "logs"));
+            // upscaling off|natural|sharp: the setting, as the Settings page sets it (a VM with no
+            // GPU draws the shader chain in software).
+            case "upscaling" when arg is "off" or "natural" or "sharp":
+                ctx.Send(new Command.SetSetting(Kaeri.Engine.Model.SettingKey.Upscaling, new Kaeri.Engine.Core.SettingValue.Str(arg)));
+                return Ok(SessionDrive.Now(), $"upscaling={arg}");
             case "background":
             {
                 if (AppWindow.Presenter is not OverlappedPresenter overlapped)
