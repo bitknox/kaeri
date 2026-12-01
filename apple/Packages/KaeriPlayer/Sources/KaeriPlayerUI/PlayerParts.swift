@@ -486,7 +486,7 @@ struct ScrubBubble: View {
                     PlayerSurface(
                         layer: layer,
                         resized: { [weak model] in model?.preview.resized() },
-                        display: { _ in })
+                        display: { [weak model] display in model?.preview.moved(to: display) })
                         .opacity(model.preview.ready ? 1 : 0)
                 }
                 .frame(width: SeekPreview.size.width, height: SeekPreview.size.height)

@@ -102,6 +102,24 @@ struct PreviewTests {
         #expect(rig.mpv.calls.contains(.seek(seconds: 100, mode: .keyframe)))
     }
 
+    /// The preview's mpv learns the screen it is on, as the playback's does, and the next
+    /// file's mpv has it from the start: without it the Mac showed each rest's exact frame only
+    /// at the next request (F45).
+    @Test func thePreviewsMpvLearnsItsScreen() async throws {
+        let rig = Rig()
+        try await rig.opened()
+        rig.model.scrub(to: 30)
+        let preview = try #require(rig.previews.first)
+        let screen = DisplayInfo(width: 3024, height: 1964, scale: 2, refreshRate: 120, edrHeadroom: 1, edrPotential: 16)
+        rig.model.preview.moved(to: screen)
+        try await until("told") { preview.state.withLock { $0.displays } == [screen] }
+        rig.model.preview.close()
+        rig.model.scrub(to: 40)
+        let next = try #require(rig.previews.last)
+        #expect(next !== preview)
+        try await until("the next told") { next.state.withLock { $0.displays } == [screen] }
+    }
+
     @Test func theEnginesThumbnailsAddressIsReadInsteadOfTheStream() async throws {
         let rig = Rig()
         try await rig.opened(url: "magnet:?xt=urn:btih:abc")

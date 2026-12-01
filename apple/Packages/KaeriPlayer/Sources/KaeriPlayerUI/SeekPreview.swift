@@ -50,6 +50,8 @@ public final class SeekPreview {
     @ObservationIgnored private var rough: Double?
     /// The waits in `settled()`.
     @ObservationIgnored private var settling: [CheckedContinuation<Void, Never>] = []
+    /// The screen the preview was last on, for the next file's mpv.
+    @ObservationIgnored private var screen: DisplayInfo?
 
     init(make: @escaping @MainActor () -> any PlayerBackend) {
         self.make = make
@@ -116,6 +118,7 @@ public final class SeekPreview {
         Task { @MainActor [weak self] in
             do {
                 try await backend.begin(on: handed.layer)
+                if let screen = self?.screen { await backend.display(screen) }
                 var options = source.options
                 options["start"] = String(seconds)
                 _ = try await backend.perform(.load(url: source.url, options: options))
@@ -163,6 +166,15 @@ public final class SeekPreview {
             self.busy = false
             self.pump()
         }
+    }
+
+    /// The screen the preview is on, as its surface reports it: mpv learns the refresh rate, as
+    /// the playback's does. Without it the Mac showed each rest's exact frame only at the next
+    /// request, the keyframe's meanwhile (F45).
+    func moved(to display: DisplayInfo) {
+        screen = display
+        guard let backend else { return }
+        Task { await backend.display(display) }
     }
 
     /// The layer changed size.
