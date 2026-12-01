@@ -10,7 +10,7 @@
 //! second mpv's seeks through a worker as the app's seek preview does; `kept` only reads a value
 //! another thread keeps. A watchdog says whether the main loop froze.
 //!
-//! `cargo run --example f38_stress -- <media> [loads]`
+//! `cargo run --example f38_stress -- <media> [loads]`; `F38_HWDEC=no` decodes on the CPU.
 
 use std::{
     cell::RefCell,
@@ -122,6 +122,11 @@ fn main() {
     let media = args[0].clone();
     let loads: u32 = args.get(1).and_then(|n| n.parse().ok()).unwrap_or(40);
     let mode = std::env::var("F38_MODE").unwrap_or_default();
+    // `F38_HWDEC=no` decodes on the CPU: WSL's GPU driver out of the way.
+    let hwdec = std::env::var("F38_HWDEC").unwrap_or_else(|_| "auto-safe".into());
+    // `F38_AO=pulse` as the session app gets it: mpv's PipeWire output on WSLg can hang closing
+    // the audio at a stop (`pw_thread_loop_stop`), which stalls every load after it.
+    let ao = std::env::var("F38_AO").unwrap_or_else(|_| "auto".into());
     gtk::init().expect("GTK");
     let options = [
         ("vo", "libmpv"),
@@ -130,15 +135,17 @@ fn main() {
         ("keep-open", "no"),
         ("osc", "no"),
         ("ytdl", "no"),
-        ("hwdec", "auto-safe"),
+        ("hwdec", hwdec.as_str()),
         ("config", "no"),
         ("mute", "yes"),
+        ("ao", ao.as_str()),
     ];
     // After F38 the player is the host's own, as the app makes it.
     let player = mode.starts_with("after-").then(|| {
         let sink: kaeri_mpv_host::Sink = Arc::new(|_| {});
         let options = PlayerOptions {
-            hwdec: "auto-safe".into(),
+            hwdec: hwdec.clone(),
+            audio_output: Some(ao.clone()),
             extra: vec![("mute".into(), "yes".into())],
             ..PlayerOptions::default()
         };
@@ -257,7 +264,7 @@ fn main() {
                     }
                 }
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                if n % 10 == 0 {
+                if n.is_multiple_of(10) {
                     println!("{n} loads at {:?}", started.elapsed()); // i18n-skip
                 }
             }
