@@ -208,6 +208,27 @@ impl Column {
             .vexpand(true)
             .build();
         conv_scroll.set_margin_top(12);
+        // Whether the conversation follows new lines: it does until the reader scrolls up, and
+        // again once they scroll back to the end. Only a scroll changes it, never the view
+        // growing or shrinking under it (the members list taking a row, F53).
+        let follow = Rc::new(Cell::new(true));
+        let adj = conv_scroll.vadjustment();
+        adj.connect_value_changed({
+            let follow = Rc::clone(&follow);
+            move |a| follow.set(at_end(a.value(), a.page_size(), a.upper()))
+        });
+        // New lines, or a view resized: while following, the end stays in view. Moved once the
+        // allocation that changed the sizes is over: a value set inside it is kept, but the view
+        // isn't drawn there again until something else moves it.
+        adj.connect_changed({
+            let follow = Rc::clone(&follow);
+            move |a| {
+                if follow.get() {
+                    let a = a.clone();
+                    glib::idle_add_local_once(move || a.set_value(a.upper() - a.page_size()));
+                }
+            }
+        });
 
         let entry = gtk::Entry::builder().placeholder_text(c::room_say()).hexpand(true).build();
         entry.update_property(&[gtk::accessible::Property::Label(&c::room_say())]);
@@ -556,9 +577,8 @@ impl Column {
         if shown == lines {
             return;
         }
-        // Reading back stays where it is; at the end, the view follows the new lines.
-        let adj = self.conv_scroll.vadjustment();
-        let follow = at_end(adj.value(), adj.page_size(), adj.upper());
+        // Reading back stays where it is; following, the view keeps the end in view as the
+        // lines grow it (`follow`, kept by the scroll itself).
         // New lines after the ones shown are added under them; anything else draws again.
         let from = if lines.starts_with(&shown) {
             shown.len()
@@ -572,9 +592,6 @@ impl Column {
             self.conv.append(&conv_label(line));
         }
         self.conv_shown.replace(lines.to_vec());
-        if follow {
-            glib::idle_add_local_once(move || adj.set_value(adj.upper()));
-        }
     }
 
     /// For a shot: open the Invite or Details popover, or Details' relay editor.
@@ -872,6 +889,44 @@ mod tests {
         assert!(super::at_end(400.0, 200.0, 600.0));
         assert!(super::at_end(397.0, 200.0, 600.0), "a few pixels off is still the end");
         assert!(!super::at_end(100.0, 200.0, 600.0));
+    }
+
+    #[test]
+    fn the_last_line_stays_in_view_when_the_members_list_grows() {
+        run(|| {
+            let (room, _, window) = room();
+            window.set_default_size(360, 600);
+            window.present();
+            let column = &room.column;
+            let said = |n: usize| ConvLine::Said {
+                who: "Mika".into(),
+                text: format!("line {n}"),
+                you: false,
+            };
+            let mut lines: Vec<ConvLine> = (0..40).map(said).collect();
+            column.show_conversation(&lines);
+            crate::gtk_test::pump(200);
+            let adj = column.conv_scroll.vadjustment();
+            let end = |adj: &gtk::Adjustment| {
+                super::at_end(adj.value(), adj.page_size(), adj.upper())
+            };
+            assert!(end(&adj), "the newest line in view");
+            // The members list takes a row (someone joins): the view shrinks under the reader.
+            // As in a room: the row and the line arrive in the same turn of the main loop.
+            column.list.set_size_request(-1, column.list.height() + 120);
+            lines.push(said(40));
+            column.show_conversation(&lines);
+            crate::gtk_test::pump(200);
+            assert!(end(&adj), "still following after the view shrank (F53)");
+            // Reading back: a new line leaves the reader where they are.
+            adj.set_value(0.0);
+            crate::gtk_test::pump(50);
+            lines.push(said(41));
+            column.show_conversation(&lines);
+            crate::gtk_test::pump(200);
+            assert_eq!(adj.value(), 0.0, "reading back stays put");
+            window.destroy();
+        });
     }
 
     #[test]
