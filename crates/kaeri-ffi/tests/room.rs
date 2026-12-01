@@ -2916,7 +2916,10 @@ fn another_launch_on_the_same_data_leaves_a_live_seat_alone() {
     // would read Left until the live member's next word brings it back.
     let until = std::time::Instant::now() + Duration::from_secs(10);
     while std::time::Instant::now() < until {
-        assert!(!room.member_sees_left("Mika".into(), ada.clone()), "a live member read as Left");
+        assert!(
+            !room.member_sees_left("Mika".into(), ada.clone()),
+            "a live member read as Left"
+        );
         thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(marked(&root).len(), 1, "still in it");
