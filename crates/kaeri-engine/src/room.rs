@@ -933,6 +933,9 @@ struct Task {
     held_cues: std::cell::RefCell<Option<HeldCues>>,
     /// When this seat last applied someone else's playhead write ([`SETTLING_MS`]).
     applied_at: Option<i64>,
+    /// When this seat last told the player to play again, whatever played the room: a wait
+    /// that ended plays it with no write (session F52) ([`SETTLING_MS`]).
+    played_at: Option<i64>,
     /// When the app's own controls last asked for a seek here: never held back as settling.
     asked_at: Option<i64>,
     /// When this seat last wrote a playhead itself (play, pause, seek): see [`SETTLING_MS`].
@@ -1414,6 +1417,9 @@ impl Task {
         }
         let paused = !self.room.playing();
         if self.pause.tell(paused, self.now()) {
+            if !paused {
+                self.played_at = Some(self.now());
+            }
             self.cue(SeatCue::Pause(paused));
         }
     }
@@ -2392,8 +2398,8 @@ impl Task {
         // twice before it still held drift's window open). Only a seek asked for in the app's
         // own controls after that write is the viewer's.
         let soon = |at: Option<i64>| at.is_some_and(|at| now - at <= SETTLING_MS);
-        let settling = soon(self.applied_at) || soon(self.wrote_at);
-        let written = self.applied_at.max(self.wrote_at);
+        let settling = soon(self.applied_at) || soon(self.wrote_at) || soon(self.played_at);
+        let written = self.applied_at.max(self.wrote_at).max(self.played_at);
         let asked = self.asked_at.is_some_and(|at| {
             now - at <= kaeri_room::drift::VIEWER_SEEK_MS && written.is_none_or(|w| at > w)
         });
@@ -3206,6 +3212,7 @@ async fn run(
         cues: None,
         held_cues: std::cell::RefCell::new(None),
         applied_at: None,
+        played_at: None,
         asked_at: None,
         wrote_at: None,
         status: Status::default(),
