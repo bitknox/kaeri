@@ -28,9 +28,12 @@ struct SeekLineTickTests {
 
     @Test func theBubbleNamesTheTickUnderThePointerAsTheLineDrawsIt() {
         let room = room()
-        // 1500 s on a 600 pt line: 834 s and 841 s sit 2.8 pt apart, one tick.
+        // 1500 s on a 600 pt line: 834 s and 841 s sit 2.8 pt apart, one tick. Its label has the
+        // pointer's time, which the frame shows and a press goes to, not its first reaction's
+        // 13:54 (F55).
         let shared = SeekLine.tickLabel(room, at: 841, duration: 1500, width: 600)
-        #expect(shared == L.roomTickLabel(time: "13:54", names: RoomCopy.reactors([RoomCopy.you, "Linux"])))
+        #expect(shared == L.roomTickLabel(time: "14:01", names: RoomCopy.reactors([RoomCopy.you, "Linux"])))
+        #expect(SeekLine.tickLabel(room, at: 836.5, duration: 1500, width: 600)?.hasPrefix("13:56") == true)
         // On a line wide enough to draw them apart, the pointer at 14:01 is over your own.
         let apart = SeekLine.tickLabel(room, at: 841, duration: 1500, width: 6000)
         #expect(apart == L.roomTickLabel(time: "14:01", names: RoomCopy.you))

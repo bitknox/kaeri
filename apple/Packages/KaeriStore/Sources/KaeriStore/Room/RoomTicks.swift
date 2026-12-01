@@ -9,12 +9,13 @@ public struct ReactionTick: Equatable, Sendable {
     public var at: Double
     public var x: Double
     public var names: [String]
-    /// Its first reaction's moment as the engine says it on every platform: "12:04".
-    public var clock: String
 
-    /// "12:04 · Ren and Mika", for the seek bar's time label.
-    @MainActor public var label: String {
-        L.roomTickLabel(time: clock, names: RoomCopy.reactors(names))
+    /// "12:04 · Ren and Mika", for the seek bar's time label with the pointer or thumb at
+    /// `time`: the bubble's time, its frame and where a press lands stay one moment, and the
+    /// tick adds who reacted there, as a chapter adds its name. A merged tick spans several
+    /// seconds; the feed keeps each reaction's own moment.
+    @MainActor public func label(at time: String) -> String {
+        L.roomTickLabel(time: time, names: RoomCopy.reactors(names))
     }
 }
 
@@ -34,7 +35,7 @@ extension RoomModel {
                 }
                 ticks[ticks.count - 1] = last
             } else {
-                ticks.append(ReactionTick(at: mark.at, x: x, names: [name], clock: mark.clock))
+                ticks.append(ReactionTick(at: mark.at, x: x, names: [name]))
             }
         }
         return ticks

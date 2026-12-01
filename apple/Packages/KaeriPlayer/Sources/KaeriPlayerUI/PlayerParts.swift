@@ -409,12 +409,13 @@ struct SeekLine: View {
     }
 
 
-    /// The bubble's label with the pointer or thumb at `time` on a line `width` wide: the tick
-    /// within 4 pt of it, or none.
+    /// The bubble's label with the pointer or thumb at `time` on a line `width` wide: that time
+    /// and who reacted in the tick within 4 pt of it, or none.
     static func tickLabel(_ room: RoomModel?, at time: Double, duration: Double, width: Double) -> String? {
         guard let room, duration > 0 else { return nil }
         let x = width * time / duration
-        return room.ticks(duration: duration, width: width).first { abs($0.x - x) <= 4 }?.label
+        return room.ticks(duration: duration, width: width).first { abs($0.x - x) <= 4 }?
+            .label(at: PlayerClock.label(time))
     }
 
     /// The ticks of the room's reactions on a line `width` wide.

@@ -2,6 +2,7 @@
 
 @testable import KaeriStore
 import KaeriKit
+import KaeriStrings
 import Testing
 
 @MainActor
@@ -50,9 +51,9 @@ struct RoomTicksTests {
         #expect(room.ticks(duration: 1440, width: 600).map(\.at) == [724])
     }
 
-    /// A reaction's moment is the engine's, the same on every platform (F34): the line and the
-    /// tick's label say it as given, and `at` only places the tick.
-    @Test func aReactionsMomentIsTheEnginesOnTheLineAndTheTick() {
+    /// A reaction's moment is the engine's, the same on every platform (F34): the line says it as
+    /// given, and `at` only places the tick. The tick's label takes the pointer's time (F55).
+    @Test func aReactionsMomentIsTheEnginesOnTheLine() {
         let room = joined()
         room.apply(.roomChat(RoomConversation(
             lines: [RoomChatLine(id: 1, from: "Mika", you: false,
@@ -60,8 +61,7 @@ struct RoomTicksTests {
             marks: [RoomReactionMark(at: 670.9, from: "Mika", reaction: .clap, clock: "11:10")], failed: nil)))
         #expect(room.lines.map(\.kind) == [.reaction(from: "Mika", reaction: .clap, at: "11:10")])
         let ticks = room.ticks(duration: 1440, width: 1440)
-        #expect(ticks.map(\.clock) == ["11:10"])
-        #expect(ticks.first?.label.hasPrefix("11:10") == true)
+        #expect(ticks.first?.label(at: "11:12").hasPrefix("11:12") == true)
         #expect(ticks.first?.x == 670.9)
     }
 
@@ -79,9 +79,9 @@ struct RoomTicksTests {
             failed: nil)))
         let ticks = room.ticks(duration: 1440, width: 1440)
         #expect(ticks.map(\.names) == [[RoomCopy.you], [RoomCopy.you, "Ren"]])
-        #expect(ticks[0].label.hasPrefix("12:04"))
-        #expect(ticks[0].label.contains("You") && !ticks[0].label.contains("Ada"))
-        #expect(ticks[1].label.contains("You") && ticks[1].label.contains("Ren"))
+        #expect(ticks[0].label(at: "12:04") == L.roomTickLabel(time: "12:04", names: RoomCopy.you))
+        #expect(!ticks[0].label(at: "12:04").contains("Ada"))
+        #expect(ticks[1].label(at: "15:00").contains("You") && ticks[1].label(at: "15:00").contains("Ren"))
     }
 
     @Test func noTicksWithChatHiddenOrOutsideARoom() {
@@ -106,8 +106,8 @@ struct RoomTicksTests {
         #expect(RoomCopy.reactors(["Ren"]) == "Ren")
         #expect(RoomCopy.reactors(["Ren", "Mika"]).contains("Mika"))
         #expect(RoomCopy.reactors(["Ren", "Mika", "Sora", "Noa"]).contains("2"))
-        let tick = ReactionTick(at: 724, x: 0, names: ["Ren", "Mika"], clock: "12:04")
-        #expect(tick.label.hasPrefix("12:04"))
+        let tick = ReactionTick(at: 724, x: 0, names: ["Ren", "Mika"])
+        #expect(tick.label(at: "12:06").hasPrefix("12:06"))
     }
 
     @Test func anInviteCardNamesItsShowOnce() {
