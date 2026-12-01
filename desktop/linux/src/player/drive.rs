@@ -257,6 +257,30 @@ async fn run(shell: &Rc<Shell>, verb: &str, arg: &str) -> Result<String, String>
             Ok(position(p))
         }
         "pos" => Ok(format!("{} {}", position(p), mpv_props(p).await)),
+        // Where `secs` is on the seek bar, in the window's coordinates, with the controls up:
+        // what `session-drive hover` moves the pointer to.
+        "where" => {
+            let secs: f64 = arg.parse().map_err(|_| "where needs seconds".to_owned())?; // i18n-skip
+            let Some(duration) = p.state.borrow().duration.filter(|d| *d > 0.0) else {
+                return Err("no episode playing".into()); // i18n-skip
+            };
+            p.wake();
+            until(2, || p.ui.timeline.is_mapped()).await;
+            let x = super::timeline::x_at(&p.ui.timeline, secs / duration)
+                .ok_or_else(|| "no seek bar on screen".to_owned())?; // i18n-skip
+            let y = f64::from(p.ui.timeline.height()) / 2.0;
+            let at =
+                p.ui.timeline
+                    .compute_point(
+                        &shell.ctx.window,
+                        &gtk::graphene::Point::new(x as f32, y as f32),
+                    )
+                    .ok_or_else(|| "the seek bar is not in the window".to_owned())?; // i18n-skip
+            // The window draws inside its surface past a frame and shadow: the pointer moves
+            // in the surface's coordinates.
+            let (dx, dy) = shell.ctx.window.surface_transform();
+            Ok(format!("{:.0} {:.0}", f64::from(at.x()) + dx, f64::from(at.y()) + dy)) // i18n-skip
+        }
         "link" => p.room.link().ok_or_else(|| "not in a room".into()), // i18n-skip
         _ => Err("this verb is the script's, or unknown".into()),      // i18n-skip
     }
@@ -269,9 +293,13 @@ fn says(paused: bool) -> &'static str {
 fn position(p: &super::PlayerView) -> String {
     let s = p.state.borrow();
     let room = p.room.in_room();
+    // The speed button's text, and the rate mpv plays at (a room's nudge shows only in this).
+    let shown = p.ui.speed.label().map(|l| l.to_string()).unwrap_or_default();
+    let rate = s.speed.map_or("-".to_owned(), |r| format!("{r}"));
+    let speed = format!("speed-shown={shown} rate={rate}"); // i18n-skip
     match s.position {
-        Some(at) => format!("pos={at:.3} paused={} room={room}", s.paused), // i18n-skip
-        None => format!("pos=- paused={} room={room}", s.paused),           // i18n-skip
+        Some(at) => format!("pos={at:.3} paused={} room={room} {speed}", s.paused), // i18n-skip
+        None => format!("pos=- paused={} room={room} {speed}", s.paused),           // i18n-skip
     }
 }
 
