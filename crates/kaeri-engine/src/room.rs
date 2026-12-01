@@ -163,7 +163,12 @@ pub fn command(
             None => gone(room_id, tx),
         },
         RoomCommand::LoadRecent => {
-            let rooms = services.store.recent_rooms().unwrap_or_default();
+            // A failed read is said, not shown as an empty list: Recent rooms read empty on
+            // Linux at a relaunch while the store held the room (R1, step 13).
+            let rooms = services.store.recent_rooms().unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "room: couldn't read the recent rooms");
+                Vec::new()
+            });
             let rooms = rooms
                 .into_iter()
                 .map(|r| RoomRecent {
