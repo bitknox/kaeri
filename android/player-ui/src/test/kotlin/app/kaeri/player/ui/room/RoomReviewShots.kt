@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import app.kaeri.design.KaeriTheme
@@ -49,7 +50,7 @@ class RoomReviewShots {
         compose.setContent {
             KaeriTheme {
                 Box(Modifier.fillMaxSize().background(ObiSilk.Ground)) {
-                    room.left.value?.let { RoomLeftAlert(room, it) }
+                    room.left.collectAsState().value?.let { RoomLeftAlert(room, it) }
                 }
             }
         }

@@ -4,6 +4,7 @@
 package app.kaeri.player.ui.room
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -38,7 +39,7 @@ class RoomLeftAlertTest {
         val room = joinedByInvite()
         room.apply(Event.RoomLeft(RoomLeftWhy.Failed(Msg.RoomLookReplaced)))
         assertEquals(RoomLeftWhy.Failed(Msg.RoomLookReplaced), room.left.value)
-        compose.setContent { room.left.value?.let { RoomLeftAlert(room, it) } }
+        compose.setContent { room.left.collectAsState().value?.let { RoomLeftAlert(room, it) } }
         // The reason is the title, with the advice under it; nothing says the relays were out of reach.
         compose.onNodeWithText("This invite was replaced").assertIsDisplayed()
         compose.onNodeWithText("Ask whoever sent it for a new invite.").assertIsDisplayed()
@@ -49,7 +50,7 @@ class RoomLeftAlertTest {
     fun aRoomNoOneAnsweredSaysSo() {
         val room = joinedByInvite()
         room.apply(Event.RoomLeft(RoomLeftWhy.Failed(Msg.RoomLookNoAnswer)))
-        compose.setContent { room.left.value?.let { RoomLeftAlert(room, it) } }
+        compose.setContent { room.left.collectAsState().value?.let { RoomLeftAlert(room, it) } }
         compose.onNodeWithText("No one answered").assertIsDisplayed()
         compose.onNodeWithText("If someone made a new invite", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Couldn't reach", substring = true).assertDoesNotExist()
@@ -59,7 +60,7 @@ class RoomLeftAlertTest {
     fun onlyRelaysOutOfReachSayCouldntReach() {
         val room = joinedByInvite()
         room.apply(Event.RoomLeft(RoomLeftWhy.Unreachable))
-        compose.setContent { room.left.value?.let { RoomLeftAlert(room, it) } }
+        compose.setContent { room.left.collectAsState().value?.let { RoomLeftAlert(room, it) } }
         compose.onNodeWithText("Couldn't reach this room's relays").assertIsDisplayed()
     }
 
