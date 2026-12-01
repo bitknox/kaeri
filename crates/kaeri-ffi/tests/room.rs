@@ -3071,3 +3071,51 @@ fn behind_ends_in_a_paused_room_and_comes_back_after_the_resume_if_still_behind(
     std::mem::forget(room);
     engine.shutdown();
 }
+
+/// Session F54: Android came back from two minutes offline and its feed said nothing of the gap:
+/// no seek, pause or play. The relays handed it their stored events newest first, a few ms
+/// apart, and two sync answers written for another member's ask came before the writes; each
+/// carried the room's newest playhead, which won, and every older write lost to it in silence.
+/// Back from an outage, what was said meanwhile is taken in the order it was written.
+#[test]
+fn a_seat_back_from_an_outage_says_what_the_room_did_meanwhile() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+
+    room.device_offline(true);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    });
+    // Meanwhile: Mika seeks, Ren pauses and plays, and Ren asks the room where it is, which
+    // Mika answers with the room's newest playhead.
+    let pause = || thread::sleep(Duration::from_millis(300));
+    let from = room.member_room_position("Mika".into()).unwrap_or(0.0);
+    room.member_seeks("Mika".into(), from + 120.0);
+    pause();
+    room.member_pauses("Ren".into());
+    pause();
+    room.member_plays("Ren".into());
+    pause();
+    room.member_asks_sync("Ren".into());
+    pause();
+
+    room.device_offline(false);
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        lines(r).iter().any(|k| matches!(k, RoomMessageKind::Resumed { .. }))
+    });
+    let said: Vec<&'static str> = lines(&read)
+        .iter()
+        .filter_map(|k| match k {
+            RoomMessageKind::Seeked { .. } => Some("seeked"),
+            RoomMessageKind::Paused { .. } => Some("paused"),
+            RoomMessageKind::Resumed { .. } => Some("resumed"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, ["seeked", "paused", "resumed"], "{:?}", lines(&read));
+    std::mem::forget(room);
+    engine.shutdown();
+}

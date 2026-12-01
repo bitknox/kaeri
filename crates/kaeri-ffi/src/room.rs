@@ -460,6 +460,17 @@ mod fake {
             self.run(|f| f.member_room_position(&name))
         }
 
+        /// The device goes offline, or comes back and hears what was said meanwhile, newest
+        /// first (see [`FakeRoom::devices_offline`]).
+        pub fn device_offline(&self, offline: bool) {
+            self.run(|f| f.devices_offline(offline));
+        }
+
+        /// `name` asks the room where it is; another member answers.
+        pub fn member_asks_sync(&self, name: String) {
+            self.run(|f| f.member_asks_sync(&name));
+        }
+
         /// The device's member id in the room, once it said Hello.
         pub fn device_member_id(&self) -> Option<String> {
             self.run(FakeRoom::you)
