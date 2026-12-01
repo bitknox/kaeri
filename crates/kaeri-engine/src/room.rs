@@ -252,6 +252,10 @@ fn session_log() -> bool {
 const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
 /// An unanswered join by a link asks the room again this often while it waits.
 const SYNC_ASK_AGAIN_MS: i64 = 5_000;
+/// A paused player this near the room's place is there, s: as near as a cue's frame must be.
+const READY_WITHIN_S: f64 = 1.5;
+/// A paused seat off the room's place is cued there again at most this often, ms.
+const READY_RECUE_MS: i64 = 5_000;
 
 /// Up next's count is taken to have run out within this of its end, seconds: a device's 500 ms
 /// tick ends it a little early or late.
@@ -1006,6 +1010,9 @@ struct Task {
     ran_at: Option<i64>,
     /// When this device last asked the room where it is ([`Task::ask_place`]).
     place_asked: i64,
+    /// The wait this paused seat was last cued to the room's place for, and when
+    /// ([`Task::ready_check`]).
+    ready_cued: Option<(u64, i64)>,
     /// When this room was last stamped alive in its kept row (see [`alive_every_ms`]).
     alive_stamped: i64,
     /// While unanswered, what the relays replayed from before this device came, held: taken
@@ -1370,12 +1377,28 @@ impl Task {
                     held.pause = Some(p);
                     return;
                 }
+                SeatCue::Seek { to, cue: None } => {
+                    // A later place with no wait of its own keeps the wait an earlier seek in
+                    // the burst cued: its Ready is still owed (session F51: a backlog's resume
+                    // overwrote the seek's, and the room waited 153 s for a Ready never sent).
+                    let owed = match held.seek {
+                        Some(SeatCue::Seek { cue, .. }) => cue,
+                        _ => None,
+                    };
+                    held.seek = Some(SeatCue::Seek { to, cue: owed });
+                    return;
+                }
                 SeatCue::Seek { .. } => {
                     held.seek = Some(cue);
                     return;
                 }
                 _ => {}
             }
+        }
+        if session_log()
+            && let SeatCue::Seek { to, cue } = &cue
+        {
+            tracing::info!(target: kaeri_room::SESSION, "cue Seek to={to:.3} wait={cue:?}");
         }
         if let Some(cues) = &self.cues {
             let _ = cues.send(cue);
@@ -1756,6 +1779,42 @@ impl Task {
         self.ask_place(now);
     }
 
+    /// A paused player says its place once and then nothing, and its seat says Ready only on
+    /// a frame at a cue's target: one paused off the target, or at the room's place with no cue,
+    /// never said it (session F51: rooms held 153 s for it). In a paused room this seat, paused
+    /// at the room's place, is ready for the room's wait; paused elsewhere, it is cued there
+    /// again, its Ready owed, every [`READY_RECUE_MS`] at most.
+    fn ready_check(&mut self, now: i64) {
+        let Some(head) = self.room.playhead() else { return };
+        let (wseq, ep) = (head.wseq, head.ep.clone());
+        if self.room.playing()
+            || self.status.s != StateCode::Watching
+            || self.status.rdy == Some(wseq)
+            || self.status.ep.as_ref() != Some(&ep)
+            || self.player_paused != Some(true)
+            || self.cues.is_none()
+        {
+            return;
+        }
+        let (Some(place), Some(pos)) = (self.room.position(now), self.status.pos) else {
+            return;
+        };
+        if (place - pos).abs() <= READY_WITHIN_S {
+            if session_log() {
+                tracing::info!(
+                    target: kaeri_room::SESSION,
+                    "ready at the room's place wait={wseq} pos={pos:.3} room={place:.3}"
+                );
+            }
+            self.set_status(|s| s.rdy = Some(wseq));
+        } else if self.ready_cued.is_none_or(|(w, at)| w != wseq || now - at >= READY_RECUE_MS)
+        {
+            self.ready_cued = Some((wseq, now));
+            self.drift.cued_seek(place, now);
+            self.cue(SeatCue::Seek { to: place, cue: Some(wseq) });
+        }
+    }
+
     /// This device's place in the room is in doubt (a join, a sleep, a return, or everyone
     /// watching far from it): it asks the room, answers no one's request, and reads in step
     /// for no one until its own answer comes (sessions F48, F51).
@@ -1780,6 +1839,7 @@ impl Task {
             if lost && now - self.place_asked >= SYNC_ASK_AGAIN_MS {
                 self.ask_place(now);
             }
+            self.ready_check(now);
             self.up_next(now);
             self.stall(now);
             self.relays_check(now);
@@ -2217,6 +2277,9 @@ impl Task {
                 }
             }
             SeatReport::Ready { cue } => {
+                if session_log() {
+                    tracing::info!(target: kaeri_room::SESSION, "seat Ready wait={cue:?}");
+                }
                 let head = self.room.playhead().cloned();
                 if let (Some(cue), Some(head)) = (cue, head)
                     && cue == head.wseq
@@ -3273,6 +3336,7 @@ async fn run(
         synced: false,
         ran_at: None,
         place_asked: 0,
+        ready_cued: None,
         alive_stamped: 0,
         replays: Vec::new(),
         episodes,

@@ -2498,6 +2498,80 @@ fn a_stale_answer_to_someone_else_moves_no_seat() {
     engine.shutdown();
 }
 
+/// The absolute seeks the engine sent the player, in order.
+fn seeks(read: &[Event]) -> Vec<f64> {
+    read.iter()
+        .filter_map(|e| match e {
+            Event::PlayerOps { ops, .. } => Some(ops),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|op| match op {
+            PlayerOp::Seek { seconds, absolute: true } => Some(*seconds),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Session F51 (t26): the iPad sought to 700; Android's player stopped paused at 704 and, a
+/// paused player, sent no frame there or anywhere: its seat never said Ready, and the room
+/// waited 153 s for it. A paused seat off the seek's place is cued there again, and its landing
+/// says Ready.
+#[test]
+fn a_paused_seat_off_a_seeks_place_is_cued_there_and_says_ready() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..8 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    room.member_seeks("Mika".into(), 700.0);
+    let near = |to: f64| (to - 700.0).abs() < 0.5;
+    let (view, members, read) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        seeks(r).into_iter().any(near)
+    });
+    // The player stops 4 s past it, paused, and sends nothing more.
+    property("time-pos", "704.00".into());
+    property("pause", "true".into());
+    let first = seeks(&read).len();
+    let (view, members, again) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        seeks(r).into_iter().any(near)
+    });
+    assert!(!seeks(&again).is_empty(), "cued once only ({first})");
+    assert!(!view.playing, "the room waits for this seat");
+    // It lands there, and the room plays on.
+    property("seeking", "true".into());
+    property("time-pos", "700.00".into());
+    property("seeking", "false".into());
+    until_from(&engine, (Some(view), members), |v, _, _| {
+        v.playing && v.position.is_some_and(|p| (699.0..704.0).contains(&p))
+    });
+    engine.shutdown();
+}
+
 /// Session F2: "Ada paused at 11:04" twice in every feed, "carried on" twice (the second on a
 /// SyncAns 8 s later). A second write of the same change (a pause while paused, a carry-on of
 /// a wait already carried on) is said once: only a change of the room's state is a line.
