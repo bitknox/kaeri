@@ -3059,6 +3059,26 @@
     "at": "2026-10-31",
     "back": "Merged { $tracks } subtitle track(s) into the video."
   },
+  "cause-title-lookup-trouble": {
+    "source": "5f5e2cf8d61d",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-01",
+    "flags": [
+      "F41: new cause, for Johan's review"
+    ],
+    "back": "A problem occurred while looking up the title on AniList. Please try again in a while."
+  },
+  "cause-title-lookup-unreachable": {
+    "source": "d30a1d29a304",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-01",
+    "flags": [
+      "F41: new cause, for Johan's review"
+    ],
+    "back": "Couldn't connect to AniList to look up the title. Please try again in a while."
+  },
   "cause-title-no-match": {
     "source": "7083ce14ac67",
     "state": "draft",

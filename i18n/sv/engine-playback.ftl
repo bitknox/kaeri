@@ -1,6 +1,8 @@
 notice-reason = { $reason }
 cause-no-sources = Inga { -source-pl } är inställda. Lägg till en på skärmen { -source-cap-pl }.
 cause-no-connection = Ingen anslutning. Försök igen när du är online.
+cause-title-lookup-unreachable = Kunde inte nå AniList för att slå upp titeln. Försök igen om en stund.
+cause-title-lookup-trouble = AniList hade problem att slå upp titeln. Försök igen om en stund.
 notice-not-aired = Avsnitt { $episode } sänds { $when }.
 notice-not-aired-yet = Avsnitt { $episode } har inte sänts än. Avsnitt { $next } sänds { $when }.
 cause-airs-today = idag kl. { $time }

@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Belum ada sumber-sumber yang diatur. Tambahkan satu di layar Sumber-sumber.</string>
     <string name="cause_no_connection">Tidak ada koneksi. Coba lagi saat kamu kembali online.</string>
+    <string name="cause_title_lookup_unreachable">Tidak bisa menghubungi AniList untuk mencari judulnya. Coba lagi sebentar lagi.</string>
+    <string name="cause_title_lookup_trouble">AniList mengalami masalah saat mencari judulnya. Coba lagi sebentar lagi.</string>
     <string name="notice_not_aired">Episode %1$d tayang %2$s.</string>
     <string name="notice_not_aired_yet">Episode %1$d belum tayang. Episode %2$d tayang %3$s.</string>
     <string name="cause_airs_today">hari ini pukul %1$s</string>

@@ -1038,8 +1038,9 @@ pub enum NoSourceWhy {
     NoSources,
     /// The sources were asked, and none of them played it.
     NotFound,
-    /// The device stayed offline for the two minutes a start waits for a connection, and no
-    /// source was asked.
+    /// The network failed the start before any source was asked: the device stayed offline for
+    /// the two minutes a start waits for a connection, or the title couldn't be looked up on
+    /// AniList. Try again leads.
     NoConnection,
 }
 

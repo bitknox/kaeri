@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Tidak ada koneksi. Coba lagi saat kamu kembali online.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>Tidak bisa menghubungi AniList untuk mencari judulnya. Coba lagi sebentar lagi.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>AniList mengalami masalah saat mencari judulnya. Coba lagi sebentar lagi.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>Episode {episode} tayang {when}.</value>
   </data>

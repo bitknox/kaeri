@@ -240,6 +240,12 @@ cause-no-sources = No hay fuentes configuradas. Añade una en la pantalla Fuente
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = Sin conexión. Inténtalo de nuevo cuando vuelvas a estar en línea.
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = No se pudo conectar con AniList para buscar el título. Inténtalo de nuevo en un momento.
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = AniList tuvo problemas al buscar el título. Inténtalo de nuevo en un momento.
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = El episodio { $episode } se emite { $when }.
 

@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">ソースが設定されていません。ソースの画面で追加してください。</string>
     <string name="cause_no_connection">接続がありません。オンラインに戻ったらもう一度お試しください。</string>
+    <string name="cause_title_lookup_unreachable">タイトルを調べるためにAniListに接続できませんでした。しばらくしてからもう一度お試しください。</string>
+    <string name="cause_title_lookup_trouble">AniListでタイトルを調べる際に問題が起きました。しばらくしてからもう一度お試しください。</string>
     <string name="notice_not_aired">第%1$d話は%2$sに放送予定です。</string>
     <string name="notice_not_aired_yet">第%1$d話はまだ放送されていません。第%2$d話は%3$sに放送予定です。</string>
     <string name="cause_airs_today">今日%1$s</string>

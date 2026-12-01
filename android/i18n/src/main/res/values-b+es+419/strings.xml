@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">No hay fuentes configuradas. Añade una en la pantalla Fuentes.</string>
     <string name="cause_no_connection">Sin conexión. Inténtalo de nuevo cuando vuelvas a estar en línea.</string>
+    <string name="cause_title_lookup_unreachable">No se pudo conectar con AniList para buscar el título. Inténtalo de nuevo en un momento.</string>
+    <string name="cause_title_lookup_trouble">AniList tuvo problemas al buscar el título. Inténtalo de nuevo en un momento.</string>
     <string name="notice_not_aired">El episodio %1$d se emite %2$s.</string>
     <string name="notice_not_aired_yet">El episodio %1$d aún no se ha emitido. El episodio %2$d se emite %3$s.</string>
     <string name="cause_airs_today">hoy a las %1$s</string>

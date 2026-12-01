@@ -325,6 +325,12 @@ public enum L {
     /// Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
     public static var causeNoConnection: String { string("cause-no-connection", fallback: "No connection. Try again when you're back online.") }
 
+    /// Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+    public static var causeTitleLookupUnreachable: String { string("cause-title-lookup-unreachable", fallback: "Couldn't reach AniList to look up the title. Try again in a moment.") }
+
+    /// Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+    public static var causeTitleLookupTrouble: String { string("cause-title-lookup-trouble", fallback: "AniList had trouble looking up the title. Try again in a moment.") }
+
     /// A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
     public static func noticeNotAired(episode: Int, when: String) -> String {
         Self.format("notice-not-aired", fallback: "Episode %1$@ airs %2$@.", String(episode), when)

@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Bağlantı yok. Çevrimiçi olunca tekrar dene.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>Başlığı aramak için AniList'e ulaşılamadı. Biraz sonra yeniden deneyin.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>AniList başlığı ararken sorun yaşadı. Biraz sonra yeniden deneyin.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>Bölüm {episode}, {when} yayınlanacak.</value>
   </data>
