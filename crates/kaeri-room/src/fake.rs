@@ -146,6 +146,9 @@ struct BusState {
     /// The members' playhead writes don't reach the devices (a seat in the background, its
     /// sockets closed): it learns them later, from what comes after.
     writes_unheard: bool,
+    /// The devices are offline (session F54): what is said to them waits here, and comes when
+    /// they are back as the relays' stored events do, newest first.
+    offline: Option<Vec<Body>>,
 }
 
 struct Bus {
@@ -309,8 +312,14 @@ impl Bus {
             }
             let unheard =
                 scripted && state.writes_unheard && matches!(heard.m, Message::Playhead(_));
-            for device in state.devices.values().filter(|_| !unheard) {
-                let _ = device.tx.send(Heard::Body(Box::new(heard.clone())));
+            if let Some(backlog) = state.offline.as_mut() {
+                if !unheard {
+                    backlog.push(heard.clone());
+                }
+            } else {
+                for device in state.devices.values().filter(|_| !unheard) {
+                    let _ = device.tx.send(Heard::Body(Box::new(heard.clone())));
+                }
             }
             let mut answered_sync = false;
             let names: Vec<String> = state.members.keys().cloned().collect();
@@ -1097,6 +1106,38 @@ impl FakeRoom {
     pub fn relay_refuses(&self, i: usize, reason: &str) {
         let _ = reason;
         self.relay_down(i, true);
+    }
+
+    /// The devices go offline (`true`), or come back (session F54): back, the relays answer
+    /// again, and then hand over what was said meanwhile, newest first, as relays send stored
+    /// events, sync answers written for someone else's ask among it.
+    pub fn devices_offline(&self, offline: bool) {
+        if offline {
+            self.bus.lock().offline.get_or_insert_with(Vec::new);
+            self.all_relays_down(true);
+            return;
+        }
+        self.all_relays_down(false);
+        let mut backlog = self.bus.lock().offline.take().unwrap_or_default();
+        backlog.sort_by_key(|b| std::cmp::Reverse(b.t));
+        let devices: Vec<_> = self.bus.lock().devices.values().map(|d| d.tx.clone()).collect();
+        // A few ms apart, as each relay's frames come: not one burst the engine takes at once.
+        std::thread::spawn(move || {
+            for body in backlog {
+                for tx in &devices {
+                    let _ = tx.send(Heard::Body(Box::new(body.clone())));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+    }
+
+    /// `name` asks the room where it is, as a member back from a gap does: another member
+    /// answers.
+    pub fn member_asks_sync(&self, name: &str) {
+        self.act(name, |_, now| {
+            Some(Message::SyncReq { nonce: format!("ask-{now}"), peek: false })
+        });
     }
 
     /// Every relay down: the device reads Reconnecting.

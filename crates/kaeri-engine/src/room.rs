@@ -584,6 +584,33 @@ enum Start {
     Moved { ep: Ep, pos: f64, playing: bool },
 }
 
+/// Back on a relay after an outage, how long what is heard is held to be taken in the order it
+/// was written (session F54): the relays' stored events, newest first, and the answers to this
+/// device's own sync ask come within it.
+const CATCH_UP_MS: i64 = 1_000;
+
+/// A burst of what was heard together, its events in the order they were written (session F54):
+/// relays hand a seat back from an outage their stored events newest first, sync answers written
+/// for someone else's ask among them. Taken as they came, the newest playhead won first and every
+/// older write lost to it, saying nothing: no seek, pause or play in the feed for the whole gap.
+/// Only the events move, by their `t`; the rest (relays up, their health) keeps its place.
+fn in_written_order(mut burst: Vec<Heard>) -> Vec<Heard> {
+    let at: Vec<usize> =
+        (0..burst.len()).filter(|&i| matches!(burst[i], Heard::Body(_))).collect();
+    let mut bodies: Vec<Heard> = at
+        .iter()
+        .map(|&i| std::mem::replace(&mut burst[i], Heard::Up { relays_up: 0 }))
+        .collect();
+    bodies.sort_by_key(|h| match h {
+        Heard::Body(b) => b.t,
+        _ => 0,
+    });
+    for (i, body) in at.into_iter().zip(bodies) {
+        burst[i] = body;
+    }
+    burst
+}
+
 /// A recent room's way back in: its target and the name used there.
 fn recent(room_id: &str, services: &Services) -> Option<(Target, String)> {
     let room = services.store.recent_room(room_id).ok()??;
@@ -938,6 +965,9 @@ struct Task {
     muted: HashMap<Mid, bool>,
     /// Where cues go: the playback seated last.
     cues: Option<mpsc::UnboundedSender<SeatCue>>,
+    /// Back from an outage: until when what is heard is held, and what is held (see
+    /// [`CATCH_UP_MS`]).
+    catch_up: Option<(i64, Vec<Heard>)>,
     /// While a burst of what was heard together is applied: the pause and seek it cued, held
     /// for its end ([`Task::release_cues`]).
     held_cues: std::cell::RefCell<Option<HeldCues>>,
@@ -1759,7 +1789,23 @@ impl Task {
         self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
     }
 
+    /// The catch-up after an outage is over: what was held goes in, in the order it was written,
+    /// and the player is told only where it ends.
+    fn catch_up_done(&mut self) {
+        if self.catch_up.as_ref().is_none_or(|(until, _)| self.now() < *until) {
+            return;
+        }
+        let Some((_, held)) = self.catch_up.take() else { return };
+        self.hold_cues();
+        for heard in in_written_order(held) {
+            self.on_heard(heard);
+        }
+        self.release_cues();
+        self.refresh();
+    }
+
     fn tick(&mut self) {
+        self.catch_up_done();
         let now = self.now();
         self.ran(now);
         self.room.settle(now);
@@ -1817,6 +1863,12 @@ impl Task {
     }
 
     fn on_heard(&mut self, heard: Heard) {
+        if matches!(heard, Heard::Body(_))
+            && let Some((_, held)) = self.catch_up.as_mut()
+        {
+            held.push(heard);
+            return;
+        }
         match heard {
             Heard::KeyReplaced => {
                 if !self.synced {
@@ -1945,6 +1997,10 @@ impl Task {
                 // Nothing relies on relays keeping events.
                 let was_down = matches!(self.connection, RoomConnection::Reconnecting { .. });
                 if was_down && relays_up > 0 && self.joined {
+                    // What was said meanwhile comes now, newest first: held, and taken in the
+                    // order it was written (see `catch_up_done`).
+                    let until = self.now() + CATCH_UP_MS;
+                    self.catch_up.get_or_insert((until, Vec::new()));
                     self.send(Message::Status);
                     self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
                 }
@@ -2888,6 +2944,7 @@ impl Task {
         self.replaced = false;
         self.unanswered_since = None;
         self.replays.clear();
+        self.catch_up = None;
         self.synced = !matches!(start, Start::Join { .. });
         let nonce = random_hex(8);
         if !matches!(start, Start::Join { .. }) {
@@ -3220,6 +3277,7 @@ async fn run(
         muted: HashMap::new(),
         cues: None,
         held_cues: std::cell::RefCell::new(None),
+        catch_up: None,
         applied_at: None,
         played_at: None,
         asked_at: None,
@@ -3294,9 +3352,12 @@ async fn run(
                     // Everything already heard goes in at once (a phone back from a freeze hears
                     // a minute's writes together): the player is told only where it ends.
                     task.hold_cues();
-                    task.on_heard(heard);
+                    let mut burst = vec![heard];
                     while let Ok(more) = task.link.heard.try_recv() {
-                        task.on_heard(more);
+                        burst.push(more);
+                    }
+                    for heard in in_written_order(burst) {
+                        task.on_heard(heard);
                     }
                     task.release_cues();
                     task.refresh();
