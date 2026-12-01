@@ -3214,3 +3214,101 @@ fn play_to_the_end(
     let report = PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof };
     assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
 }
+
+/// F56 (R1 step 12): the room rolled on to the next episode, and as its playback started each
+/// engine offered the player its own Up next card ("auto, from near the end, 10 s"). The
+/// player still held the last episode's place near its end, counted down at once and pressed
+/// Play next: the room counted Up next and skipped the new episode for everyone. In a room the
+/// player's own card never shows, and the new episode counts down only near its own end.
+#[test]
+fn a_rolled_on_episode_is_never_counted_down_from_the_last_ones_end() {
+    // An Up next card for `to`: a player outside a room had its own before the room started.
+    fn card(e: &Event, to: kaeri_model::playback::PlaybackId) -> bool {
+        matches!(e, Event::PlayerUi { playback, ui: kaeri_model::hosted::PlayerUi::UpNext { .. } }
+            if *playback == to)
+    }
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    let id = kaeri_core::ids::AnilistId::new(900_001);
+    engine.send(Command::Play {
+        id,
+        episode: "9".into(),
+        from_start: false,
+        translation: None,
+    });
+    let read = before_the_room(&engine, |e| loads(e).is_some());
+    let playback = read.iter().find_map(loads).unwrap();
+    let report =
+        |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    report(PlayerReport::FileLoaded);
+    report(PlayerReport::Property { name: "duration".into(), json: "1440.0".into() });
+    report(PlayerReport::Property { name: "pause".into(), json: "false".into() });
+    report(PlayerReport::Property { name: "time-pos".into(), json: "1428.0".into() });
+    if !read.iter().any(|e| lists(e, "10")) {
+        before_the_room(&engine, |e| lists(e, "10"));
+    }
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode { id, episode: "9".into() }),
+        anyway: false,
+    }));
+    let (view, members, mut all) = until(&engine, |v, _, _| v.playing);
+    play_to_the_end(&engine, playback, &view);
+    // The room rolls everyone on to 10; the app opens it, as on RoomStarted.
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    play_like_the_app(&engine, &read);
+    all.extend(read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| loads(e).is_some_and(|p| p != playback))
+    });
+    let next = read.iter().filter_map(loads).find(|p| *p != playback).unwrap();
+    let started = std::time::Instant::now();
+    // Up to 6 s for an Up next card; a player still at the last episode's end that gets one
+    // presses Play next when its countdown runs out at once.
+    let (view, members, early) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| card(e, next)) || started.elapsed() > Duration::from_secs(6)
+    });
+    let offered = read.iter().chain(&early).any(|e| card(e, next));
+    all.extend(read);
+    all.extend(early);
+    if offered {
+        engine.send(Command::Player(PlayerCommand::PlayNext));
+    }
+    let report = |report| {
+        assert_eq!(engine.send(Command::PlayerReport { playback: next, report }), None)
+    };
+    report(PlayerReport::FileLoaded);
+    report(PlayerReport::Property { name: "duration".into(), json: "1440.0".into() });
+    report(PlayerReport::Property { name: "pause".into(), json: "false".into() });
+    report(PlayerReport::Property { name: "time-pos".into(), json: "6.0".into() });
+    // Long enough for a count to start and run out: the room stays on 10, counting nothing.
+    let watched = std::time::Instant::now();
+    let (view, _, later) = until_from(&engine, (Some(view), members), move |v, _, _| {
+        v.up_next.is_some() || watched.elapsed() > Duration::from_secs(14)
+    });
+    let skipped = later
+        .iter()
+        .any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "11"));
+    all.extend(later);
+    // Up next's count put the next episode on, not a person (F21); and nobody put on another.
+    let said = lines(&all);
+    assert!(
+        !said.iter().any(|k| matches!(k, RoomMessageKind::EpisodeChanged { .. })),
+        "an episode put on by a person: {said:?}"
+    );
+    assert!(
+        !said
+            .iter()
+            .any(|k| matches!(k, RoomMessageKind::UpNext { episode } if episode == "11")),
+        "Up next counted for episode 11: {said:?}"
+    );
+    assert!(view.up_next.is_none(), "Up next counted at the new episode's start: {view:?}");
+    assert!(!skipped, "the room skipped episode 10");
+    assert!(!offered, "the player was offered its own Up next in a room");
+    std::mem::forget(room);
+    engine.shutdown();
+}

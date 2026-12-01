@@ -400,7 +400,9 @@ pub async fn play(
         }),
         servers: Servers::load(&store, &streams).await,
         seat: None,
-        in_party: false,
+        // In a room from the first overlay: the player's own Up next card (and its countdown)
+        // never shows there, even before the file takes its seat (F56).
+        in_party: settings.party.is_open(),
         failed_over_from: None,
         skipping: settings.further.skips(),
         news: settings.switches.take(),
