@@ -461,6 +461,28 @@ mod fake {
             self.run(|f| f.answers_late(ms));
         }
 
+        /// The members' sync answers don't reach the device while `on`.
+        pub fn answers_unheard(&self, on: bool) {
+            self.run(|f| f.answers_unheard(on));
+        }
+
+        /// A device coming from now on hears, replayed, `name`'s answer to someone else's
+        /// sync request, written `secs` before it came, its playhead `behind` seconds back.
+        pub fn replay_stale_answer(&self, name: String, secs: f64, behind: f64) {
+            self.run(|f| f.replay_stale_answer(&name, secs, behind));
+        }
+
+        /// `name` answers someone else's sync request from an old view, `behind` seconds back
+        /// and paused, its wait not over.
+        pub fn member_answers_from_old_view(&self, name: String, behind: f64) {
+            self.run(|f| f.member_answers_from_old_view(&name, behind));
+        }
+
+        /// How many sync requests the device has sent.
+        pub fn sync_asks(&self) -> u32 {
+            self.run(|f| f.sync_asks() as u32)
+        }
+
         /// Where `name`'s room is now, by its own view.
         pub fn member_room_position(&self, name: String) -> Option<f64> {
             self.run(|f| f.member_room_position(&name))

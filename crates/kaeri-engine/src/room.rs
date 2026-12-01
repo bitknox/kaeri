@@ -750,6 +750,7 @@ fn peek(target: Target, look: Look, spares: Vec<String>, services: &Services, tx
         let session = link.session.pubkey();
         let mut room = Room::new(&me, "", &session, now);
         let nonce = random_hex(8);
+        room.asking(&nonce);
         let body = Body {
             v: wire::VERSION,
             from: session.clone(),
@@ -1003,6 +1004,8 @@ struct Task {
     synced: bool,
     /// When the tick or a player sample last ran: a gap past [`ASLEEP_AFTER_MS`] is a sleep.
     ran_at: Option<i64>,
+    /// When this device last asked the room where it is ([`Task::ask_place`]).
+    place_asked: i64,
     /// When this room was last stamped alive in its kept row (see [`alive_every_ms`]).
     alive_stamped: i64,
     /// While unanswered, what the relays replayed from before this device came, held: taken
@@ -1083,6 +1086,10 @@ impl Task {
     }
 
     fn send(&mut self, m: Message) {
+        // Only an answer to one of this device's own requests is taken (session F48).
+        if let Message::SyncReq { nonce, .. } = &m {
+            self.room.asking(nonce);
+        }
         let body = self.body(m);
         if session_log() {
             tracing::info!(
@@ -1712,9 +1719,13 @@ impl Task {
         self.unanswered_since = None;
         let mut replays = std::mem::take(&mut self.replays);
         replays.sort_by_key(|b| b.t);
+        // How long the relays kept them is no member's delay: taken as one, a member's own
+        // answer after them read seconds early, and its place was dropped (session F48).
+        self.room.set_replaying(true);
         for body in replays {
             self.on_heard(Heard::Body(Box::new(body)));
         }
+        self.room.set_replaying(false);
     }
 
     /// End a join no one answered, with why.
@@ -1742,6 +1753,15 @@ impl Task {
                 self.cue(SeatCue::Speed(rate));
             }
         }
+        self.ask_place(now);
+    }
+
+    /// This device's place in the room is in doubt (a join, a sleep, a return, or everyone
+    /// watching far from it): it asks the room, answers no one's request, and reads in step
+    /// for no one until its own answer comes (sessions F48, F51).
+    fn ask_place(&mut self, now: i64) {
+        self.place_asked = now;
+        self.room.unplace();
         self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
     }
 
@@ -1755,6 +1775,11 @@ impl Task {
             self.message(RoomMessageKind::Left { name });
         }
         if self.joined {
+            // Unplaced, or everyone says this device's place is far off: ask again.
+            let lost = !self.room.placed() || self.room.far_off(now);
+            if lost && now - self.place_asked >= SYNC_ASK_AGAIN_MS {
+                self.ask_place(now);
+            }
             self.up_next(now);
             self.stall(now);
             self.relays_check(now);
@@ -1932,7 +1957,8 @@ impl Task {
                 let was_down = matches!(self.connection, RoomConnection::Reconnecting { .. });
                 if was_down && relays_up > 0 && self.joined {
                     self.send(Message::Status);
-                    self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
+                    let now = self.now();
+                    self.ask_place(now);
                 }
                 self.connection = if relays_up == 0 {
                     RoomConnection::Reconnecting { relays_up: 0 }
@@ -2360,7 +2386,7 @@ impl Task {
                 let _ = self.link.out.send(Out::Refresh);
                 if self.joined {
                     self.send(Message::Status);
-                    self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
+                    self.ask_place(now);
                 }
                 self.pause.forget();
                 self.drift.reset();
@@ -2881,6 +2907,8 @@ impl Task {
         let invite = matches!(start, Start::Join { invite: true, .. });
         let since = self.now();
         self.unanswered_since = Some(since);
+        self.room.unplace();
+        self.place_asked = since;
         self.send(Message::SyncReq { nonce: nonce.clone(), peek: false });
         let deadline = tokio::time::sleep(SYNC_WAIT);
         tokio::pin!(deadline);
@@ -2906,6 +2934,7 @@ impl Task {
                     }
                     if now - asked >= SYNC_ASK_AGAIN_MS {
                         asked = now;
+                        self.place_asked = now;
                         self.send(Message::SyncReq { nonce: nonce.clone(), peek: false });
                     }
                 }
@@ -2940,6 +2969,7 @@ impl Task {
         // its own history.
         if self.unanswered_since.is_some() {
             self.answered();
+            self.room.place_here();
         }
         let Start::Join { anyway, .. } = start else { unreachable!() };
         if !anyway && self.room.count() > kaeri_model::room::ROOM_CAP as usize {
@@ -3242,6 +3272,7 @@ async fn run(
         replaced: false,
         synced: false,
         ran_at: None,
+        place_asked: 0,
         alive_stamped: 0,
         replays: Vec::new(),
         episodes,

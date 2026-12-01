@@ -2403,6 +2403,101 @@ fn a_joiner_hearing_old_answers_is_placed_where_the_room_is() {
     engine.shutdown();
 }
 
+/// Where this device's room is now, by its view.
+fn view_position(view: &RoomView) -> Option<f64> {
+    let now_ms =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+            as i64;
+    let pos = view.position?;
+    Some(if view.playing { pos + (now_ms - view.position_at_ms) as f64 / 1000.0 } else { pos })
+}
+
+/// Session F48: a joiner whose relays dropped as the room answered it heard only a replayed,
+/// 8 s old answer to someone else's sync request. It took that answer's playhead without its
+/// place, ran about 100 s behind everyone, and its own row read in step. Only an answer to its
+/// own request places it: until one comes it asks again, and never reads in step.
+#[test]
+fn a_joiner_hearing_only_someone_elses_old_answer_asks_again() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.answers_unheard(true);
+    room.replay_stale_answer("Mika".into(), 8.0, 100.0);
+    assert!(room.stage(FfiRoomScene::Watching));
+    // A live word from Ren ends the join's wait, though no answer of its own came.
+    room.member_ready("Ren".into());
+    let (view, members, _) =
+        until(&engine, |_, _, read| read.iter().any(|e| matches!(e, Event::RoomJoined(_))));
+    thread::sleep(Duration::from_millis(500));
+    let there = room.member_room_position("Mika".into()).unwrap();
+    if let Some(here) = view_position(&view) {
+        assert!(
+            (here - there).abs() < 2.0,
+            "unanswered, this room at {here}, Mika's at {there}"
+        );
+    }
+    let you = members.iter().find(|m| m.you).map(|m| m.state);
+    assert_ne!(you, Some(MemberState::Watching), "in step with no answer of its own");
+
+    // Unanswered, it asks the room again.
+    let asked = room.sync_asks();
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    while room.sync_asks() <= asked && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert!(room.sync_asks() > asked, "never asked again");
+
+    // Heard at last, its own answer places it where the room is.
+    room.answers_unheard(false);
+    let fake = Arc::clone(&room);
+    until_from(&engine, (Some(view), members), move |v, _, _| {
+        let there = fake.member_room_position("Mika".into());
+        v.playing
+            && view_position(v)
+                .zip(there)
+                .is_some_and(|(here, there)| (here - there).abs() < 0.5)
+    });
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F51: a phone back from 120 s offline answered someone else's request from its old
+/// view: paused, 77 s back, the wait not over. A seat that knew where the room was took it,
+/// paused for a wait it would never clear, and Carry on rewound everyone 77 s. A seat placed
+/// already takes nothing from such an answer: it plays on, at the room's place, waiting for no
+/// one.
+#[test]
+fn a_stale_answer_to_someone_else_moves_no_seat() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    // A seek's wait, over once everyone is ready and the room plays on.
+    room.member_seeks("Mika".into(), 600.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.playing && v.position.is_some_and(|p| p >= 600.0)
+    });
+    // Ren is back, its Ready for that wait lost: the wait stays over.
+    room.member_rejoins_with_lost_status("Ren".into());
+    thread::sleep(Duration::from_millis(300));
+    room.member_answers_from_old_view("Mika".into(), 77.0);
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    assert!(view.playing, "paused by a stale answer");
+    assert!(view.waiting.is_empty(), "waiting on {:?}", view.waiting);
+    let here = view_position(&view).unwrap();
+    let there = room.member_room_position("Mika".into()).unwrap();
+    assert!((here - there).abs() < 1.0, "this room at {here}, Mika's at {there}");
+    let said = lines(&read);
+    assert!(!said.iter().any(|k| matches!(k, RoomMessageKind::WaitingFor { .. })), "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F2: "Ada paused at 11:04" twice in every feed, "carried on" twice (the second on a
 /// SyncAns 8 s later). A second write of the same change (a pause while paused, a carry-on of
 /// a wait already carried on) is said once: only a change of the room's state is a line.
