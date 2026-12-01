@@ -901,6 +901,23 @@ impl FakeRoom {
     }
 
     /// `name` comes back after a drop.
+    /// `name` comes back to the room on its player, its Hello saying it isn't ready for the
+    /// room's wait yet; the Status that would say it is never arrives (session F20). Later waits
+    /// it readies for as before.
+    pub fn member_rejoins_with_lost_status(&self, name: &str) {
+        self.act(name, |m, now| {
+            m.watch(now);
+            m.status.rdy = None;
+            Some(Message::Hello {
+                name: name.to_owned(),
+                app: "0.6".into(),
+                caps: vec![],
+                idpk: String::new(),
+                idsig: String::new(),
+            })
+        });
+    }
+
     pub fn member_returns(&self, name: &str) {
         if let Some(m) = self.bus.lock().members.get_mut(name) {
             m.silent = false;
