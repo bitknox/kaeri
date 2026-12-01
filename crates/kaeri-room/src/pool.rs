@@ -446,9 +446,18 @@ impl Pool {
                 let http = http.clone();
                 async move { clock::sample(&http, u, move || now()).await }
             });
-            let samples: Vec<i64> =
-                futures::future::join_all(asks).await.into_iter().flatten().collect();
-            let _ = tx.send(samples);
+            let answers = futures::future::join_all(asks).await;
+            if crate::session_log() {
+                for (url, answer) in urls.iter().zip(&answers) {
+                    let offset = answer.map_or_else(|| "-".to_owned(), |ms| ms.to_string());
+                    let host = relay_host(url);
+                    tracing::info!(
+                        target: crate::SESSION,
+                        "clock sample relay={host} offset_ms={offset}"
+                    );
+                }
+            }
+            let _ = tx.send(answers.into_iter().flatten().collect());
         });
     }
 
@@ -763,6 +772,12 @@ impl Pool {
     }
 }
 
+/// A relay's host for the session log: no scheme, path or query.
+fn relay_host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split(['/', '?', '#']).next().unwrap_or(rest)
+}
+
 /// The client that asks each relay's NIP-11 for its clock, on the relay sockets' own TLS
 /// ([`relay::tls_config`]). Never reqwest's default, the platform's verifier: on Android that
 /// reaches the system's trust store through JNI, which nothing hands it here, so the first
@@ -775,6 +790,13 @@ fn clock_client() -> reqwest::Result<reqwest::Client> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_clock_log_names_a_relay_by_its_host_alone() {
+        assert_eq!(relay_host("wss://relay.example/room?x=1"), "relay.example");
+        assert_eq!(relay_host("ws://127.0.0.1:7000"), "127.0.0.1:7000");
+        assert_eq!(relay_host("relay.example#a"), "relay.example");
+    }
 
     #[tokio::test]
     async fn the_clock_client_takes_the_sockets_tls_and_reads_a_relays_clock() {
