@@ -506,6 +506,8 @@ public sealed partial class PlayerView
     {
         tickPlaces.Clear();
         ticksDrawn = chatMarks;
+        ticksFrom = x(0);
+        ticksSpan = width;
         if (ChatHidden || !RoomKnown || chatMarks.Length == 0 || duration <= 0)
             return;
         var haze = (Brush)Application.Current.Resources["HazeBrush"];
@@ -523,6 +525,15 @@ public sealed partial class PlayerView
             tickPlaces.Add((at, tick));
         }
     }
+
+    /// <summary>Where the ticks' line starts and how long it is, in the ticks' canvas: x back to a moment.</summary>
+    double ticksFrom, ticksSpan;
+
+    /// <summary>The moment the seek preview shows now.</summary>
+    double previewAt;
+
+    /// <summary>The moment under <paramref name="x"/> on the ticks' line.</summary>
+    double MomentAt(double x) => ticksSpan <= 0 || duration <= 0 ? 0 : Math.Clamp((x - ticksFrom) / ticksSpan * duration, 0, duration);
 
     /// <summary>The tick within reach of the pointer on the seek line, x in the ticks' canvas.</summary>
     Chat.Tick? TickAt(double x)
@@ -553,11 +564,12 @@ public sealed partial class PlayerView
         }
         if (PreviewBox.Visibility == Visibility.Visible)
         {
-            PreviewTime.Text = tick.Label();
+            // The preview's own moment, so its picture and its label say the same second.
+            PreviewTime.Text = tick.Label(previewAt);
             TickLabel.Visibility = Visibility.Collapsed;
             return;
         }
-        TickLabelText.Text = tick.Label();
+        TickLabelText.Text = tick.Label(MomentAt(x));
         TickLabel.Visibility = Visibility.Visible;
         TickLabel.UpdateLayout();
         var place = TimelineUnder.TransformToVisual(VideoPanel).TransformPoint(new global::Windows.Foundation.Point(x, 0));

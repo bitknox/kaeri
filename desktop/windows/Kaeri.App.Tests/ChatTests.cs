@@ -47,7 +47,7 @@ public class ChatTests
     {
         Assert.Equal("Mika laughed at 11:10", Chat.ReactionLine(Reacted(9, "Mika", Reaction.Laugh, 670.9, "11:10")));
         RoomReactionMark[] marks = [new(670.9, "Mika", Reaction.Laugh, "11:10"), new(671.5, "Ren", Reaction.Laugh, "11:11")];
-        Assert.Equal("11:10 · Mika and Ren", Chat.Ticks(marks, 1440, 1440, 4).Single().Label());
+        Assert.Equal("11:10 · Mika and Ren", Chat.Ticks(marks, 1440, 1440, 4).Single().Label(670.9));
     }
 
     /// <summary>Your own reaction, echoed back by a relay, reads as yours: in its own words, and "You" on its tick.</summary>
@@ -64,12 +64,12 @@ public class ChatTests
 
         // Call 19: your own mark, flagged yours by the engine, says You on its tick, alone or shared.
         RoomReactionMark[] yours = [new(100, "Ada", Reaction.Laugh, "1:40", You: true)];
-        Assert.Equal("1:40 · You", Chat.Ticks(yours, 600, 600, 4).Single().Label());
+        Assert.Equal("1:40 · You", Chat.Ticks(yours, 600, 600, 4).Single().Label(100));
         RoomReactionMark[] shared = [new(100, "Ada", Reaction.Laugh, "1:40", You: true), new(102, "Ren", Reaction.Laugh, "1:42")];
-        Assert.Equal("1:40 · You and Ren", Chat.Ticks(shared, 600, 600, 4).Single().Label());
+        Assert.Equal("1:40 · You and Ren", Chat.Ticks(shared, 600, 600, 4).Single().Label(100));
         // Someone else's mark keeps their name, even a name like yours.
         RoomReactionMark[] theirs = [new(100, "Ada", Reaction.Laugh, "1:40"), new(102, "Mika", Reaction.Laugh, "1:42")];
-        Assert.Equal("1:40 · Ada and Mika", Chat.Ticks(theirs, 600, 600, 4).Single().Label());
+        Assert.Equal("1:40 · Ada and Mika", Chat.Ticks(theirs, 600, 600, 4).Single().Label(100));
     }
 
     [Fact]
@@ -87,7 +87,11 @@ public class ChatTests
         var ticks = Chat.Ticks(marks, 600, 600, 4);
         Assert.Equal([10.0, 100.0, 200.0], ticks.Select(t => t.At));
         Assert.Equal(["Mika", "Sol"], ticks[1].Who);
-        Assert.Equal("1:40 · Mika and Sol", ticks[1].Label());
+        Assert.Equal("1:40 · Mika and Sol", ticks[1].Label(100));
+        // F55: a shared tick stands for a stretch; its label says the moment under the pointer,
+        // as the preview beside it shows, not the first mark's.
+        Assert.Equal("1:43 · Mika and Sol", ticks[1].Label(103.9));
+        Assert.Equal("1:00:05 · Mika and Sol", ticks[1].Label(3605.5));
         Assert.Empty(Chat.Ticks(marks, 0, 600, 4));
     }
 

@@ -77,12 +77,16 @@ public static class Chat
         return TimeSpan.FromSeconds(4 + Math.Max(0, words - 12) / 10.0);
     }
 
-    /// <summary>One tick on the seek bar: where it is, its first mark's moment as the engine says
-    /// it (<see cref="RoomReactionMark.Clock"/>), and who reacted there.</summary>
-    public sealed record Tick(double At, string Clock, IReadOnlyList<string> Who)
+    /// <summary>One tick on the seek bar: where it is, and who reacted there. Marks close together
+    /// share one, so it stands for a stretch rather than a second.</summary>
+    public sealed record Tick(double At, IReadOnlyList<string> Who)
     {
-        /// <summary>The seek bar's label near it: "12:04 · Ren and Mika".</summary>
-        public string Label() => T.RoomTickLabel(Clock, Who.Count == 0 ? "" : Names(Who[0], Who.Skip(1).ToList()));
+        /// <summary>
+        /// The label while the pointer is over it: the moment under the pointer, in the clock the
+        /// engine says reactions in (floored, h:mm:ss past an hour), and who reacted there:
+        /// "12:04 · Ren and Mika". The preview beside it shows that same moment (F55).
+        /// </summary>
+        public string Label(double hovered) => T.RoomTickLabel(Rooms.Clock(hovered), Who.Count == 0 ? "" : Names(Who[0], Who.Skip(1).ToList()));
     }
 
     /// <summary>
@@ -92,7 +96,7 @@ public static class Chat
     /// </summary>
     public static IReadOnlyList<Tick> Ticks(IEnumerable<RoomReactionMark> marks, double duration, double width, double near)
     {
-        var ticks = new List<(double At, string Clock, List<string> Who)>();
+        var ticks = new List<(double At, List<string> Who)>();
         if (duration <= 0 || width <= 0)
             return [];
         foreach (var mark in marks.OrderBy(m => m.At))
@@ -105,9 +109,9 @@ public static class Chat
                     ticks[^1].Who.Add(from);
             }
             else
-                ticks.Add((mark.At, mark.Clock, [from]));
+                ticks.Add((mark.At, [from]));
         }
-        return ticks.Select(t => new Tick(t.At, t.Clock, t.Who)).ToList();
+        return ticks.Select(t => new Tick(t.At, t.Who)).ToList();
     }
 
     /// <summary>The typed, unmuted lines new since <paramref name="seen"/>, and the newest id.</summary>

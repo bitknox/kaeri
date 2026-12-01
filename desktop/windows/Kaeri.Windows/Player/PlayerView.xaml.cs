@@ -3162,6 +3162,7 @@ public sealed partial class PlayerView : UserControl
         var seconds = PreviewSource.TimeAt(fraction * (Timeline.ActualWidth - 20), Timeline.ActualWidth - 20, duration);
         preview ??= new SeekPreview(ctx.Session.Engine, PreviewPanel, DispatcherQueue, ShaderCache);
         preview.Show(seconds, from, XamlRoot?.RasterizationScale ?? 1.0);
+        previewAt = seconds;
         PreviewTime.Text = KaeriFfiMethods.PlayClock(seconds);
         var left = Timeline.TransformToVisual(Chrome).TransformPoint(new global::Windows.Foundation.Point(10 + fraction * (Timeline.ActualWidth - 20), 0)).X;
         PreviewBox.Margin = new Thickness(Math.Clamp(left - 84, 8, Math.Max(8, Chrome.ActualWidth - 176)), 0, 0, 8);
