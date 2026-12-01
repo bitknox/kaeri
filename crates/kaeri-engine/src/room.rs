@@ -1150,6 +1150,14 @@ impl Task {
         if self.status.ep.as_ref() == Some(&new.ep) {
             self.drift.placed(new.pos);
         }
+        // Session F40: nobody is behind a paused room. Behind ends here (the row and its "4 s
+        // behind" with it), and comes back after the resume only if the player is still behind.
+        if !new.play {
+            self.drift.room_paused();
+            if self.status.s == StateCode::Behind {
+                self.set_status(|s| s.s = StateCode::Watching);
+            }
+        }
         let seek_from = self.seek_from.take();
         let by = self.who(&new.by);
         let at = new.pos;

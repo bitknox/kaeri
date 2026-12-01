@@ -2990,3 +2990,81 @@ fn a_rejoin_at_launch_calls_the_goodbye_off() {
     std::mem::forget(room);
     host.shutdown();
 }
+
+/// Session F40: a player that fell behind read "Behind, 4 s behind" all through a pause, where
+/// nobody is behind. The pause ends it; after the resume it comes back only if the player is
+/// still more than 3 s behind, once it has been for a while of play again.
+#[test]
+fn behind_ends_in_a_paused_room_and_comes_back_after_the_resume_if_still_behind() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback) = seat_a_player(&engine);
+    let ada = |m: &[RoomMember]| m.iter().find(|m| m.you).cloned().expect("your row");
+
+    // The player plays 3.5 s behind the room's place, as Mika's room has it (under the 5 s that
+    // moves a player on), and stands still while it is paused.
+    let paused = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (engine, room) = (Arc::clone(&engine), Arc::clone(&room));
+        let (paused, stop) = (Arc::clone(&paused), Arc::clone(&stop));
+        thread::spawn(move || {
+            let report = |name: &str, json: String| {
+                let report = PlayerReport::Property { name: name.into(), json };
+                engine.send(Command::PlayerReport { playback, report });
+            };
+            let mut was_paused = false;
+            while !stop.load(Ordering::SeqCst) {
+                let now_paused = paused.load(Ordering::SeqCst);
+                if now_paused != was_paused {
+                    report("pause", now_paused.to_string());
+                    was_paused = now_paused;
+                }
+                if let Some(place) = room.member_room_position("Mika".into()) {
+                    report("time-pos", format!("{:.2}", (place - 3.5).max(0.0)));
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
+        })
+    };
+
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        let you = m.iter().find(|m| m.you);
+        you.is_some_and(|y| y.state == MemberState::Behind && y.behind_s.is_some())
+    });
+
+    // The room pauses: nobody is behind a paused room.
+    paused.store(true, Ordering::SeqCst);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        !v.playing && m.iter().any(|m| m.you && m.state != MemberState::Behind)
+    });
+    let you = ada(&members);
+    assert_eq!(you.state, MemberState::Paused, "{you:?}");
+    assert_eq!(you.behind_s, None, "{you:?}");
+    thread::sleep(Duration::from_secs(2));
+
+    // Played again, still 3.5 s behind: Behind again, after a while of play, not at once (nor
+    // already back while paused, which would end this wait at once).
+    paused.store(false, Ordering::SeqCst);
+    let resumed = std::time::Instant::now();
+    room.member_plays("Mika".into());
+    let (_, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        v.playing && m.iter().any(|m| m.you && m.state == MemberState::Behind)
+    });
+    assert!(
+        resumed.elapsed() >= Duration::from_secs(3),
+        "Behind at once: {:?}",
+        resumed.elapsed()
+    );
+    assert!(ada(&members).behind_s.is_some());
+
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    std::mem::forget(room);
+    engine.shutdown();
+}
