@@ -191,6 +191,54 @@ fn a_backgrounded_member_reads_reconnecting_later_and_left_after_ten_minutes() {
     assert_eq!(room.word(room.member("r").unwrap(), 601_000), Word::Left);
 }
 
+/// Session F5: a later launch of an app the system ended says goodbye as the same member, from a
+/// new session: a "bye" Hello, then a Leave. A member still Reconnecting goes Left with one
+/// "left"; one the silence already made Left hears nothing more, neither "joined" nor "left".
+#[test]
+fn a_goodbye_from_a_later_launch_says_left_once_and_never_joined() {
+    let bye = |mid: &str, ctr: u64| {
+        let hello = Message::Hello {
+            name: mid.to_uppercase(),
+            app: "0.6".into(),
+            caps: vec![crate::wire::CAP_BYE.into()],
+            idpk: String::new(),
+            idsig: String::new(),
+        };
+        Body { from: format!("{mid}-later"), ctr, ..body(mid, hello, Status::default()) }
+    };
+    let leave = |mid: &str, ctr: u64| Body {
+        from: format!("{mid}-later"),
+        ctr,
+        ..body(mid, Message::Leave, Status::default())
+    };
+    let said = |out: &[Happening]| -> Vec<&'static str> {
+        out.iter()
+            .filter_map(|h| match h {
+                Happening::Joined { .. } => Some("joined"),
+                Happening::Left { .. } => Some("left"),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut room = room(&["r", "s"]);
+    start(&mut room, 0);
+    // Ren went silent a minute ago: Reconnecting.
+    assert_eq!(room.word(room.member("r").unwrap(), 60_000), Word::Reconnecting);
+    let mut out = room.hear(bye("r", 1), 60_000);
+    assert_eq!(room.word(room.member("r").unwrap(), 60_000), Word::Reconnecting, "not back");
+    out.extend(room.hear(leave("r", 2), 60_000));
+    assert_eq!(said(&out), ["left"]);
+    assert_eq!(room.word(room.member("r").unwrap(), 60_000), Word::Left);
+
+    // Sora went silent long ago: Left by the silence already.
+    room.settle(200_000);
+    assert_eq!(room.word(room.member("s").unwrap(), 200_000), Word::Left);
+    let mut out = room.hear(bye("s", 1), 200_000);
+    out.extend(room.hear(leave("s", 2), 200_000));
+    assert!(said(&out).is_empty(), "{out:?}");
+    assert_eq!(room.word(room.member("s").unwrap(), 200_000), Word::Left);
+}
+
 #[test]
 fn dont_wait_and_other_states_leave_the_wait() {
     for st in [

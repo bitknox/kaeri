@@ -2835,3 +2835,158 @@ fn counts_ending_together_put_the_next_episode_on_once() {
     assert_eq!(put_on(&events, "10"), Some(0));
     engine.shutdown();
 }
+
+/// Session F5's setup: a fake room on an idle engine of its own (so it outlives the device's
+/// launches), Mika in it watching, and Ada joined from a first engine on `root`'s data, the room
+/// kept and stamped alive there. The host engine, the room, the first engine.
+fn ada_in_a_kept_room(
+    root: &tempfile::TempDir,
+) -> (Arc<FfiEngine>, Arc<kaeri_ffi::FfiFakeRoom>, Arc<FfiEngine>) {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    std::mem::forget(host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let first = engine(root);
+    first.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: Some("Ada".into()),
+        pick: None,
+        anyway: true,
+    }));
+    until(&first, |_, _, r| r.iter().any(|e| matches!(e, Event::RoomJoined(_))));
+    assert!(wait_for(|| marked(root).len() == 1), "the room is kept as one Ada is in");
+    (host, room, first)
+}
+
+/// The kept rooms marked as this device's, by id, as the data on `root` has them.
+fn marked(root: &tempfile::TempDir) -> Vec<String> {
+    kept(root).seated_rooms().unwrap().into_iter().map(|(r, _)| r.room_id).collect()
+}
+
+fn kept(root: &tempfile::TempDir) -> kaeri_store::Store {
+    kaeri_store::Store::open(root.path().join("data").join("kaeri.db")).expect("the store")
+}
+
+/// Whether `holds` comes true within 15 s.
+fn wait_for(holds: impl Fn() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while !holds() {
+        if std::time::Instant::now() > deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
+/// Session F5: a launch the system ended (killed from the switcher) stayed in the room as a
+/// ghost, Reconnecting for minutes. Launched again and not back in the room, the device tells
+/// the room it left once the room's stamp has lapsed: the others see it Left.
+#[test]
+fn a_seat_the_system_ended_reads_left_for_the_others_at_the_next_launch() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    // The system ends the app: no Leave.
+    first.end_abruptly();
+    assert!(!room.member_sees_left("Mika".into(), ada.clone()), "nothing said yet");
+    // Launched again, and not back in the room.
+    let second = engine(&root);
+    assert!(
+        wait_for(|| room.member_sees_left("Mika".into(), ada.clone())),
+        "Mika still sees Ada in the room"
+    );
+    assert!(wait_for(|| marked(&root).is_empty()), "the room is kept as left");
+    second.shutdown();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// F5's review: another launch on the same data (the terminal app beside the desktop one, a
+/// second Fixtures build) while this one is in the room says nothing: the room is alive here.
+#[test]
+fn another_launch_on_the_same_data_leaves_a_live_seat_alone() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    let second = engine(&root);
+    // Twice the time a lapsed stamp takes to be told, and more, watched all along: a Leave sent
+    // would read Left until the live member's next word brings it back.
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while std::time::Instant::now() < until {
+        assert!(!room.member_sees_left("Mika".into(), ada.clone()), "a live member read as Left");
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(marked(&root).len(), 1, "still in it");
+    second.shutdown();
+    first.shutdown();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// F5's review: a stamp older than the backstop (10 minutes) is a room whose others read Left
+/// already: the mark just goes, and nothing is said to the room.
+#[test]
+fn a_room_left_past_the_backstop_is_let_go_without_a_word() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    first.end_abruptly();
+    let id = marked(&root).pop().unwrap();
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+            as i64;
+    kept(&root).room_alive(&id, now - 11 * 60_000).unwrap();
+    let second = engine(&root);
+    assert!(wait_for(|| marked(&root).is_empty()), "the mark goes");
+    thread::sleep(Duration::from_secs(3));
+    assert!(!room.member_sees_left("Mika".into(), ada), "the room was told");
+    second.shutdown();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// F5's review: a new invite rekeys the room, and the kept row goes by the key's room id: the old
+/// row isn't left marked beside the new one.
+#[test]
+fn a_rekeyed_room_is_marked_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let old = marked(&root).pop().unwrap();
+    first.send(Command::Room(RoomCommand::NewInvite));
+    assert!(
+        wait_for(|| marked(&root).iter().any(|id| *id != old)),
+        "the rekeyed room is kept: {:?}",
+        marked(&root)
+    );
+    thread::sleep(Duration::from_secs(2));
+    assert_eq!(marked(&root).len(), 1, "{:?}", marked(&root));
+    first.shutdown();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// F5's review: the app rejoins its kept room straight after launch, while the farewell waits:
+/// the goodbye is called off and stamped over, and the others never read Ada as Left.
+#[test]
+fn a_rejoin_at_launch_calls_the_goodbye_off() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    let id = marked(&root).pop().unwrap();
+    first.end_abruptly();
+    let second = engine(&root);
+    second.send(Command::Room(RoomCommand::Rejoin { room_id: id }));
+    // Past the time a lapsed stamp takes to be told, watched all along.
+    let until = std::time::Instant::now() + Duration::from_secs(8);
+    while std::time::Instant::now() < until {
+        assert!(!room.member_sees_left("Mika".into(), ada.clone()), "Ada read as Left");
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(marked(&root).len(), 1, "back in it");
+    second.shutdown();
+    std::mem::forget(room);
+    host.shutdown();
+}

@@ -1200,6 +1200,15 @@ const MIGRATIONS: &[(&str, &str)] = &[
     );
     "#,
     ),
+    (
+        "0042_room_recent_alive",
+        r#"
+    -- While this device is in the room, when its room was last alive here (ms, this device's
+    -- clock), stamped every 15 s; NULL once it left. A stamp that stopped short of a Leave is a
+    -- room the system ended the app in, told so at a later launch.
+    ALTER TABLE room_recent ADD COLUMN alive_at INTEGER;
+    "#,
+    ),
 ];
 
 /// How long a statement waits for a lock another connection or process holds before it fails.

@@ -152,6 +152,10 @@ pub struct EngineState {
     /// The room going, if one is: see [`crate::room`].
     #[cfg(feature = "room")]
     pub room: Option<crate::room::Running>,
+    /// The kept rooms being told this device left them, by room id: see
+    /// [`crate::room::farewell`]. A rejoin of one calls its farewell off.
+    #[cfg(feature = "room")]
+    pub room_farewells: std::collections::HashMap<String, crate::room::Farewell>,
     /// Whether reading is in this build, the edition, and the medium: see [`crate::reading`].
     pub reading: crate::reading::ReadingState,
     /// The open reader session and the page worker: see [`crate::reading::session`].
@@ -216,6 +220,8 @@ impl EngineState {
             discussion: Default::default(),
             #[cfg(feature = "room")]
             room: None,
+            #[cfg(feature = "room")]
+            room_farewells: std::collections::HashMap::new(),
             reading: Default::default(),
             reader: Default::default(),
         }
