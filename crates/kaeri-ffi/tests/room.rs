@@ -1180,6 +1180,81 @@ fn a_jump_just_after_a_room_write_is_the_player_settling_not_a_seek() {
     engine.shutdown();
 }
 
+/// Session F52: Linux's player, paused at 700.08 in a room's wait, jumped 2 s 204 ms after the
+/// room played again and said it seeked: "Linux jumped from 11:40 to 11:42" moved the room. The
+/// room played because its wait was over, not by anyone's write, so F30's window after a write
+/// never opened. A jump that soon after the room plays again is the player settling.
+#[test]
+fn a_jump_just_after_a_wait_ends_is_the_player_settling_not_a_seek() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..16 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // Mika jumps to 11:40: the room waits for this player, which pauses there.
+    room.member_seeks("Mika".into(), 700.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, r| {
+        !v.playing
+            && r.iter().any(|e| {
+                matches!(e, Event::PlayerOps { ops, .. }
+                    if ops.iter().any(|op| matches!(op, PlayerOp::Seek { .. })))
+            })
+    });
+    property("pause", "true".into());
+    // It lands only well past F30's window after Mika's write.
+    thread::sleep(Duration::from_millis(1_500));
+    property("seeking", "true".into());
+    property("time-pos", "700.080".into());
+    property("seeking", "false".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    // The wait is over and the room plays; 204 ms on, the player says it seeked 2 s on.
+    property("pause", "false".into());
+    property("time-pos", "700.080".into());
+    thread::sleep(Duration::from_millis(204));
+    property("seeking", "true".into());
+    property("time-pos", "702.250".into());
+    property("seeking", "false".into());
+    for i in 1..8 {
+        thread::sleep(Duration::from_millis(250));
+        property("time-pos", format!("{:.2}", 702.25 + f64::from(i) * 0.25));
+    }
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let seeks: Vec<_> = lines(&read)
+        .into_iter()
+        .filter(|k| matches!(k, RoomMessageKind::Seeked { to, .. } if *to > 701.0))
+        .collect();
+    assert!(seeks.is_empty(), "the player's settling was written as a seek: {seeks:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// F30's other side (t2y): a seek the viewer asks for in the app's own controls within 1 s of
 /// this seat applying someone's write is still the viewer's, written for the room.
 #[test]
