@@ -2218,6 +2218,7 @@ impl Task {
             SeatReport::Sample { position, paused, speed, seeked, pressed, asked } => {
                 if asked {
                     self.asked_at = Some(self.now());
+                    self.drift.viewer_asked(self.now());
                 }
                 if seeked {
                     self.drift.viewer_seeked(self.now());
