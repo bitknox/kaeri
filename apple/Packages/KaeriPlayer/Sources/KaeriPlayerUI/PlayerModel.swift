@@ -373,6 +373,8 @@ public final class PlayerModel {
     public private(set) var holds: Set<String> = []
     /// Up for a screenshot, whatever else says.
     public var pinnedControls = false
+    /// The seek line's width as it is drawn, in points, for the session driver's tick label.
+    @ObservationIgnored var seekLineWidth: Double = 0
     /// The menu row drawn as if the pointer were over it, by its title, for a screenshot.
     public var pointedRow: String?
     /// Picture in Picture: the picture in the system's floating window while the app browses.

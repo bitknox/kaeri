@@ -207,10 +207,14 @@ public final class SessionDrive {
             return ok(String(format: "%.1f", to))
         case "dont-wait":
             guard room.inRoom else { return fail("not in a room") }
+            // Only what the buttons can say: Don't wait is for me, shown while the room waits
+            // for this device; Carry on, for the others, once the wait has run long enough.
+            guard room.view?.canDontWait == true else { return fail("no Don't wait: the room isn't waiting for this device") }
             room.dontWait()
             return ok()
         case "carry-on":
             guard room.inRoom else { return fail("not in a room") }
+            guard room.view?.canCarryOn == true else { return fail("no Carry on: nobody is waited for long enough yet") }
             room.carryOn()
             return ok()
         case "chat":
@@ -361,13 +365,18 @@ public final class SessionDrive {
             return ok("none in \(Int(limit)) s speed=\(speedLabel(player.speed)) rate=\(player.rate)")
         case "hover-tick":
             // The pointer over the seek line at the room's newest reaction, as a person hovers a
-            // tick; prints the tick's label. `off` takes the pointer away.
+            // tick, with the controls held up; prints the bubble's label as the line draws it,
+            // ticks merged at its width. `off` takes the pointer away.
             guard player.isPresented else { return fail("no player") }
             if rest == "off" { player.hover(at: nil); return ok() }
             guard let mark = room.marks.last else { return fail("no reaction on the seek line") }
+            player.pinnedControls = true
             player.hover(at: mark.at)
-            let ticks = room.ticks(duration: 1_000_000, width: 1_000_000, merge: 0)
-            return ok(ticks.first { $0.at == mark.at }?.label ?? "no tick")
+            await player.preview.settled()
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let duration = player.duration, player.seekLineWidth > 0 else { return fail("no seek line drawn") }
+            let label = SeekLine.tickLabel(room, at: mark.at, duration: duration, width: player.seekLineWidth)
+            return ok(String(format: "%.3f width=%.0f ", mark.at, player.seekLineWidth) + (label ?? "no tick"))
         case "panel":
             // sources or episodes: the player's Episodes and Sources panel on that tab.
             guard player.isPresented else { return fail("no player") }

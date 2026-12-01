@@ -14,7 +14,7 @@
 #                            client: Mac, iPhone, iPad); a failed join prints its reason. In a
 #                            started room it returns once the picture is up within 2 s of the
 #                            room's place: OK join <ms> <link> picture=<ms it took> off=<s>
-#   play | pause | seek <s> | dont-wait | carry-on | chat <text> | next | new-invite | leave
+#   play | pause | seek <s> | dont-wait (only waited for) | carry-on (after 20 s) | chat <text> | next | new-invite | leave
 #   pos | status             the player's position (and whether a picture is up), the speed button's text (speed=) and mpv's rate; the room as the app holds it
 #   place-join <link>        Watch together's Join with the link in its field; asked=yes when it
 #                            asks Leave the room? first. answer-leave answers Leave to that question
@@ -31,7 +31,7 @@
 #   place-fill <link>        Watch together with the link in Join a room's field, not pressed
 #   type <text>              text inserted where the keys go now; prints the room's draft
 #   react laugh|gasp|clap|cry  a reaction, as its button; prints your own line once echoed
-#   hover-tick [off]         the pointer over the newest reaction's tick; prints its label
+#   hover-tick [off]         the pointer over the newest reaction's tick, controls up; prints the bubble's label
 #   scrub <seconds>|end      a finger held on the seek line there, the preview settled; end lifts it,
 #                            which seeks there (in a room, the room's seek, as a real release)
 #   hover <seconds>|off      (Mac, iPad) the pointer resting over the seek line there: the time and
