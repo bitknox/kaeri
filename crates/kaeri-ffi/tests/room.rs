@@ -3498,3 +3498,57 @@ fn a_controls_seek_back_to_a_recent_room_place_is_still_the_viewers() {
     std::mem::forget(room);
     engine.shutdown();
 }
+
+/// Session F47: Linux's player raced ahead after an A/V desync, 476 s in 31 s, and the room
+/// moved it back only once the race slowed: each 200 ms report jumped, and each jump put off
+/// the correction by 2 s. A player running away from the room is moved back while it runs.
+#[test]
+fn a_player_racing_away_from_the_room_is_moved_back_while_it_runs() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback) = seat_a_player(&engine);
+
+    // With the room for 6 s (past the seat's own opening seek and its 5 s window), then 8x for
+    // twelve, reported every 200 ms as a seat does.
+    const RACE: f64 = 6.0;
+    let stop = Arc::new(AtomicBool::new(false));
+    let started = std::time::Instant::now();
+    let reporter = {
+        let (engine, room, stop) = (Arc::clone(&engine), Arc::clone(&room), Arc::clone(&stop));
+        thread::spawn(move || {
+            let from = room.member_room_position("Mika".into()).unwrap_or(0.0);
+            while !stop.load(Ordering::SeqCst) && started.elapsed() < Duration::from_secs(18) {
+                let t = started.elapsed().as_secs_f64();
+                let pos = if t < RACE { from + t } else { from + RACE + (t - RACE) * 8.0 };
+                let report = PlayerReport::Property {
+                    name: "time-pos".into(),
+                    json: format!("{pos:.2}"),
+                };
+                engine.send(Command::PlayerReport { playback, report });
+                thread::sleep(Duration::from_millis(200));
+            }
+        })
+    };
+    // A seek from once it races, read from then on: not the seat's own opening seek.
+    let (view, members, _) = until_from(&engine, (Some(view), members), move |_, _, _| {
+        started.elapsed() > Duration::from_secs_f64(RACE + 0.2)
+    });
+    until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| {
+            matches!(e, Event::PlayerOps { ops, .. }
+                if ops.iter().any(|op| matches!(op, PlayerOp::Seek { absolute: true, .. })))
+        })
+    });
+    let moved_after = started.elapsed() - Duration::from_secs_f64(RACE);
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    // 5 s ahead after about 0.7 s of racing, and the settle of its first jump: well before the
+    // race ends 12 s on.
+    assert!(moved_after < Duration::from_secs(4), "moved back {moved_after:?} into the race");
+    std::mem::forget(room);
+    engine.shutdown();
+}

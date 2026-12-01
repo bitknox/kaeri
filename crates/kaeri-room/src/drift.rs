@@ -239,7 +239,6 @@ impl Drift {
                 if last.paused { 0.0 } else { (now - last.at) as f64 / 1000.0 * last.speed };
             let jumped = (pos - (last.pos + played)).abs() > SEEK_THRESHOLD;
             if jumped {
-                self.settle_until = now + SETTLE_MS;
                 // The gap a correction was sized for is gone: normal speed again.
                 self.unnudge(now, &mut out);
                 // Never the viewer's: a place the room told the player to go to, or a stale
@@ -262,6 +261,13 @@ impl Drift {
                 let viewers = self.viewer_seek_at.is_some_and(|at| now - at <= VIEWER_SEEK_MS);
                 // Asked for in the app's controls: the viewer's, never an echo of a told place.
                 let asked = self.asked_at.is_some_and(|at| now - at <= VIEWER_SEEK_MS);
+                // A jump something explains settles before it is judged (a seek landing, a
+                // stale or lagging report). One nothing explains, away from the room, is the
+                // player running off (session F47: an A/V desync raced it 476 s ahead in 31 s):
+                // settling on each of its jumps put off every correction while it ran.
+                if told || rooms || lagged || toward || viewers {
+                    self.settle_until = now + SETTLE_MS;
+                }
                 if viewers && (asked || (!told && !rooms && !lagged && !toward)) {
                     self.viewer_seek_at = None;
                     self.asked_at = None;
@@ -749,6 +755,41 @@ mod tests {
             |t| 18.5 + (t - 11_000) as f64 / 1000.0,
         );
         assert!(acts.iter().any(|(_, a)| *a == Act::Speed(1.0)), "{acts:?}");
+    }
+
+    /// Session F47: Linux's player raced ahead after an A/V desync, 602 s to 1078 s in 31 s,
+    /// sampled every 200 ms. Each sample jumped more than playing explains, and each jump
+    /// settled for 2 s, so no correction came until the race slowed. A runaway is moved back to
+    /// the room at once, and again after each cued seek's window while it keeps running.
+    #[test]
+    fn a_player_racing_away_from_the_room_is_moved_back_at_once() {
+        let mut drift = Drift::default();
+        let room = |t: i64| Some((600.0 + t as f64 / 1000.0, true));
+        // With the room, then racing: 8x from 1 s on.
+        let pos = |t: i64| {
+            if t < 1_000 {
+                600.0 + t as f64 / 1000.0
+            } else {
+                601.0 + (t - 1_000) as f64 / 125.0
+            }
+        };
+        let mut seeks = Vec::new();
+        let mut t = 0;
+        while t <= 12_000 {
+            for act in drift.sample(pos(t), false, 1.0, t, room(t)) {
+                if let Act::Seek(to) = act {
+                    seeks.push((t, to));
+                }
+            }
+            t += 200;
+        }
+        // Its first jump lands near the room's place and settles; after that it is moved back
+        // as soon as the settle ends (about 2 s into the race), not when the race ends at 12 s.
+        let first = seeks.first().expect("a seek while it raced");
+        assert!(first.0 <= 3_500, "first seek at {} ms: {seeks:?}", first.0);
+        assert!((first.1 - (600.0 + first.0 as f64 / 1000.0)).abs() < 0.5, "{seeks:?}");
+        // Still running off: moved back again after each seek's window, not left for 10 s.
+        assert!(seeks.len() >= 2, "{seeks:?}");
     }
 
     #[test]
