@@ -360,16 +360,33 @@ pub fn farewell(engine: &mut EngineState, services: &Services) {
     };
     for (kept, alive_at) in rooms {
         let room_id = kept.room_id.clone();
-        if now_ms() - alive_at > kaeri_room::room::LEFT_AFTER_BACKGROUND {
+        let age = now_ms() - alive_at;
+        if age > kaeri_room::room::LEFT_AFTER_BACKGROUND {
+            farewell_log(
+                &room_id,
+                format_args!("age_ms={age} past the backstop: cleared, nothing said"),
+            );
             let _ = services.store.left_room_since(&room_id, alive_at);
             continue;
         }
         let (Some((target, name)), Some(identity)) =
             (recent(&room_id, services), Identity::from_secret_hex(&kept.identity))
         else {
+            farewell_log(
+                &room_id,
+                format_args!("age_ms={age} unreadable: cleared, nothing said"),
+            );
             let _ = services.store.left_room_since(&room_id, alive_at);
             continue;
         };
+        farewell_log(
+            &room_id,
+            format_args!(
+                "age_ms={age} lapse_ms={} hold_ms={}",
+                alive_lapsed_ms(),
+                farewell_hold().as_millis()
+            ),
+        );
         let store = services.store.clone();
         let spares = spares(engine);
         let id = room_id.clone();
@@ -377,8 +394,21 @@ pub fn farewell(engine: &mut EngineState, services: &Services) {
         let called_off = std::sync::Arc::clone(&off);
         let task = tokio::spawn(async move {
             tokio::time::sleep(farewell_hold()).await;
-            let Some(at) = lapsed(&store, &id).await else { return };
-            let Some(link) = room_up(target, spares).await else { return };
+            let Some(at) = lapsed(&store, &id).await else {
+                farewell_log(
+                    &id,
+                    format_args!("left, rejoined or past the backstop meanwhile: nothing said"),
+                );
+                return;
+            };
+            farewell_log(
+                &id,
+                format_args!("stamp lapsed age_ms={}: telling the room", now_ms() - at),
+            );
+            let Some(link) = room_up(target, spares).await else {
+                farewell_log(&id, format_args!("no relay answered: kept for the next launch"));
+                return;
+            };
             // Still to be told, right before each send: not called off (a rejoin here), and not
             // alive again (a rejoin, or another launch on the same data, stamps it).
             let still = || {
@@ -386,10 +416,24 @@ pub fn farewell(engine: &mut EngineState, services: &Services) {
                     && store.room_alive_at(&id).ok().flatten() == Some(at)
             };
             if say_left(link, &identity, name, still).await {
+                farewell_log(&id, format_args!("Hello (bye) and Leave sent"));
                 let _ = store.left_room_since(&id, at);
+            } else {
+                farewell_log(
+                    &id,
+                    format_args!("called off or alive again before a send: nothing more said"),
+                );
             }
         });
         engine.room_farewells.insert(room_id, Farewell { task: task.abort_handle(), off });
+    }
+}
+
+/// A farewell's step in the session log (the cross-device session only): what it decided for
+/// room `id` (its first 8 characters) and why.
+fn farewell_log(id: &str, step: std::fmt::Arguments<'_>) {
+    if session_log() {
+        tracing::info!(target: kaeri_room::SESSION, "farewell room={} {step}", &id[..id.len().min(8)]);
     }
 }
 
@@ -467,6 +511,9 @@ async fn say_left(
     // Not a flush: a plain body, the last thing this link sends. The relays take it in their own
     // time, so the link stays a moment before it goes.
     let _ = link.out.send(Out::Body(body(2, Message::Leave)));
+    if session_log() {
+        tracing::info!(target: kaeri_room::SESSION, "farewell send Hello+Leave mid={me} t={t}");
+    }
     tokio::time::sleep(FAREWELL_SENT).await;
     drop(link);
     true
@@ -677,6 +724,7 @@ fn begin(
     // alive at once, for a farewell waiting in another launch on the same data too.
     let room_id = RoomKeys::new(target.secret).room_id_hex();
     if let Some(farewell) = engine.room_farewells.remove(&room_id) {
+        farewell_log(&room_id, format_args!("called off: this device is joining it again"));
         farewell.call_off();
     }
     if let Err(e) = services.store.room_alive(&room_id, now_ms()) {
