@@ -3087,9 +3087,9 @@ fn a_rejoiner_whose_ready_status_is_lost_never_stops_up_next() {
     });
     // A wait: Mika seeks. No player is seated here yet, so this device is ready at once; Ren
     // readies by himself. The room plays again: the wait is over.
-    room.member_seeks("Mika".into(), 600.0);
+    room.member_seeks("Mika".into(), 1425.0);
     let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
-        v.playing && v.waiting.is_empty() && v.position.is_some_and(|p| p >= 600.0)
+        v.playing && v.waiting.is_empty() && v.position.is_some_and(|p| p >= 1425.0)
     });
     // Ren comes back not ready, and the Status that would make him ready never arrives.
     room.member_rejoins_with_lost_status("Ren".into());
@@ -3108,14 +3108,18 @@ fn a_rejoiner_whose_ready_status_is_lost_never_stops_up_next() {
     };
     property("duration", "1440.0");
     property("pause", "false");
-    property("time-pos", &format!("{:.2}", view.position.unwrap_or(600.0)));
-    let (view, members, _) =
-        until_from(&engine, (Some(view), members), |_, _, r| r.iter().any(|e| lists(e, "10")));
-    // The episode's end: everyone's Up next point, this device's at its file's end.
+    let (view, members) = if read.iter().any(|e| lists(e, "10")) {
+        (view, members)
+    } else {
+        let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+            r.iter().any(|e| lists(e, "10"))
+        });
+        (view, members)
+    };
+    // The episode's end: everyone's Up next point, this device's at its file's end, played to.
     room.member_reaches_up_next("Mika".into());
     room.member_reaches_up_next("Ren".into());
-    property("time-pos", "1439.9");
-    report(PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof });
+    play_to_the_end(&engine, playback, &view);
     let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
         v.up_next.as_ref().is_some_and(|u| u.ends_at_ms.is_some())
     });
@@ -3156,25 +3160,19 @@ fn a_room_started_alone_rolls_on_at_the_episodes_end() {
     };
     property("duration", "1440.0");
     property("pause", "false");
-    property("time-pos", "1400.0");
+    property("time-pos", "1428.0");
+    // The player knows the episode after this one (its menu lists it) before the room starts.
+    if !read.iter().any(|e| lists(e, "10")) {
+        before_the_room(&engine, |e| lists(e, "10"));
+    }
     engine.send(Command::Room(RoomCommand::Lobby {
         invite: None,
         name: Some("Ada".into()),
         pick: Some(RoomEpisode { id, episode: "9".into() }),
         anyway: false,
     }));
-    let (view, members, read) =
-        until(&engine, |v, _, r| v.playing && r.iter().any(|e| lists(e, "10")));
-    let (view, members) = if read.iter().any(|e| lists(e, "10")) {
-        (view, members)
-    } else {
-        let (v, m, _) = until_from(&engine, (Some(view), members), |_, _, r| {
-            r.iter().any(|e| lists(e, "10"))
-        });
-        (v, m)
-    };
-    property("time-pos", "1439.9");
-    report(PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof });
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    play_to_the_end(&engine, playback, &view);
     let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
         v.up_next.as_ref().is_some_and(|u| u.ends_at_ms.is_some())
     });
@@ -3188,4 +3186,31 @@ fn a_room_started_alone_rolls_on_at_the_episodes_end() {
     );
     std::mem::forget(room);
     engine.shutdown();
+}
+
+/// The player plays from the room's place in `view` to its file's end (1440 s) as a real one
+/// does, its place following the clock, and says `end-file`.
+fn play_to_the_end(
+    engine: &Arc<FfiEngine>,
+    playback: kaeri_model::playback::PlaybackId,
+    view: &RoomView,
+) {
+    let now_ms =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+            as i64;
+    let from =
+        view.position.unwrap_or(0.0) + (now_ms - view.position_at_ms).max(0) as f64 / 1000.0;
+    let started = std::time::Instant::now();
+    loop {
+        let pos = (from + started.elapsed().as_secs_f64()).min(1439.9);
+        let report =
+            PlayerReport::Property { name: "time-pos".into(), json: format!("{pos:.2}") };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+        if pos >= 1439.9 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    let report = PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof };
+    assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
 }
