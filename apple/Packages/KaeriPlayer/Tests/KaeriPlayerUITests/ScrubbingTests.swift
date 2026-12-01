@@ -80,6 +80,28 @@ struct PreviewTests {
         #expect(!preview.ended, "kept for the next hover")
     }
 
+    /// In a room, a held scrub moves only the line and the preview: each seek the player made
+    /// would be the viewer's, and the room's (F44). Lifting the finger seeks once.
+    @Test func aScrubInARoomSeeksOnlyWhenTheFingerLifts() async throws {
+        let rig = Rig()
+        try await rig.opened()
+        rig.model.inRoom = true
+        let calls = rig.mpv.calls.count
+        rig.model.scrub(to: 300)
+        rig.model.scrub(to: 600)
+        #expect(rig.model.position == 600, "the line follows the finger")
+        await rig.model.handedOver()
+        #expect(rig.mpv.calls.count == calls, "nothing for the playback while held: \(rig.mpv.calls.suffix(3))")
+        #expect(rig.controls.isEmpty, "nothing for the engine while held")
+        rig.model.endScrub()
+        #expect(rig.controls == [.seekTo(600)])
+        // Outside a room the playback follows the finger by keyframes, as before.
+        rig.model.inRoom = false
+        rig.model.scrub(to: 100)
+        await rig.model.handedOver()
+        #expect(rig.mpv.calls.contains(.seek(seconds: 100, mode: .keyframe)))
+    }
+
     @Test func theEnginesThumbnailsAddressIsReadInsteadOfTheStream() async throws {
         let rig = Rig()
         try await rig.opened(url: "magnet:?xt=urn:btih:abc")
