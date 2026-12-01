@@ -299,6 +299,14 @@ jobs:
         if: matrix.os == 'macos-latest'
         run: cargo test -p kaeri-ffi --features testing,cli${{ github.event_name == 'push' && ' --no-run' || '' }}
 
+      # The same with the TV remote and the cast sender in: their tests (`tests/sender.rs` and the
+      # rest behind `remote`) build only with it, so nothing above ever ran them.
+      - name: The FFI's tests with the remote and the cast sender
+        if: matrix.os == 'macos-latest'
+        run: >-
+          ${{ github.event_name == 'push' && 'cargo test -p kaeri-ffi --features testing,room,remote --no-run'
+          || 'cargo nextest run -p kaeri-ffi --features testing,room,remote --profile ci' }}
+
       # After the tests, and even when they failed, so one run reports both. Still on every OS,
       # because the Windows named-pipe and macOS paths only exist there. Not on main.
       - name: Clippy

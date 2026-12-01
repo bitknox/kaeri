@@ -245,6 +245,18 @@ the background sends a last status that says Player closed, and the app ends its
 on `RoomFlushed`. It reads Reconnecting after 75 s of silence and Left after 10 minutes. With
 Picture in Picture or AirPlay the phone keeps playing in the room as usual.
 
+An app the system ended while in a room (killed from the switcher, or out of memory) says nothing
+then. A later launch does. While a device is in a room it stamps the kept room alive every 15 s.
+At launch, a kept room whose stamp has lapsed (older than a minute, so no other launch on the same
+data is in it) is told after a few seconds, unless it is joined first, by a Hello from the same
+member id carrying the cap `bye` and a Leave. A `bye` Hello only binds the session for the Leave:
+it brings nobody back and says no "joined", and a Leave from a member already Left says nothing.
+The others see Left at once. A stamp older than the 10 minutes above needs no word, since the
+others read Left already; its mark just goes. A room no relay could be told is tried again at
+the next launch. A peer from before `bye` takes such a Hello as the member coming back: for
+someone it already read as Left it says "joined" then "left", which is noise only in a room
+of mixed versions.
+
 ### Move to a new room
 
 For someone already in the room, which New invite can't remove. Anyone can start it and tick who
@@ -277,7 +289,7 @@ Paused, Watching.
 | No source | Their sources check failed (the reason stays on their device) | A source is chosen, or the episode changes |
 | Player closed | Player closed while in the room, or the app in the background | The player opens: Loading |
 | Reconnecting | No event from them for 40 s (75 s at a 30 s heartbeat) | Any event from them |
-| Left | A Leave, or silence for 3 minutes (10 in the background) | A Hello proving the same member id |
+| Left | A Leave (also from the next launch of an app the system ended), or silence for 3 minutes (10 in the background) | A Hello proving the same member id |
 
 Timeouts in one place: heartbeat 15 s (5 s while waited for, 30 s in the background); stall grace
 1.5 s; Behind 3 s for 4 s; a wait shows after 1 s; Carry on at 20 s; the count before play 3 s;

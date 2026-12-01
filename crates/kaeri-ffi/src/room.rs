@@ -264,6 +264,12 @@ mod fake {
             self.run(|f| f.member_starts(&name, ep(&episode), next, play));
         }
 
+        /// This device's playback of `episode` takes its seat `ms` late when a room opens: a slow
+        /// device, its player busy a moment as the room starts.
+        pub fn seat_late(&self, episode: String, ms: u64) {
+            kaeri_engine::playback::seat::testing_seat_late(TITLE, &episode, ms);
+        }
+
         /// `name`'s Up next count ended: it moves the room on to `episode`.
         pub fn member_moves_on(&self, name: String, episode: String) {
             let next = episode.parse::<u32>().ok().map(|n| ep(&(n + 1).to_string()));
@@ -354,6 +360,11 @@ mod fake {
             self.run(|f| f.member_carries_on_without_a_stranger(&name));
         }
 
+        /// `name`'s device went silent long enough ago to be Left now, with no word.
+        pub fn member_dies(&self, name: String) {
+            self.run(|f| f.member_dies(&name));
+        }
+
         pub fn member_returns(&self, name: String) {
             self.run(|f| f.member_returns(&name));
         }
@@ -423,6 +434,12 @@ mod fake {
             self.run(|f| f.relay_refuses(index as usize, &reason));
         }
 
+        /// The members' playhead writes don't reach the device while `on` (a seat in the
+        /// background).
+        pub fn writes_unheard(&self, on: bool) {
+            self.run(|f| f.writes_unheard(on));
+        }
+
         /// The members' playhead writes reach the device `ms` after they were written.
         pub fn writes_late(&self, ms: i64) {
             self.run(|f| f.writes_late(ms));
@@ -441,6 +458,16 @@ mod fake {
         /// Where `name`'s room is now, by its own view.
         pub fn member_room_position(&self, name: String) -> Option<f64> {
             self.run(|f| f.member_room_position(&name))
+        }
+
+        /// The device's member id in the room, once it said Hello.
+        pub fn device_member_id(&self) -> Option<String> {
+            self.run(FakeRoom::you)
+        }
+
+        /// Whether `name`'s room reads member `member_id` as Left.
+        pub fn member_sees_left(&self, name: String, member_id: String) -> bool {
+            self.run(|f| f.member_sees(&name, &member_id)) == Some(kaeri_room::Word::Left)
         }
 
         /// The members' clocks run `ms` from the device's.

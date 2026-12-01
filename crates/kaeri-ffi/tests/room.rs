@@ -559,15 +559,28 @@ fn play_pressed_before_the_room_ever_played_is_no_resume() {
 
 #[test]
 fn a_room_started_from_a_playing_player_keeps_playing_and_says_no_resume() {
-    // The morph: the player becomes the room. It must never be paused for the room's start,
-    // and the room's start is no one's Resume.
+    start_a_room_from_a_playing_player("9", None);
+}
+
+/// The flaky run of the test above: the room waited 300 ms for the player's seat and, on a
+/// starved CPU, wrote first: a room before play, and the player paused for its start. A slow
+/// device's player takes its seat late; the room waits for it.
+#[test]
+fn a_room_started_from_a_slow_devices_player_waits_for_it_and_keeps_it_playing() {
+    start_a_room_from_a_playing_player("5", Some(1_500));
+}
+
+/// The morph: the player becomes the room. It must never be paused for the room's start, and
+/// the room's start is no one's Resume. `late`: the player takes its seat that long after the
+/// room opens.
+fn start_a_room_from_a_playing_player(episode: &str, late: Option<u64>) {
     let root = tempfile::tempdir().expect("a temporary directory");
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     let id = kaeri_core::ids::AnilistId::new(900_001);
     engine.send(Command::Play {
         id,
-        episode: "9".into(),
+        episode: episode.into(),
         from_start: false,
         translation: None,
     });
@@ -599,10 +612,13 @@ fn a_room_started_from_a_playing_player_keeps_playing_and_says_no_resume() {
         })
     };
     thread::sleep(Duration::from_millis(600));
+    if let Some(ms) = late {
+        room.seat_late(episode.into(), ms);
+    }
     engine.send(Command::Room(RoomCommand::Lobby {
         invite: None,
         name: Some("Ada".into()),
-        pick: Some(RoomEpisode { id, episode: "9".into() }),
+        pick: Some(RoomEpisode { id, episode: episode.into() }),
         anyway: false,
     }));
     let (view, members, mut read) = until(&engine, |v, _, _| v.room_episode.is_some());
@@ -2387,6 +2403,107 @@ fn a_joiner_hearing_old_answers_is_placed_where_the_room_is() {
     engine.shutdown();
 }
 
+/// Session F2: "Ada paused at 11:04" twice in every feed, "carried on" twice (the second on a
+/// SyncAns 8 s later). A second write of the same change (a pause while paused, a carry-on of
+/// a wait already carried on) is said once: only a change of the room's state is a line.
+#[test]
+fn the_same_change_written_twice_is_said_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::CarriedOn));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    // Carried on already; Mika carries on again (another device's word of the same).
+    room.member_carries_on("Mika".into());
+    thread::sleep(Duration::from_millis(500));
+    // Mika pauses, then a second pause comes while paused.
+    room.member_pauses("Mika".into());
+    let (view, members, mut read) =
+        until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    room.member_pauses("Mika".into());
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    read.extend(later);
+    let said = lines(&read);
+    let paused = said.iter().filter(|k| matches!(k, RoomMessageKind::Paused { .. })).count();
+    assert_eq!(paused, 1, "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F12: a seat back from the background said "Ada jumped from 10:05" (the pause before
+/// a resume it never heard) where Ada sought from 10:31. A seat that missed writes before a seek
+/// doesn't know where it came from: it says no "from" it can't stand behind.
+#[test]
+fn a_seek_after_writes_this_seat_missed_never_names_a_stale_from() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    let paused_at = view.position.unwrap();
+    // In the background: Mika's resume never reaches this seat.
+    room.writes_unheard(true);
+    room.member_plays("Mika".into());
+    thread::sleep(Duration::from_millis(300));
+    room.writes_unheard(false);
+    thread::sleep(Duration::from_secs(3));
+    room.member_seeks("Mika".into(), paused_at + 100.0);
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let stale: Vec<_> = lines(&read)
+        .into_iter()
+        .filter(|k| matches!(k, RoomMessageKind::Seeked { from, .. } if (from - paused_at).abs() < 1.0))
+        .collect();
+    assert!(stale.is_empty(), "said from the pause it last knew: {stale:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F21: a countdown nobody pressed read "Linux put on episode 8" (the device whose count
+/// ran out wrote the move); the "Up next: episode 8 for everyone" line already said it.
+#[test]
+fn up_next_running_out_puts_no_ones_name_on_the_next_episode() {
+    let (_root, engine) = staged(FfiRoomScene::UpNext);
+    let (_, _, read) = until(&engine, |v, _, r| {
+        v.room_episode.as_ref().is_some_and(|e| e.episode == "10")
+            && r.iter()
+                .any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    let said = lines(&read);
+    assert!(
+        !said.iter().any(|k| matches!(k, RoomMessageKind::EpisodeChanged { .. })),
+        "a count nobody pressed was said as someone's: {said:?}"
+    );
+    engine.shutdown();
+}
+
+/// Session F21: a member who died (or a ghost) left the list with no line.
+#[test]
+fn a_member_gone_silent_until_left_is_said_to_have_left() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |_, m, _| state(m, "Ren") == Some(MemberState::Watching));
+    room.member_dies("Ren".into());
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(&m.kind, RoomMessageKind::Left { name } if name == "Ren")))
+    });
+    assert!(!read.is_empty());
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_room_is_kept_and_rejoin_comes_back_as_the_same_person() {
     let (_root, engine) = staged(FfiRoomScene::Watching);
@@ -2707,12 +2824,250 @@ fn counts_ending_together_put_the_next_episode_on_once() {
     let (view, members, events) = until_from(&engine, (Some(view), members), |_, _, events| {
         said(events, "after the move")
     });
-    assert_eq!(put_on(&events, "10"), Some(1), "one line for the move on");
+    // Neither move is a line: the count ran out, nobody put the episode on (F21), and "Up
+    // next: episode 10 for everyone" said it. Only once (F28) either way.
+    assert_eq!(put_on(&events, "10"), Some(0), "no one's name on a count that ran out");
     // Picking another episode is a line of its own.
     room.member_starts("Mika".into(), "11".into(), true);
     let (_, _, events) = until_from(&engine, (Some(view), members), |_, _, events| {
         put_on(events, "11") == Some(1)
     });
-    assert_eq!(put_on(&events, "10"), Some(1));
+    assert_eq!(put_on(&events, "10"), Some(0));
+    engine.shutdown();
+}
+
+/// Session F5's setup: a fake room on an idle engine of its own (so it outlives the device's
+/// launches), Mika in it watching, and Ada joined from a first engine on `root`'s data, the room
+/// kept and stamped alive there. The host engine, the room, the first engine.
+fn ada_in_a_kept_room(
+    root: &tempfile::TempDir,
+) -> (Arc<FfiEngine>, Arc<kaeri_ffi::FfiFakeRoom>, Arc<FfiEngine>) {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    std::mem::forget(host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let first = engine(root);
+    first.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: Some("Ada".into()),
+        pick: None,
+        anyway: true,
+    }));
+    until(&first, |_, _, r| r.iter().any(|e| matches!(e, Event::RoomJoined(_))));
+    assert!(wait_for(|| marked(root).len() == 1), "the room is kept as one Ada is in");
+    (host, room, first)
+}
+
+/// The kept rooms marked as this device's, by id, as the data on `root` has them.
+fn marked(root: &tempfile::TempDir) -> Vec<String> {
+    kept(root).seated_rooms().unwrap().into_iter().map(|(r, _)| r.room_id).collect()
+}
+
+fn kept(root: &tempfile::TempDir) -> kaeri_store::Store {
+    kaeri_store::Store::open(root.path().join("data").join("kaeri.db")).expect("the store")
+}
+
+/// Whether `holds` comes true within 15 s.
+fn wait_for(holds: impl Fn() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while !holds() {
+        if std::time::Instant::now() > deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
+/// Session F5: a launch the system ended (killed from the switcher) stayed in the room as a
+/// ghost, Reconnecting for minutes. Launched again and not back in the room, the device tells
+/// the room it left once the room's stamp has lapsed: the others see it Left.
+#[test]
+fn a_seat_the_system_ended_reads_left_for_the_others_at_the_next_launch() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    // The system ends the app: no Leave.
+    first.end_abruptly();
+    assert!(!room.member_sees_left("Mika".into(), ada.clone()), "nothing said yet");
+    // Launched again, and not back in the room.
+    let second = engine(&root);
+    assert!(
+        wait_for(|| room.member_sees_left("Mika".into(), ada.clone())),
+        "Mika still sees Ada in the room"
+    );
+    assert!(wait_for(|| marked(&root).is_empty()), "the room is kept as left");
+    second.shutdown();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// F5's review: another launch on the same data (the terminal app beside the desktop one, a
+/// second Fixtures build) while this one is in the room says nothing: the room is alive here.
+#[test]
+fn another_launch_on_the_same_data_leaves_a_live_seat_alone() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    let second = engine(&root);
+    // Twice the time a lapsed stamp takes to be told, and more, watched all along: a Leave sent
+    // would read Left until the live member's next word brings it back.
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while std::time::Instant::now() < until {
+        assert!(
+            !room.member_sees_left("Mika".into(), ada.clone()),
+            "a live member read as Left"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(marked(&root).len(), 1, "still in it");
+    second.shutdown();
+    first.shutdown();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// F5's review: a stamp older than the backstop (10 minutes) is a room whose others read Left
+/// already: the mark just goes, and nothing is said to the room.
+#[test]
+fn a_room_left_past_the_backstop_is_let_go_without_a_word() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    first.end_abruptly();
+    let id = marked(&root).pop().unwrap();
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+            as i64;
+    kept(&root).room_alive(&id, now - 11 * 60_000).unwrap();
+    let second = engine(&root);
+    assert!(wait_for(|| marked(&root).is_empty()), "the mark goes");
+    thread::sleep(Duration::from_secs(3));
+    assert!(!room.member_sees_left("Mika".into(), ada), "the room was told");
+    second.shutdown();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// F5's review: a new invite rekeys the room, and the kept row goes by the key's room id: the old
+/// row isn't left marked beside the new one.
+#[test]
+fn a_rekeyed_room_is_marked_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let old = marked(&root).pop().unwrap();
+    first.send(Command::Room(RoomCommand::NewInvite));
+    assert!(
+        wait_for(|| marked(&root).iter().any(|id| *id != old)),
+        "the rekeyed room is kept: {:?}",
+        marked(&root)
+    );
+    thread::sleep(Duration::from_secs(2));
+    assert_eq!(marked(&root).len(), 1, "{:?}", marked(&root));
+    first.shutdown();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// F5's review: the app rejoins its kept room straight after launch, while the farewell waits:
+/// the goodbye is called off and stamped over, and the others never read Ada as Left.
+#[test]
+fn a_rejoin_at_launch_calls_the_goodbye_off() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    let id = marked(&root).pop().unwrap();
+    first.end_abruptly();
+    let second = engine(&root);
+    second.send(Command::Room(RoomCommand::Rejoin { room_id: id }));
+    // Past the time a lapsed stamp takes to be told, watched all along.
+    let until = std::time::Instant::now() + Duration::from_secs(8);
+    while std::time::Instant::now() < until {
+        assert!(!room.member_sees_left("Mika".into(), ada.clone()), "Ada read as Left");
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(marked(&root).len(), 1, "back in it");
+    second.shutdown();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// Session F40: a player that fell behind read "Behind, 4 s behind" all through a pause, where
+/// nobody is behind. The pause ends it; after the resume it comes back only if the player is
+/// still more than 3 s behind, once it has been for a while of play again.
+#[test]
+fn behind_ends_in_a_paused_room_and_comes_back_after_the_resume_if_still_behind() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback) = seat_a_player(&engine);
+    let ada = |m: &[RoomMember]| m.iter().find(|m| m.you).cloned().expect("your row");
+
+    // The player plays 3.5 s behind the room's place, as Mika's room has it (under the 5 s that
+    // moves a player on), and stands still while it is paused.
+    let paused = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (engine, room) = (Arc::clone(&engine), Arc::clone(&room));
+        let (paused, stop) = (Arc::clone(&paused), Arc::clone(&stop));
+        thread::spawn(move || {
+            let report = |name: &str, json: String| {
+                let report = PlayerReport::Property { name: name.into(), json };
+                engine.send(Command::PlayerReport { playback, report });
+            };
+            let mut was_paused = false;
+            while !stop.load(Ordering::SeqCst) {
+                let now_paused = paused.load(Ordering::SeqCst);
+                if now_paused != was_paused {
+                    report("pause", now_paused.to_string());
+                    was_paused = now_paused;
+                }
+                if let Some(place) = room.member_room_position("Mika".into()) {
+                    report("time-pos", format!("{:.2}", (place - 3.5).max(0.0)));
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
+        })
+    };
+
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        let you = m.iter().find(|m| m.you);
+        you.is_some_and(|y| y.state == MemberState::Behind && y.behind_s.is_some())
+    });
+
+    // The room pauses: nobody is behind a paused room.
+    paused.store(true, Ordering::SeqCst);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        !v.playing && m.iter().any(|m| m.you && m.state != MemberState::Behind)
+    });
+    let you = ada(&members);
+    assert_eq!(you.state, MemberState::Paused, "{you:?}");
+    assert_eq!(you.behind_s, None, "{you:?}");
+    thread::sleep(Duration::from_secs(2));
+
+    // Played again, still 3.5 s behind: Behind again, after a while of play, not at once (nor
+    // already back while paused, which would end this wait at once).
+    paused.store(false, Ordering::SeqCst);
+    let resumed = std::time::Instant::now();
+    room.member_plays("Mika".into());
+    let (_, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        v.playing && m.iter().any(|m| m.you && m.state == MemberState::Behind)
+    });
+    assert!(
+        resumed.elapsed() >= Duration::from_secs(3),
+        "Behind at once: {:?}",
+        resumed.elapsed()
+    );
+    assert!(ada(&members).behind_s.is_some());
+
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    std::mem::forget(room);
     engine.shutdown();
 }

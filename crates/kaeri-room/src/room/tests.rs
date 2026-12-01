@@ -191,6 +191,54 @@ fn a_backgrounded_member_reads_reconnecting_later_and_left_after_ten_minutes() {
     assert_eq!(room.word(room.member("r").unwrap(), 601_000), Word::Left);
 }
 
+/// Session F5: a later launch of an app the system ended says goodbye as the same member, from a
+/// new session: a "bye" Hello, then a Leave. A member still Reconnecting goes Left with one
+/// "left"; one the silence already made Left hears nothing more, neither "joined" nor "left".
+#[test]
+fn a_goodbye_from_a_later_launch_says_left_once_and_never_joined() {
+    let bye = |mid: &str, ctr: u64| {
+        let hello = Message::Hello {
+            name: mid.to_uppercase(),
+            app: "0.6".into(),
+            caps: vec![crate::wire::CAP_BYE.into()],
+            idpk: String::new(),
+            idsig: String::new(),
+        };
+        Body { from: format!("{mid}-later"), ctr, ..body(mid, hello, Status::default()) }
+    };
+    let leave = |mid: &str, ctr: u64| Body {
+        from: format!("{mid}-later"),
+        ctr,
+        ..body(mid, Message::Leave, Status::default())
+    };
+    let said = |out: &[Happening]| -> Vec<&'static str> {
+        out.iter()
+            .filter_map(|h| match h {
+                Happening::Joined { .. } => Some("joined"),
+                Happening::Left { .. } => Some("left"),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut room = room(&["r", "s"]);
+    start(&mut room, 0);
+    // Ren went silent a minute ago: Reconnecting.
+    assert_eq!(room.word(room.member("r").unwrap(), 60_000), Word::Reconnecting);
+    let mut out = room.hear(bye("r", 1), 60_000);
+    assert_eq!(room.word(room.member("r").unwrap(), 60_000), Word::Reconnecting, "not back");
+    out.extend(room.hear(leave("r", 2), 60_000));
+    assert_eq!(said(&out), ["left"]);
+    assert_eq!(room.word(room.member("r").unwrap(), 60_000), Word::Left);
+
+    // Sora went silent long ago: Left by the silence already.
+    room.settle(200_000);
+    assert_eq!(room.word(room.member("s").unwrap(), 200_000), Word::Left);
+    let mut out = room.hear(bye("s", 1), 200_000);
+    out.extend(room.hear(leave("s", 2), 200_000));
+    assert!(said(&out).is_empty(), "{out:?}");
+    assert_eq!(room.word(room.member("s").unwrap(), 200_000), Word::Left);
+}
+
 #[test]
 fn dont_wait_and_other_states_leave_the_wait() {
     for st in [
@@ -257,6 +305,51 @@ fn names_are_made_unique() {
     let room = room(&["r"]);
     assert_eq!(room.free_name("R"), "R 2");
     assert_eq!(room.free_name("Sol"), "Sol");
+}
+
+/// Session F40: Windows, alone and paused, read "You're 1 s behind · catching up": a Behind said
+/// before the pause stuck through it. A paused room has no one behind.
+#[test]
+fn a_paused_room_reads_paused_not_behind() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    room.settle(3_000);
+    let behind = Status { s: StateCode::Behind, ..watching(Some(wseq)) };
+    status(&mut room, "r", behind.clone(), 4_000);
+    let ren = |room: &Room, now| room.word(room.member("r").unwrap(), now);
+    assert_eq!(ren(&room, 4_000), Word::Behind, "playing: behind");
+    room.write(
+        5_000,
+        5_000,
+        |h| {
+            h.play = false;
+            h.cause = Cause::Pause;
+        },
+        None,
+    )
+    .unwrap();
+    status(&mut room, "r", behind, 5_100);
+    assert_eq!(ren(&room, 5_100), Word::Paused, "paused: no one behind");
+}
+
+/// Session F40: alone, there is no one to be behind; with someone else in the room, there is.
+#[test]
+fn behind_needs_someone_else_in_the_room() {
+    let mut room = room(&[]);
+    let wseq = start(&mut room, 0);
+    room.settle(3_000);
+    room.set_status(Status { s: StateCode::Behind, ..watching(Some(wseq)) }, 4_000);
+    let me = |room: &Room, now| room.word(room.member("a").unwrap(), now);
+    assert_eq!(me(&room, 4_000), Word::Watching, "alone");
+    let hello = Message::Hello {
+        name: "Ren".into(),
+        app: "0.6".into(),
+        caps: vec![],
+        idpk: String::new(),
+        idsig: String::new(),
+    };
+    room.hear(body("r", hello, watching(Some(wseq))), 4_100);
+    assert_eq!(me(&room, 4_100), Word::Behind, "with Ren here");
 }
 
 #[test]

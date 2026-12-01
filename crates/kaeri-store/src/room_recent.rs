@@ -72,7 +72,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RecentRoom> {
 
 impl Store {
     /// Keep `room` as the newest, in place of the same room before it, and let go of all but
-    /// the last ten.
+    /// the last ten. Whether this device is in it now is [`Store::room_alive`]'s.
     pub fn remember_room(&self, room: &RecentRoom) -> Result<()> {
         self.with_personal_tx(|tx| {
             tx.execute(
@@ -135,6 +135,63 @@ impl Store {
         })
     }
 
+    /// This device's room in `room_id` is alive at `now` (ms): stamped every 15 s while it is in
+    /// it, so another launch on the same data never takes it for one the system ended.
+    pub fn room_alive(&self, room_id: &str, now: i64) -> Result<()> {
+        self.with_personal(|c| {
+            c.execute(
+                "UPDATE room_recent SET alive_at = ?2 WHERE room_id = ?1",
+                rusqlite::params![room_id, now],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// This device left `room_id`, or the others were told it did: no longer in it.
+    pub fn left_room(&self, room_id: &str) -> Result<()> {
+        self.with_personal(|c| {
+            c.execute("UPDATE room_recent SET alive_at = NULL WHERE room_id = ?1", [room_id])?;
+            Ok(())
+        })
+    }
+
+    /// [`Store::left_room`], only while its stamp is still `alive_at`: a room that came alive
+    /// again meanwhile (rejoined, or live in another launch) keeps its mark.
+    pub fn left_room_since(&self, room_id: &str, alive_at: i64) -> Result<bool> {
+        self.with_personal(|c| {
+            let n = c.execute(
+                "UPDATE room_recent SET alive_at = NULL WHERE room_id = ?1 AND alive_at = ?2",
+                rusqlite::params![room_id, alive_at],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
+    /// The rooms this device is still marked in, each with its last stamp (ms): at launch, the
+    /// rooms the system may have ended the app in without a word.
+    pub fn seated_rooms(&self) -> Result<Vec<(RecentRoom, i64)>> {
+        self.with_personal(|c| {
+            let mut statement = c.prepare(&format!(
+                "SELECT {COLUMNS}, alive_at FROM room_recent WHERE alive_at IS NOT NULL
+                 ORDER BY last_at DESC"
+            ))?;
+            let rows = statement
+                .query_map([], |r| Ok((row(r)?, r.get::<_, i64>(11)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// One marked room's last stamp (ms), or `None` once it is left or gone.
+    pub fn room_alive_at(&self, room_id: &str) -> Result<Option<i64>> {
+        self.with_personal(|c| {
+            let mut statement =
+                c.prepare("SELECT alive_at FROM room_recent WHERE room_id = ?1")?;
+            let mut rows = statement.query_map([room_id], |r| r.get::<_, Option<i64>>(0))?;
+            Ok(rows.next().transpose()?.flatten())
+        })
+    }
+
     /// Let go of one room.
     pub fn forget_room(&self, room_id: &str) -> Result<()> {
         self.with_personal(|c| {
@@ -164,6 +221,35 @@ pub(crate) fn sample(room_id: &str, title: &str, names: &[&str], at: i64) -> Rec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Session F5: a room is marked with its last stamp while this device is in it, and no
+    /// longer once it left; clearing by a stamp leaves a room that came alive again since.
+    #[test]
+    fn a_room_is_marked_alive_until_this_device_leaves_it() {
+        let store = Store::open_in_memory().unwrap();
+        store.remember_room(&sample("a1", "Lantern Ledger", &["Ren"], 10)).unwrap();
+        store.remember_room(&sample("b2", "Paper Comet", &["Sora"], 20)).unwrap();
+        let marked = |store: &Store| -> Vec<(String, i64)> {
+            store.seated_rooms().unwrap().into_iter().map(|(r, at)| (r.room_id, at)).collect()
+        };
+        assert!(marked(&store).is_empty(), "kept is not in it");
+        store.room_alive("a1", 1_000).unwrap();
+        store.room_alive("b2", 2_000).unwrap();
+        assert_eq!(marked(&store), [("b2".into(), 2_000), ("a1".into(), 1_000)]);
+        store.left_room("b2").unwrap();
+        assert_eq!(marked(&store), [("a1".to_owned(), 1_000)]);
+        assert_eq!(
+            store.recent_rooms().unwrap().len(),
+            2,
+            "left, and still kept to go back to"
+        );
+        // Alive again since the stamp a farewell read: it keeps its mark.
+        store.room_alive("a1", 16_000).unwrap();
+        assert!(!store.left_room_since("a1", 1_000).unwrap());
+        assert_eq!(store.room_alive_at("a1").unwrap(), Some(16_000));
+        assert!(store.left_room_since("a1", 16_000).unwrap());
+        assert_eq!(store.room_alive_at("a1").unwrap(), None);
+    }
 
     #[test]
     fn the_last_ten_rooms_are_kept_newest_first() {
