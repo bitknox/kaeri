@@ -411,6 +411,40 @@ impl Marked {
     }
 }
 
+/// A press and drag on the seek bar. Solo, every value it passes through seeks, and the
+/// picture follows the thumb. In a room each seek is the room's, so a drag moves only the line
+/// and the preview, and where it is let go is its one seek (F44).
+#[derive(Debug, Default)]
+pub struct Scrub {
+    held: bool,
+    pending: Option<f64>,
+}
+
+impl Scrub {
+    /// The bar was pressed.
+    pub fn press(&mut self) {
+        self.held = true;
+        self.pending = None;
+    }
+
+    /// The bar's value moved to `value`: the seek to send now, if any. In a room while held,
+    /// none: it waits for the release.
+    pub fn value(&mut self, value: f64, in_room: bool) -> Option<f64> {
+        if in_room && self.held {
+            self.pending = Some(value);
+            None
+        } else {
+            Some(value)
+        }
+    }
+
+    /// The bar was let go: the drag's one seek, when it held one back.
+    pub fn release(&mut self) -> Option<f64> {
+        self.held = false;
+        self.pending.take()
+    }
+}
+
 /// What the seek preview shows for the pointer at `seconds`: near a tick, the tick's own moment
 /// and its label ("0:05 · You"), so the frame is the one the label names; else the pointer's.
 pub fn preview_at(seconds: f64, tick: Option<&Tick>) -> (f64, Option<String>) {
@@ -701,6 +735,29 @@ pub fn style_subtitles(player: &kaeri_mpv_host::Player, style: &SubtitleStyle, l
 
 #[cfg(test)]
 mod tests {
+    /// F44: in a room every seek is the room's, so a drag seeked at every value it passed:
+    /// each spot was a viewer seek for everyone. In a room a drag seeks once, where it is let
+    /// go; solo it still seeks as it goes.
+    #[test]
+    fn a_drag_in_a_room_seeks_once_where_it_is_let_go() {
+        use super::Scrub;
+        let mut scrub = Scrub::default();
+        // Solo: every value seeks.
+        scrub.press();
+        assert_eq!(scrub.value(10.0, false), Some(10.0));
+        assert_eq!(scrub.value(20.0, false), Some(20.0));
+        assert_eq!(scrub.release(), None);
+        // In a room: nothing while held, then the last value once.
+        scrub.press();
+        assert_eq!(scrub.value(30.0, true), None);
+        assert_eq!(scrub.value(42.5, true), None);
+        assert_eq!(scrub.release(), Some(42.5));
+        assert_eq!(scrub.release(), None, "once");
+        // A press let go without moving seeks nothing; a key's step (no press) seeks at once.
+        scrub.press();
+        assert_eq!(scrub.release(), None);
+        assert_eq!(scrub.value(50.0, true), Some(50.0));
+    }
     #[test]
     fn marks_within_four_pixels_share_one_tick() {
         use super::{RoomReactionMark, ticks};
