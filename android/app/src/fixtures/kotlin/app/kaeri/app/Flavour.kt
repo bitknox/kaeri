@@ -498,6 +498,21 @@ internal object Flavour {
         )
     }
 
+    /**
+     * `mpvprops`, sent to the running app (am start with the extra): mpv's word on the properties
+     * named, joined by commas, said in one log line, `KAERI_MPV at=<epoch ms> name=value …`, for the
+     * session driver to read the player's own state (time-pos, pause, paused-for-cache, the
+     * demuxer's cache) while the app is stuck.
+     */
+    fun newIntent(intent: Intent, player: app.kaeri.player.PlayerModel): Boolean {
+        val names = intent.getStringExtra("mpvprops")?.split(',')?.map(String::trim)?.filter(String::isNotEmpty) ?: return false
+        MainScope().launch {
+            val said = player.readMpv(names).joinToString(" ") { (name, value) -> "$name=$value" }
+            Log.i(KaeriApp.TAG, "KAERI_MPV at=${System.currentTimeMillis()} $said")
+        }
+        return true
+    }
+
     /** What the extras ask of the engine once it is up, once per process. */
     fun started(context: Context, store: AppStore, intent: Intent, notifier: EpisodeNotifier, player: app.kaeri.player.PlayerModel) {
         StartReplay.from(context, store, player, intent)

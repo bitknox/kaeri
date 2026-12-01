@@ -54,6 +54,9 @@ internal object Flavour {
 
     fun started(context: Context, store: AppStore, intent: Intent, notifier: EpisodeNotifier, player: app.kaeri.player.PlayerModel) {}
 
+    /** An intent for the running app that only the Fixtures build takes: none here. */
+    fun newIntent(intent: Intent, player: app.kaeri.player.PlayerModel): Boolean = false
+
     /** The TVs Android's DNS-SD finds on the network. */
     fun tvBrowser(context: Context, store: AppStore): FfiTvBrowser = NsdTvBrowser(context)
 

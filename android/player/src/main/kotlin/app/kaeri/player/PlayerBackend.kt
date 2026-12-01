@@ -42,6 +42,9 @@ interface PlayerBackend {
     /** The surface is going: stop drawing into it before this returns. */
     fun detach()
 
+    /** A property's value as mpv's JSON, or null when mpv has none: for test builds' checks. */
+    suspend fun read(property: String): String? = null
+
     /** Shut mpv down. Calls from here on do nothing. */
     suspend fun end()
 }
@@ -96,6 +99,8 @@ class MpvBackend(private val context: Context, private val extra: List<Pair<Stri
     }
 
     override suspend fun decodeInSoftware(timeoutMs: Long): Boolean = mpv.setWithin("hwdec", "no", timeoutMs)
+
+    override suspend fun read(property: String): String? = mpv.raw(property)
 
     override fun attach(surface: Surface) = mpv.attach(surface, "gpu-next")
 

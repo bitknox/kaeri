@@ -2031,6 +2031,10 @@ class PlayerModel(
         enqueue(MpvCall.Seek(seconds, SeekMode.Keyframe))
     }
 
+    /** mpv's own word on [names], as JSON, "-" for none or no player: what a test build's check reads. */
+    suspend fun readMpv(names: List<String>): List<Pair<String, String>> =
+        names.map { name -> name to (mpv?.read(name) ?: "-") }
+
     fun endScrub() {
         val seconds = scrubbing ?: return
         scrubbing = null
