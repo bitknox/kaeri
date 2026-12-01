@@ -195,6 +195,10 @@ impl Run<'_> {
             seat.report(self.seat_playing(None));
         }
         let mut seat_sent: Option<tokio::time::Instant> = None;
+        // A place held back by the 200 ms between reports, said once they are up: a paused
+        // player says nothing more, and a seek just after a pause would otherwise go unsaid
+        // (session F42).
+        let mut seat_owed = false;
         let mut seat_length = false;
 
         // Whether the file has loaded, which a track has to wait for before it can be added.
@@ -379,6 +383,24 @@ impl Run<'_> {
                         if stats.summary_changed(&said) {
                             let _ = link.overlay(Overlay::Stats(said)).await;
                         }
+                    }
+                    continue;
+                }
+                _ = tokio::time::sleep_until(
+                    seat_sent.map_or_else(tokio::time::Instant::now, |sent| sent + SEAT_REPORTS),
+                ), if seat_owed && !seeking && ever_played =>
+                {
+                    seat_owed = false;
+                    if let Some(seat) = &seat {
+                        seat_sent = Some(tokio::time::Instant::now());
+                        seat.report(SeatReport::Sample {
+                            position: tracker.position(),
+                            paused: tracker.is_paused(),
+                            speed: tracker.speed(),
+                            seeked: std::mem::take(&mut viewer_seeked),
+                            pressed: std::mem::take(&mut viewer_pressed),
+                            asked: std::mem::take(&mut viewer_asked),
+                        });
                     }
                     continue;
                 }
@@ -771,6 +793,8 @@ impl Run<'_> {
                         });
                         viewer_seeked |= !cued && opened && !looped;
                     }
+                    // The viewer's seek landed: its place is owed even with no tick after it.
+                    seat_owed |= !*now && viewer_seeked && seat.is_some();
                     // The seek landed: ready for the room's wait at its first frame there.
                     if !*now
                         && !buffering
@@ -1069,6 +1093,7 @@ impl Run<'_> {
                     }
                     _ => false,
                 };
+                seat_owed |= !due && matches!(event, PlaybackEvent::Progress { .. });
                 // An in-buffer seek can land without a `seeking` change: a frame at the target is
                 // the room's Ready too.
                 // A frame at the room's seek target with no `seeking`: it landed quietly, and
@@ -1106,6 +1131,7 @@ impl Run<'_> {
                     }
                 }
                 if due {
+                    seat_owed = false;
                     seat_sent = Some(now);
                     seat.report(SeatReport::Sample {
                         position: tracker.position(),

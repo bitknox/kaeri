@@ -763,6 +763,60 @@ fn a_player_reporting_the_rooms_places_late_or_stale_never_seeks() {
     }
 }
 
+/// Session F42: Ada paused, then about 100 ms later seeked back to the start. The seek's place
+/// fell inside the seat's 200 ms between reports, after the pause's own, and a paused player
+/// says nothing more: no Playhead went out, and the others came in at the pause's place while
+/// Ada sat at the start.
+#[test]
+fn a_seek_just_after_a_pause_moves_the_room() {
+    let (_root, engine) = staged(FfiRoomScene::Watching);
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    // Past the player's opening, so a seek is the viewer's.
+    for _ in 0..16 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    let paused_at = room_now();
+    property("time-pos", format!("{paused_at:.2}"));
+    property("pause", "true".into());
+    // The viewer drags the app's timeline back to the start.
+    thread::sleep(Duration::from_millis(50));
+    engine.send(Command::Control {
+        playback,
+        command: kaeri_model::command::PlayerCommand::SeekTo(0.0),
+    });
+    thread::sleep(Duration::from_millis(50));
+    property("seeking", "true".into());
+    property("time-pos", "0.00".into());
+    property("seeking", "false".into());
+    // Nothing more from a paused player.
+    let (view, _, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        !v.playing && v.position.is_some_and(|at| at < 1.0)
+    });
+    assert!(view.position.is_some_and(|at| at < 1.0), "paused at {paused_at:.2}: {view:?}");
+    engine.shutdown();
+}
+
 /// Session F1: a paused room resumed from each player's own place. Ada's player had stopped
 /// 1.6 s short of the room's pause (a stall), played on from there, and sat that far behind for
 /// the whole run, as nothing corrects under 1.5 s. The resume moves it to the room's place first.
