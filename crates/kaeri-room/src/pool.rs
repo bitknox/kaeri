@@ -179,7 +179,8 @@ struct Pool {
     tags: Vec<String>,
     told_up: Option<u32>,
     told_relays: Vec<RelayState>,
-    http: reqwest::Client,
+    /// The relays' NIP-11 clock client; none if it could not be built, and then no clock check.
+    http: Option<reqwest::Client>,
     clock_tx: mpsc::UnboundedSender<Vec<i64>>,
 }
 
@@ -373,7 +374,9 @@ impl Pool {
             tags: Vec::new(),
             told_up: None,
             told_relays: Vec::new(),
-            http: reqwest::Client::builder().use_rustls_tls().build().unwrap_or_default(),
+            http: clock_client()
+                .inspect_err(|e| tracing::warn!("no client for the relays' clocks: {e}"))
+                .ok(),
             clock_tx,
         }
     }
@@ -433,7 +436,7 @@ impl Pool {
     }
 
     fn check_clock(&self) {
-        let http = self.http.clone();
+        let Some(http) = self.http.clone() else { return };
         let urls: Vec<String> = self.slots.iter().map(|s| s.url.clone()).collect();
         let now = Arc::clone(&self.now);
         let tx = self.clock_tx.clone();
@@ -760,9 +763,40 @@ impl Pool {
     }
 }
 
+/// The client that asks each relay's NIP-11 for its clock, on the relay sockets' own TLS
+/// ([`relay::tls_config`]). Never reqwest's default, the platform's verifier: on Android that
+/// reaches the system's trust store through JNI, which nothing hands it here, so the first
+/// request panicked ("Expect rustls-platform-verifier to be initialized"), the clock task died,
+/// and Android's room clock never took the relays' correction.
+fn clock_client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder().tls_backend_preconfigured((*relay::tls_config()).clone()).build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_clock_client_takes_the_sockets_tls_and_reads_a_relays_clock() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        // reqwest takes a preconfigured rustls config only of its own rustls version and fails
+        // the build otherwise; the pool would then check no clock, so a version split shows here.
+        let client = clock_client().unwrap();
+        // And the client it builds asks a relay's NIP-11 for its clock: a relay 30 s ahead.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut ask = [0u8; 1024];
+            let _ = socket.read(&mut ask).await;
+            let reply = "HTTP/1.1 200 OK\r\nDate: Thu, 01 Jan 1970 00:01:00 GMT\r\n\
+                         Content-Type: application/nostr+json\r\nContent-Length: 2\r\n\r\n{}";
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        });
+        let relay = format!("ws://127.0.0.1:{port}");
+        let offset = clock::sample(&client, &relay, || 30_000).await;
+        assert_eq!(offset, Some(30_500));
+    }
 
     #[tokio::test]
     async fn a_replaced_relays_late_reports_never_reach_the_one_in_its_place() {
