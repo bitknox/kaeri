@@ -11,6 +11,12 @@ cause-no-sources = No { -source-pl } are set up. Add one on the { -source-cap-pl
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = No connection. Try again when you're back online.
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = Couldn't reach AniList to look up the title. Try again in a moment.
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = AniList had trouble looking up the title. Try again in a moment.
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 # @arg episode: plain
 # @arg when: cause

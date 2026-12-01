@@ -557,6 +557,8 @@ public static class MsgText
     {
         Cause.NoSources => T.CauseNoSources,
         Cause.NoConnection => T.CauseNoConnection,
+        Cause.TitleLookupUnreachable => T.CauseTitleLookupUnreachable,
+        Cause.TitleLookupTrouble => T.CauseTitleLookupTrouble,
         Cause.AirsToday x => T.CauseAirsToday(x.Time),
         Cause.AirsTomorrow x => T.CauseAirsTomorrow(x.Time),
         Cause.AirsInDays x => T.CauseAirsInDays(x.Days, x.Time),

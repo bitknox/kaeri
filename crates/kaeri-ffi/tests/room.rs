@@ -3343,3 +3343,158 @@ fn play_to_the_end(
     let report = PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof };
     assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
 }
+
+/// F56 (R1 step 12): the room rolled on to the next episode, and as its playback started each
+/// engine offered the player its own Up next card ("auto, from near the end, 10 s"). The
+/// player still held the last episode's place near its end, counted down at once and pressed
+/// Play next: the room counted Up next and skipped the new episode for everyone. In a room the
+/// player's own card never shows, and the new episode counts down only near its own end.
+#[test]
+fn a_rolled_on_episode_is_never_counted_down_from_the_last_ones_end() {
+    // An Up next card for `to`: a player outside a room had its own before the room started.
+    fn card(e: &Event, to: kaeri_model::playback::PlaybackId) -> bool {
+        matches!(e, Event::PlayerUi { playback, ui: kaeri_model::hosted::PlayerUi::UpNext { .. } }
+            if *playback == to)
+    }
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    let id = kaeri_core::ids::AnilistId::new(900_001);
+    engine.send(Command::Play {
+        id,
+        episode: "9".into(),
+        from_start: false,
+        translation: None,
+    });
+    let read = before_the_room(&engine, |e| loads(e).is_some());
+    let playback = read.iter().find_map(loads).unwrap();
+    let report =
+        |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    report(PlayerReport::FileLoaded);
+    report(PlayerReport::Property { name: "duration".into(), json: "1440.0".into() });
+    report(PlayerReport::Property { name: "pause".into(), json: "false".into() });
+    report(PlayerReport::Property { name: "time-pos".into(), json: "1428.0".into() });
+    if !read.iter().any(|e| lists(e, "10")) {
+        before_the_room(&engine, |e| lists(e, "10"));
+    }
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode { id, episode: "9".into() }),
+        anyway: false,
+    }));
+    let (view, members, mut all) = until(&engine, |v, _, _| v.playing);
+    play_to_the_end(&engine, playback, &view);
+    // The room rolls everyone on to 10; the app opens it, as on RoomStarted.
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    play_like_the_app(&engine, &read);
+    all.extend(read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| loads(e).is_some_and(|p| p != playback))
+    });
+    let next = read.iter().filter_map(loads).find(|p| *p != playback).unwrap();
+    let started = std::time::Instant::now();
+    // Up to 6 s for an Up next card; a player still at the last episode's end that gets one
+    // presses Play next when its countdown runs out at once.
+    let (view, members, early) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| card(e, next)) || started.elapsed() > Duration::from_secs(6)
+    });
+    let offered = read.iter().chain(&early).any(|e| card(e, next));
+    all.extend(read);
+    all.extend(early);
+    if offered {
+        engine.send(Command::Player(PlayerCommand::PlayNext));
+    }
+    let report = |report| {
+        assert_eq!(engine.send(Command::PlayerReport { playback: next, report }), None)
+    };
+    report(PlayerReport::FileLoaded);
+    report(PlayerReport::Property { name: "duration".into(), json: "1440.0".into() });
+    report(PlayerReport::Property { name: "pause".into(), json: "false".into() });
+    report(PlayerReport::Property { name: "time-pos".into(), json: "6.0".into() });
+    // Long enough for a count to start and run out: the room stays on 10, counting nothing.
+    let watched = std::time::Instant::now();
+    let (view, _, later) = until_from(&engine, (Some(view), members), move |v, _, _| {
+        v.up_next.is_some() || watched.elapsed() > Duration::from_secs(14)
+    });
+    let skipped = later
+        .iter()
+        .any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "11"));
+    all.extend(later);
+    // Up next's count put the next episode on, not a person (F21); and nobody put on another.
+    let said = lines(&all);
+    assert!(
+        !said.iter().any(|k| matches!(k, RoomMessageKind::EpisodeChanged { .. })),
+        "an episode put on by a person: {said:?}"
+    );
+    assert!(
+        !said
+            .iter()
+            .any(|k| matches!(k, RoomMessageKind::UpNext { episode } if episode == "11")),
+        "Up next counted for episode 11: {said:?}"
+    );
+    assert!(view.up_next.is_none(), "Up next counted at the new episode's start: {view:?}");
+    assert!(!skipped, "the room skipped episode 10");
+    assert!(!offered, "the player was offered its own Up next in a room");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F43 (R1): paused, Ada sought 4 s on with the controls and then back to where the room had
+/// paused. That place was among the room's last places, so the seek back read as an echo of
+/// it: nothing written, and Ada out of step with no sign. A seek asked for in the app's own
+/// controls is the viewer's, wherever it lands.
+#[test]
+fn a_controls_seek_back_to_a_recent_room_place_is_still_the_viewers() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback) = seat_a_player(&engine);
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    for _ in 0..8 {
+        property("time-pos", format!("{:.2}", base + started.elapsed().as_secs_f64()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // Mika pauses; the player follows, exactly where the room paused.
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    let at = view.position.unwrap();
+    property("pause", "true".into());
+    property("time-pos", format!("{at:.3}"));
+    thread::sleep(Duration::from_millis(1_500));
+    // The viewer seeks 4 s on with the controls, then back to where the room paused.
+    let seek = |to: f64| {
+        engine.send(Command::Control {
+            playback,
+            command: kaeri_model::command::PlayerCommand::SeekTo(to),
+        });
+        thread::sleep(Duration::from_millis(50));
+        property("seeking", "true".into());
+        property("time-pos", format!("{to:.3}"));
+        property("seeking", "false".into());
+        thread::sleep(Duration::from_millis(1_500));
+    };
+    seek(at + 4.0);
+    seek(at);
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let seeks: Vec<_> = lines(&read)
+        .into_iter()
+        .filter(|k| matches!(k, RoomMessageKind::Seeked { .. }))
+        .collect();
+    assert_eq!(seeks.len(), 2, "both of the viewer's seeks are the room's: {seeks:?}");
+    let here = view.position.unwrap();
+    assert!((here - at).abs() < 0.5, "the room is where the viewer is: {here} against {at}");
+    std::mem::forget(room);
+    engine.shutdown();
+}

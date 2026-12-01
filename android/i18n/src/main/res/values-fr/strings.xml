@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Aucune sources n\'est configurée. Ajoutez-en une dans l\'écran Sources.</string>
     <string name="cause_no_connection">Pas de connexion. Réessayez une fois de nouveau en ligne.</string>
+    <string name="cause_title_lookup_unreachable">Impossible de joindre AniList pour rechercher le titre. Réessayez dans un instant.</string>
+    <string name="cause_title_lookup_trouble">AniList a rencontré un problème en recherchant le titre. Réessayez dans un instant.</string>
     <string name="notice_not_aired">L\'épisode %1$d est diffusé %2$s.</string>
     <string name="notice_not_aired_yet">L\'épisode %1$d n\'est pas encore diffusé. L\'épisode %2$d est diffusé %3$s.</string>
     <string name="cause_airs_today">aujourd\'hui à %1$s</string>

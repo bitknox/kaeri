@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Keine Verbindung. Versuche es erneut, wenn du wieder online bist.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>AniList war nicht erreichbar, um den Titel nachzuschlagen. Versuche es gleich noch einmal.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>AniList hatte Probleme, den Titel nachzuschlagen. Versuche es gleich noch einmal.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>Folge {episode} wird {when} ausgestrahlt.</value>
   </data>

@@ -240,6 +240,12 @@ cause-no-sources = Chưa thiết lập các nguồn. Hãy thêm một nguồn tr
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = Không có kết nối. Hãy thử lại khi bạn trực tuyến.
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = Không thể kết nối AniList để tra cứu tựa phim. Hãy thử lại sau giây lát.
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = AniList gặp sự cố khi tra cứu tựa phim. Hãy thử lại sau giây lát.
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = Tập { $episode } sẽ phát sóng { $when }.
 
