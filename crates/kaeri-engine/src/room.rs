@@ -780,7 +780,7 @@ fn peek(target: Target, look: Look, spares: Vec<String>, services: &Services, tx
             .members()
             .into_iter()
             .filter(|m| m.mid != me && m.left_at.is_none())
-            .map(|m| member_of(&room, m, now, &HashMap::new(), None))
+            .map(|m| member_of(&room, m, now, &HashMap::new()))
             .collect();
         let room_episode = match room.playhead() {
             Some(head) => Some(info(&meta, &head.ep, target.title.as_deref()).await),
@@ -870,9 +870,19 @@ fn member_of(
     m: &kaeri_room::Member,
     now: i64,
     muted: &HashMap<Mid, bool>,
-    waited: Option<i64>,
 ) -> RoomMember {
-    let word = room.word(m, now);
+    // Session F50: one source for the row and the room's wait. A seat the room waits for reads
+    // its waiting word, as the header names it; its own status can still say Watching (a seek
+    // it hasn't landed, its ready lost).
+    let waited = room.waited(now).into_iter().find(|w| w.mid == m.mid);
+    let word = match (room.word(m, now), &waited) {
+        (Word::Watching | Word::Ready | Word::Paused | Word::Behind, Some(w)) => match w.reason
+        {
+            Reason::Buffering => Word::Buffering,
+            Reason::Loading | Reason::Seeking => Word::Loading,
+        },
+        (word, _) => word,
+    };
     let behind = (word == Word::Behind)
         .then(|| {
             let pos = m.status.pos?;
@@ -887,7 +897,7 @@ fn member_of(
         you: m.mid == room.me(),
         state: word_state(word),
         // A waited member's row counts from the wait's start, as the room's line does.
-        since_ms: Some(waited.unwrap_or_else(|| m.since())),
+        since_ms: Some(waited.as_ref().map_or_else(|| m.since(), |w| w.since)),
         behind_s: behind,
         episode: (word == Word::OtherEpisode)
             .then(|| m.status.ep.as_ref().map(episode_of))
@@ -1561,14 +1571,12 @@ impl Task {
 
     fn members(&self) -> Vec<RoomMember> {
         let now = self.now();
-        let waited = self.room.waited(now);
         self.room
             .members()
             .into_iter()
             .filter(|m| self.room.shown(m, now))
             .map(|m| {
-                let since = waited.iter().find(|w| w.mid == m.mid).map(|w| w.since);
-                let mut row = member_of(&self.room, m, now, &self.muted, since);
+                let mut row = member_of(&self.room, m, now, &self.muted);
                 if row.you && row.behind_s.is_some() {
                     row.behind_s = self.own_behind(now);
                 }
@@ -3610,8 +3618,83 @@ mod pause_tests {
         mika.receive(body(hello), now);
         mika.receive(body(Message::Status), now);
         let ada = mika.members().into_iter().find(|m| m.mid == "a").unwrap();
-        let row = super::member_of(&mika, ada, now, &HashMap::new(), None);
+        let row = super::member_of(&mika, ada, now, &HashMap::new());
         assert_eq!(row.behind_s, Some(6.0));
+    }
+
+    /// Session F50: the iPad's row read Watching while the header said the room waited for it.
+    /// A seat the room waits for reads its waiting word in its row.
+    #[test]
+    fn a_seat_the_room_waits_for_reads_waiting_in_its_row() {
+        use kaeri_model::room::MemberState;
+        use kaeri_room::wire::{Body, Cause, Ep, Message, StateCode, Status, VERSION};
+        use std::collections::HashMap;
+        let ep = Ep(4242, "9".into());
+        let mut mika = kaeri_room::room::Room::new("m", "Mika", "pm", 0);
+        mika.write(
+            0,
+            0,
+            |h| {
+                h.play = true;
+                h.cause = Cause::Episode;
+            },
+            Some(ep.clone()),
+        );
+        let wseq = mika.playhead().unwrap().wseq;
+        let ready = |rdy| Status {
+            s: StateCode::Watching,
+            ep: Some(ep.clone()),
+            rdy: Some(rdy),
+            play: true,
+            ..Status::default()
+        };
+        mika.set_status(ready(wseq), 0);
+        let ipad = |ctr, m: Message, st: Status| Body {
+            v: VERSION,
+            from: "pi".into(),
+            mid: "i".into(),
+            ctr,
+            t: 0,
+            st,
+            m,
+        };
+        let hello = Message::Hello {
+            name: "iPad".into(),
+            app: "0.6".into(),
+            caps: vec![],
+            idpk: String::new(),
+            idsig: String::new(),
+        };
+        mika.receive(ipad(1, hello, ready(wseq)), 0);
+        mika.settle(3_000);
+        let row = |mika: &kaeri_room::room::Room, now| {
+            let ipad = mika.members().into_iter().find(|m| m.mid == "i").unwrap();
+            super::member_of(mika, ipad, now, &HashMap::new())
+        };
+        assert_eq!(row(&mika, 3_000).state, MemberState::Watching, "with the room");
+        // Mika jumps: the room waits for the iPad, whose status still says Watching.
+        let sought = mika
+            .write(
+                4_000,
+                4_000,
+                |h| {
+                    h.pos = 600.0;
+                    h.cause = Cause::Seek;
+                },
+                None,
+            )
+            .unwrap();
+        mika.set_status(ready(sought.wseq), 4_000);
+        mika.settle(4_500);
+        let waited: Vec<_> = mika.waited(4_500).into_iter().map(|w| w.mid).collect();
+        assert_eq!(waited, ["i".to_owned()], "the header waits for the iPad");
+        let waiting = row(&mika, 4_500);
+        assert_eq!(waiting.state, MemberState::Loading, "and so does its row");
+        assert_eq!(waiting.since_ms, Some(4_000), "counting from the jump");
+        // Ready there: back with the room.
+        mika.receive(ipad(2, Message::Status, ready(sought.wseq)), 5_000);
+        mika.settle(5_000);
+        assert_eq!(row(&mika, 5_000).state, MemberState::Watching);
     }
 
     #[test]
