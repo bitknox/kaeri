@@ -1979,6 +1979,10 @@ public final class PlayerModel {
         scrubPace = pace
         position = seconds
         if !lowPower(), let source = previewSource { preview.show(seconds, of: source) }
+        // In a room the playback stays put until the finger lifts: the engine takes every seek
+        // the player makes for the viewer's, so each one would move the room (F44). The preview
+        // shows the frames meanwhile.
+        if inRoom { return }
         // A keyframe seek each half second of movement: mpv drops the ones it cannot keep up with
         // anyway, and the line follows the finger meanwhile.
         if let sent = scrubSent, abs(sent - seconds) < 0.5 { return }
