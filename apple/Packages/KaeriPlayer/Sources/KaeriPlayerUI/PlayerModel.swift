@@ -737,6 +737,9 @@ public final class PlayerModel {
     private func enter(_ playback: PlaybackId) {
         guard self.playback.map({ playback > $0 }) ?? true else { return }
         self.playback = playback
+        // Nothing of the last playback's place: on a roll mpv plays the old file until the new
+        // one starts, and the old episode's end would read as this one's (F56).
+        resetPlace()
         stagedAhead = false
         skip = nil
         undo = nil
@@ -1128,19 +1131,27 @@ public final class PlayerModel {
 
     private func resetFile() {
         discussionWatch = PlayerDiscussion()
-        // A switch loads the episode again where it was: the seek line stays there meanwhile.
-        position = holding ? holdAt ?? 0 : 0
-        playhead = position
-        if !holding { duration = nil }
+        resetPlace()
         paused = false
-        chapters = []
-        buffered = []
         tracks = []
         audioTrack = nil
         subtitleTrack = nil
         bufferingSince = nil
         hasPicture = false
     }
+
+    /// Where the file is, and how long: none yet.
+    private func resetPlace() {
+        // A switch loads the episode again where it was: the seek line stays there meanwhile.
+        position = holding ? holdAt ?? 0 : 0
+        playhead = position
+        if !holding { duration = nil }
+        chapters = []
+        buffered = []
+    }
+
+    /// mpv's reports of where its file is and how long it runs.
+    private static let placeReports: Set<String> = ["time-pos", "duration", "chapter-list", "seeking"]
 
     // MARK: mpv's events
 
@@ -1237,6 +1248,9 @@ public final class PlayerModel {
     }
 
     private func update(_ name: String, _ value: KaeriPlayer.MpvValue) {
+        // The file still playing is an earlier playback's, before the next one's starts on a
+        // roll: its place is not this playback's.
+        if Self.placeReports.contains(name), let current, let playback, current < playback { return }
         switch name {
         case "time-pos":
             guard let time = value.double else { return }
