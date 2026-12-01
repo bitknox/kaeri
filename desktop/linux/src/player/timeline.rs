@@ -485,6 +485,47 @@ impl Marked {
 type Stream = (String, Vec<(String, String)>);
 
 /// The seek preview: a popover over the timeline with the frame under the pointer and its time.
+/// The preview's seeks. Keyframe seeks as the pointer moves, at most every 80 ms: fast, near
+/// the place. The preview's mpv runs `hr-seek=no` for that speed, so a keyframe seek alone shows
+/// the frame of the keyframe before the place: 0:59 showed 0:58. Once the pointer rests, one
+/// exact seek to the newest place, never to one the pointer has left (F36).
+#[derive(Debug, Default)]
+pub struct PreviewSeeks {
+    keyframe_at: Option<Instant>,
+    newest: Option<(f64, Instant)>,
+}
+
+impl PreviewSeeks {
+    /// How long the pointer rests before the exact seek.
+    pub const REST: Duration = Duration::from_millis(180);
+    const EVERY: Duration = Duration::from_millis(80);
+
+    /// The pointer is at `seconds` at `now`: the keyframe seek to send now, if any.
+    pub fn moved(&mut self, seconds: f64, now: Instant) -> Option<f64> {
+        self.newest = Some((seconds, now));
+        if self.keyframe_at.is_some_and(|at| now - at < Self::EVERY) {
+            return None;
+        }
+        self.keyframe_at = Some(now);
+        Some(seconds)
+    }
+
+    /// At `now`: the exact seek owed to the newest place, once the pointer has rested there.
+    pub fn rested(&mut self, now: Instant) -> Option<f64> {
+        let (seconds, at) = self.newest?;
+        if now - at < Self::REST {
+            return None;
+        }
+        self.newest = None;
+        Some(seconds)
+    }
+
+    /// The preview went: nothing is owed.
+    pub fn gone(&mut self) {
+        self.newest = None;
+    }
+}
+
 pub struct Preview {
     popover: gtk::Popover,
     time: gtk::Label,
@@ -494,8 +535,8 @@ pub struct Preview {
     /// The stream it has open, and the options it was opened with.
     loaded: RefCell<Option<String>>,
     source: RefCell<Option<Stream>>,
-    /// Seeks are sent at most this often while the pointer moves.
-    last_seek: Cell<Option<Instant>>,
+    /// Its seeks: keyframe ones as the pointer moves, an exact one where it rests.
+    seeks: Rc<RefCell<PreviewSeeks>>,
 }
 
 impl Preview {
@@ -551,7 +592,7 @@ impl Preview {
             work: mpv.map(preview_worker),
             loaded: RefCell::default(),
             source: RefCell::default(),
-            last_seek: Cell::new(None),
+            seeks: Rc::default(),
         })
     }
 
@@ -610,16 +651,24 @@ impl Preview {
             self.loaded.replace(Some(url));
             return;
         }
-        let now = Instant::now();
-        if self.last_seek.get().is_some_and(|at| now - at < Duration::from_millis(80)) {
-            return;
+        let seek = |seconds: f64, how: &str| {
+            PreviewJob::Command(vec!["seek".into(), format!("{seconds:.2}"), how.into()])
+        };
+        if let Some(seconds) = self.seeks.borrow_mut().moved(seconds, Instant::now()) {
+            let _ = work.send(seek(seconds, "absolute+keyframes"));
         }
-        self.last_seek.set(Some(now));
-        let _ = work.send(PreviewJob::Command(vec![
-            "seek".into(),
-            format!("{seconds:.2}"),
-            "absolute+keyframes".into(),
-        ]));
+        // Where the pointer rests, the exact frame: the newest place only.
+        let seeks = Rc::downgrade(&self.seeks);
+        let work = work.clone();
+        gtk::glib::timeout_add_local_once(
+            PreviewSeeks::REST + Duration::from_millis(10),
+            move || {
+                let Some(seeks) = seeks.upgrade() else { return };
+                if let Some(seconds) = seeks.borrow_mut().rested(Instant::now()) {
+                    let _ = work.send(seek(seconds, "absolute+exact"));
+                }
+            },
+        );
     }
 
     /// The popover, while it shows, and where its top left is over `window`: centred on the
@@ -637,6 +686,7 @@ impl Preview {
     }
 
     pub fn hide(&self) {
+        self.seeks.borrow_mut().gone();
         self.popover.popdown();
     }
 }
@@ -735,6 +785,31 @@ pub fn style_subtitles(player: &kaeri_mpv_host::Player, style: &SubtitleStyle, l
 
 #[cfg(test)]
 mod tests {
+    /// F36 (Linux): the preview's mpv runs keyframe seeks only (`hr-seek=no`), and nothing
+    /// sought exactly once the pointer stopped, so 0:59 showed 0:58. Where it rests 180 ms, one
+    /// exact seek, to the newest place only.
+    #[test]
+    fn a_resting_pointer_gets_one_exact_seek_to_the_newest_place() {
+        use super::PreviewSeeks;
+        use std::time::{Duration, Instant};
+        let ms = |n: u64| Duration::from_millis(n);
+        let t0 = Instant::now();
+        let mut seeks = PreviewSeeks::default();
+        // Moving: keyframe seeks at most every 80 ms, and no exact one yet.
+        assert_eq!(seeks.moved(57.0, t0), Some(57.0));
+        assert_eq!(seeks.moved(58.0, t0 + ms(40)), None);
+        assert_eq!(seeks.rested(t0 + ms(100)), None, "not rested yet");
+        assert_eq!(seeks.moved(59.0, t0 + ms(120)), Some(59.0));
+        // Rested 180 ms at 0:59: exact there, once; never at a place the pointer left.
+        assert_eq!(seeks.rested(t0 + ms(250)), None);
+        assert_eq!(seeks.rested(t0 + ms(310)), Some(59.0));
+        assert_eq!(seeks.rested(t0 + ms(400)), None, "once");
+        // Hidden before it rests: nothing owed.
+        assert_eq!(seeks.moved(80.0, t0 + ms(500)), Some(80.0));
+        seeks.gone();
+        assert_eq!(seeks.rested(t0 + ms(900)), None);
+    }
+
     /// F44: in a room every seek is the room's, so a drag seeked at every value it passed:
     /// each spot was a viewer seek for everyone. In a room a drag seeks once, where it is let
     /// go; solo it still seeks as it goes.
