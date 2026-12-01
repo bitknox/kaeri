@@ -613,9 +613,15 @@ impl Room {
             StateCode::NoSource => Word::NoSource,
             StateCode::PlayerClosed => Word::PlayerClosed,
             StateCode::Watching | StateCode::Behind => {
+                // Behind only while the room plays and someone else is in it: a paused room has
+                // no one behind (a Behind said before the pause stuck through it, with the
+                // pause's own gap as its seconds), and alone there is no one to be behind.
+                let behind = m.status.s == StateCode::Behind
+                    && self.playing()
+                    && self.present(now).iter().any(|o| o.mid != m.mid);
                 if head.is_some_and(|h| m.status.ep.as_ref() != Some(&h.ep)) {
                     Word::OtherEpisode
-                } else if m.status.s == StateCode::Behind {
+                } else if behind {
                     Word::Behind
                 } else if self.before_play {
                     Word::Ready

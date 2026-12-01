@@ -307,6 +307,51 @@ fn names_are_made_unique() {
     assert_eq!(room.free_name("Sol"), "Sol");
 }
 
+/// Session F40: Windows, alone and paused, read "You're 1 s behind · catching up": a Behind said
+/// before the pause stuck through it. A paused room has no one behind.
+#[test]
+fn a_paused_room_reads_paused_not_behind() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    room.settle(3_000);
+    let behind = Status { s: StateCode::Behind, ..watching(Some(wseq)) };
+    status(&mut room, "r", behind.clone(), 4_000);
+    let ren = |room: &Room, now| room.word(room.member("r").unwrap(), now);
+    assert_eq!(ren(&room, 4_000), Word::Behind, "playing: behind");
+    room.write(
+        5_000,
+        5_000,
+        |h| {
+            h.play = false;
+            h.cause = Cause::Pause;
+        },
+        None,
+    )
+    .unwrap();
+    status(&mut room, "r", behind, 5_100);
+    assert_eq!(ren(&room, 5_100), Word::Paused, "paused: no one behind");
+}
+
+/// Session F40: alone, there is no one to be behind; with someone else in the room, there is.
+#[test]
+fn behind_needs_someone_else_in_the_room() {
+    let mut room = room(&[]);
+    let wseq = start(&mut room, 0);
+    room.settle(3_000);
+    room.set_status(Status { s: StateCode::Behind, ..watching(Some(wseq)) }, 4_000);
+    let me = |room: &Room, now| room.word(room.member("a").unwrap(), now);
+    assert_eq!(me(&room, 4_000), Word::Watching, "alone");
+    let hello = Message::Hello {
+        name: "Ren".into(),
+        app: "0.6".into(),
+        caps: vec![],
+        idpk: String::new(),
+        idsig: String::new(),
+    };
+    room.hear(body("r", hello, watching(Some(wseq))), 4_100);
+    assert_eq!(me(&room, 4_100), Word::Behind, "with Ren here");
+}
+
 #[test]
 fn a_late_joiner_starts_at_the_answered_place() {
     let mut mika = room(&[]);
