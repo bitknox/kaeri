@@ -162,6 +162,15 @@ impl Drift {
         self.behind
     }
 
+    /// The room paused (session F40): nobody is behind a paused room. Behind ends, with no
+    /// [`Act::Behind`] (the caller sets the status), and its counts start again after the resume;
+    /// a correction under way is kept, so the resume finishes or undoes it.
+    pub fn room_paused(&mut self) {
+        self.behind = false;
+        self.behind_since = None;
+        self.near_since = None;
+    }
+
     /// The room told the player to seek to `to`: the jump that follows is the room's.
     /// It moves the player to the room's place, so a correction under way has nothing left to
     /// close: normal speed on the next sample, however small the seek.
@@ -636,6 +645,57 @@ mod tests {
             drift.placed(pos);
         }
         assert_eq!(drift.told, vec![30.0, 40.0, 50.0, 20.0]);
+    }
+
+    /// Session F40: Behind stood through a pause ("4 s behind" in a paused room). The pause ends
+    /// it; a nudge under way is kept and undone after the resume, and Behind comes back only
+    /// once the player is still more than 3 s behind for 4 s of play again.
+    #[test]
+    fn a_paused_room_ends_behind_and_keeps_the_nudge_for_the_resume() {
+        let mut drift = Drift::default();
+        // 3.5 s behind: sped up, and Behind after 4 s.
+        let acts = run(
+            &mut drift,
+            0,
+            5_000,
+            |t| 10.0 + t as f64 / 1000.0,
+            |t| 13.5 + t as f64 / 1000.0,
+        );
+        assert!(acts.contains(&(0, Act::Speed(SPEEDUP_RATE))), "{acts:?}");
+        assert!(acts.contains(&(4_000, Act::Behind(true))), "{acts:?}");
+        assert!(drift.behind());
+        drift.room_paused();
+        assert!(!drift.behind());
+        // Paused a while: nothing to say.
+        for t in [6_000, 8_000, 10_000] {
+            assert!(drift.sample(15.0, true, SPEEDUP_RATE, t, Some((18.5, false))).is_empty());
+        }
+        // Played again, still 3.5 s behind: the nudge goes on (no Speed again), and Behind comes
+        // back after 4 s of play, not at once.
+        let acts = run(
+            &mut drift,
+            11_000,
+            16_000,
+            |t| 15.0 + (t - 11_000) as f64 / 1000.0,
+            |t| 18.5 + (t - 11_000) as f64 / 1000.0,
+        );
+        assert!(!acts.iter().any(|(_, a)| matches!(a, Act::Speed(_))), "{acts:?}");
+        assert_eq!(
+            acts.iter()
+                .filter(|(_, a)| *a == Act::Behind(true))
+                .map(|(t, _)| *t)
+                .collect::<Vec<_>>(),
+            [15_000]
+        );
+        // Caught up: the nudge is undone.
+        let acts = run(
+            &mut drift,
+            17_000,
+            30_000,
+            |t| 18.5 + (t - 11_000) as f64 / 1000.0,
+            |t| 18.5 + (t - 11_000) as f64 / 1000.0,
+        );
+        assert!(acts.iter().any(|(_, a)| *a == Act::Speed(1.0)), "{acts:?}");
     }
 
     #[test]
