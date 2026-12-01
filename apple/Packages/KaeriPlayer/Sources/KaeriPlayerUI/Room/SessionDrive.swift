@@ -335,6 +335,30 @@ public final class SessionDrive {
             player.scrub(to: seconds)
             await player.preview.settled()
             return ok(String(format: "%.3f preview=%@", seconds, player.preview.ready ? "ready" : "waiting"))
+        case "hover":
+            // The pointer resting over the seek line at `rest` seconds (Mac, iPad): the time and
+            // the preview's frame show, the playback and the room stay where they are. `off`
+            // takes the pointer away.
+            guard player.isPresented else { return fail("no player") }
+            if rest == "off" { player.hover(at: nil); return ok() }
+            guard let seconds = Double(rest) else { return fail("hover <seconds>|off") }
+            player.pinnedControls = true
+            player.hover(at: seconds)
+            await player.preview.settled()
+            return ok(String(format: "%.3f preview=%@", seconds, player.preview.ready ? "ready" : "waiting"))
+        case "speed-watch":
+            // Up to `rest` seconds (60 by default), the first moment mpv plays at another rate
+            // than the speed control reads: a room's nudge. Prints both, or that none came.
+            guard player.isPresented else { return fail("no player") }
+            let limit = Double(rest) ?? 60
+            let start = ContinuousClock.now
+            while ContinuousClock.now - start < .seconds(limit) {
+                if abs(player.rate - player.speed) > 0.001 {
+                    return ok("nudge speed=\(speedLabel(player.speed)) rate=\(player.rate) at=\(Self.now())")
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return ok("none in \(Int(limit)) s speed=\(speedLabel(player.speed)) rate=\(player.rate)")
         case "hover-tick":
             // The pointer over the seek line at the room's newest reaction, as a person hovers a
             // tick; prints the tick's label. `off` takes the pointer away.

@@ -32,7 +32,14 @@
 #   type <text>              text inserted where the keys go now; prints the room's draft
 #   react laugh|gasp|clap|cry  a reaction, as its button; prints your own line once echoed
 #   hover-tick [off]         the pointer over the newest reaction's tick; prints its label
-#   scrub <seconds>|end      a finger held on the seek line there, the preview settled; end lifts it
+#   scrub <seconds>|end      a finger held on the seek line there, the preview settled; end lifts it,
+#                            which seeks there (in a room, the room's seek, as a real release)
+#   hover <seconds>|off      (Mac, iPad) the pointer resting over the seek line there: the time and
+#                            the preview's frame, the playback and the room left alone
+#   speed-watch [secs]       waits up to secs (60) for mpv's rate to differ from the speed control's
+#                            text (a room's nudge); prints both, or none
+#   freeze <secs>            the app stopped (SIGSTOP) for secs, then let go (SIGCONT), as D0/D1 froze
+#                            a client; prints the pid and the stop and go times
 #   popover invite|details|relays|none    a column popover; column on|off  the bar's room button
 #   upscaling off|natural|sharp   the player's upscaling (launch turns it off on the Simulators)
 #   size [WxH]               (Mac) the window's content size, 1000x640 unless given
@@ -210,6 +217,9 @@ case "$verb" in
   react) ASK_WAIT="${ASK_WAIT:-10}" ask react "${1:-laugh}" ;;
   hover-tick) ask hover-tick "${1:-on}" ;;
   scrub) [[ -n "${1:-}" ]] || fail "scrub needs seconds or end"; ASK_WAIT="${ASK_WAIT:-20}" ask scrub "$1" ;;
+  hover) [[ "$client" != iphone ]] || fail "the iPhone has no pointer: scrub"
+    [[ -n "${1:-}" ]] || fail "hover needs seconds or off"; ASK_WAIT="${ASK_WAIT:-20}" ask hover "$1" ;;
+  speed-watch) ASK_WAIT="${ASK_WAIT:-$(( ${1:-60} + 10 ))}" ask speed-watch "${1:-60}" ;;
   place-rejoin) ASK_WAIT="${ASK_WAIT:-10}" ask place-rejoin ;;
   place-join) [[ -n "${1:-}" ]] || fail "place-join needs a link"; ask place-join "$1" ;;
   place-fill) [[ -n "${1:-}" ]] || fail "place-fill needs a link"; ask place-fill "$1" ;;
@@ -271,6 +281,26 @@ case "$verb" in
     echo "OK log $(ms) $out"
     ;;
   quit) quit_app; echo "OK quit $(ms)" ;;
+  freeze)
+    secs="${1:-}"
+    [[ "$secs" =~ ^[0-9]+([.][0-9]+)?$ ]] || fail "freeze needs seconds"
+    if [[ "$client" == mac ]]; then
+      pid="$(cat "$dir/pid" 2>/dev/null)"
+      ps -p "${pid:-0}" -o command= 2>/dev/null | grep -q 'Kaeri Fixtures.app/Contents/MacOS/' || fail "the Mac app is not running"
+    else
+      u="$(udid)" || fail "no Simulator"
+      pid="$(ps -axwwo pid=,command= | grep "Devices/$u/data/Containers/Bundle/Application/.*/Kaeri Fixtures.app/Kaeri Fixtures" \
+        | grep -v grep | awk '{print $1}' | head -1)"
+      [[ -n "$pid" ]] || fail "the app is not running on $sim"
+    fi
+    stopped=$(ms)
+    # Whatever ends this script, the app goes on.
+    trap 'kill -CONT "$pid" 2>/dev/null' EXIT INT TERM
+    kill -STOP "$pid" || fail "could not stop $pid"
+    sleep "$secs"
+    kill -CONT "$pid"
+    echo "OK freeze $(ms) pid=$pid stopped=$stopped went=$(ms)"
+    ;;
   net-off | net-on) fail "the Mac and the Simulators share the Mac's network; nothing here cuts one client off without touching the host" ;;
   throttle) fail "not on Apple: the Simulators and the Mac app use the host's network" ;;
   doze) fail "Android only" ;;
