@@ -177,14 +177,15 @@ pub struct Marked {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tick {
     pub at: f64,
-    /// Its moment as the engine says it (`RoomReactionMark::clock`): "12:04", "1:02:07".
-    pub clock: String,
     pub names: Vec<String>,
 }
 
 impl Tick {
-    /// The seek bar's label near it: "12:04 · Ren and Mika".
-    pub fn label(&self) -> String {
+    /// The seek bar's label with the pointer near it at `clock`: "12:04 · Ren and Mika". The
+    /// pointer's time, which the frame shows and a press goes to, with who reacted there, as a
+    /// chapter adds its name; a merged tick spans several seconds (F55). The feed keeps each
+    /// reaction's own moment.
+    pub fn label_at(&self, clock: &str) -> String {
         let (first, rest) =
             self.names.split_first().map_or(("", &[][..]), |(f, r)| (f.as_str(), r));
         let names = match rest {
@@ -193,7 +194,7 @@ impl Tick {
             [second, third] => t::room_names_three(first, second, third),
             [second, more @ ..] => t::room_names_others(first, second, more.len() as i64),
         };
-        t::room_tick_label(&self.clock, &names)
+        t::room_tick_label(clock, &names)
     }
 }
 
@@ -217,7 +218,7 @@ pub fn ticks(marks: &[RoomReactionMark], duration: f64, width: f64, near: f64) -
                 last.names.push(name);
             }
         } else {
-            out.push(Tick { at: mark.at, clock: mark.clock.clone(), names: vec![name] });
+            out.push(Tick { at: mark.at, names: vec![name] });
         }
     }
     out
@@ -445,13 +446,11 @@ impl Scrub {
     }
 }
 
-/// What the seek preview shows for the pointer at `seconds`: near a tick, the tick's own moment
-/// and its label ("0:05 · You"), so the frame is the one the label names; else the pointer's.
+/// What the seek preview shows for the pointer at `seconds`: always the pointer's frame, and
+/// near a tick its label at the pointer's time ("0:12 · You"), so the label, the frame and
+/// where a press lands are one moment (F55).
 pub fn preview_at(seconds: f64, tick: Option<&Tick>) -> (f64, Option<String>) {
-    match tick {
-        Some(tick) => (tick.at, Some(tick.label())),
-        None => (seconds, None),
-    }
+    (seconds, tick.map(|tick| tick.label_at(&say::clock(seconds))))
 }
 
 impl Marked {
@@ -849,18 +848,30 @@ mod tests {
         let found = ticks(&marks, 1440.0, 960.0, 4.0);
         assert_eq!(found.len(), 3);
         assert_eq!(found[2].names, ["Ren", "Mika"]);
-        assert_eq!(found[2].label(), "12:04 \u{b7} Ren and Mika");
+        assert_eq!(found[2].label_at("12:04"), "12:04 \u{b7} Ren and Mika");
         let apart = ticks(&marks, 1440.0, 960.0, 0.5);
         assert_eq!(apart.len(), 4);
     }
 
+    /// F55: over a merged tick the label read its first reaction's time ("13:56 · You") while
+    /// the pointer was at 14:02. The label, the frame and a press are the pointer's moment, and
+    /// the tick adds who reacted there.
     #[test]
-    fn near_a_tick_the_preview_shows_the_tick_s_own_moment() {
+    fn near_a_tick_the_preview_is_the_pointers_moment_with_who_reacted() {
         use super::{Tick, preview_at};
-        let tick = Tick { at: 5.0, clock: "0:05".into(), names: vec!["Ren".into()] };
-        let (at, label) = preview_at(12.0, Some(&tick));
-        assert_eq!(at, 5.0, "the frame the label names, not the pointer's");
-        assert_eq!(label, Some(tick.label()));
+        let tick = Tick { at: 836.0, names: vec!["Ren".into(), "Mika".into()] };
+        let (at, label) = preview_at(842.4, Some(&tick));
+        assert_eq!(at, 842.4, "the pointer's frame");
+        assert_eq!(
+            label.as_deref(),
+            Some(
+                kaeri_i18n::t::room_tick_label(
+                    "14:02",
+                    &kaeri_i18n::t::room_names_two("Ren", "Mika")
+                )
+                .as_str()
+            )
+        );
         assert_eq!(preview_at(12.0, None), (12.0, None));
     }
 
@@ -876,11 +887,11 @@ mod tests {
         };
         let you = crate::room::copy::you();
         let alone = ticks(&[mark(724.0, "Ada", true)], 1440.0, 960.0, 4.0);
-        assert_eq!(alone[0].label(), kaeri_i18n::t::room_tick_label("12:04", &you));
+        assert_eq!(alone[0].label_at("12:04"), kaeri_i18n::t::room_tick_label("12:04", &you));
         let with =
             ticks(&[mark(724.0, "Ada", true), mark(725.0, "Ren", false)], 1440.0, 960.0, 4.0);
         assert_eq!(
-            with[0].label(),
+            with[0].label_at("12:04"),
             kaeri_i18n::t::room_tick_label(
                 "12:04",
                 &kaeri_i18n::t::room_names_two(&you, "Ren")
