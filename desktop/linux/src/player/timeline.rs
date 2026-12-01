@@ -635,6 +635,9 @@ impl Preview {
         }
         let Some(work) = &self.work else { return };
         let Some((url, options)) = self.source.borrow().clone() else { return };
+        let seek = |seconds: f64, how: &str| {
+            PreviewJob::Command(vec!["seek".into(), format!("{seconds:.2}"), how.into()])
+        };
         if self.loaded.borrow().as_deref() != Some(url.as_str()) {
             let mut map = serde_json::Map::new();
             for (name, value) in options {
@@ -648,12 +651,10 @@ impl Preview {
                 json!({ "name": "loadfile", "url": url, "flags": "replace", "options": map });
             let _ = work.send(PreviewJob::Load(load));
             self.loaded.replace(Some(url));
-            return;
-        }
-        let seek = |seconds: f64, how: &str| {
-            PreviewJob::Command(vec!["seek".into(), format!("{seconds:.2}"), how.into()])
-        };
-        if let Some(seconds) = self.seeks.borrow_mut().moved(seconds, Instant::now()) {
+            // It opens at the keyframe before the place, as a keyframe seek would: the exact
+            // frame comes once the pointer rests, here too.
+            let _ = self.seeks.borrow_mut().moved(seconds, Instant::now());
+        } else if let Some(seconds) = self.seeks.borrow_mut().moved(seconds, Instant::now()) {
             let _ = work.send(seek(seconds, "absolute+keyframes"));
         }
         // Where the pointer rests, the exact frame: the newest place only.
