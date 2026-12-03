@@ -701,7 +701,6 @@ pub fn time_at(scale: &gtk::Scale, x: f64) -> Option<f64> {
 }
 
 /// Where on the timeline `fraction` of the way along is, in the scale's coordinates.
-#[cfg(feature = "fixtures")]
 pub fn x_at(scale: &gtk::Scale, fraction: f64) -> Option<f64> {
     let track = trough(scale, scale)?;
     Some(f64::from(track.x()) + f64::from(track.width()) * fraction.clamp(0.0, 1.0))
