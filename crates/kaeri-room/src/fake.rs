@@ -123,6 +123,9 @@ struct BusState {
     devices: BTreeMap<u64, Device>,
     members: BTreeMap<String, Scripted>,
     swallow_chat: bool,
+    /// A device's own chat and reactions come back to it this late, ms; everyone else hears
+    /// them at once (F59: "Couldn't send", then the late echo).
+    own_echoes_late_ms: u64,
     relays: Vec<RelayState>,
     /// The room the last move went to, for a scripted member to go along.
     moved_to: Option<Arc<Bus>>,
@@ -268,6 +271,21 @@ impl Bus {
             if state.swallow_chat && matches!(body.m, Message::Chat { .. }) {
                 return;
             }
+            let late = state.own_echoes_late_ms;
+            if late > 0
+                && matches!(body.m, Message::Chat { .. } | Message::React { .. })
+                && let Some(device) = state.devices.get(&id)
+            {
+                let tx = device.tx.clone();
+                let echo = body.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(late)).await;
+                    let _ = tx.send(Heard::Body(Box::new(echo)));
+                });
+                drop(state);
+                self.deliver_except(body, Some(id));
+                return;
+            }
             if matches!(body.m, Message::Leave)
                 && let Some(device) = state.devices.get_mut(&id)
             {
@@ -287,8 +305,14 @@ impl Bus {
     /// Hand `body` to every device (its sender's echo included) and every scripted member, and
     /// whatever the members answer after it.
     fn deliver(&self, body: Body) {
+        self.deliver_except(body, None);
+    }
+
+    /// [`Self::deliver`], with device `except` left out of the first body's delivery.
+    fn deliver_except(&self, body: Body, mut except: Option<u64>) {
         let mut queue = vec![body];
         while let Some(body) = queue.pop() {
+            let skip = except.take();
             let now = self.now();
             let mut state = self.lock();
             let scripted = state.members.values().any(|m| m.mid == body.mid);
@@ -309,7 +333,9 @@ impl Bus {
             }
             let unheard =
                 scripted && state.writes_unheard && matches!(heard.m, Message::Playhead(_));
-            for device in state.devices.values().filter(|_| !unheard) {
+            for (_, device) in
+                state.devices.iter().filter(|(id, _)| !unheard && Some(**id) != skip)
+            {
                 let _ = device.tx.send(Heard::Body(Box::new(heard.clone())));
             }
             let mut answered_sync = false;
@@ -1145,6 +1171,12 @@ impl FakeRoom {
     /// The room takes chat and sends it to no one: a send is never echoed.
     pub fn swallow_chat(&self, swallow: bool) {
         self.bus.lock().swallow_chat = swallow;
+    }
+
+    /// A device's own chat and reactions come back to it `ms` late (0: at once); the room hears
+    /// them at once. Past 5 s the line reads "Couldn't send", then shows when its echo comes.
+    pub fn own_echoes_late(&self, ms: u64) {
+        self.bus.lock().own_echoes_late_ms = ms;
     }
 
     /// The relays replay to the devices a Hello `name` wrote `secs` ago, before they came: one

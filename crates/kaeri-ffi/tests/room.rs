@@ -3071,3 +3071,43 @@ fn behind_ends_in_a_paused_room_and_comes_back_after_the_resume_if_still_behind(
     std::mem::forget(room);
     engine.shutdown();
 }
+
+/// F59: a line no relay echoed within 5 s read "Couldn't send"; its echo coming later found
+/// nothing waiting, and the line was lost from the sender's own conversation. Through the engine,
+/// with this device's own echoes held 7 s: "Couldn't send", then the line in, once, and the
+/// failure gone.
+#[test]
+fn a_line_echoed_late_shows_after_couldnt_send() {
+    fn chat(events: &[Event]) -> Option<&kaeri_model::room::RoomConversation> {
+        events.iter().rev().find_map(|e| match e {
+            Event::RoomChat(c) => Some(c),
+            _ => None,
+        })
+    }
+    fn lines(c: &kaeri_model::room::RoomConversation, text: &str) -> usize {
+        c.lines
+            .iter()
+            .filter(|l| {
+                l.you
+                    && matches!(&l.body, kaeri_model::room::RoomChatBody::Said { text: t } if t == text)
+            })
+            .count()
+    }
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    room.own_echoes_late(7.0);
+    engine.send(Command::Room(RoomCommand::Say { text: "late hello".into() }));
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        chat(r).is_some_and(|c| c.failed.as_deref() == Some("late hello"))
+    });
+    assert_eq!(lines(chat(&read).unwrap(), "late hello"), 0, "not shown while it waits");
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        chat(r).is_some_and(|c| c.failed.is_none() && lines(c, "late hello") > 0)
+    });
+    assert_eq!(lines(chat(&read).unwrap(), "late hello"), 1);
+    std::mem::forget(room);
+    engine.shutdown();
+}
