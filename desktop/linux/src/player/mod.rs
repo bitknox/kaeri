@@ -270,6 +270,8 @@ pub struct PlayerView {
     /// The room around the player: the column beside the video, the strip and the banner.
     pub(crate) room: Rc<crate::room::Room>,
     stats: Rc<stats::Stats>,
+    /// A press and drag on the seek bar: in a room, its one seek waits for the release.
+    scrub: RefCell<timeline::Scrub>,
 }
 
 /// An automatic skip that can still be undone: where it started, when, and where it landed.
@@ -490,6 +492,7 @@ impl PlayerView {
             idle: RefCell::default(),
             fade: RefCell::default(),
             held_until: Cell::new(Instant::now()),
+            scrub: RefCell::default(),
             said_second: Cell::new(-1),
             state: RefCell::default(),
             over_bar: Cell::new(false),
@@ -2721,18 +2724,58 @@ impl PlayerView {
             }
         });
 
-        // A drag on the timeline seeks.
+        // A drag on the timeline seeks: solo as it goes, in a room once, where it is let go.
         ui.timeline.connect_change_value({
             let weak = Rc::downgrade(self);
-            move |_, _, value| {
+            move |scale, _, value| {
                 if let Some(view) = weak.upgrade() {
                     view.held_until.set(Instant::now() + Duration::from_millis(400));
-                    view.send(PlayerCommand::SeekTo(value));
+                    let in_room = view.in_room();
+                    if let Some(to) = view.scrub.borrow_mut().value(value, in_room) {
+                        view.send(PlayerCommand::SeekTo(to));
+                    } else {
+                        // Held in a room: the line and the frame there move, nothing seeks.
+                        let duration = view.state.borrow().duration.unwrap_or(0.0);
+                        if duration > 0.0
+                            && let Some(x) = timeline::x_at(scale, value / duration)
+                        {
+                            let near = view.ui.marked.tick_near(value, duration);
+                            let (at, tick) = timeline::preview_at(value, near.as_ref());
+                            view.preview.show(x, at, view.ui.marked.at(at), tick);
+                        }
+                    }
                     view.wake();
                 }
                 glib::Propagation::Proceed
             }
         });
+        // Its press and release, seen before the bar takes them.
+        let scrubbing = gtk::EventControllerLegacy::new();
+        scrubbing.set_propagation_phase(gtk::PropagationPhase::Capture);
+        scrubbing.connect_event({
+            let weak = Rc::downgrade(self);
+            move |_, event| {
+                let Some(view) = weak.upgrade() else { return glib::Propagation::Proceed };
+                match event.event_type() {
+                    gdk::EventType::ButtonPress | gdk::EventType::TouchBegin => {
+                        view.scrub.borrow_mut().press();
+                    }
+                    gdk::EventType::ButtonRelease
+                    | gdk::EventType::TouchEnd
+                    | gdk::EventType::TouchCancel => {
+                        if let Some(to) = view.scrub.borrow_mut().release() {
+                            view.held_until.set(Instant::now() + Duration::from_millis(400));
+                            view.send(PlayerCommand::SeekTo(to));
+                            view.preview.hide();
+                            view.wake();
+                        }
+                    }
+                    _ => {}
+                }
+                glib::Propagation::Proceed
+            }
+        });
+        ui.timeline.add_controller(scrubbing);
         // Hovering the timeline shows the frame there.
         let hover = gtk::EventControllerMotion::new();
         hover.connect_motion({

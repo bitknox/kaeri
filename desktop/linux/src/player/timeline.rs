@@ -177,14 +177,15 @@ pub struct Marked {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tick {
     pub at: f64,
-    /// Its moment as the engine says it (`RoomReactionMark::clock`): "12:04", "1:02:07".
-    pub clock: String,
     pub names: Vec<String>,
 }
 
 impl Tick {
-    /// The seek bar's label near it: "12:04 · Ren and Mika".
-    pub fn label(&self) -> String {
+    /// The seek bar's label with the pointer near it at `clock`: "12:04 · Ren and Mika". The
+    /// pointer's time, which the frame shows and a press goes to, with who reacted there, as a
+    /// chapter adds its name; a merged tick spans several seconds (F55). The feed keeps each
+    /// reaction's own moment.
+    pub fn label_at(&self, clock: &str) -> String {
         let (first, rest) =
             self.names.split_first().map_or(("", &[][..]), |(f, r)| (f.as_str(), r));
         let names = match rest {
@@ -193,7 +194,7 @@ impl Tick {
             [second, third] => t::room_names_three(first, second, third),
             [second, more @ ..] => t::room_names_others(first, second, more.len() as i64),
         };
-        t::room_tick_label(&self.clock, &names)
+        t::room_tick_label(clock, &names)
     }
 }
 
@@ -217,7 +218,7 @@ pub fn ticks(marks: &[RoomReactionMark], duration: f64, width: f64, near: f64) -
                 last.names.push(name);
             }
         } else {
-            out.push(Tick { at: mark.at, clock: mark.clock.clone(), names: vec![name] });
+            out.push(Tick { at: mark.at, names: vec![name] });
         }
     }
     out
@@ -411,13 +412,45 @@ impl Marked {
     }
 }
 
-/// What the seek preview shows for the pointer at `seconds`: near a tick, the tick's own moment
-/// and its label ("0:05 · You"), so the frame is the one the label names; else the pointer's.
-pub fn preview_at(seconds: f64, tick: Option<&Tick>) -> (f64, Option<String>) {
-    match tick {
-        Some(tick) => (tick.at, Some(tick.label())),
-        None => (seconds, None),
+/// A press and drag on the seek bar. Solo, every value it passes through seeks, and the
+/// picture follows the thumb. In a room each seek is the room's, so a drag moves only the line
+/// and the preview, and where it is let go is its one seek (F44).
+#[derive(Debug, Default)]
+pub struct Scrub {
+    held: bool,
+    pending: Option<f64>,
+}
+
+impl Scrub {
+    /// The bar was pressed.
+    pub fn press(&mut self) {
+        self.held = true;
+        self.pending = None;
     }
+
+    /// The bar's value moved to `value`: the seek to send now, if any. In a room while held,
+    /// none: it waits for the release.
+    pub fn value(&mut self, value: f64, in_room: bool) -> Option<f64> {
+        if in_room && self.held {
+            self.pending = Some(value);
+            None
+        } else {
+            Some(value)
+        }
+    }
+
+    /// The bar was let go: the drag's one seek, when it held one back.
+    pub fn release(&mut self) -> Option<f64> {
+        self.held = false;
+        self.pending.take()
+    }
+}
+
+/// What the seek preview shows for the pointer at `seconds`: always the pointer's frame, and
+/// near a tick its label at the pointer's time ("0:12 · You"), so the label, the frame and
+/// where a press lands are one moment (F55).
+pub fn preview_at(seconds: f64, tick: Option<&Tick>) -> (f64, Option<String>) {
+    (seconds, tick.map(|tick| tick.label_at(&say::clock(seconds))))
 }
 
 impl Marked {
@@ -451,6 +484,47 @@ impl Marked {
 type Stream = (String, Vec<(String, String)>);
 
 /// The seek preview: a popover over the timeline with the frame under the pointer and its time.
+/// The preview's seeks. Keyframe seeks as the pointer moves, at most every 80 ms: fast, near
+/// the place. The preview's mpv runs `hr-seek=no` for that speed, so a keyframe seek alone shows
+/// the frame of the keyframe before the place: 0:59 showed 0:58. Once the pointer rests, one
+/// exact seek to the newest place, never to one the pointer has left (F36).
+#[derive(Debug, Default)]
+pub struct PreviewSeeks {
+    keyframe_at: Option<Instant>,
+    newest: Option<(f64, Instant)>,
+}
+
+impl PreviewSeeks {
+    /// How long the pointer rests before the exact seek.
+    pub const REST: Duration = Duration::from_millis(180);
+    const EVERY: Duration = Duration::from_millis(80);
+
+    /// The pointer is at `seconds` at `now`: the keyframe seek to send now, if any.
+    pub fn moved(&mut self, seconds: f64, now: Instant) -> Option<f64> {
+        self.newest = Some((seconds, now));
+        if self.keyframe_at.is_some_and(|at| now - at < Self::EVERY) {
+            return None;
+        }
+        self.keyframe_at = Some(now);
+        Some(seconds)
+    }
+
+    /// At `now`: the exact seek owed to the newest place, once the pointer has rested there.
+    pub fn rested(&mut self, now: Instant) -> Option<f64> {
+        let (seconds, at) = self.newest?;
+        if now - at < Self::REST {
+            return None;
+        }
+        self.newest = None;
+        Some(seconds)
+    }
+
+    /// The preview went: nothing is owed.
+    pub fn gone(&mut self) {
+        self.newest = None;
+    }
+}
+
 pub struct Preview {
     popover: gtk::Popover,
     time: gtk::Label,
@@ -460,8 +534,8 @@ pub struct Preview {
     /// The stream it has open, and the options it was opened with.
     loaded: RefCell<Option<String>>,
     source: RefCell<Option<Stream>>,
-    /// Seeks are sent at most this often while the pointer moves.
-    last_seek: Cell<Option<Instant>>,
+    /// Its seeks: keyframe ones as the pointer moves, an exact one where it rests.
+    seeks: Rc<RefCell<PreviewSeeks>>,
 }
 
 impl Preview {
@@ -517,7 +591,7 @@ impl Preview {
             work: mpv.map(preview_worker),
             loaded: RefCell::default(),
             source: RefCell::default(),
-            last_seek: Cell::new(None),
+            seeks: Rc::default(),
         })
     }
 
@@ -561,6 +635,9 @@ impl Preview {
         }
         let Some(work) = &self.work else { return };
         let Some((url, options)) = self.source.borrow().clone() else { return };
+        let seek = |seconds: f64, how: &str| {
+            PreviewJob::Command(vec!["seek".into(), format!("{seconds:.2}"), how.into()])
+        };
         if self.loaded.borrow().as_deref() != Some(url.as_str()) {
             let mut map = serde_json::Map::new();
             for (name, value) in options {
@@ -574,18 +651,24 @@ impl Preview {
                 json!({ "name": "loadfile", "url": url, "flags": "replace", "options": map });
             let _ = work.send(PreviewJob::Load(load));
             self.loaded.replace(Some(url));
-            return;
+            // It opens at the keyframe before the place, as a keyframe seek would: the exact
+            // frame comes once the pointer rests, here too.
+            let _ = self.seeks.borrow_mut().moved(seconds, Instant::now());
+        } else if let Some(seconds) = self.seeks.borrow_mut().moved(seconds, Instant::now()) {
+            let _ = work.send(seek(seconds, "absolute+keyframes"));
         }
-        let now = Instant::now();
-        if self.last_seek.get().is_some_and(|at| now - at < Duration::from_millis(80)) {
-            return;
-        }
-        self.last_seek.set(Some(now));
-        let _ = work.send(PreviewJob::Command(vec![
-            "seek".into(),
-            format!("{seconds:.2}"),
-            "absolute+keyframes".into(),
-        ]));
+        // Where the pointer rests, the exact frame: the newest place only.
+        let seeks = Rc::downgrade(&self.seeks);
+        let work = work.clone();
+        gtk::glib::timeout_add_local_once(
+            PreviewSeeks::REST + Duration::from_millis(10),
+            move || {
+                let Some(seeks) = seeks.upgrade() else { return };
+                if let Some(seconds) = seeks.borrow_mut().rested(Instant::now()) {
+                    let _ = work.send(seek(seconds, "absolute+exact"));
+                }
+            },
+        );
     }
 
     /// The popover, while it shows, and where its top left is over `window`: centred on the
@@ -603,6 +686,7 @@ impl Preview {
     }
 
     pub fn hide(&self) {
+        self.seeks.borrow_mut().gone();
         self.popover.popdown();
     }
 }
@@ -701,6 +785,54 @@ pub fn style_subtitles(player: &kaeri_mpv_host::Player, style: &SubtitleStyle, l
 
 #[cfg(test)]
 mod tests {
+    /// F36 (Linux): the preview's mpv runs keyframe seeks only (`hr-seek=no`), and nothing
+    /// sought exactly once the pointer stopped, so 0:59 showed 0:58. Where it rests 180 ms, one
+    /// exact seek, to the newest place only.
+    #[test]
+    fn a_resting_pointer_gets_one_exact_seek_to_the_newest_place() {
+        use super::PreviewSeeks;
+        use std::time::{Duration, Instant};
+        let ms = |n: u64| Duration::from_millis(n);
+        let t0 = Instant::now();
+        let mut seeks = PreviewSeeks::default();
+        // Moving: keyframe seeks at most every 80 ms, and no exact one yet.
+        assert_eq!(seeks.moved(57.0, t0), Some(57.0));
+        assert_eq!(seeks.moved(58.0, t0 + ms(40)), None);
+        assert_eq!(seeks.rested(t0 + ms(100)), None, "not rested yet");
+        assert_eq!(seeks.moved(59.0, t0 + ms(120)), Some(59.0));
+        // Rested 180 ms at 0:59: exact there, once; never at a place the pointer left.
+        assert_eq!(seeks.rested(t0 + ms(250)), None);
+        assert_eq!(seeks.rested(t0 + ms(310)), Some(59.0));
+        assert_eq!(seeks.rested(t0 + ms(400)), None, "once");
+        // Hidden before it rests: nothing owed.
+        assert_eq!(seeks.moved(80.0, t0 + ms(500)), Some(80.0));
+        seeks.gone();
+        assert_eq!(seeks.rested(t0 + ms(900)), None);
+    }
+
+    /// F44: in a room every seek is the room's, so a drag seeked at every value it passed:
+    /// each spot was a viewer seek for everyone. In a room a drag seeks once, where it is let
+    /// go; solo it still seeks as it goes.
+    #[test]
+    fn a_drag_in_a_room_seeks_once_where_it_is_let_go() {
+        use super::Scrub;
+        let mut scrub = Scrub::default();
+        // Solo: every value seeks.
+        scrub.press();
+        assert_eq!(scrub.value(10.0, false), Some(10.0));
+        assert_eq!(scrub.value(20.0, false), Some(20.0));
+        assert_eq!(scrub.release(), None);
+        // In a room: nothing while held, then the last value once.
+        scrub.press();
+        assert_eq!(scrub.value(30.0, true), None);
+        assert_eq!(scrub.value(42.5, true), None);
+        assert_eq!(scrub.release(), Some(42.5));
+        assert_eq!(scrub.release(), None, "once");
+        // A press let go without moving seeks nothing; a key's step (no press) seeks at once.
+        scrub.press();
+        assert_eq!(scrub.release(), None);
+        assert_eq!(scrub.value(50.0, true), Some(50.0));
+    }
     #[test]
     fn marks_within_four_pixels_share_one_tick() {
         use super::{RoomReactionMark, ticks};
@@ -717,18 +849,30 @@ mod tests {
         let found = ticks(&marks, 1440.0, 960.0, 4.0);
         assert_eq!(found.len(), 3);
         assert_eq!(found[2].names, ["Ren", "Mika"]);
-        assert_eq!(found[2].label(), "12:04 \u{b7} Ren and Mika");
+        assert_eq!(found[2].label_at("12:04"), "12:04 \u{b7} Ren and Mika");
         let apart = ticks(&marks, 1440.0, 960.0, 0.5);
         assert_eq!(apart.len(), 4);
     }
 
+    /// F55: over a merged tick the label read its first reaction's time ("13:56 · You") while
+    /// the pointer was at 14:02. The label, the frame and a press are the pointer's moment, and
+    /// the tick adds who reacted there.
     #[test]
-    fn near_a_tick_the_preview_shows_the_tick_s_own_moment() {
+    fn near_a_tick_the_preview_is_the_pointers_moment_with_who_reacted() {
         use super::{Tick, preview_at};
-        let tick = Tick { at: 5.0, clock: "0:05".into(), names: vec!["Ren".into()] };
-        let (at, label) = preview_at(12.0, Some(&tick));
-        assert_eq!(at, 5.0, "the frame the label names, not the pointer's");
-        assert_eq!(label, Some(tick.label()));
+        let tick = Tick { at: 836.0, names: vec!["Ren".into(), "Mika".into()] };
+        let (at, label) = preview_at(842.4, Some(&tick));
+        assert_eq!(at, 842.4, "the pointer's frame");
+        assert_eq!(
+            label.as_deref(),
+            Some(
+                kaeri_i18n::t::room_tick_label(
+                    "14:02",
+                    &kaeri_i18n::t::room_names_two("Ren", "Mika")
+                )
+                .as_str()
+            )
+        );
         assert_eq!(preview_at(12.0, None), (12.0, None));
     }
 
@@ -744,11 +888,11 @@ mod tests {
         };
         let you = crate::room::copy::you();
         let alone = ticks(&[mark(724.0, "Ada", true)], 1440.0, 960.0, 4.0);
-        assert_eq!(alone[0].label(), kaeri_i18n::t::room_tick_label("12:04", &you));
+        assert_eq!(alone[0].label_at("12:04"), kaeri_i18n::t::room_tick_label("12:04", &you));
         let with =
             ticks(&[mark(724.0, "Ada", true), mark(725.0, "Ren", false)], 1440.0, 960.0, 4.0);
         assert_eq!(
-            with[0].label(),
+            with[0].label_at("12:04"),
             kaeri_i18n::t::room_tick_label(
                 "12:04",
                 &kaeri_i18n::t::room_names_two(&you, "Ren")

@@ -154,6 +154,15 @@ pub fn build(ctx: &Rc<Ctx>) -> adw::NavigationPage {
         }
         page.refresh();
     });
+    // The page lives as long as its widget (session F58). Everything above holds it weakly, so
+    // it went at the end of `build`: the page heard nothing after its first drawing, and Recent
+    // rooms stayed empty while the engine listed the room. Let go of when the widget goes.
+    holder.connect_destroy({
+        let page = RefCell::new(Some(Rc::clone(&page)));
+        move |_| {
+            page.borrow_mut().take();
+        }
+    });
     ctx.hub.send(Command::Room(RoomCommand::LoadRecent));
     let header = adw::HeaderBar::new();
     widgets::content_page(&t::together_title(), &header, &holder)
@@ -323,7 +332,80 @@ fn when(at_s: i64, now_s: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use adw::prelude::*;
+    use kaeri_core::ids::AnilistId;
+    use kaeri_model::{event::Event, room::RoomRecent};
+
     use super::{Place, RoomView, looks_into, shown_key};
+    use crate::{gtk_test::run, room::copy, window::Ctx};
+
+    /// Every label's text under `widget`, buttons' included.
+    fn texts(widget: &gtk::Widget) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            out.push(label.text().to_string());
+        }
+        let mut child = widget.first_child();
+        while let Some(at) = child {
+            out.extend(texts(&at));
+            child = at.next_sibling();
+        }
+        out
+    }
+
+    fn recent(room_id: &str, title: &str) -> RoomRecent {
+        RoomRecent {
+            room_id: room_id.into(),
+            id: AnilistId::new(900_001),
+            title: title.into(),
+            episode: "3".into(),
+            names: vec!["Mika".into()],
+            last_at: 1_796_000_000,
+            cover_url: None,
+        }
+    }
+
+    /// Session F58: Recent rooms read empty on Linux while the store held the room. The page went
+    /// at the end of its build, its listener holding it weakly, and the engine's list was never
+    /// drawn. The rooms the engine lists are drawn, after the page is built.
+    #[test]
+    fn the_recent_rooms_the_engine_lists_are_drawn() {
+        run(|| {
+            let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+            let dir = tempfile::tempdir().expect("a scratch directory");
+            let ctx = Ctx::for_tests(runtime.handle(), dir.path());
+            let page = super::build(&ctx);
+            assert!(!texts(page.upcast_ref()).iter().any(|t| t == "Made-up Show"));
+            ctx.hub.take(vec![Event::RoomRecent(vec![recent("a1", "Made-up Show")])]);
+            let shown = texts(page.upcast_ref());
+            assert!(
+                shown.iter().any(|t| t == "Made-up Show"),
+                "no recent room's row: {shown:?}"
+            );
+        });
+    }
+
+    /// F58: the page's other answers from the hub land too. A recent room nobody answered (a
+    /// look-in, or a Rejoin that got no answer) offers Try again on its row.
+    #[test]
+    fn a_recent_room_nobody_answered_offers_try_again() {
+        run(|| {
+            let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+            let dir = tempfile::tempdir().expect("a scratch directory");
+            let ctx = Ctx::for_tests(runtime.handle(), dir.path());
+            let page = super::build(&ctx);
+            ctx.hub.take(vec![Event::RoomRecent(vec![recent("a1", "Made-up Show")])]);
+            assert!(!texts(page.upcast_ref()).contains(&copy::try_again()));
+            ctx.hub.take(vec![Event::RoomLookFailed {
+                room_id: "a1".into(),
+                reason: kaeri_model::Msg::RoomLookUnreachable,
+                invite: None,
+                why: None,
+            }]);
+            let shown = texts(page.upcast_ref());
+            assert!(shown.contains(&copy::try_again()), "no Try again on the row: {shown:?}");
+        });
+    }
 
     /// A room playing on, as the engine's tick sends it each second.
     #[test]
