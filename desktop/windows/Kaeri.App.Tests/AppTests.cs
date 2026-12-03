@@ -216,11 +216,11 @@ public class CalendarTests
         var anchor = new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
         var rows = new[]
         {
-            new Entry(Id: 1, Title: "Atelier Hotaru", AiringIn: 4 * 3600 + 1800, AiringEpisode: 10, DelayedFrom: anchor + 11 * 3600),
-            new Entry(Id: 2, Title: "Natsukaze Relay", AiringIn: -86_400, AiringEpisode: 8),
+            new Entry(Id: 1, Title: "Atelier Hotaru", AiringAt: anchor + 4 * 3600 + 1800, AiringEpisode: 10, DelayedFrom: anchor + 11 * 3600),
+            new Entry(Id: 2, Title: "Natsukaze Relay", AiringAt: anchor - 86_400, AiringEpisode: 8),
             new Entry(Id: 3, Title: "No schedule"),
         };
-        var broadcasts = Calendar.Broadcasts(rows, anchor, new Known(), mine: false);
+        var broadcasts = Calendar.Broadcasts(rows, new Known(), mine: false);
         Assert.Equal([2u, 1u], broadcasts.Select(b => b.Entry.Id));
         // The time comes first, the move beside it, then what is out or coming.
         Assert.Equal("16:30", broadcasts[1].Clock(Utc));
@@ -234,7 +234,45 @@ public class CalendarTests
         Assert.Equal(2u, week[0].Broadcasts.Single().Entry.Id);
         Assert.Equal(1u, week[1].Broadcasts.Single().Entry.Id);
         Assert.True(broadcasts[0].IsNew(anchor));
-        Assert.Empty(Calendar.Broadcasts(rows, anchor, new Known(), mine: true));
+        Assert.Empty(Calendar.Broadcasts(rows, new Known(), mine: true));
+    }
+
+    /// <summary>
+    /// A page loaded a day after the window was made counts down from then, so the anchor plus
+    /// that countdown put the broadcast a day early.
+    /// </summary>
+    [Fact]
+    public void APageLoadedADayLaterKeepsItsDay()
+    {
+        var anchor = new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var airs = anchor + 3 * 86_400;
+        var row = new Entry(Id: 1, Title: "Atelier Hotaru", AiringIn: airs - (anchor + 86_400), AiringAt: airs, AiringEpisode: 8);
+        Assert.Equal(airs - 86_400, anchor + row.AiringIn!.Value);
+        Assert.Equal(airs, Calendar.Broadcasts([row], new Known(), mine: false).Single().Airs);
+        Assert.Empty(Calendar.Broadcasts([row with { AiringAt = null }], new Known(), mine: false));
+    }
+
+    /// <summary>
+    /// Nine episodes watched out of order count past episode 8, unwatched, and 9, not yet aired:
+    /// only the rows the engine marks are watched, and the title's table ticks one watched since.
+    /// </summary>
+    [Fact]
+    public void OnlyTheRowsTheEngineMarksAreWatched()
+    {
+        var anchor = new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var progress = new TitleProgress(9, 8);
+        var rows = new[]
+        {
+            new Entry(Id: 1, Title: "Atelier Hotaru", Progress: progress, AiringAt: anchor - 86_400, AiringEpisode: 7, AiringWatched: true),
+            new Entry(Id: 1, Title: "Atelier Hotaru", Progress: progress, AiringAt: anchor - 3600, AiringEpisode: 8),
+            new Entry(Id: 1, Title: "Atelier Hotaru", Progress: progress, AiringAt: anchor + 6 * 86_400, AiringEpisode: 9),
+        };
+        var known = new Known();
+        Assert.Equal([true, false, false], Calendar.Broadcasts(rows, known, mine: false).Select(b => b.Watched));
+        Assert.True(Calendar.Broadcasts(rows, known, mine: false)[1].IsNew(anchor));
+        static EpisodeRow Row(string number, bool completed) => new(number, Watched: completed ? 1 : 0, Completed: completed);
+        known.Episodes[1] = [Row("7", true), Row("8", true), Row("9", false)];
+        Assert.Equal([true, true, false], Calendar.Broadcasts(rows, known, mine: false).Select(b => b.Watched));
     }
 
     [Fact]
@@ -244,11 +282,11 @@ public class CalendarTests
         var anchor = new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
         var rows = new[]
         {
-            new Entry(Id: 1, Title: "Atelier Hotaru", AiringIn: 4 * 3600 + 1800, AiringEpisode: 10, AiringApproximate: true, AiringTranslation: Translation.Dub),
-            new Entry(Id: 2, Title: "Natsukaze Relay", AiringIn: 3600, AiringEpisode: 8),
-            new Entry(Id: 3, Title: "Kiriha Station", AiringIn: 7200, AiringEpisode: 3, AiringTranslation: Translation.Sub),
+            new Entry(Id: 1, Title: "Atelier Hotaru", AiringAt: anchor + 4 * 3600 + 1800, AiringEpisode: 10, AiringApproximate: true, AiringTranslation: Translation.Dub),
+            new Entry(Id: 2, Title: "Natsukaze Relay", AiringAt: anchor + 3600, AiringEpisode: 8),
+            new Entry(Id: 3, Title: "Kiriha Station", AiringAt: anchor + 7200, AiringEpisode: 3, AiringTranslation: Translation.Sub),
         };
-        var broadcasts = Calendar.Broadcasts(rows, anchor, new Known(), mine: false);
+        var broadcasts = Calendar.Broadcasts(rows, new Known(), mine: false);
         Func<uint, Broadcast> broadcast = id => broadcasts.Single(b => b.Entry.Id == id);
         // The dub's mark ends the line, held to the words before it; a sub row, or one not known, has none.
         Assert.Equal("~16:30", broadcast(1).Clock(Utc));

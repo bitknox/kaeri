@@ -253,14 +253,13 @@ public sealed partial class CalendarPage : Page
 
     void Show()
     {
-        var anchor = ctx.Known.CalendarAnchor ?? Now;
         var monday = Calendar.WeekStart(Now, week, zone);
         WeekTitle.Text = Calendar.WeekTitle(monday);
         ThisWeek.IsEnabled = week != 0;
         Earlier.IsEnabled = reach.CanGoEarlier(monday, zone);
         Later.IsEnabled = reach.CanGoLater(monday, zone);
-        var (oldest, latest) = Loaded(Calendar.Broadcasts(rows, anchor, ctx.Known, false));
-        var broadcasts = Calendar.Broadcasts(rows, anchor, ctx.Known, mine);
+        var (oldest, latest) = Loaded(Calendar.Broadcasts(rows, ctx.Known, false));
+        var broadcasts = Calendar.Broadcasts(rows, ctx.Known, mine);
 #if KAERI_TESTING
         // --show=calendar-marks: the fixture has no estimated or dubbed broadcast, so every other
         // row becomes an estimated dub, and the rest sub rows, plain, beside one, for a screenshot.
@@ -505,7 +504,7 @@ public sealed partial class CalendarPage : Page
     void Retry()
     {
         var monday = Calendar.WeekStart(Now, week, zone);
-        var (oldest, latest) = Loaded(Calendar.Broadcasts(rows, ctx.Known.CalendarAnchor ?? Now, ctx.Known, false));
+        var (oldest, latest) = Loaded(Calendar.Broadcasts(rows, ctx.Known, false));
         Ask(monday, oldest, latest, retry: true);
         Show();
     }
