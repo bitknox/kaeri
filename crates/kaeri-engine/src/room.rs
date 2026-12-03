@@ -1871,9 +1871,14 @@ impl Task {
         }
         let Some((_, held)) = self.catch_up.take() else { return };
         self.hold_cues();
+        // How long the relays kept what was said meanwhile is no member's delay (session F54c):
+        // taken as one, it filled their windows, and the answer to this seat's own ask after
+        // them read seconds early and placed nothing.
+        self.room.set_replaying(true);
         for heard in in_written_order(held) {
             self.on_heard(heard);
         }
+        self.room.set_replaying(false);
         self.release_cues();
         self.refresh();
     }

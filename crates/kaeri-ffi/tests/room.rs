@@ -3485,3 +3485,45 @@ fn play_to_the_end(
     let report = PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof };
     assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
 }
+
+/// Session F54c (t1c's catch): back from an outage, the relays' stored events are held for the
+/// catch-up and then taken; how long the relays kept them was taken as each member's delay, and
+/// a member who said more than the window holds had no other. The answer to this seat's own
+/// ask, seconds fresher, then read seconds early: its place was dropped, and the seat,
+/// unplaced, had to ask again. What the relays kept judges no lateness:
+/// the one ask after the outage places it.
+#[test]
+fn a_seat_back_from_an_outage_is_placed_by_its_one_ask() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+
+    room.device_offline(true);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    });
+    // Meanwhile both say more than a member's window of delays holds, and the relays keep it
+    // for 5 s: every delay this seat has of them is then how long the relays kept it.
+    for i in 0..10 {
+        room.member_says("Mika".into(), format!("line {i}"));
+        room.member_says("Ren".into(), format!("line {i}"));
+    }
+    thread::sleep(Duration::from_secs(5));
+
+    let asked = room.sync_asks();
+    room.device_offline(false);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Connected) && v.playing
+    });
+    // Past the 5 s after which an unplaced seat asks again.
+    thread::sleep(Duration::from_millis(6_500));
+    assert_eq!(room.sync_asks() - asked, 1, "asked again after its own answer");
+    let here = view_position(&view).unwrap();
+    let there = room.member_room_position("Mika".into()).unwrap();
+    let _ = members;
+    assert!((here - there).abs() < 1.0, "this room at {here}, Mika's at {there}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
