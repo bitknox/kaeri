@@ -560,6 +560,8 @@ fun Cause.text(context: Context): String =
     when (this) {
         is Cause.NoSources -> Strings.causeNoSources(context)
         is Cause.NoConnection -> Strings.causeNoConnection(context)
+        is Cause.TitleLookupUnreachable -> Strings.causeTitleLookupUnreachable(context)
+        is Cause.TitleLookupTrouble -> Strings.causeTitleLookupTrouble(context)
         is Cause.AirsToday -> Strings.causeAirsToday(context, this.time)
         is Cause.AirsTomorrow -> Strings.causeAirsTomorrow(context, this.time)
         is Cause.AirsInDays -> Strings.causeAirsInDays(context, this.days.toInt(), this.time)

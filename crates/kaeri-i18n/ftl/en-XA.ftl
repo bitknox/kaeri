@@ -246,6 +246,12 @@ cause-no-sources = [Ñö šöüŕçéš àŕé šéţ üþ. Åðð öñé öñ �
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = [Ñö çöññéçţîöñ. Ţŕý àĝàîñ ŵĥéñ ýöü'ŕé ƀàçķ öñļîñé.~~~~~~~~~~~~~~~]
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = [Çöüļðñ'ţ ŕéàçĥ ÅñîĻîšţ ţö ļööķ üþ ţĥé ţîţļé. Ţŕý àĝàîñ îñ à ɱöɱéñţ.~~~~~~~~~~~~~~~~~~~~~]
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = [ÅñîĻîšţ ĥàð ţŕöüƀļé ļööķîñĝ üþ ţĥé ţîţļé. Ţŕý àĝàîñ îñ à ɱöɱéñţ.~~~~~~~~~~~~~~~~~~~~]
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = [Éþîšöðé { $episode } àîŕš { $when }.~~~~~~~]
 

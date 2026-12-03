@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Inga källor är inställda. Lägg till en på skärmen Källor.</string>
     <string name="cause_no_connection">Ingen anslutning. Försök igen när du är online.</string>
+    <string name="cause_title_lookup_unreachable">Kunde inte nå AniList för att slå upp titeln. Försök igen om en stund.</string>
+    <string name="cause_title_lookup_trouble">AniList hade problem att slå upp titeln. Försök igen om en stund.</string>
     <string name="notice_not_aired">Avsnitt %1$d sänds %2$s.</string>
     <string name="notice_not_aired_yet">Avsnitt %1$d har inte sänts än. Avsnitt %2$d sänds %3$s.</string>
     <string name="cause_airs_today">idag kl. %1$s</string>

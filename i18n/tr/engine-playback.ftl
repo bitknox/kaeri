@@ -1,6 +1,8 @@
 notice-reason = { $reason }
 cause-no-sources = Hiçbir { -source } ayarlanmadı. { -source-cap-pl } ekranını açıp bir { -source } ekleyin.
 cause-no-connection = Bağlantı yok. Çevrimiçi olunca tekrar dene.
+cause-title-lookup-unreachable = Başlığı aramak için AniList'e ulaşılamadı. Biraz sonra yeniden deneyin.
+cause-title-lookup-trouble = AniList başlığı ararken sorun yaşadı. Biraz sonra yeniden deneyin.
 notice-not-aired = Bölüm { $episode }, { $when } yayınlanacak.
 notice-not-aired-yet = Bölüm { $episode } henüz yayınlanmadı. Bölüm { $next }, { $when } yayınlanacak.
 cause-airs-today = bugün saat { $time }

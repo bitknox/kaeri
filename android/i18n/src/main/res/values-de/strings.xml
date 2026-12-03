@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Keine Quellen eingerichtet. Füge eine im Bereich Quellen hinzu.</string>
     <string name="cause_no_connection">Keine Verbindung. Versuche es erneut, wenn du wieder online bist.</string>
+    <string name="cause_title_lookup_unreachable">AniList war nicht erreichbar, um den Titel nachzuschlagen. Versuche es gleich noch einmal.</string>
+    <string name="cause_title_lookup_trouble">AniList hatte Probleme, den Titel nachzuschlagen. Versuche es gleich noch einmal.</string>
     <string name="notice_not_aired">Folge %1$d wird %2$s ausgestrahlt.</string>
     <string name="notice_not_aired_yet">Folge %1$d ist noch nicht ausgestrahlt. Folge %2$d wird %3$s ausgestrahlt.</string>
     <string name="cause_airs_today">heute um %1$s</string>

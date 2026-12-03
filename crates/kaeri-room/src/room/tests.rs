@@ -359,6 +359,7 @@ fn a_late_joiner_starts_at_the_answered_place() {
     mika.settle(3_000);
     let answer = mika.sync_answer("n", 13_000);
     let mut ren = Room::new("r", "Ren", "pr", 13_000);
+    ren.asking("n");
     ren.hear(body("a", answer, watching(Some(1))), 13_100);
     assert!(ren.playing());
     assert_eq!(ren.position(13_100), Some(10.0));
@@ -398,6 +399,8 @@ fn an_older_answer_coming_late_keeps_the_newer_place() {
     let older = mika.sync_answer("n1", 13_000);
     let newer = mika.sync_answer("n2", 23_000);
     let mut ren = Room::new("r", "Ren", "pr", 23_000);
+    ren.asking("n1");
+    ren.asking("n2");
     ren.hear(numbered("a", newer, watching(Some(1)), 1_000_002), 23_100);
     ren.hear(numbered("a", older, watching(Some(1)), 1_000_001), 23_200);
     let at = ren.position(23_200).unwrap();
@@ -588,6 +591,7 @@ fn a_stale_sync_answer_never_rewinds_the_room() {
         None,
     )
     .unwrap();
+    ada.asking("n");
     ada.hear(body("m", stale, watching(Some(1))), 14_100);
     assert_eq!(ada.position(14_100), Some(900.0));
 }
@@ -627,6 +631,7 @@ fn a_sync_answer_heard_late_is_placed_as_of_its_writing() {
     };
     let (fresh, old, older) = (answer(37_000), answer(22_000), answer(9_000));
     let mut kai = Room::new("k", "Kai", "pk", 45_000);
+    kai.asking("n");
     kai.hear(fresh, 45_000);
     kai.hear(old, 45_050);
     kai.hear(older, 45_100);
@@ -634,6 +639,7 @@ fn a_sync_answer_heard_late_is_placed_as_of_its_writing() {
     assert!((want - got).abs() < 0.2, "Kai's room at {got}, Ada's at {want}");
     // An answer whose age makes no sense (a clock far off) moves no place.
     let mut ren = Room::new("r", "Ren", "pr", 45_000);
+    ren.asking("n");
     ren.hear(answer(37_000), 45_000);
     let mut wild = answer(37_000);
     wild.t = 45_000 + 120_000;
@@ -735,6 +741,7 @@ fn a_sync_answer_whose_playhead_lost_the_tie_applies_no_place() {
         (h.pos, h.play) = (900.0, true);
         (*now_pos, *playing_now) = (Some(900.0), true);
     }
+    ada.asking("n");
     ada.hear(body("m", answer, watching(Some(1))), 14_600);
     assert_eq!(ada.position(15_600), Some(720.0));
     assert!(!ada.playing());
@@ -765,6 +772,7 @@ fn a_sync_answer_never_rebinds_a_member_heard_here() {
             });
         }
     }
+    ada.asking("n");
     ada.hear(body("m", answer, Status::default()), 200);
     assert_eq!(ada.member("r").unwrap().session, "pr");
 }
@@ -777,6 +785,7 @@ fn a_newcomer_takes_the_rooms_key_epoch_from_a_sync_answer() {
     ada.take_epoch(3, 50, "pa");
     let answer = ada.sync_answer("n", 100);
     let mut ren = Room::new("r", "Ren", "pr", 0);
+    ren.asking("n");
     ren.hear(body("a", answer, Status::default()), 200);
     assert_eq!(ren.epoch().0, 3);
     // Its own new invite goes past the room's, and the room takes it.
@@ -880,6 +889,7 @@ fn a_rejoiner_whose_ready_status_is_lost_holds_no_one() {
     tell(&mut seats, &req, 20_000);
     let answer = seats[0].room.sync_answer("n1", 20_000);
     let answer = seats[0].body(answer);
+    seats[2].room.asking("n1");
     seats[2].room.hear(answer, 20_000);
     let wseq = seats[2].room.playhead().unwrap().wseq;
     seats[2].room.set_status(watching(None), 20_000);
@@ -1018,6 +1028,7 @@ fn a_newcomer_to_a_paused_room_holds_no_one_when_it_resumes() {
     tell(&mut seats, &req, 20_000);
     let answer = seats[0].room.sync_answer("n1", 20_000);
     let answer = seats[0].body(answer);
+    seats[2].room.asking("n1");
     seats[2].room.receive(answer, 20_000);
     seats[2].room.set_status(watching(None), 20_000);
     let hello = seats[2].hello();
@@ -1043,6 +1054,7 @@ fn a_newcomer_to_a_paused_room_holds_no_one_when_it_resumes() {
     tell(&mut seats, &req, 26_000);
     let answer = seats[0].room.sync_answer("n2", 26_000);
     let answer = seats[0].body(answer);
+    seats[3].room.asking("n2");
     seats[3].room.receive(answer, 26_000);
     let wseq = seats[3].room.playhead().unwrap().wseq;
     let body = seats[3].status(watching(Some(wseq)), 26_500);
@@ -1098,4 +1110,117 @@ fn a_relay_list_with_no_usable_relay_is_never_taken() {
     );
     assert!(heard.iter().any(|h| matches!(h, Happening::Relays { .. })));
     assert_eq!(room.relays(), next);
+}
+
+/// Session F48: a joiner whose own answer was lost heard only a replayed answer to someone
+/// else's request, 8 s old, after an older heartbeat of the same member. It took the answer's
+/// playhead without its place and ran from where the answerer's run had last stopped, 100 s
+/// behind. An answer to another's request places nothing, and the joiner stays unplaced.
+#[test]
+fn a_joiner_takes_no_place_from_an_answer_to_someone_elses_request() {
+    let mut mika = room(&[]);
+    start(&mut mika, 0);
+    mika.settle(3_000);
+    let mut answer = mika.sync_answer("theirs", 120_000);
+    if let Message::SyncAns { playhead: Some(h), .. } = &mut answer {
+        h.pos = 17.0;
+    }
+    let mut ren = Room::new("r", "Ren", "pr", 128_000);
+    ren.asking("mine");
+    ren.unplace();
+    // Replayed by the relays, oldest first.
+    ren.set_replaying(true);
+    let mut old = body("m", Message::Heartbeat, watching(Some(1)));
+    old.t = 110_000;
+    ren.hear(old, 128_000);
+    let mut stale = body("m", answer, watching(Some(1)));
+    stale.t = 120_000;
+    ren.hear(stale, 128_000);
+    ren.set_replaying(false);
+    assert!(ren.playhead().is_none(), "took someone else's answer");
+    assert!(!ren.placed());
+
+    // Its own answer places it, aged from its writing.
+    let answer = mika.sync_answer("mine", 129_000);
+    let mut own = body("m", answer, watching(Some(1)));
+    own.t = 129_000;
+    ren.hear(own, 129_100);
+    assert!(ren.placed());
+    let (here, there) = (ren.position(129_100).unwrap(), mika.position(129_100).unwrap());
+    assert!((here - there).abs() < 0.001, "{here} against {there}");
+}
+
+/// Session F48: what the relays replayed from before a joiner came judges no member's
+/// lateness: their delays are how long the relays kept them.
+#[test]
+fn replays_judge_no_lateness() {
+    let mut ren = Room::new("r", "Ren", "pr", 128_000);
+    ren.set_replaying(true);
+    let mut old = body("m", Message::Heartbeat, watching(Some(1)));
+    old.t = 110_000;
+    ren.hear(old, 128_000);
+    ren.set_replaying(false);
+    assert_eq!(ren.lateness("m", 300), 300);
+}
+
+/// Session F48: a seat whose room view was 100 s off read in step while every Status said
+/// otherwise. Everyone watching far from where this device has the room: its own row isn't in
+/// step, and it is far off.
+#[test]
+fn a_seat_everyone_says_is_far_off_never_reads_in_step() {
+    let mut ada = room(&["m", "r"]);
+    let wseq = start(&mut ada, 0);
+    ada.settle(4_000);
+    let here = ada.position(10_000).unwrap();
+    for mid in ["m", "r"] {
+        status(
+            &mut ada,
+            mid,
+            Status { pos: Some(here + 100.0), ..watching(Some(wseq)) },
+            10_000,
+        );
+    }
+    assert!(ada.far_off(10_000));
+    assert_ne!(ada.word(ada.member("a").unwrap(), 10_000), Word::Watching);
+
+    // Where they say the room is: in step.
+    for mid in ["m", "r"] {
+        status(&mut ada, mid, Status { pos: Some(here + 0.5), ..watching(Some(wseq)) }, 10_000);
+    }
+    assert!(!ada.far_off(10_000));
+    assert_eq!(ada.word(ada.member("a").unwrap(), 10_000), Word::Watching);
+}
+
+/// Session F51: a phone back from 120 s offline answered a request from its old view. A seat
+/// that doesn't know where the room is answers no one until its own answer places it.
+#[test]
+fn an_unplaced_seat_answers_no_one() {
+    let mut ada = room(&["m"]);
+    start(&mut ada, 0);
+    ada.unplace();
+    ada.will_answer("n", 1_000);
+    assert!(ada.answers_due(60_000).is_empty());
+}
+
+/// Session F51: of a write it holds, a placed seat takes neither the place nor the wait of an
+/// answer to its own request: the answerer knows no more than it does.
+#[test]
+fn a_placed_seat_keeps_its_place_against_an_old_view_of_the_same_write() {
+    let mut mika = room(&[]);
+    start(&mut mika, 0);
+    mika.settle(3_000);
+    let mut ren = Room::new("r", "Ren", "pr", 13_000);
+    ren.asking("n1");
+    ren.asking("n2");
+    let answer = mika.sync_answer("n1", 13_000);
+    ren.hear(body("a", answer, watching(Some(1))), 13_000);
+    assert!(ren.playing());
+    let mut old = mika.sync_answer("n2", 20_000);
+    if let Message::SyncAns { now_pos, playing_now, wait_over, .. } = &mut old {
+        (*now_pos, *playing_now, *wait_over) = (Some(2.0), false, false);
+    }
+    ren.hear(body("a", old, watching(Some(1))), 20_000);
+    assert!(ren.playing());
+    let (here, there) = (ren.position(20_000).unwrap(), mika.position(20_000).unwrap());
+    assert!((here - there).abs() < 0.001, "{here} against {there}");
 }

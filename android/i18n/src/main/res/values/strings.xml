@@ -166,6 +166,10 @@
     <string name="cause_no_sources">No sources are set up. Add one on the Sources screen.</string>
     <!-- Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen. -->
     <string name="cause_no_connection">No connection. Try again when you\'re back online.</string>
+    <!-- Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again. -->
+    <string name="cause_title_lookup_unreachable">Couldn\'t reach AniList to look up the title. Try again in a moment.</string>
+    <!-- Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again. -->
+    <string name="cause_title_lookup_trouble">AniList had trouble looking up the title. Try again in a moment.</string>
     <!-- A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date. -->
     <string name="notice_not_aired">Episode %1$d airs %2$s.</string>
     <!-- A play's explanation: the episode is after the next one to air. The "when" says when that one airs. -->

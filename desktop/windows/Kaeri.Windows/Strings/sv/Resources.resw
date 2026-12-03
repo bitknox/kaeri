@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Ingen anslutning. Försök igen när du är online.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>Kunde inte nå AniList för att slå upp titeln. Försök igen om en stund.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>AniList hade problem att slå upp titeln. Försök igen om en stund.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>Avsnitt {episode} sänds {when}.</value>
   </data>

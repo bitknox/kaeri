@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Источники не настроены. Добавьте источник на экране «Источники».</string>
     <string name="cause_no_connection">Нет подключения. Повторите попытку, когда появится сеть.</string>
+    <string name="cause_title_lookup_unreachable">Не удалось связаться с AniList, чтобы найти тайтл. Повторите попытку чуть позже.</string>
+    <string name="cause_title_lookup_trouble">У AniList возникла проблема при поиске тайтла. Повторите попытку чуть позже.</string>
     <string name="notice_not_aired">Эпизод %1$d выходит %2$s.</string>
     <string name="notice_not_aired_yet">Эпизод %1$d ещё не вышел. Эпизод %2$d выходит %3$s.</string>
     <string name="cause_airs_today">сегодня в %1$s</string>

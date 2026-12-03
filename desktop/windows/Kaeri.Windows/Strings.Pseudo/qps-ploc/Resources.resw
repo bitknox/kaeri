@@ -363,6 +363,14 @@
     <value>[Ñö çöññéçţîöñ. Ţŕý àĝàîñ ŵĥéñ ýöü'ŕé ƀàçķ öñļîñé.~~~~~~~~~~~~~~~]</value>
     <comment>Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.</comment>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>[Çöüļðñ'ţ ŕéàçĥ ÅñîĻîšţ ţö ļööķ üþ ţĥé ţîţļé. Ţŕý àĝàîñ îñ à ɱöɱéñţ.~~~~~~~~~~~~~~~~~~~~~]</value>
+    <comment>Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.</comment>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>[ÅñîĻîšţ ĥàð ţŕöüƀļé ļööķîñĝ üþ ţĥé ţîţļé. Ţŕý àĝàîñ îñ à ɱöɱéñţ.~~~~~~~~~~~~~~~~~~~~]</value>
+    <comment>Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.</comment>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>[Éþîšöðé {episode} àîŕš {when}.~~~~~~~]</value>
     <comment>A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.</comment>

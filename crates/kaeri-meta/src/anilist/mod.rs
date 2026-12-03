@@ -726,8 +726,14 @@ impl AniList {
                 });
             }
 
-            let body: serde_json::Value =
-                response.json().await.map_err(|e| AniListError::Decode(e.to_string()))?;
+            // The body read first, then its JSON: a read that times out or breaks off partway is
+            // the network's failure, never the answer's shape (reqwest's `json` says both alike).
+            let bytes = response
+                .bytes()
+                .await
+                .map_err(|e| AniListError::Network(kaeri_net::reach::described(&e)))?;
+            let body: serde_json::Value = serde_json::from_slice(&bytes)
+                .map_err(|e| AniListError::Decode(e.to_string()))?;
 
             // GraphQL reports failure inside a 200, so this check is the real error path.
             if let Some(errors) = body.get("errors").and_then(|e| e.as_array())
@@ -1485,6 +1491,59 @@ fn now_epoch() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A local AniList that answers `head` and then the first part of `body`, keeping the rest
+    /// (and the connection) back for good when `stall`.
+    async fn answering(
+        body: &'static str,
+        stall: bool,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let held = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = vec![0; 16 * 1024];
+            let _ = socket.read(&mut request).await;
+            let full = if stall { body.len() + 4096 } else { body.len() };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {full}\r\n\r\n"
+            );
+            socket.write_all(head.as_bytes()).await.unwrap();
+            socket.write_all(body.as_bytes()).await.unwrap();
+            socket.flush().await.unwrap();
+            if stall {
+                std::future::pending::<()>().await;
+            }
+        });
+        (format!("http://{address}/"), held)
+    }
+
+    fn client(endpoint: String) -> AniList {
+        let config =
+            kaeri_core::config::NetworkConfig { timeout_secs: 1, ..Default::default() };
+        AniList::new(HttpClient::new(&config).unwrap(), 600).with_endpoint(endpoint)
+    }
+
+    /// F41: on a slow first launch the title lookup hit the timeout partway through the body,
+    /// and the play failed with "unexpected response shape". A body that stops coming is the
+    /// network's failure.
+    #[tokio::test]
+    async fn a_body_that_stops_coming_is_a_network_failure() {
+        let (endpoint, held) = answering(r#"{"data":{"Page":{"media":["#, true).await;
+        let error = client(endpoint).search("Stardust", 1, 1).await.unwrap_err();
+        assert!(matches!(error, AniListError::Network(_)), "{error:?}");
+        held.abort();
+    }
+
+    /// A whole body that isn't the answer's shape still says so.
+    #[tokio::test]
+    async fn a_whole_body_of_another_shape_is_a_decode_failure() {
+        let (endpoint, held) = answering(r#"{"data":"#, false).await;
+        let error = client(endpoint).search("Stardust", 1, 1).await.unwrap_err();
+        assert!(matches!(error, AniListError::Decode(_)), "{error:?}");
+        held.abort();
+    }
 
     #[test]
     fn a_table_whose_past_may_run_on_is_not_whole() {

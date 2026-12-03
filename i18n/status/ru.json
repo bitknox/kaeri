@@ -2785,6 +2785,26 @@
     "by": "haiku",
     "at": "2026-10-31"
   },
+  "cause-title-lookup-trouble": {
+    "source": "5f5e2cf8d61d",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-01",
+    "flags": [
+      "F41: new cause, for Johan's review"
+    ],
+    "back": "AniList had a problem while searching for the title. Try again a bit later."
+  },
+  "cause-title-lookup-unreachable": {
+    "source": "d30a1d29a304",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-01",
+    "flags": [
+      "F41: new cause, for Johan's review"
+    ],
+    "back": "Couldn't contact AniList to find the title. Try again a bit later."
+  },
   "cause-title-no-match": {
     "source": "7083ce14ac67",
     "state": "draft",

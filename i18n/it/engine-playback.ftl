@@ -1,6 +1,8 @@
 notice-reason = { $reason }
 cause-no-sources = Non sono configurate { -source-pl }. Aggiungine una nella schermata { -source-cap-pl }.
 cause-no-connection = Nessuna connessione. Riprova quando sei di nuovo online.
+cause-title-lookup-unreachable = Impossibile raggiungere AniList per cercare il titolo. Riprova tra un momento.
+cause-title-lookup-trouble = AniList ha avuto problemi a cercare il titolo. Riprova tra un momento.
 notice-not-aired = L'episodio { $episode } va in onda { $when }.
 notice-not-aired-yet = L'episodio { $episode } non è ancora in onda. L'episodio { $next } va in onda { $when }.
 cause-airs-today = oggi alle { $time }
