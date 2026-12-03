@@ -1485,7 +1485,7 @@ mod tests {
             [],
         )
         .unwrap();
-        assert_eq!(migrate(&conn).unwrap(), 3);
+        assert_eq!(migrate(&conn).unwrap(), 4, "0039 to 0042");
         let (status_at, score_at): (i64, i64) = conn
             .query_row("SELECT status_at, score_at FROM read_status", [], |r| {
                 Ok((r.get(0)?, r.get(1)?))
@@ -1509,7 +1509,7 @@ mod tests {
             [],
         )
         .unwrap();
-        assert_eq!(migrate(&conn).unwrap(), 1);
+        assert_eq!(migrate(&conn).unwrap(), 2, "0041 and 0042");
         let party: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_master WHERE name = 'party_room'",
