@@ -1096,6 +1096,74 @@ fn writes_heard_together_late_cue_the_player_once_at_the_rooms_place() {
     engine.shutdown();
 }
 
+/// Session F25c (t1j): relays can hand a seat's late writes over in two deliveries, not one: a
+/// pause heard 100 ms before its play. Each went to the player in turn, which then paused and
+/// played. Late writes heard within a moment of each other cue the player once, where they end.
+#[test]
+fn late_writes_heard_a_moment_apart_cue_the_player_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..8 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    engine.send(Command::Room(RoomCommand::Say { text: "before".into() }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    // Mika paused and played again 10 s ago; this device hears the two 100 ms apart.
+    room.writes_late(10_000);
+    room.member_pauses("Mika".into());
+    thread::sleep(Duration::from_millis(100));
+    room.member_plays("Mika".into());
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::Resumed { .. })))
+    });
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let ops: Vec<&PlayerOp> = read
+        .iter()
+        .chain(&later)
+        .filter_map(|e| match e {
+            Event::PlayerOps { ops, .. } => Some(ops.iter()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let paused = ops.iter().any(|op| {
+        matches!(op, PlayerOp::Set { property, value: MpvValue::Flag(true) } if property == "pause")
+    });
+    assert!(!paused, "the player was told to pause, then to play: {ops:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F30: Linux's player jumped 2.25 s within 0.2 s of applying Ada's resume (a player
 /// bug), said `seeking` for it, and the engine took it for the viewer's seek: a Playhead moved
 /// the whole room. A jump that soon after a room write is the player settling: no seek written.

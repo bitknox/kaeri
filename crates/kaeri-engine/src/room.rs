@@ -662,6 +662,11 @@ enum Start {
     Moved { ep: Ep, pos: f64, playing: bool },
 }
 
+/// After a write heard late, how long the player's cues wait for more of its burst (session
+/// F25c): relays can hand a late pause and its play over in two deliveries, and the player was
+/// told to pause, then to play. Within it, they go to the player once, where the room ends.
+const LATE_COALESCE_MS: u64 = 300;
+
 /// Back on a relay after an outage, how long what is heard is held to be taken in the order it
 /// was written (session F54): the relays' stored events, newest first, and the answers to this
 /// device's own sync ask come within it.
@@ -1051,6 +1056,9 @@ struct Task {
     /// While a burst of what was heard together is applied: the pause and seek it cued, held
     /// for its end ([`Task::release_cues`]).
     held_cues: std::cell::RefCell<Option<HeldCues>>,
+    /// The burst being taken had a write heard late: its cues wait [`LATE_COALESCE_MS`] for the
+    /// rest of it.
+    late_heard: bool,
     /// When this seat last applied someone else's playhead write ([`SETTLING_MS`]).
     applied_at: Option<i64>,
     /// When this seat last told the player to play again, whatever played the room: a wait
@@ -1556,7 +1564,8 @@ impl Task {
 
     /// Hold the player's pause and seek cues until [`Task::release_cues`].
     fn hold_cues(&self) {
-        *self.held_cues.borrow_mut() = Some(HeldCues::default());
+        // Cues still held for late writes a moment ago stay held with the new ones.
+        self.held_cues.borrow_mut().get_or_insert_with(HeldCues::default);
     }
 
     /// The burst is over: its last seek (to the room's place now, while the room plays) and its
@@ -1995,6 +2004,7 @@ impl Task {
             self.on_heard(heard);
         }
         self.room.set_replaying(false);
+        self.late_heard = false;
         self.release_cues();
         self.refresh();
     }
@@ -2160,6 +2170,11 @@ impl Task {
                     return;
                 }
                 // The room as it is now: a player held since the engine slept goes on.
+                // A write heard late may come in more than one delivery: the rest of its burst
+                // a moment after it (session F25c).
+                if matches!(body.m, Message::Playhead(_)) && late > HEARD_FRESH_MS {
+                    self.late_heard = true;
+                }
                 if late <= HEARD_FRESH_MS {
                     self.drift.heard(now);
                 }
@@ -3493,6 +3508,7 @@ async fn run(
         muted: HashMap::new(),
         cues: None,
         held_cues: std::cell::RefCell::new(None),
+        late_heard: false,
         catch_up: None,
         applied_at: None,
         played_at: None,
@@ -3563,8 +3579,16 @@ async fn run(
     task.refresh();
     let mut tick = tokio::time::interval(Duration::from_millis(500));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // While late writes may still be coming: until when their cues are held.
+    let mut late_until: Option<tokio::time::Instant> = None;
+    task.late_heard = false;
     loop {
         tokio::select! {
+            () = async { if let Some(at) = late_until { tokio::time::sleep_until(at).await } }, if late_until.is_some() => {
+                late_until = None;
+                task.release_cues();
+                task.refresh();
+            }
             heard = task.link.heard.recv() => match heard {
                 Some(heard) => {
                     // Everything already heard goes in at once (a phone back from a freeze hears
@@ -3577,7 +3601,13 @@ async fn run(
                     for heard in in_written_order(burst) {
                         task.on_heard(heard);
                     }
-                    task.release_cues();
+                    if std::mem::take(&mut task.late_heard) && late_until.is_none() {
+                        let wait = Duration::from_millis(LATE_COALESCE_MS);
+                        late_until = Some(tokio::time::Instant::now() + wait);
+                    }
+                    if late_until.is_none() {
+                        task.release_cues();
+                    }
                     task.refresh();
                 }
                 None => {
