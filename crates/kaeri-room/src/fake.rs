@@ -152,6 +152,9 @@ struct BusState {
     /// The devices are offline (session F54): what is said to them waits here, and comes when
     /// they are back as the relays' stored events do, newest first.
     offline: Option<Vec<Body>>,
+    /// Writes meant to be heard together (session F25b): what is said to the devices waits here
+    /// and goes to each in one go, back to back, so the engine takes it as one burst.
+    together: Option<Vec<Body>>,
     /// The members' sync answers don't reach the devices (a joiner's relays dropped just as
     /// they answered it).
     answers_unheard: bool,
@@ -398,6 +401,10 @@ impl Bus {
             if let Some(backlog) = state.offline.as_mut() {
                 if !unheard {
                     backlog.push(heard.clone());
+                }
+            } else if let Some(together) = state.together.as_mut() {
+                if !unheard {
+                    together.push(heard.clone());
                 }
             } else {
                 for (_, device) in
@@ -1332,10 +1339,20 @@ impl FakeRoom {
         self.bus.lock().writes_late_ms = ms;
     }
 
-    /// `name` pauses and plays again at once: both heard together.
+    /// `name` pauses and plays again at once: both heard together. Sent one by one, the engine
+    /// could wake between the two and take them as two bursts, cueing the player twice (F25b's
+    /// test failed 1 run in 20 on that).
     pub fn member_pauses_and_plays(&self, name: &str) {
+        self.bus.lock().together = Some(Vec::new());
         self.member_pauses(name);
         self.member_plays(name);
+        let state = &mut *self.bus.lock();
+        let together = state.together.take().unwrap_or_default();
+        for device in state.devices.values() {
+            for body in &together {
+                let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
+            }
+        }
     }
 
     /// The members' sync answers reach the devices `ms` after they were written.

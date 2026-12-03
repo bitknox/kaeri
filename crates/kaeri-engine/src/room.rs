@@ -2609,7 +2609,14 @@ impl Task {
         if !on_room {
             return;
         }
-        let room = self.room.position(now).map(|p| (p, self.room.playing()));
+        // Back from an outage, what was said meanwhile is held a moment (`catch_up`): the place
+        // here is from before it. Drift takes the sample but no room to correct toward, or the
+        // player would be moved to the stale place and moved again once the writes apply.
+        let room = if self.catch_up.is_some() {
+            None
+        } else {
+            self.room.position(now).map(|p| (p, self.room.playing()))
+        };
         let mut acts = self.drift.sample(position, paused, speed, now, room);
         // A jump right after this seat applied someone's write is the player settling on it
         // (Linux's jumped 2.25 s within 0.2 s of a resume, and said it seeked): never the

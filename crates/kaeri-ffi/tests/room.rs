@@ -3824,6 +3824,92 @@ fn a_seat_back_from_an_outage_says_what_the_room_did_meanwhile() {
     engine.shutdown();
 }
 
+/// F54's review (t1c): during the hold after an outage the room's place here is from before it.
+/// A player that stalled while offline, and so fell behind that stale place, was moved to it
+/// within the hold, then moved again once the held writes applied: two jumps on reconnecting.
+/// It is moved once, to where the room is.
+#[test]
+fn a_seat_back_from_an_outage_is_moved_once_to_where_the_room_is() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback) = seat_a_player(&engine);
+    // Past the seat's own opening seek and its window.
+    thread::sleep(Duration::from_secs(6));
+
+    // The player plays with the room, until it stalls (no network for its stream): then its
+    // place stands, reported every 200 ms, no jump.
+    let base = room.member_room_position("Mika".into()).expect("the room's place");
+    let started = std::time::Instant::now();
+    let stalled_at: Arc<Mutex<Option<f64>>> = Arc::default();
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (engine, stalled_at, stop) =
+            (Arc::clone(&engine), Arc::clone(&stalled_at), Arc::clone(&stop));
+        thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let t = started.elapsed().as_secs_f64();
+                let pos = base + stalled_at.lock().unwrap().map_or(t, |at| at.min(t));
+                let report = PlayerReport::Property {
+                    name: "time-pos".into(),
+                    json: format!("{pos:.2}"),
+                };
+                engine.send(Command::PlayerReport { playback, report });
+                thread::sleep(Duration::from_millis(200));
+            }
+        })
+    };
+
+    room.device_offline(true);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    });
+    // Meanwhile Mika moves the room on 120 s.
+    let to = room.member_room_position("Mika".into()).unwrap() + 120.0;
+    room.member_seeks("Mika".into(), to);
+    // The player stalls 4.7 s before the network is back: 5 s behind the stale place just after.
+    *stalled_at.lock().unwrap() = Some(started.elapsed().as_secs_f64());
+    thread::sleep(Duration::from_millis(4_700));
+    room.device_offline(false);
+
+    // Every seek from here on, until the one to where the room is and a while after it.
+    let (view, members, read) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| {
+            matches!(e, Event::PlayerOps { ops, .. }
+                if ops.iter().any(|op| matches!(op, PlayerOp::Seek { seconds, absolute: true } if *seconds > to - 30.0)))
+        })
+    });
+    thread::sleep(Duration::from_secs(2));
+    let seeks = |read: &[Event]| -> Vec<f64> {
+        read.iter()
+            .filter_map(|e| match e {
+                Event::PlayerOps { ops, .. } => Some(ops.clone()),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|op| match op {
+                PlayerOp::Seek { seconds, absolute: true } => Some(seconds),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut all = seeks(&read);
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, _| true);
+    all.extend(seeks(&later));
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    let stale: Vec<f64> = all.iter().copied().filter(|s| *s < to - 30.0).collect();
+    assert!(stale.is_empty(), "moved to the stale place first: {all:?} (the room is at {to})");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F54c (t1c's catch): back from an outage, the relays' stored events are held for the
 /// catch-up and then taken; how long the relays kept them was taken as each member's delay, and
 /// a member who said more than the window holds had no other. The answer to this seat's own
