@@ -114,6 +114,8 @@ public enum RoomScene: String, CaseIterable, Sendable {
     case chatoff
     /// Reactions as ticks on the seek bar, the pointer over Mika's and Ren's shared one.
     case ticks
+    /// Your line no relay echoed: the conversation ends "Couldn't send · Try again".
+    case unsent
 
     public static let argument = "-KaeriRoom"
     /// The scene this run stages, if any.
@@ -206,7 +208,7 @@ enum RoomStage {
         case .placejoinfail: .unreachable
         case .placeinvite: .invited
         case .watching, .invite, .details, .editrelays, .leave, .cmdw, .quit, .skip, .movestart, .movepick, .full, .hidden,
-             .menu, .menuseek, .menusay, .invitesheet, .sidewayswrite, .morph, .fullloop, .place, .placeroom, .placerecentfail, .chatoff, .ticks:
+             .menu, .menuseek, .menusay, .invitesheet, .sidewayswrite, .morph, .fullloop, .place, .placeroom, .placerecentfail, .chatoff, .ticks, .unsent:
             .watching
         }
     }
@@ -306,6 +308,13 @@ extension PlayerModel {
             guard await roomWaited(10, { room.marks.count >= 4 }) else { return false }
             hold("room-shot", true)
             hover(at: 8.2)
+            try? await Task.sleep(for: .milliseconds(600))
+        case .unsent:
+            // Mika's line, then yours that no relay echoed. The fake's relays echo every line,
+            // so the engine never gives one up here: the row is staged.
+            _ = await Task.detached { fake.memberSays(name: "Mika", message: "that bridge again") }.value // i18n-skip
+            guard await roomWaited(10, { !room.lines.isEmpty }) else { return false }
+            room.stage(unsent: "save me a seat by the window") // i18n-skip
             try? await Task.sleep(for: .milliseconds(600))
         case .youchoosing:
             // The app's player plays the room's episode, which the fake's pose can't hold: choose

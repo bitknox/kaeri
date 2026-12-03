@@ -108,6 +108,11 @@ public final class RoomModel {
         guard chatOff else { return lines }
         return lines.filter { if case .system = $0.kind { true } else { false } }
     }
+    /// Your line no relay echoed: the conversation ends "Couldn't send · Try again" until it goes
+    /// or a late echo puts it in the conversation after all (F60, F59).
+    public internal(set) var unsent: String?
+    /// The unsent line's row, not with the chat off.
+    public var shownUnsent: String? { chatOff ? nil : unsent }
     /// An invite opened and not joined yet.
     public internal(set) var invitation: RoomInvitation?
     /// Someone moved the room and ticked this member.
@@ -484,6 +489,14 @@ public final class RoomModel {
         return true
     }
 
+    /// Try again on the line no relay echoed: it goes again as it was. The row stays until the
+    /// engine says how it went; a refusal to wait brings the line back to the field, as Send's.
+    public func sayAgain() {
+        guard let unsent else { return }
+        sending = unsent
+        act(.say(text: unsent))
+    }
+
     /// Whole seconds before Send may go again, 0 when it may: the field's "Wait 3 s".
     public func sendWait(at now: Date = .now) -> Int {
         guard let until = sendWaitsUntil else { return 0 }
@@ -803,6 +816,7 @@ public final class RoomModel {
         case .roomChat(let conversation):
             lines = conversation.lines.compactMap(RoomLine.init)
             marks = conversation.marks
+            unsent = conversation.failed
         case .roomChatState(let state):
             chatHidden = state.hidden
             sendWaits(state.waitSeconds)
@@ -843,6 +857,7 @@ public final class RoomModel {
                 names: glimpse.members.map(\.name), full: glimpse.full, link: link)
             members = glimpse.members
             lines = []
+            unsent = nil
         case .roomLookFailed(let roomId, _, let invite, let why):
             if let invite {
                 // The invite looked into found nothing: Watch together says why, as a join
@@ -903,6 +918,7 @@ public final class RoomModel {
         view = nil
         members = []
         lines = []
+        unsent = nil
         marks = []
         offer = nil
         popover = nil
@@ -959,5 +975,9 @@ public final class RoomModel {
 
     /// The player's skip mark, for a screenshot of Skip opening.
     public func stage(skipTo: Double?) { self.skipTo = skipTo }
+
+    /// Your line no relay echoed, for a screenshot of "Couldn't send · Try again": the fake
+    /// room's relays echo every line, so it never gives one up by itself.
+    public func stage(unsent: String) { self.unsent = unsent }
     #endif
 }

@@ -22,6 +22,53 @@ struct RoomChatWaitTests {
         .roomChatState(RoomChatState(maxLength: 200, waitSeconds: wait))
     }
 
+    private func conversation(_ lines: [RoomChatLine] = [], failed: String?) -> Event {
+        .roomChat(RoomConversation(lines: lines, marks: [], failed: failed))
+    }
+
+    /// Your line no relay echoed ends the conversation with "Couldn't send · Try again", and Try
+    /// again sends it as it was (F60).
+    @Test func aLineNoRelayEchoedOffersTryAgain() {
+        let (room, said) = joined()
+        room.draft = "see you at the lantern"
+        #expect(room.say())
+        room.apply(state(wait: 0))
+        room.apply(conversation(failed: "see you at the lantern"))
+        #expect(room.shownUnsent == "see you at the lantern")
+        room.sayAgain()
+        #expect(said() == ["see you at the lantern", "see you at the lantern"])
+        #expect(room.shownUnsent != nil, "the row stays until the engine says how it went")
+        // Echoed this time: the line is in the conversation and the row goes.
+        let line = RoomChatLine(id: 3, from: "Ada", you: true, body: .said(text: "see you at the lantern"), muted: false, clock: nil)
+        room.apply(conversation([line], failed: nil))
+        #expect(room.shownUnsent == nil)
+        #expect(room.lines.map(\.id) == [3])
+    }
+
+    /// A late echo after the line was given up on puts it back and takes the row away (F59);
+    /// with the chat off the row is not shown, and leaving takes it away.
+    @Test func theRowGoesWhenTheLineIsNoLongerUnsent() {
+        let (room, _) = joined()
+        room.apply(conversation(failed: "late"))
+        let line = RoomChatLine(id: 4, from: "Ada", you: true, body: .said(text: "late"), muted: false, clock: nil)
+        room.apply(conversation([line], failed: nil))
+        #expect(room.unsent == nil)
+        #expect(room.lines.count == 1)
+        room.apply(conversation(failed: "again"))
+        room.apply(.roomChatState(RoomChatState(maxLength: 200, waitSeconds: 0, hidden: true)))
+        #expect(room.unsent == "again")
+        #expect(room.shownUnsent == nil, "no row with the chat off")
+    }
+
+    /// A refusal to wait brings a Try again's line back to the field, as Send's does.
+    @Test func aTryAgainRefusedToWaitComesBackToTheField() {
+        let (room, _) = joined()
+        room.apply(conversation(failed: "hold on"))
+        room.sayAgain()
+        room.apply(.roomChatRefused(.wait(seconds: 3)))
+        #expect(room.draft == "hold on")
+    }
+
     @Test func whileSendWaitsTheLineStaysInTheField() {
         let (room, said) = joined()
         for line in ["one", "two", "three"] {

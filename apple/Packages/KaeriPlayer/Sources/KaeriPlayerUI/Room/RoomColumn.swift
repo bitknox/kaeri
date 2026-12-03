@@ -293,7 +293,8 @@ struct RoomLineActions: View {
     }
 }
 
-/// The room's conversation: what the room says in haze, chat lines with the speaker's name.
+/// The room's conversation: what the room says in haze, chat lines with the speaker's name, and
+/// at the end "Couldn't send · Try again" for your line no relay echoed.
 struct RoomConversation: View {
     let room: RoomModel
     var size: CGFloat = 13
@@ -306,9 +307,26 @@ struct RoomConversation: View {
                 lineView(line)
                     .transition(.opacity)
             }
+            if room.shownUnsent != nil {
+                unsentRow.transition(.opacity)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.fadeIn, value: room.shownLines.map(\.id))
+        .animation(.fadeIn, value: room.shownUnsent)
+    }
+
+    /// "Couldn't send · Try again": the line goes again as it was.
+    private var unsentRow: some View {
+        HStack(spacing: 5) {
+            Text(RoomCopy.notSent).foregroundStyle(.haze)
+            Text(verbatim: "·").foregroundStyle(.haze)
+            Button(RoomCopy.tryAgain) { room.sayAgain() }
+                .buttonStyle(.plain)
+                .foregroundStyle(.silk)
+                .contentShape(.rect)
+        }
+        .font(.system(size: size))
     }
 
     @ViewBuilder
