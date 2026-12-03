@@ -114,8 +114,11 @@ public enum RoomScene: String, CaseIterable, Sendable {
     case chatoff
     /// Reactions as ticks on the seek bar, the pointer over Mika's and Ren's shared one.
     case ticks
-    /// Your line no relay echoed: the conversation ends "Couldn't send · Try again".
+    /// Your line no relay echoed in 5 s: the conversation ends "Couldn't send · Try again" (the
+    /// echo comes a minute late).
     case unsent
+    /// The same line's echo come 8 s late: the row gone and the line in the conversation once.
+    case unsentechoed
 
     public static let argument = "-KaeriRoom"
     /// The scene this run stages, if any.
@@ -208,7 +211,7 @@ enum RoomStage {
         case .placejoinfail: .unreachable
         case .placeinvite: .invited
         case .watching, .invite, .details, .editrelays, .leave, .cmdw, .quit, .skip, .movestart, .movepick, .full, .hidden,
-             .menu, .menuseek, .menusay, .invitesheet, .sidewayswrite, .morph, .fullloop, .place, .placeroom, .placerecentfail, .chatoff, .ticks, .unsent:
+             .menu, .menuseek, .menusay, .invitesheet, .sidewayswrite, .morph, .fullloop, .place, .placeroom, .placerecentfail, .chatoff, .ticks, .unsent, .unsentechoed:
             .watching
         }
     }
@@ -309,12 +312,20 @@ extension PlayerModel {
             hold("room-shot", true)
             hover(at: 8.2)
             try? await Task.sleep(for: .milliseconds(600))
-        case .unsent:
-            // Mika's line, then yours that no relay echoed. The fake's relays echo every line,
-            // so the engine never gives one up here: the row is staged.
+        case .unsent, .unsentechoed:
+            // Mika's line, then yours, echoed late: past 5 s the engine gives it up, and the late
+            // echo puts it in the conversation after all (F59, F60). The row's shot has its echo a
+            // minute off, so the row is still up when the shot is taken.
             _ = await Task.detached { fake.memberSays(name: "Mika", message: "that bridge again") }.value // i18n-skip
             guard await roomWaited(10, { !room.lines.isEmpty }) else { return false }
-            room.stage(unsent: "save me a seat by the window") // i18n-skip
+            let late: Double = scene == .unsentechoed ? 8 : 60
+            _ = await Task.detached { fake.ownEchoesLate(seconds: late) }.value
+            room.draft = "save me a seat by the window" // i18n-skip
+            guard room.say() else { return false }
+            guard await roomWaited(10, { room.unsent != nil }) else { return false }
+            if scene == .unsentechoed {
+                guard await roomWaited(10, { room.unsent == nil && room.lines.count == 2 }) else { return false }
+            }
             try? await Task.sleep(for: .milliseconds(600))
         case .youchoosing:
             // The app's player plays the room's episode, which the fake's pose can't hold: choose

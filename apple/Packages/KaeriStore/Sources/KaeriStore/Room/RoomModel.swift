@@ -975,9 +975,5 @@ public final class RoomModel {
 
     /// The player's skip mark, for a screenshot of Skip opening.
     public func stage(skipTo: Double?) { self.skipTo = skipTo }
-
-    /// Your line no relay echoed, for a screenshot of "Couldn't send · Try again": the fake
-    /// room's relays echo every line, so it never gives one up by itself.
-    public func stage(unsent: String) { self.unsent = unsent }
     #endif
 }
