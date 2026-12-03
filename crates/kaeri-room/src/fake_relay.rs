@@ -228,17 +228,22 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, mut hang: watch::Rec
         s.conns.insert(id, Conn { tx: Some(tx), challenge, ..Conn::default() });
     }
     hang.borrow_and_update();
+    // A socket the network went from under is gone for good: nothing more is read from it, so
+    // not even the socket library's own pong goes back (which reading would send), and nothing
+    // is written. Its client finds it dead and opens another (F10, F57).
+    let mut cut = false;
     loop {
+        cut |= stalled(&state);
         tokio::select! {
             _ = hang.changed() => break,
             // What a client sent before it went is still read, as a relay does, though a reply
             // to it fails.
             out = rx.recv() => match out {
-                Some(_) if stalled(&state) => {}
+                Some(_) if cut || stalled(&state) => {}
                 Some(text) => { let _ = write.send(Ws::text(text)).await; }
                 None => break,
             },
-            frame = read.next() => match frame {
+            frame = read.next(), if !cut => match frame {
                 Some(Ok(Ws::Text(_) | Ws::Ping(_))) if stalled(&state) => {}
                 Some(Ok(Ws::Text(text))) => {
                     let later = state.lock().unwrap_or_else(PoisonError::into_inner).ingest_ms;

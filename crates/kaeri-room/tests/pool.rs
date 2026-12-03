@@ -568,6 +568,83 @@ async fn a_relay_that_echoes_without_ok_is_never_taken_for_a_lost_socket() {
     assert!(down.is_err(), "the socket was taken for lost");
 }
 
+/// F57: a public relay that never says OK to our room events, nor echoes them, had its live
+/// socket closed and opened again every 10 s ("1 of 3 relays isn't answering", sends lost in
+/// each gap). Its socket answers (the room's other events come on it): it stays.
+#[tokio::test]
+async fn a_relay_that_never_acknowledges_our_events_is_kept_while_its_socket_answers() {
+    let relays = start(1).await;
+    relays[0].no_ok(true);
+    relays[0].no_echo(true);
+    let mut ada = Member::new(SECRET, &relays).await;
+    let mut ren = Member::new(SECRET, &relays).await;
+    ada.hello();
+    ren.hello();
+    let talk = tokio::spawn(async move {
+        for n in 0..10 {
+            ren.say(Message::Chat { id: format!("r{n}"), text: "still here".into() });
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        ren
+    });
+    ada.say(Message::Chat { id: "a1".into(), text: "unacknowledged".into() });
+    let down = timeout(Duration::from_secs(16), async {
+        while ada.next(|h| matches!(h, Heard::Up { relays_up: 0 })).await.is_none() {}
+    })
+    .await;
+    assert!(down.is_err(), "the live socket was taken for lost");
+    // What Ada said went on: Ren heard it.
+    let mut ren = talk.await.unwrap();
+    assert!(
+        timeout(Duration::from_secs(3), async {
+            while ren.next(is_chat("unacknowledged")).await.is_none() {}
+        })
+        .await
+        .is_ok(),
+        "Ren never heard Ada's chat"
+    );
+}
+
+/// F57, a quiet room: nothing else comes on the socket, so the watchdog asks for a frame (a
+/// ping) half way to the limit; the pong is the socket's answer, and it stays.
+#[tokio::test]
+async fn a_quiet_socket_that_answers_a_ping_is_kept_when_our_events_go_unacknowledged() {
+    let relays = start(1).await;
+    relays[0].no_ok(true);
+    relays[0].no_echo(true);
+    let mut ada = Member::new(SECRET, &relays).await;
+    ada.hello();
+    ada.say(Message::Chat { id: "q1".into(), text: "into the quiet".into() });
+    let down = timeout(Duration::from_secs(16), async {
+        while ada.next(|h| matches!(h, Heard::Up { relays_up: 0 })).await.is_none() {}
+    })
+    .await;
+    assert!(down.is_err(), "the quiet live socket was taken for lost");
+}
+
+/// F57, as t1d's trace has it: a public relay held our events back (no OK, no echo, nothing on
+/// the socket at all) for over 8 s, then answered them late. We took the socket for lost at 8 s,
+/// and what it held from the closed socket was never sent on. Its socket still answers a ping:
+/// it stays, and the room hears what was held.
+#[tokio::test]
+async fn a_relay_that_holds_our_events_back_a_while_is_kept_and_passes_them_on() {
+    let relays = start(1).await;
+    let mut ada = Member::new(SECRET, &relays).await;
+    let mut ren = Member::new(SECRET, &relays).await;
+    ada.hello();
+    ren.next(|h| matches!(h, Heard::Body(b) if matches!(b.m, Message::Hello { .. })))
+        .await
+        .unwrap();
+    relays[0].ingest_after(10_000);
+    ada.say(Message::Chat { id: "h1".into(), text: "held back".into() });
+    let down = timeout(Duration::from_secs(14), async {
+        while ada.next(|h| matches!(h, Heard::Up { relays_up: 0 })).await.is_none() {}
+    })
+    .await;
+    assert!(down.is_err(), "the held-back socket was taken for lost");
+    assert!(ren.next(is_chat("held back")).await.is_some(), "what the relay held never came");
+}
+
 #[tokio::test]
 async fn the_clock_moves_only_when_two_relays_agree() {
     let relays = start(3).await;
