@@ -251,8 +251,9 @@ impl EndReason {
 pub enum Event {
     /// Playhead moved. The core signal for resume and progress.
     TimePos(f64),
-    /// Total runtime became known.
-    Duration(f64),
+    /// Total runtime became known, or (`None`) the player has none to say: no file is loaded,
+    /// as between one file and the next.
+    Duration(Option<f64>),
     Paused(bool),
     Speed(f64),
     Volume(f64),
@@ -352,7 +353,9 @@ pub fn property_change(name: Option<&str>, value: Option<serde_json::Value>) -> 
         // mpv sends null for time-pos before a file is loaded, and treating that as
         // position zero would clobber a resume point.
         Some("time-pos") => value.and_then(|v| v.as_f64()).map(Event::TimePos),
-        Some("duration") => value.and_then(|v| v.as_f64()).map(Event::Duration),
+        // Null once the file has gone: the next file's length is its own, and until it is
+        // said, a position must not be measured against the last one's.
+        Some("duration") => Some(Event::Duration(value.and_then(|v| v.as_f64()))),
         Some("pause") => value.and_then(|v| v.as_bool()).map(Event::Paused),
         Some("speed") => value.and_then(|v| v.as_f64()).map(Event::Speed),
         Some("volume") => value.and_then(|v| v.as_f64()).map(Event::Volume),
@@ -443,7 +446,7 @@ impl Reader {
                 Some(PlaybackEvent::Progress { position, duration: self.duration })
             }
             Event::Duration(seconds) => {
-                self.duration = Some(seconds);
+                self.duration = seconds;
                 None
             }
             Event::Paused(paused) => Some(PlaybackEvent::Paused(paused)),
@@ -634,7 +637,7 @@ mod tests {
     #[test]
     fn a_position_carries_the_duration_said_before_it_and_an_ending_forgets_it() {
         let mut reader = Reader::default();
-        assert_eq!(reader.read(Event::Duration(1_440.0)), None);
+        assert_eq!(reader.read(Event::Duration(Some(1_440.0))), None);
         assert_eq!(
             reader.read(Event::TimePos(12.0)),
             Some(PlaybackEvent::Progress { position: 12.0, duration: Some(1_440.0) })
@@ -648,6 +651,26 @@ mod tests {
         assert_eq!(
             reader.read(Event::TimePos(1.0)),
             Some(PlaybackEvent::Progress { position: 1.0, duration: None })
+        );
+    }
+
+    #[test]
+    fn a_length_the_player_withdraws_between_files_is_not_carried_to_the_next() {
+        let mut reader = Reader::default();
+        reader.read(Event::Duration(Some(463.0)));
+        assert_eq!(reader.read(Event::EndFile(EndReason::Stop)), Some(PlaybackEvent::Replaced));
+        // The file has gone, and with it its length; the next file loads and plays before its
+        // own length is said.
+        assert_eq!(reader.read(Event::Duration(None)), None);
+        assert_eq!(reader.read(Event::FileLoaded), Some(PlaybackEvent::Loaded));
+        assert_eq!(
+            reader.read(Event::TimePos(0.0)),
+            Some(PlaybackEvent::Progress { position: 0.0, duration: None })
+        );
+        reader.read(Event::Duration(Some(231.0)));
+        assert_eq!(
+            reader.read(Event::TimePos(0.5)),
+            Some(PlaybackEvent::Progress { position: 0.5, duration: Some(231.0) })
         );
     }
 
@@ -807,7 +830,12 @@ mod tests {
         );
         assert_eq!(
             parse_line(r#"{"event":"property-change","name":"duration","data":1440.0}"#),
-            Some(Event::Duration(1440.0))
+            Some(Event::Duration(Some(1440.0)))
+        );
+        // Between files the player has no length to say.
+        assert_eq!(
+            parse_line(r#"{"event":"property-change","name":"duration"}"#),
+            Some(Event::Duration(None))
         );
     }
 

@@ -43,6 +43,9 @@ pub struct Player {
     pub picture: crate::playback::PictureState,
     /// Stats for nerds is open in this window: it stays open as the next episode loads.
     pub stats: bool,
+    /// A file has been loaded in this window before: the next one's playback can hear the last
+    /// of the one before it until its own file has loaded.
+    pub used: bool,
 }
 
 impl Player {
@@ -55,6 +58,7 @@ impl Player {
             tracks_for: None,
             picture: Default::default(),
             stats: false,
+            used: false,
         }
     }
 }

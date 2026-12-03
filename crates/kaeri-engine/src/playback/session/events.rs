@@ -64,6 +64,8 @@ pub(super) struct Beside {
     pub late: Option<LateSubtitles>,
     /// The capture finding the file's skip times from its audio, when they are found.
     pub finder: Option<super::found::Finder>,
+    /// The window played another file before this one, and may still say where that one was.
+    pub reused: bool,
 }
 
 impl Run<'_> {
@@ -77,7 +79,7 @@ impl Run<'_> {
         commands: &mut mpsc::UnboundedReceiver<PlayerCommand>,
         beside: Beside,
     ) -> FileOutcome {
-        let Beside { mut late, mut finder } = beside;
+        let Beside { mut late, mut finder, reused } = beside;
         let context = self.context;
         let settings = self.settings;
         let tx = self.tx;
@@ -544,6 +546,17 @@ impl Run<'_> {
                     }
                 }
             };
+
+            // A window that played another file reports its positions until it is told to load
+            // this one, and those reports can still be on their way when this playback takes
+            // the window: the last episode's place at the end, or where Next was pressed. Read
+            // as this file's, they wrote this episode as finished at the last one's position and
+            // kept it finished until its playback ended. A position is this file's once it has
+            // loaded; a window that played nothing before has no other file to hear from, and
+            // its load can come before the reader attaches.
+            if reused && !loaded && matches!(event, PlaybackEvent::Progress { .. }) {
+                continue;
+            }
 
             // The stats take their figures from what the player says; what is read for them
             // alone goes no further.

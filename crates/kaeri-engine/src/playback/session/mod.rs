@@ -670,6 +670,9 @@ pub async fn play(
                 )
             });
         let tap = finder.as_ref().map(found::Finder::options).unwrap_or_default();
+        // A window that played a file before can still be reporting it as this one is asked
+        // for: its positions are heard only once this file has loaded.
+        let reused = std::mem::replace(&mut current.used, true);
         if let Err(e) = load(current.link.as_ref(), &stream, &request, tap).await {
             tracing::warn!(error = %e, "could not hand the stream to mpv");
         }
@@ -692,7 +695,7 @@ pub async fn play(
                 &streams,
                 index,
                 &mut commands,
-                events::Beside { late, finder },
+                events::Beside { late, finder, reused },
             )
             .await;
 
