@@ -309,7 +309,9 @@ impl Player {
     /// `args` as an mpv command, run on the host's own thread after the ops before it: for the
     /// thread that draws, which must not wait on mpv (see [`Self::observed`]).
     pub fn command_later(&self, args: &[&str]) {
-        self.enqueue(Work::Call(MpvCall::Command(args.iter().map(|a| (*a).to_owned()).collect())));
+        self.enqueue(Work::Call(MpvCall::Command(
+            args.iter().map(|a| (*a).to_owned()).collect(),
+        )));
     }
 
     /// [`Self::command_later`], with mpv's answer given to `done` on the host's thread.
