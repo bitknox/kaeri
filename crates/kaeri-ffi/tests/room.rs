@@ -3256,6 +3256,43 @@ fn a_seat_the_system_ended_reads_left_for_the_others_at_the_next_launch() {
     host.shutdown();
 }
 
+/// Session F62: the engine going without a quit (the system ending the app) closed the room
+/// task's channels, and the task took that for a quit: it said Leave and cleared the mark, so
+/// F5's farewell never ran. Racing the runtime's end, it did so only sometimes. Channels that
+/// close are a crash's: the mark stays and nothing is said.
+#[test]
+fn a_room_task_whose_engine_is_gone_keeps_its_mark_and_says_nothing() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    first.lose_room();
+    let until = std::time::Instant::now() + Duration::from_secs(3);
+    while std::time::Instant::now() < until {
+        assert!(!room.member_sees_left("Mika".into(), ada.clone()), "Ada said Leave");
+        assert_eq!(marked(&root).len(), 1, "the mark went");
+        thread::sleep(Duration::from_millis(100));
+    }
+    first.end_abruptly();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// Session F62: a quit says Leave itself, before the runtime goes, and the mark goes with it.
+#[test]
+fn a_quit_tells_the_room_this_device_left() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    first.shutdown();
+    assert!(marked(&root).is_empty(), "the room is kept as left");
+    assert!(
+        wait_for(|| room.member_sees_left("Mika".into(), ada.clone())),
+        "Mika still sees Ada in the room"
+    );
+    std::mem::forget(room);
+    host.shutdown();
+}
+
 /// F5's review: another launch on the same data (the terminal app beside the desktop one, a
 /// second Fixtures build) while this one is in the room says nothing: the room is alive here.
 #[test]

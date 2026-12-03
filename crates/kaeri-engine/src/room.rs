@@ -63,6 +63,9 @@ const APP: &str = "0.6";
 /// What the engine tells the room's task.
 enum Control {
     Command(RoomCommand),
+    /// The app quits: say Leave, see it go to a relay (or give up after [`QUIT_WAIT`]), and
+    /// answer. The only Leave a quit sends: channels that just close are a crash's (F62).
+    Quit(tokio::sync::oneshot::Sender<()>),
     /// The sources check for the room's episode found nothing here.
     NoSource,
     /// This device's own Up next point came: its player asked for the room's next episode,
@@ -302,7 +305,26 @@ fn spares(engine: &EngineState) -> Vec<String> {
     engine.config.effective().room.spare_relays.clone().unwrap_or_else(|| shown(&SPARE_RELAYS))
 }
 
-/// The engine is going away, or another room takes this one's place.
+/// How long a quit waits for its Leave to reach a relay.
+const QUIT_WAIT: Duration = Duration::from_millis(1_500);
+
+/// The app quits: the room is told this device left, and the mark goes. Answers once the Leave
+/// went to a relay, or [`QUIT_WAIT`] is up; `None` with no room going.
+pub fn quit(engine: &mut EngineState) -> Option<tokio::sync::oneshot::Receiver<()>> {
+    let running = engine.room.take()?;
+    let (done, left) = tokio::sync::oneshot::channel();
+    running.control.send(Control::Quit(done)).ok()?;
+    Some(left)
+}
+
+/// The engine lets go of the room's task as when the system ends the app (testing builds only):
+/// its channels close and nothing more. See [`Control::Quit`].
+#[cfg(feature = "testing")]
+pub fn lose(engine: &mut EngineState) {
+    drop(engine.room.take());
+}
+
+/// Another room takes this one's place, or this device leaves it.
 pub fn leave(engine: &mut EngineState) {
     if let Some(running) = engine.room.take() {
         let _ = running.control.send(Control::Command(RoomCommand::Leave));
@@ -1181,6 +1203,33 @@ impl Task {
 
     /// Say this device leaves the room, and keep the room as left: nothing to tell at the next
     /// launch (see [`farewell`]).
+    /// The app quits: Leave, seen to a relay ([`QUIT_WAIT`] at most), and the mark goes.
+    async fn quit(&mut self) {
+        let room_id = RoomKeys::new(self.target.secret).room_id_hex();
+        if let Err(e) = self.env.store.left_room(&room_id) {
+            tracing::warn!(error = %e, "room: couldn't keep the room as left");
+        }
+        if !self.joined {
+            return;
+        }
+        let body = self.body(Message::Leave);
+        if session_log() {
+            tracing::info!(target: kaeri_room::SESSION, "send leave t={} (quit)", body.t);
+        }
+        let _ = self.link.out.send(Out::Flush(body));
+        let heard = &mut self.link.heard;
+        let flushed = tokio::time::timeout(QUIT_WAIT, async {
+            while let Some(heard) = heard.recv().await {
+                if matches!(heard, Heard::Flushed) {
+                    return;
+                }
+            }
+        });
+        if flushed.await.is_err() {
+            tracing::warn!("room: the quit's Leave didn't reach a relay in time");
+        }
+    }
+
     fn leave_room(&mut self) {
         self.send(Message::Leave);
         let room_id = RoomKeys::new(self.target.secret).room_id_hex();
@@ -3542,11 +3591,10 @@ async fn run(
                     task.on_seat(message);
                     task.refresh();
                 }
-                // The hub was opened for another room, or the engine is gone.
-                None => {
-                    task.leave_room();
-                    return;
-                }
+                // The hub was opened for another room (which said Leave first), or the engine is
+                // gone without a quit: as after a crash, the mark stays for the next launch's
+                // farewell, and nothing is said (F62).
+                None => return,
             },
             command = controls.recv() => match command {
                 Some(Control::Command(command)) => {
@@ -3558,6 +3606,11 @@ async fn run(
                 Some(Control::Phase(phase)) => {
                     task.phase(phase);
                     task.refresh();
+                }
+                Some(Control::Quit(done)) => {
+                    task.quit().await;
+                    let _ = done.send(());
+                    return;
                 }
                 Some(Control::Network) => {
                     let _ = task.link.out.send(Out::Refresh);
@@ -3578,10 +3631,10 @@ async fn run(
                     });
                     task.refresh();
                 }
-                None => {
-                    task.leave_room();
-                    return;
-                }
+                // The engine is gone without a quit (the system ended the app, its runtime going
+                // under this task): as after a crash, the mark stays and nothing is said. A quit
+                // says Leave itself, before the runtime goes (F62).
+                None => return,
             },
             _ = tick.tick() => {
                 if let Some(reason) = task.join_failed() {
