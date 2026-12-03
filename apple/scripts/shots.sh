@@ -91,6 +91,7 @@ players=(player-starting player-playing player-skip player-up-next player-still-
   player-buffering player-scrubbing player-tracks player-speed player-picture player-episodes
   player-picture-in-picture player-stats player-stats-hidden player-stats-waiting player-stats-stream
   player-stats-buffering player-stats-hdr player-stats-paused player-stats-copied player-stats-torrent player-discussion player-discussion-open
+  player-roll-end player-roll-next
   player-mark-start player-mark-end player-mark-review player-mark-short player-mark-long player-mark-replaces
   player-mark-shares player-mark-noentry player-mark-editing player-mark-previewing player-prompt-opening
   player-prompt-wrong player-prompt-share player-skip-times player-found-skip player-found-controls
