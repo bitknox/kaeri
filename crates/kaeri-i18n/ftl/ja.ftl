@@ -240,6 +240,12 @@ cause-no-sources = ソースが設定されていません。ソースの画面�
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = 接続がありません。オンラインに戻ったらもう一度お試しください。
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = タイトルを調べるためにAniListに接続できませんでした。しばらくしてからもう一度お試しください。
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = AniListでタイトルを調べる際に問題が起きました。しばらくしてからもう一度お試しください。
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = 第{ $episode }話は{ $when }に放送予定です。
 

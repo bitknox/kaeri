@@ -201,6 +201,16 @@ pub struct Room {
     /// The relay list the two timers above were started for. Any change to the list, this
     /// device's or a member's, starts them again.
     relays_judged: Vec<String>,
+    /// The nonces of this device's last few sync requests: only an answer to one of them is
+    /// taken (session F48: a joiner took a replayed answer to someone else's request).
+    asked: std::collections::VecDeque<String>,
+    /// The room's place here came from an answer to this device's own request (or this device
+    /// is the room). A joiner isn't placed until its own answer comes: it asks again, and its
+    /// own row never reads in step.
+    placed: bool,
+    /// Taking what the relays replayed from before this device came: their delays are how long
+    /// the relays kept them, not how long they took, and judge no member's lateness.
+    replaying: bool,
 }
 
 /// A relay reported unhealthy by a majority this long is swapped out, ms.
@@ -214,6 +224,13 @@ pub const LATE_SLACK_MS: i64 = 2_000;
 pub const DELAYS_KEPT: usize = 8;
 /// The most relays a room uses after minority adds.
 pub const RELAYS_MOST: usize = 4;
+/// How many of this device's own sync requests an answer may still answer.
+const ASKED_KEPT: usize = 8;
+/// Members watching with the room this far from where this device has it, s: its place is
+/// wrong, and it asks the room again.
+pub const FAR_OFF_S: f64 = 10.0;
+/// A member's status older than this says nothing of where it is now, ms.
+const FAR_OFF_FRESH_MS: i64 = 30_000;
 
 impl Room {
     /// A room with only this device in it.
@@ -257,6 +274,9 @@ impl Room {
             relay_bad_since: Vec::new(),
             few_relays_since: None,
             relays_judged: Vec::new(),
+            asked: std::collections::VecDeque::new(),
+            placed: true,
+            replaying: false,
         }
     }
 
@@ -565,11 +585,73 @@ impl Room {
     /// engine for one it drops before the room hears it (a late heartbeat), so a member whose
     /// first word reads late still gets a history to be judged by.
     pub fn heard_delay(&mut self, mid: &str, delay: i64) {
+        if self.replaying {
+            return;
+        }
         let window = self.delays.entry(mid.to_owned()).or_default();
         window.push_back(delay);
         if window.len() > DELAYS_KEPT {
             window.pop_front();
         }
+    }
+
+    /// This device sent a sync request with `nonce`: an answer to it is taken.
+    pub fn asking(&mut self, nonce: &str) {
+        self.asked.push_back(nonce.to_owned());
+        if self.asked.len() > ASKED_KEPT {
+            self.asked.pop_front();
+        }
+    }
+
+    /// This device's place in the room is unknown until an answer to its own request comes:
+    /// a join, or a place the others say is far off ([`Room::far_off`]).
+    pub fn unplace(&mut self) {
+        self.placed = false;
+    }
+
+    /// No one answered and no one else is here: this device is the room, and its place is the
+    /// room's.
+    pub fn place_here(&mut self) {
+        self.placed = true;
+    }
+
+    /// The room's place here came from an answer to this device's own request, or this device
+    /// is the room.
+    pub fn placed(&self) -> bool {
+        self.placed
+    }
+
+    /// Taking what the relays replayed from before this device came, while `on`: their delays
+    /// judge no member's lateness ([`Room::heard_delay`]).
+    pub fn set_replaying(&mut self, on: bool) {
+        self.replaying = on;
+    }
+
+    /// The room plays, and everyone else watching with it on its episode (two or more) says
+    /// they are more than [`FAR_OFF_S`] from where this device has the room: this device's place is wrong
+    /// (session F48: a seat 100 s behind read in step while every Status said otherwise).
+    pub fn far_off(&self, now: i64) -> bool {
+        let (Some(head), Some(here)) = (&self.playhead, self.position(now)) else {
+            return false;
+        };
+        if !self.playing() {
+            return false;
+        }
+        let theirs: Vec<f64> = self
+            .present(now)
+            .into_iter()
+            .filter(|m| {
+                m.mid != self.me
+                    && m.status.s == StateCode::Watching
+                    && m.status.play
+                    && m.status.ep.as_ref() == Some(&head.ep)
+                    && now - m.status_at < FAR_OFF_FRESH_MS
+            })
+            .filter_map(|m| m.status.pos.map(|pos| pos + (now - m.status_at) as f64 / 1000.0))
+            .collect();
+        // Two at least: one member far off may be the one who is wrong, and asking would take
+        // its place.
+        theirs.len() >= 2 && theirs.iter().all(|there| (there - here).abs() > FAR_OFF_S)
     }
 
     /// Members gone Left by silence since the last call: a member who died, or a ghost, is
@@ -619,7 +701,12 @@ impl Room {
                 let behind = m.status.s == StateCode::Behind
                     && self.playing()
                     && self.present(now).iter().any(|o| o.mid != m.mid);
-                if head.is_some_and(|h| m.status.ep.as_ref() != Some(&h.ep)) {
+                // This device's own row never reads in step while it doesn't know where the
+                // room is: it is still finding it.
+                let lost = m.mid == self.me && (!self.placed || self.far_off(now));
+                if lost {
+                    Word::Reconnecting
+                } else if head.is_some_and(|h| m.status.ep.as_ref() != Some(&h.ep)) {
                     Word::OtherEpisode
                 } else if behind {
                     Word::Behind
@@ -802,6 +889,11 @@ impl Room {
         if let Message::SyncAns { nonce, .. } = &body.m {
             self.answers.retain(|(n, _)| n != nonce);
         }
+        // Only an answer to this device's own request is about this device: one to someone
+        // else's, above all one the relays replay from before it came, says nothing of where
+        // the room is now (session F48: its playhead without its place ran 100 s behind).
+        let ours =
+            matches!(&body.m, Message::SyncAns { nonce, .. } if self.asked.contains(nonce));
         if let Message::SyncAns {
             playhead,
             roster,
@@ -821,12 +913,21 @@ impl Room {
             if *epoch > self.epoch.0 && *epoch <= self.epoch.0 + SEQ_JUMP_LIMIT {
                 self.epoch = (*epoch, i64::MAX, String::new());
             }
-            for entry in roster.iter().filter(|_| !late) {
+            for entry in roster.iter().filter(|_| ours && !late) {
                 self.take_roster(entry, now, &mut out);
             }
-            if let Some(head) = playhead.clone() {
+            if ours && playhead.is_none() {
+                self.placed = true;
+            }
+            if let Some(head) = playhead.clone().filter(|_| ours) {
                 let (seq, t, by) = (head.seq, head.t, head.by.clone());
+                // Of a write held here already, a seat that knows where the room is knows as much
+                // as the answerer: the answer moves neither its place nor its wait (session F51:
+                // an answer from a phone back from 120 s offline reopened a wait the room had
+                // cleared, from its own place 77 s back, and the Carry on rewound everyone).
+                let doubt = !self.placed;
                 let won = self.apply_at(head, now, at);
+                let fresh = won.is_some() || doubt;
                 // Stale: the answer's playhead lost to a write this device holds, a later one or
                 // one that won a tie. The same write as held here counts.
                 let took = won.is_some()
@@ -844,9 +945,9 @@ impl Room {
                 if *started && took {
                     self.before_play = false;
                 }
-                if took {
-                    // Whether the wait is over is the answerer's, not this seat's guess: a
-                    // paused room joined here resumes holding for the same members as there.
+                // Whether the wait is over is the answerer's, not this seat's guess: a paused
+                // room joined here resumes holding for the same members as there.
+                if took && fresh {
                     self.wait_over = *wait_over;
                     self.wait_from.clone_from(wait_from);
                 }
@@ -856,9 +957,14 @@ impl Room {
                 // relays still coming up) is seconds old. One older than the answer already
                 // taken, or of a lateness no relay explains, moves nothing.
                 let newest = self.answer_at.is_none_or(|a| at >= a);
-                let pos = now_pos.filter(|_| took && plausible && newest);
+                let pos = now_pos.filter(|_| took && fresh && plausible && newest);
                 if pos.is_some() {
                     self.answer_at = Some(at);
+                }
+                // Placed only with the answer's place: a playing room's playhead alone is where
+                // the answerer's run last stopped, maybe minutes back.
+                if took && (pos.is_some() || !*playing_now) {
+                    self.placed = true;
                 }
                 if let Some(pos) = pos {
                     if let Some(h) = self.playhead.as_mut() {
@@ -1069,8 +1175,10 @@ impl Room {
     /// A sync request heard: this device answers it after `rank × 400 ms`, unless someone
     /// earlier in the order answers first. A member who can't answer leaves it to the next.
     pub fn will_answer(&mut self, nonce: &str, now: i64) {
-        // In the background, this device leaves answering to the others.
-        if self.my_status().bg {
+        // In the background, this device leaves answering to the others; so does one that
+        // doesn't know where the room is (session F51: a phone back from 120 s offline answered
+        // with its old view, and reopened a wait the room had cleared).
+        if self.my_status().bg || !self.placed {
             return;
         }
         let due = now + self.rank(nonce, now) as i64 * ANSWER_STEP_MS;

@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Brak połączenia. Spróbuj ponownie, gdy wrócisz online.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>Nie udało się połączyć z AniList, aby wyszukać tytuł. Spróbuj ponownie za chwilę.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>AniList miał problem z wyszukaniem tytułu. Spróbuj ponownie za chwilę.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>Odcinek {episode} zostanie wyemitowany {when}.</value>
   </data>

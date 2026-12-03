@@ -415,6 +415,16 @@ pub fn cause_no_connection() -> String {
     text("cause-no-connection", &[])
 }
 
+/// Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+pub fn cause_title_lookup_unreachable() -> String {
+    text("cause-title-lookup-unreachable", &[])
+}
+
+/// Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+pub fn cause_title_lookup_trouble() -> String {
+    text("cause-title-lookup-trouble", &[])
+}
+
 /// A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 pub fn notice_not_aired(episode: i64, when: &str) -> String {
     text("notice-not-aired", &[("episode", Arg::Plain(episode)), ("when", Arg::Text(when))])

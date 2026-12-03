@@ -261,6 +261,12 @@ public static partial class T
     /// <summary>Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.</summary>
     public static string CauseNoConnection => Get("CauseNoConnection");
 
+    /// <summary>Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.</summary>
+    public static string CauseTitleLookupUnreachable => Get("CauseTitleLookupUnreachable");
+
+    /// <summary>Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.</summary>
+    public static string CauseTitleLookupTrouble => Get("CauseTitleLookupTrouble");
+
     /// <summary>A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.</summary>
     public static string NoticeNotAired(long episode, string when) => Fill(Get("NoticeNotAired"), ("episode", episode.ToString(System.Globalization.CultureInfo.CurrentCulture)), ("when", when));
 
@@ -13460,6 +13466,8 @@ public static partial class T
         ["NoticeReason"] = "{reason}",
         ["CauseNoSources"] = "No sources are set up. Add one on the Sources screen.",
         ["CauseNoConnection"] = "No connection. Try again when you're back online.",
+        ["CauseTitleLookupUnreachable"] = "Couldn't reach AniList to look up the title. Try again in a moment.",
+        ["CauseTitleLookupTrouble"] = "AniList had trouble looking up the title. Try again in a moment.",
         ["NoticeNotAired"] = "Episode {episode} airs {when}.",
         ["NoticeNotAiredYet"] = "Episode {episode} hasn't aired yet. Episode {next} airs {when}.",
         ["CauseAirsToday"] = "today at {time}",

@@ -93,6 +93,10 @@ pub struct Drift {
     /// When the player said the viewer seeked (a seek no cue asked for): a jump is the
     /// viewer's only then, never a slow decoder's burst or a catch-up.
     viewer_seek_at: Option<i64>,
+    /// When the app's own controls asked for a seek (never the player's own jump): the jump
+    /// after it is the viewer's, wherever it lands, even on a place the room was lately (F43).
+    /// A cue from the room after it takes its place.
+    asked_at: Option<i64>,
     settle_until: i64,
     nudged: Option<Nudge>,
     /// No new correction before this, ms.
@@ -143,6 +147,7 @@ impl Drift {
         self.last = None;
         self.expect_seek = None;
         self.viewer_seek_at = None;
+        self.asked_at = None;
         self.behind_since = None;
         self.near_since = None;
         self.rest_until = now + NUDGE_REST_MS;
@@ -180,6 +185,7 @@ impl Drift {
             self.speed_owed = true;
         }
         self.placed(to);
+        self.asked_at = None;
         let from = self.last.as_ref().map(|l| l.pos);
         self.expect_seek = Some((to, now + EXPECT_SEEK_MS, from));
         self.settle_until = now + SETTLE_MS;
@@ -188,6 +194,11 @@ impl Drift {
     /// The player says the viewer seeked, at `now`: the jump that follows may be the viewer's.
     pub fn viewer_seeked(&mut self, now: i64) {
         self.viewer_seek_at = Some(now);
+    }
+
+    /// The app's own controls asked for a seek at `now`: see `asked_at`.
+    pub fn viewer_asked(&mut self, now: i64) {
+        self.asked_at = Some(now);
     }
 
     /// The room was at `pos` for this file: its playhead landed there, or the player was opened
@@ -228,7 +239,6 @@ impl Drift {
                 if last.paused { 0.0 } else { (now - last.at) as f64 / 1000.0 * last.speed };
             let jumped = (pos - (last.pos + played)).abs() > SEEK_THRESHOLD;
             if jumped {
-                self.settle_until = now + SETTLE_MS;
                 // The gap a correction was sized for is gone: normal speed again.
                 self.unnudge(now, &mut out);
                 // Never the viewer's: a place the room told the player to go to, or a stale
@@ -249,8 +259,18 @@ impl Drift {
                     (pos - room_pos).abs() + LANDED < (last.pos + played - room_pos).abs()
                 });
                 let viewers = self.viewer_seek_at.is_some_and(|at| now - at <= VIEWER_SEEK_MS);
-                if viewers && !told && !rooms && !lagged && !toward {
+                // Asked for in the app's controls: the viewer's, never an echo of a told place.
+                let asked = self.asked_at.is_some_and(|at| now - at <= VIEWER_SEEK_MS);
+                // A jump something explains settles before it is judged (a seek landing, a
+                // stale or lagging report). One nothing explains, away from the room, is the
+                // player running off (session F47: an A/V desync raced it 476 s ahead in 31 s):
+                // settling on each of its jumps put off every correction while it ran.
+                if told || rooms || lagged || toward || viewers {
+                    self.settle_until = now + SETTLE_MS;
+                }
+                if viewers && (asked || (!told && !rooms && !lagged && !toward)) {
                     self.viewer_seek_at = None;
+                    self.asked_at = None;
                     out.push(Act::ViewerSeek(pos));
                     return out;
                 }
@@ -409,6 +429,45 @@ mod tests {
         // Paused, the position doesn't move: no seek.
         assert!(drift.sample(120.2, true, 1.0, 3_500, None).is_empty());
         assert!(drift.sample(120.2, true, 1.0, 6_500, None).is_empty());
+    }
+
+    /// F43 (R1): paused at 0:01, Ada had gone to 0:05 and then sought back to 0:00 with the
+    /// controls. 0:01 was still among the room's last places, so the seek read as an echo of
+    /// it (seeked, no act) and Ada stayed out of step with no sign. A seek asked for in the
+    /// app's own controls is the viewer's, even onto a place the room was lately.
+    #[test]
+    fn a_seek_asked_for_in_the_controls_is_never_taken_for_an_echo() {
+        let mut drift = Drift::default();
+        let room_at = |pos| Some((pos, false));
+        drift.cued_seek(1.0, 0);
+        assert!(drift.sample(1.0, true, 1.0, 500, room_at(1.0)).is_empty());
+        // The controls' seek to 0:05: the viewer's.
+        drift.viewer_seeked(6_000);
+        drift.viewer_asked(6_000);
+        assert_eq!(
+            drift.sample(5.0, true, 1.0, 6_100, room_at(1.0)),
+            vec![Act::ViewerSeek(5.0)]
+        );
+        // And back to 0:00, a place within reach of 0:01, still a told one: the viewer's.
+        drift.viewer_seeked(8_000);
+        drift.viewer_asked(8_000);
+        assert_eq!(
+            drift.sample(0.0, true, 1.0, 8_100, room_at(5.0)),
+            vec![Act::ViewerSeek(0.0)]
+        );
+        // A release's seek to a place the room was at minutes ago (600), asked: the viewer's.
+        drift.placed(600.0);
+        drift.viewer_seeked(20_000);
+        drift.viewer_asked(20_000);
+        assert_eq!(
+            drift.sample(600.0, true, 1.0, 20_100, room_at(0.0)),
+            vec![Act::ViewerSeek(600.0)]
+        );
+        // A cue from the room after the ask takes its place: landing there is the room's.
+        drift.viewer_seeked(30_000);
+        drift.viewer_asked(30_000);
+        drift.cued_seek(42.0, 30_050);
+        assert!(drift.sample(42.0, true, 1.0, 30_200, room_at(42.0)).is_empty());
     }
 
     #[test]
@@ -696,6 +755,41 @@ mod tests {
             |t| 18.5 + (t - 11_000) as f64 / 1000.0,
         );
         assert!(acts.iter().any(|(_, a)| *a == Act::Speed(1.0)), "{acts:?}");
+    }
+
+    /// Session F47: Linux's player raced ahead after an A/V desync, 602 s to 1078 s in 31 s,
+    /// sampled every 200 ms. Each sample jumped more than playing explains, and each jump
+    /// settled for 2 s, so no correction came until the race slowed. A runaway is moved back to
+    /// the room at once, and again after each cued seek's window while it keeps running.
+    #[test]
+    fn a_player_racing_away_from_the_room_is_moved_back_at_once() {
+        let mut drift = Drift::default();
+        let room = |t: i64| Some((600.0 + t as f64 / 1000.0, true));
+        // With the room, then racing: 8x from 1 s on.
+        let pos = |t: i64| {
+            if t < 1_000 {
+                600.0 + t as f64 / 1000.0
+            } else {
+                601.0 + (t - 1_000) as f64 / 125.0
+            }
+        };
+        let mut seeks = Vec::new();
+        let mut t = 0;
+        while t <= 12_000 {
+            for act in drift.sample(pos(t), false, 1.0, t, room(t)) {
+                if let Act::Seek(to) = act {
+                    seeks.push((t, to));
+                }
+            }
+            t += 200;
+        }
+        // Its first jump lands near the room's place and settles; after that it is moved back
+        // as soon as the settle ends (about 2 s into the race), not when the race ends at 12 s.
+        let first = seeks.first().expect("a seek while it raced");
+        assert!(first.0 <= 3_500, "first seek at {} ms: {seeks:?}", first.0);
+        assert!((first.1 - (600.0 + first.0 as f64 / 1000.0)).abs() < 0.5, "{seeks:?}");
+        // Still running off: moved back again after each seek's window, not left for 10 s.
+        assert!(seeks.len() >= 2, "{seeks:?}");
     }
 
     #[test]

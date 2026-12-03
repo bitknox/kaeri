@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Нет подключения. Повторите попытку, когда появится сеть.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>Не удалось связаться с AniList, чтобы найти тайтл. Повторите попытку чуть позже.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>У AniList возникла проблема при поиске тайтла. Повторите попытку чуть позже.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>Эпизод {episode} выходит {when}.</value>
   </data>
