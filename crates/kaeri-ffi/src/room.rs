@@ -543,6 +543,12 @@ mod fake {
         }
 
         /// The room takes chat and sends it to no one: a send is never echoed.
+        /// This device's own chat and reactions come back to it `seconds` late (0: at once):
+        /// past 5 s its line reads "Couldn't send", then shows when the echo comes (F59).
+        pub fn own_echoes_late(&self, seconds: f64) {
+            self.run(|f| f.own_echoes_late((seconds.max(0.0) * 1000.0) as u64));
+        }
+
         pub fn swallow_chat(&self, swallow: bool) {
             self.run(|f| f.swallow_chat(swallow));
         }

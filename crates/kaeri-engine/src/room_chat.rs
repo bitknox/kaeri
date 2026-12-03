@@ -21,7 +21,13 @@ struct Pending {
     at: i64,
     /// A reaction, and where in the episode: your own, shown once a relay has it.
     reaction: Option<(Reaction, f64)>,
+    /// Try again of a send that went unechoed, by its id: whichever of the two echoes first
+    /// shows the line, and the other adds nothing (F59).
+    retry_of: Option<String>,
 }
+
+/// How long a send no relay echoed in time is kept for a late echo, ms: its line goes in then.
+const LATE_ECHO_KEPT_MS: i64 = 120_000;
 
 pub(crate) struct Chat {
     limits: SendLimits,
@@ -29,6 +35,10 @@ pub(crate) struct Chat {
     marks: VecDeque<(String, RoomReactionMark)>,
     muted: BTreeSet<String>,
     pending: Vec<Pending>,
+    /// Sends no relay echoed within [`ECHO_WAIT_SECONDS`]: a late echo still shows them (F59).
+    late: Vec<Pending>,
+    /// Lost sends whose late echo showed them: a Try again of one adds nothing (newest last).
+    late_shown: VecDeque<String>,
     failed: Option<String>,
     next_id: u64,
     next_send: u64,
@@ -44,6 +54,8 @@ impl Chat {
             marks: VecDeque::new(),
             muted: BTreeSet::new(),
             pending: Vec::new(),
+            late: Vec::new(),
+            late_shown: VecDeque::new(),
             failed: None,
             next_id: 1,
             next_send: 1,
@@ -101,6 +113,11 @@ impl Chat {
             return Ok(None);
         }
         self.limits.take_message(Self::secs(now)).map_err(refusal)?;
+        // Try again: the failed line, sent again.
+        let retry_of = (self.failed.as_deref() == Some(text.as_str()))
+            .then(|| self.late.iter().rev().find(|l| l.reaction.is_none() && l.text == text))
+            .flatten()
+            .map(|l| l.id.clone());
         self.failed = None;
         let id = format!("s{}", self.next_send);
         self.next_send += 1;
@@ -109,6 +126,7 @@ impl Chat {
             text: text.clone(),
             at: now,
             reaction: None,
+            retry_of,
         });
         Ok(Some((id, text)))
     }
@@ -129,14 +147,37 @@ impl Chat {
             text: String::new(),
             at: now,
             reaction: Some((reaction, at)),
+            retry_of: None,
         });
         Ok((id, at))
     }
 
-    /// This device's own send came back from a relay: show it.
+    /// This device's own send came back from a relay: show it. Late (after it was taken for
+    /// lost) too: its line goes in then, and "Couldn't send" goes if it was that line (F59).
     pub fn echoed(&mut self, id: &str, me: &str) {
-        let Some(at) = self.pending.iter().position(|p| p.id == id) else { return };
-        let pending = self.pending.remove(at);
+        let pending = if let Some(at) = self.pending.iter().position(|p| p.id == id) {
+            self.pending.remove(at)
+        } else if let Some(at) = self.late.iter().position(|l| l.id == id) {
+            let late = self.late.remove(at);
+            if late.reaction.is_none() && self.failed.as_deref() == Some(late.text.as_str()) {
+                self.failed = None;
+            }
+            self.late_shown.push_back(late.id.clone());
+            while self.late_shown.len() > 16 {
+                self.late_shown.pop_front();
+            }
+            late
+        } else {
+            return;
+        };
+        // A Try again whose first send came back first: shown already. Else the first send's
+        // own echo, whenever it comes, shows nothing more.
+        if let Some(first) = &pending.retry_of {
+            if self.late_shown.contains(first) {
+                return;
+            }
+            self.late.retain(|l| &l.id != first);
+        }
         match pending.reaction {
             None => self.push("", me, true, RoomChatBody::Said { text: pending.text }),
             // Your own reaction shows to you too: "You laughed at 12:04", and its tick.
@@ -200,14 +241,19 @@ impl Chat {
     pub fn tick(&mut self, now: i64) -> bool {
         let limit = i64::from(ECHO_WAIT_SECONDS) * 1000;
         let mut changed = false;
-        self.pending.retain(|p| {
-            let lost = now - p.at > limit;
-            if lost && p.reaction.is_none() {
+        let (lost, waiting): (Vec<Pending>, Vec<Pending>) =
+            std::mem::take(&mut self.pending).into_iter().partition(|p| now - p.at > limit);
+        self.pending = waiting;
+        for p in lost {
+            // A Try again unechoed in its turn: the first send is still the one a late echo
+            // shows, and the retry's own late echo too.
+            if p.reaction.is_none() {
                 self.failed = Some(p.text.clone());
                 changed = true;
             }
-            !lost
-        });
+            self.late.push(p);
+        }
+        self.late.retain(|l| now - l.at <= LATE_ECHO_KEPT_MS);
         changed
     }
 
@@ -397,6 +443,90 @@ mod tests {
         let marks: Vec<(&str, bool)> =
             conversation.marks.iter().map(|m| (m.from.as_str(), m.you)).collect();
         assert_eq!(marks, [("Mika", false), ("Ada", true), ("Ren", false)]);
+    }
+
+    fn said(chat: &Chat, text: &str) -> usize {
+        chat.conversation()
+            .lines
+            .iter()
+            .filter(|l| l.you && matches!(&l.body, RoomChatBody::Said { text: t } if t == text))
+            .count()
+    }
+
+    /// F59: a send no relay echoed within 5 s was let go and said as "Couldn't send"; its echo
+    /// arriving later found nothing waiting, and the line was lost from the sender's own
+    /// conversation. A late echo puts the line in, and "Couldn't send" goes.
+    #[test]
+    fn a_late_echo_puts_the_line_in_and_clears_couldnt_send() {
+        let mut chat = Chat::new(false);
+        let (id, _) = chat.say("on my way", 0).unwrap().unwrap();
+        assert!(chat.tick(6_000));
+        assert_eq!(chat.conversation().failed.as_deref(), Some("on my way"));
+        assert_eq!(said(&chat, "on my way"), 0);
+        chat.echoed(&id, "Ada");
+        assert_eq!(said(&chat, "on my way"), 1);
+        assert_eq!(chat.conversation().failed, None);
+    }
+
+    /// Try again went out, and the first send's late echo came too: the line shows once,
+    /// whichever echo comes first.
+    #[test]
+    fn a_try_again_and_the_first_sends_late_echo_show_the_line_once() {
+        for first_echo_first in [true, false] {
+            let mut chat = Chat::new(false);
+            let (first, _) = chat.say("on my way", 0).unwrap().unwrap();
+            chat.tick(6_000);
+            let (again, _) = chat.say("on my way", 7_000).unwrap().unwrap();
+            assert_eq!(chat.conversation().failed, None, "Try again clears it");
+            let order = if first_echo_first { [&first, &again] } else { [&again, &first] };
+            for id in order {
+                chat.echoed(id, "Ada");
+                assert_eq!(said(&chat, "on my way"), 1, "first echo first: {first_echo_first}");
+            }
+        }
+    }
+
+    /// Try again unechoed in its turn as well, then both echoes late: once.
+    #[test]
+    fn a_try_again_also_late_shows_the_line_once() {
+        let mut chat = Chat::new(false);
+        let (first, _) = chat.say("on my way", 0).unwrap().unwrap();
+        chat.tick(6_000);
+        let (again, _) = chat.say("on my way", 7_000).unwrap().unwrap();
+        chat.tick(13_000);
+        assert_eq!(chat.conversation().failed.as_deref(), Some("on my way"));
+        chat.echoed(&first, "Ada");
+        chat.echoed(&again, "Ada");
+        assert_eq!(said(&chat, "on my way"), 1);
+        assert_eq!(chat.conversation().failed, None);
+    }
+
+    /// The same text said again on purpose, not as Try again, is a line of its own.
+    #[test]
+    fn the_same_words_said_twice_are_two_lines() {
+        let mut chat = Chat::new(false);
+        let (one, _) = chat.say("ha", 0).unwrap().unwrap();
+        chat.echoed(&one, "Ada");
+        let (two, _) = chat.say("ha", 3_000).unwrap().unwrap();
+        chat.echoed(&two, "Ada");
+        assert_eq!(said(&chat, "ha"), 2);
+    }
+
+    /// A reaction echoed late still shows, with its tick.
+    #[test]
+    fn a_late_reactions_echo_still_shows_it() {
+        let mut chat = Chat::new(false);
+        let (id, _) = chat.react(Reaction::Laugh, Some(42.0), 0).unwrap();
+        chat.tick(6_000);
+        chat.echoed(&id, "Ada");
+        let conversation = chat.conversation();
+        assert!(
+            conversation
+                .lines
+                .iter()
+                .any(|l| l.you && matches!(l.body, RoomChatBody::Reacted { .. }))
+        );
+        assert_eq!(conversation.marks.len(), 1);
     }
 
     #[test]

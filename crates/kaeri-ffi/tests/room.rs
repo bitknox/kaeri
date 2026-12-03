@@ -1096,6 +1096,74 @@ fn writes_heard_together_late_cue_the_player_once_at_the_rooms_place() {
     engine.shutdown();
 }
 
+/// Session F25c (t1j): relays can hand a seat's late writes over in two deliveries, not one: a
+/// pause heard 100 ms before its play. Each went to the player in turn, which then paused and
+/// played. Late writes heard within a moment of each other cue the player once, where they end.
+#[test]
+fn late_writes_heard_a_moment_apart_cue_the_player_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..8 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    engine.send(Command::Room(RoomCommand::Say { text: "before".into() }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    // Mika paused and played again 10 s ago; this device hears the two 100 ms apart.
+    room.writes_late(10_000);
+    room.member_pauses("Mika".into());
+    thread::sleep(Duration::from_millis(100));
+    room.member_plays("Mika".into());
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::Resumed { .. })))
+    });
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let ops: Vec<&PlayerOp> = read
+        .iter()
+        .chain(&later)
+        .filter_map(|e| match e {
+            Event::PlayerOps { ops, .. } => Some(ops.iter()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let paused = ops.iter().any(|op| {
+        matches!(op, PlayerOp::Set { property, value: MpvValue::Flag(true) } if property == "pause")
+    });
+    assert!(!paused, "the player was told to pause, then to play: {ops:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F30: Linux's player jumped 2.25 s within 0.2 s of applying Ada's resume (a player
 /// bug), said `seeking` for it, and the engine took it for the viewer's seek: a Playhead moved
 /// the whole room. A jump that soon after a room write is the player settling: no seek written.
@@ -2701,6 +2769,60 @@ fn a_paused_seat_off_a_seeks_place_is_cued_there_and_says_ready() {
     engine.shutdown();
 }
 
+/// F51's review: a paused player cued to a seek's place says that place while it is still
+/// seeking, before any frame there. The room's wait isn't over until the seek lands.
+#[test]
+fn a_paused_seat_still_seeking_to_the_place_is_not_ready_yet() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..8 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    room.member_seeks("Mika".into(), 700.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        seeks(r).into_iter().any(|to| (to - 700.0).abs() < 0.5)
+    });
+    // Paused, it seeks there: its place reads 700 while `seeking` holds, for 2.5 s.
+    property("pause", "true".into());
+    thread::sleep(Duration::from_millis(300));
+    property("seeking", "true".into());
+    property("time-pos", "700.00".into());
+    thread::sleep(Duration::from_millis(2_500));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    assert!(!view.playing, "ready before its first frame at the place");
+    // It lands: ready, and the room plays on.
+    property("seeking", "false".into());
+    until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    engine.shutdown();
+}
+
 /// Session F2: "Ada paused at 11:04" twice in every feed, "carried on" twice (the second on a
 /// SyncAns 8 s later). A second write of the same change (a pause while paused, a carry-on of
 /// a wait already carried on) is said once: only a change of the room's state is a line.
@@ -3198,6 +3320,43 @@ fn a_seat_the_system_ended_reads_left_for_the_others_at_the_next_launch() {
     );
     assert!(wait_for(|| marked(&root).is_empty()), "the room is kept as left");
     second.shutdown();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// Session F62: the engine going without a quit (the system ending the app) closed the room
+/// task's channels, and the task took that for a quit: it said Leave and cleared the mark, so
+/// F5's farewell never ran. Racing the runtime's end, it did so only sometimes. Channels that
+/// close are a crash's: the mark stays and nothing is said.
+#[test]
+fn a_room_task_whose_engine_is_gone_keeps_its_mark_and_says_nothing() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    first.lose_room();
+    let until = std::time::Instant::now() + Duration::from_secs(3);
+    while std::time::Instant::now() < until {
+        assert!(!room.member_sees_left("Mika".into(), ada.clone()), "Ada said Leave");
+        assert_eq!(marked(&root).len(), 1, "the mark went");
+        thread::sleep(Duration::from_millis(100));
+    }
+    first.end_abruptly();
+    std::mem::forget(room);
+    host.shutdown();
+}
+
+/// Session F62: a quit says Leave itself, before the runtime goes, and the mark goes with it.
+#[test]
+fn a_quit_tells_the_room_this_device_left() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let (host, room, first) = ada_in_a_kept_room(&root);
+    let ada = room.device_member_id().expect("Ada is in the room");
+    first.shutdown();
+    assert!(marked(&root).is_empty(), "the room is kept as left");
+    assert!(
+        wait_for(|| room.member_sees_left("Mika".into(), ada.clone())),
+        "Mika still sees Ada in the room"
+    );
     std::mem::forget(room);
     host.shutdown();
 }
@@ -3766,6 +3925,174 @@ fn a_seat_back_from_an_outage_says_what_the_room_did_meanwhile() {
         })
         .collect();
     assert_eq!(said, ["seeked", "paused", "resumed"], "{:?}", lines(&read));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F54's review (t1c): during the hold after an outage the room's place here is from before it.
+/// A player that stalled while offline, and so fell behind that stale place, was moved to it
+/// within the hold, then moved again once the held writes applied: two jumps on reconnecting.
+/// It is moved once, to where the room is.
+#[test]
+fn a_seat_back_from_an_outage_is_moved_once_to_where_the_room_is() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback) = seat_a_player(&engine);
+    // Past the seat's own opening seek and its window.
+    thread::sleep(Duration::from_secs(6));
+
+    // The player plays with the room, until it stalls (no network for its stream): then its
+    // place stands, reported every 200 ms, no jump.
+    let base = room.member_room_position("Mika".into()).expect("the room's place");
+    let started = std::time::Instant::now();
+    let stalled_at: Arc<Mutex<Option<f64>>> = Arc::default();
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (engine, stalled_at, stop) =
+            (Arc::clone(&engine), Arc::clone(&stalled_at), Arc::clone(&stop));
+        thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let t = started.elapsed().as_secs_f64();
+                let pos = base + stalled_at.lock().unwrap().map_or(t, |at| at.min(t));
+                let report = PlayerReport::Property {
+                    name: "time-pos".into(),
+                    json: format!("{pos:.2}"),
+                };
+                engine.send(Command::PlayerReport { playback, report });
+                thread::sleep(Duration::from_millis(200));
+            }
+        })
+    };
+
+    room.device_offline(true);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    });
+    // Meanwhile Mika moves the room on 120 s.
+    let to = room.member_room_position("Mika".into()).unwrap() + 120.0;
+    room.member_seeks("Mika".into(), to);
+    // The player stalls 4.7 s before the network is back: 5 s behind the stale place just after.
+    *stalled_at.lock().unwrap() = Some(started.elapsed().as_secs_f64());
+    thread::sleep(Duration::from_millis(4_700));
+    room.device_offline(false);
+
+    // Every seek from here on, until the one to where the room is and a while after it.
+    let (view, members, read) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| {
+            matches!(e, Event::PlayerOps { ops, .. }
+                if ops.iter().any(|op| matches!(op, PlayerOp::Seek { seconds, absolute: true } if *seconds > to - 30.0)))
+        })
+    });
+    thread::sleep(Duration::from_secs(2));
+    let seeks = |read: &[Event]| -> Vec<f64> {
+        read.iter()
+            .filter_map(|e| match e {
+                Event::PlayerOps { ops, .. } => Some(ops.clone()),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|op| match op {
+                PlayerOp::Seek { seconds, absolute: true } => Some(seconds),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut all = seeks(&read);
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, _| true);
+    all.extend(seeks(&later));
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    let stale: Vec<f64> = all.iter().copied().filter(|s| *s < to - 30.0).collect();
+    assert!(stale.is_empty(), "moved to the stale place first: {all:?} (the room is at {to})");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F54c (t1c's catch): back from an outage, the relays' stored events are held for the
+/// catch-up and then taken; how long the relays kept them was taken as each member's delay, and
+/// a member who said more than the window holds had no other. The answer to this seat's own
+/// ask, seconds fresher, then read seconds early: its place was dropped, and the seat,
+/// unplaced, had to ask again. What the relays kept judges no lateness:
+/// the one ask after the outage places it.
+#[test]
+fn a_seat_back_from_an_outage_is_placed_by_its_one_ask() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+
+    room.device_offline(true);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    });
+    // Meanwhile both say more than a member's window of delays holds, and the relays keep it
+    // for 5 s: every delay this seat has of them is then how long the relays kept it.
+    for i in 0..10 {
+        room.member_says("Mika".into(), format!("line {i}"));
+        room.member_says("Ren".into(), format!("line {i}"));
+    }
+    thread::sleep(Duration::from_secs(5));
+
+    let asked = room.sync_asks();
+    room.device_offline(false);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Connected) && v.playing
+    });
+    // Past the 5 s after which an unplaced seat asks again.
+    thread::sleep(Duration::from_millis(6_500));
+    assert_eq!(room.sync_asks() - asked, 1, "asked again after its own answer");
+    let here = view_position(&view).unwrap();
+    let there = room.member_room_position("Mika".into()).unwrap();
+    let _ = members;
+    assert!((here - there).abs() < 1.0, "this room at {here}, Mika's at {there}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F59: a line no relay echoed within 5 s read "Couldn't send"; its echo coming later found
+/// nothing waiting, and the line was lost from the sender's own conversation. Through the engine,
+/// with this device's own echoes held 7 s: "Couldn't send", then the line in, once, and the
+/// failure gone.
+#[test]
+fn a_line_echoed_late_shows_after_couldnt_send() {
+    fn chat(events: &[Event]) -> Option<&kaeri_model::room::RoomConversation> {
+        events.iter().rev().find_map(|e| match e {
+            Event::RoomChat(c) => Some(c),
+            _ => None,
+        })
+    }
+    fn lines(c: &kaeri_model::room::RoomConversation, text: &str) -> usize {
+        c.lines
+            .iter()
+            .filter(|l| {
+                l.you
+                    && matches!(&l.body, kaeri_model::room::RoomChatBody::Said { text: t } if t == text)
+            })
+            .count()
+    }
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+    room.own_echoes_late(7.0);
+    engine.send(Command::Room(RoomCommand::Say { text: "late hello".into() }));
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        chat(r).is_some_and(|c| c.failed.as_deref() == Some("late hello"))
+    });
+    assert_eq!(lines(chat(&read).unwrap(), "late hello"), 0, "not shown while it waits");
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        chat(r).is_some_and(|c| c.failed.is_none() && lines(c, "late hello") > 0)
+    });
+    assert_eq!(lines(chat(&read).unwrap(), "late hello"), 1);
     std::mem::forget(room);
     engine.shutdown();
 }
