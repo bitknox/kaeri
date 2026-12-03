@@ -54,7 +54,10 @@ const EFFECTIVE: &str = "COALESCE(stamp, at * 65536000)";
 /// title was hidden after its newest watch.
 pub(crate) fn refresh_title(tx: &Transaction<'_>, anilist_id: u32) -> rusqlite::Result<()> {
     let done: u32 = tx.query_row(
-        "SELECT COUNT(DISTINCT episode) FROM watch_event WHERE anilist_id = ?1 AND completed = 1",
+        &format!(
+            "SELECT COUNT(DISTINCT episode) FROM watch_event WHERE anilist_id = ?1 AND {}",
+            crate::history::FINISHED
+        ),
         [anilist_id],
         |r| r.get(0),
     )?;
@@ -397,12 +400,15 @@ impl Store {
     ) -> Result<u32> {
         let id = anilist_id.get();
         let newly: u32 = tx.query_row(
-            "WITH RECURSIVE series(n) AS (
-                 SELECT 1 UNION ALL SELECT n + 1 FROM series WHERE n < ?2
-             )
-             SELECT COUNT(*) FROM series WHERE NOT EXISTS (
-                 SELECT 1 FROM watch_event
-                  WHERE anilist_id = ?1 AND episode = CAST(n AS TEXT) AND completed = 1)",
+            &format!(
+                "WITH RECURSIVE series(n) AS (
+                     SELECT 1 UNION ALL SELECT n + 1 FROM series WHERE n < ?2
+                 )
+                 SELECT COUNT(*) FROM series WHERE NOT EXISTS (
+                     SELECT 1 FROM watch_event
+                      WHERE anilist_id = ?1 AND episode = CAST(n AS TEXT) AND {})",
+                crate::history::FINISHED
+            ),
             params![id, upto],
             |r| r.get(0),
         )?;

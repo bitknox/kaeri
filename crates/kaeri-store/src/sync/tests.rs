@@ -1171,3 +1171,42 @@ fn a_removed_device_starts_over_under_a_new_id_and_the_group_takes_it() {
 }
 
 mod reading_order;
+
+#[test]
+fn an_episode_finished_only_by_the_last_ones_place_is_unfinished_on_every_device() {
+    // The rows a playback that took over the window wrote: 1's last place as 2's, nothing
+    // watched, and 2 kept finished until it was left a quarter in.
+    let a = dev("aaaa", 1_000);
+    let b = dev("bbbb", 1_000);
+    let row = |ep: &str, position: f64, watched_secs: f64, completed: bool| {
+        a.advance(1);
+        a.store
+            .record_event(&WatchEvent {
+                duration_secs: Some(1425.0),
+                watched_secs,
+                completed,
+                at: a.secs(),
+                ..WatchEvent::new(SHOW, ep, position)
+            })
+            .unwrap();
+    };
+    row("1", 1417.5, 446.0, true);
+    row("2", 1417.5, 0.0, true);
+    row("2", 0.0, 0.0, true);
+    row("2", 377.0, 377.0, true);
+    row("2", 377.0, 377.0, false);
+    b.advance(500);
+    send(&a, &b);
+    for store in [&a.store, &b.store] {
+        assert_eq!(store.completed_episodes(SHOW).unwrap(), ["1"]);
+        assert_eq!(store.progress(SHOW).unwrap().unwrap().episodes_done, 1);
+    }
+    // Another device's own play of 2 that crosses the line finishes it, on both.
+    b.watch(SHOW, "2", 1300.0, 1425.0);
+    send(&b, &a);
+    for store in [&a.store, &b.store] {
+        let mut done = store.completed_episodes(SHOW).unwrap();
+        done.sort();
+        assert_eq!(done, ["1", "2"]);
+    }
+}
