@@ -187,6 +187,15 @@ impl FfiEngine {
         }
         std::mem::forget(lock(&self.engine).take());
     }
+
+    /// The engine lets go of its room's task with no quit, as the system ending the app does,
+    /// while everything keeps running (session F62). Not in the bindings.
+    #[cfg(feature = "room")]
+    pub fn lose_room(&self) {
+        if let Some(engine) = lock(&self.engine).as_ref() {
+            engine.lose_room();
+        }
+    }
 }
 
 impl FfiEngine {

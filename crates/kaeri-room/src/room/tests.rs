@@ -1224,3 +1224,19 @@ fn a_placed_seat_keeps_its_place_against_an_old_view_of_the_same_write() {
     let (here, there) = (ren.position(20_000).unwrap(), mika.position(20_000).unwrap());
     assert!((here - there).abs() < 0.001, "{here} against {there}");
 }
+
+/// F63: back on a relay after none, a device asks the room where it is and answers no one until
+/// its own answer comes (F48, F51). Alone in its room no answer ever comes: it stayed in doubt
+/// for good, and answered no newcomer's request, so nobody could join or look in. Alone, it is
+/// the room: it answers. With others there it still leaves answering to them.
+#[test]
+fn a_device_alone_answers_while_its_place_is_in_doubt() {
+    let mut alone = Room::new("a", "Ada", "pa", 0);
+    alone.unplace();
+    alone.will_answer("n1", 1_000);
+    assert_eq!(alone.answers_due(1_000), ["n1".to_owned()], "alone, it is the room");
+    let mut with_mika = room(&["m"]);
+    with_mika.unplace();
+    with_mika.will_answer("n2", 1_000);
+    assert!(with_mika.answers_due(60_000).is_empty(), "Mika is there to answer");
+}

@@ -63,6 +63,9 @@ const APP: &str = "0.6";
 /// What the engine tells the room's task.
 enum Control {
     Command(RoomCommand),
+    /// The app quits: say Leave, see it go to a relay (or give up after [`QUIT_WAIT`]), and
+    /// answer. The only Leave a quit sends: channels that just close are a crash's (F62).
+    Quit(tokio::sync::oneshot::Sender<()>),
     /// The sources check for the room's episode found nothing here.
     NoSource,
     /// This device's own Up next point came: its player asked for the room's next episode,
@@ -302,7 +305,26 @@ fn spares(engine: &EngineState) -> Vec<String> {
     engine.config.effective().room.spare_relays.clone().unwrap_or_else(|| shown(&SPARE_RELAYS))
 }
 
-/// The engine is going away, or another room takes this one's place.
+/// How long a quit waits for its Leave to reach a relay.
+const QUIT_WAIT: Duration = Duration::from_millis(1_500);
+
+/// The app quits: the room is told this device left, and the mark goes. Answers once the Leave
+/// went to a relay, or [`QUIT_WAIT`] is up; `None` with no room going.
+pub fn quit(engine: &mut EngineState) -> Option<tokio::sync::oneshot::Receiver<()>> {
+    let running = engine.room.take()?;
+    let (done, left) = tokio::sync::oneshot::channel();
+    running.control.send(Control::Quit(done)).ok()?;
+    Some(left)
+}
+
+/// The engine lets go of the room's task as when the system ends the app (testing builds only):
+/// its channels close and nothing more. See [`Control::Quit`].
+#[cfg(feature = "testing")]
+pub fn lose(engine: &mut EngineState) {
+    drop(engine.room.take());
+}
+
+/// Another room takes this one's place, or this device leaves it.
 pub fn leave(engine: &mut EngineState) {
     if let Some(running) = engine.room.take() {
         let _ = running.control.send(Control::Command(RoomCommand::Leave));
@@ -639,6 +661,11 @@ enum Start {
     /// The first member of a moved room: same episode, from here, playing or not.
     Moved { ep: Ep, pos: f64, playing: bool },
 }
+
+/// After a write heard late, how long the player's cues wait for more of its burst (session
+/// F25c): relays can hand a late pause and its play over in two deliveries, and the player was
+/// told to pause, then to play. Within it, they go to the player once, where the room ends.
+const LATE_COALESCE_MS: u64 = 300;
 
 /// Back on a relay after an outage, how long what is heard is held to be taken in the order it
 /// was written (session F54): the relays' stored events, newest first, and the answers to this
@@ -1029,6 +1056,9 @@ struct Task {
     /// While a burst of what was heard together is applied: the pause and seek it cued, held
     /// for its end ([`Task::release_cues`]).
     held_cues: std::cell::RefCell<Option<HeldCues>>,
+    /// The burst being taken had a write heard late: its cues wait [`LATE_COALESCE_MS`] for the
+    /// rest of it.
+    late_heard: bool,
     /// When this seat last applied someone else's playhead write ([`SETTLING_MS`]).
     applied_at: Option<i64>,
     /// When this seat last told the player to play again, whatever played the room: a wait
@@ -1106,9 +1136,10 @@ struct Task {
     ran_at: Option<i64>,
     /// When this device last asked the room where it is ([`Task::ask_place`]).
     place_asked: i64,
-    /// The wait this paused seat was last cued to the room's place for, and when
+    /// The wait the player was last cued to a seek for, and when: its seat says that wait's
+    /// Ready at a frame there, never the engine from a place reported mid-seek
     /// ([`Task::ready_check`]).
-    ready_cued: Option<(u64, i64)>,
+    seek_cued: std::cell::Cell<Option<(u64, i64)>>,
     /// When this room was last stamped alive in its kept row (see [`alive_every_ms`]).
     alive_stamped: i64,
     /// While unanswered, what the relays replayed from before this device came, held: taken
@@ -1180,6 +1211,33 @@ impl Task {
 
     /// Say this device leaves the room, and keep the room as left: nothing to tell at the next
     /// launch (see [`farewell`]).
+    /// The app quits: Leave, seen to a relay ([`QUIT_WAIT`] at most), and the mark goes.
+    async fn quit(&mut self) {
+        let room_id = RoomKeys::new(self.target.secret).room_id_hex();
+        if let Err(e) = self.env.store.left_room(&room_id) {
+            tracing::warn!(error = %e, "room: couldn't keep the room as left");
+        }
+        if !self.joined {
+            return;
+        }
+        let body = self.body(Message::Leave);
+        if session_log() {
+            tracing::info!(target: kaeri_room::SESSION, "send leave t={} (quit)", body.t);
+        }
+        let _ = self.link.out.send(Out::Flush(body));
+        let heard = &mut self.link.heard;
+        let flushed = tokio::time::timeout(QUIT_WAIT, async {
+            while let Some(heard) = heard.recv().await {
+                if matches!(heard, Heard::Flushed) {
+                    return;
+                }
+            }
+        });
+        if flushed.await.is_err() {
+            tracing::warn!("room: the quit's Leave didn't reach a relay in time");
+        }
+    }
+
     fn leave_room(&mut self) {
         self.send(Message::Leave);
         let room_id = RoomKeys::new(self.target.secret).room_id_hex();
@@ -1497,13 +1555,17 @@ impl Task {
             tracing::info!(target: kaeri_room::SESSION, "cue Seek to={to:.3} wait={cue:?}");
         }
         if let Some(cues) = &self.cues {
+            if let SeatCue::Seek { cue: Some(wseq), .. } = &cue {
+                self.seek_cued.set(Some((*wseq, self.now())));
+            }
             let _ = cues.send(cue);
         }
     }
 
     /// Hold the player's pause and seek cues until [`Task::release_cues`].
     fn hold_cues(&self) {
-        *self.held_cues.borrow_mut() = Some(HeldCues::default());
+        // Cues still held for late writes a moment ago stay held with the new ones.
+        self.held_cues.borrow_mut().get_or_insert_with(HeldCues::default);
     }
 
     /// The burst is over: its last seek (to the room's place now, while the room plays) and its
@@ -1879,8 +1941,9 @@ impl Task {
     /// A paused player says its place once and then nothing, and its seat says Ready only on
     /// a frame at a cue's target: one paused off the target, or at the room's place with no cue,
     /// never said it (session F51: rooms held 153 s for it). In a paused room this seat, paused
-    /// at the room's place, is ready for the room's wait; paused elsewhere, it is cued there
-    /// again, its Ready owed, every [`READY_RECUE_MS`] at most.
+    /// at the room's place, is ready for a wait no seek was cued for (one that was is the seat's
+    /// to say, at a frame there); paused elsewhere, it is cued there again, its Ready owed, every
+    /// [`READY_RECUE_MS`] at most.
     fn ready_check(&mut self, now: i64) {
         let Some(head) = self.room.playhead() else { return };
         let (wseq, ep) = (head.wseq, head.ep.clone());
@@ -1896,7 +1959,13 @@ impl Task {
         let (Some(place), Some(pos)) = (self.room.position(now), self.status.pos) else {
             return;
         };
+        let cued = self.seek_cued.get();
         if (place - pos).abs() <= READY_WITHIN_S {
+            // Cued a seek for this wait, the player may say the place while still seeking, before
+            // any frame there: its seat says Ready once it lands.
+            if cued.is_some_and(|(w, _)| w == wseq) {
+                return;
+            }
             if session_log() {
                 tracing::info!(
                     target: kaeri_room::SESSION,
@@ -1904,9 +1973,7 @@ impl Task {
                 );
             }
             self.set_status(|s| s.rdy = Some(wseq));
-        } else if self.ready_cued.is_none_or(|(w, at)| w != wseq || now - at >= READY_RECUE_MS)
-        {
-            self.ready_cued = Some((wseq, now));
+        } else if cued.is_none_or(|(w, at)| w != wseq || now - at >= READY_RECUE_MS) {
             self.drift.cued_seek(place, now);
             self.cue(SeatCue::Seek { to: place, cue: Some(wseq) });
         }
@@ -1929,9 +1996,15 @@ impl Task {
         }
         let Some((_, held)) = self.catch_up.take() else { return };
         self.hold_cues();
+        // How long the relays kept what was said meanwhile is no member's delay (session F54c):
+        // taken as one, it filled their windows, and the answer to this seat's own ask after
+        // them read seconds early and placed nothing.
+        self.room.set_replaying(true);
         for heard in in_written_order(held) {
             self.on_heard(heard);
         }
+        self.room.set_replaying(false);
+        self.late_heard = false;
         self.release_cues();
         self.refresh();
     }
@@ -2097,6 +2170,11 @@ impl Task {
                     return;
                 }
                 // The room as it is now: a player held since the engine slept goes on.
+                // A write heard late may come in more than one delivery: the rest of its burst
+                // a moment after it (session F25c).
+                if matches!(body.m, Message::Playhead(_)) && late > HEARD_FRESH_MS {
+                    self.late_heard = true;
+                }
                 if late <= HEARD_FRESH_MS {
                     self.drift.heard(now);
                 }
@@ -2595,7 +2673,14 @@ impl Task {
         if !on_room {
             return;
         }
-        let room = self.room.position(now).map(|p| (p, self.room.playing()));
+        // Back from an outage, what was said meanwhile is held a moment (`catch_up`): the place
+        // here is from before it. Drift takes the sample but no room to correct toward, or the
+        // player would be moved to the stale place and moved again once the writes apply.
+        let room = if self.catch_up.is_some() {
+            None
+        } else {
+            self.room.position(now).map(|p| (p, self.room.playing()))
+        };
         let mut acts = self.drift.sample(position, paused, speed, now, room);
         // A jump right after this seat applied someone's write is the player settling on it
         // (Linux's jumped 2.25 s within 0.2 s of a resume, and said it seeked): never the
@@ -3423,6 +3508,7 @@ async fn run(
         muted: HashMap::new(),
         cues: None,
         held_cues: std::cell::RefCell::new(None),
+        late_heard: false,
         catch_up: None,
         applied_at: None,
         played_at: None,
@@ -3463,7 +3549,7 @@ async fn run(
         synced: false,
         ran_at: None,
         place_asked: 0,
-        ready_cued: None,
+        seek_cued: std::cell::Cell::new(None),
         alive_stamped: 0,
         replays: Vec::new(),
         episodes,
@@ -3493,8 +3579,16 @@ async fn run(
     task.refresh();
     let mut tick = tokio::time::interval(Duration::from_millis(500));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // While late writes may still be coming: until when their cues are held.
+    let mut late_until: Option<tokio::time::Instant> = None;
+    task.late_heard = false;
     loop {
         tokio::select! {
+            () = async { if let Some(at) = late_until { tokio::time::sleep_until(at).await } }, if late_until.is_some() => {
+                late_until = None;
+                task.release_cues();
+                task.refresh();
+            }
             heard = task.link.heard.recv() => match heard {
                 Some(heard) => {
                     // Everything already heard goes in at once (a phone back from a freeze hears
@@ -3507,7 +3601,13 @@ async fn run(
                     for heard in in_written_order(burst) {
                         task.on_heard(heard);
                     }
-                    task.release_cues();
+                    if std::mem::take(&mut task.late_heard) && late_until.is_none() {
+                        let wait = Duration::from_millis(LATE_COALESCE_MS);
+                        late_until = Some(tokio::time::Instant::now() + wait);
+                    }
+                    if late_until.is_none() {
+                        task.release_cues();
+                    }
                     task.refresh();
                 }
                 None => {
@@ -3521,11 +3621,10 @@ async fn run(
                     task.on_seat(message);
                     task.refresh();
                 }
-                // The hub was opened for another room, or the engine is gone.
-                None => {
-                    task.leave_room();
-                    return;
-                }
+                // The hub was opened for another room (which said Leave first), or the engine is
+                // gone without a quit: as after a crash, the mark stays for the next launch's
+                // farewell, and nothing is said (F62).
+                None => return,
             },
             command = controls.recv() => match command {
                 Some(Control::Command(command)) => {
@@ -3537,6 +3636,11 @@ async fn run(
                 Some(Control::Phase(phase)) => {
                     task.phase(phase);
                     task.refresh();
+                }
+                Some(Control::Quit(done)) => {
+                    task.quit().await;
+                    let _ = done.send(());
+                    return;
                 }
                 Some(Control::Network) => {
                     let _ = task.link.out.send(Out::Refresh);
@@ -3557,10 +3661,10 @@ async fn run(
                     });
                     task.refresh();
                 }
-                None => {
-                    task.leave_room();
-                    return;
-                }
+                // The engine is gone without a quit (the system ended the app, its runtime going
+                // under this task): as after a crash, the mark stays and nothing is said. A quit
+                // says Leave itself, before the runtime goes (F62).
+                None => return,
             },
             _ = tick.tick() => {
                 if let Some(reason) = task.join_failed() {
