@@ -149,6 +149,57 @@ struct BusState {
     /// The devices are offline (session F54): what is said to them waits here, and comes when
     /// they are back as the relays' stored events do, newest first.
     offline: Option<Vec<Body>>,
+    /// The members' sync answers don't reach the devices (a joiner's relays dropped just as
+    /// they answered it).
+    answers_unheard: bool,
+    /// What the relays replay to a device as it comes, written before it came.
+    replays: Vec<StaleReplay>,
+    /// How many sync requests the devices have sent.
+    sync_asks: usize,
+}
+
+/// A member's old answer to someone else's sync request, which the relays replay to a device as
+/// it comes: see [`FakeRoom::replay_stale_answer`].
+struct StaleReplay {
+    name: String,
+    /// How long before the device came it was written, ms.
+    age_ms: i64,
+    /// How far its playhead's place lies behind the room's place when it was written, s.
+    behind: f64,
+}
+
+impl BusState {
+    /// The bodies the relays replay to a device coming now, oldest first: for each stale
+    /// answer, a heartbeat its member wrote 10 s before it, then the answer itself.
+    fn replayed(&self, now: i64) -> Vec<Body> {
+        let mut out = Vec::new();
+        let offset = self.members_clock_ms;
+        for replay in &self.replays {
+            let Some(m) = self.members.get(&replay.name) else { continue };
+            let written = now - replay.age_ms;
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let nonce = format!("{:016x}", crate::mix("someone else", &n.to_string()));
+            let mut answer = m.room.sync_answer(&nonce, written);
+            if let Message::SyncAns { playhead: Some(head), now_pos, .. } = &mut answer {
+                // The room had played on from where the answerer's run last stopped.
+                let there = m.room.position(now).map(|p| p - replay.age_ms as f64 / 1000.0);
+                *now_pos = there;
+                head.pos = there.map_or(head.pos, |p| (p - replay.behind).max(0.0));
+            }
+            let body = |ctr: u64, t: i64, message: Message| Body {
+                v: VERSION,
+                from: m.session.clone(),
+                mid: m.mid.clone(),
+                ctr,
+                t: t + offset,
+                st: m.status.clone(),
+                m: message,
+            };
+            out.push(body(1, written - 10_000, Message::Heartbeat));
+            out.push(body(2, written, answer));
+        }
+        out
+    }
 }
 
 struct Bus {
@@ -189,6 +240,9 @@ impl Bus {
             let _ = tx.send(Heard::Relays(state.relays.clone()));
             let up = state.relays.iter().filter(|r| r.healthy).count() as u32;
             let _ = tx.send(Heard::Up { relays_up: up });
+            for body in state.replayed(self.now()) {
+                let _ = tx.send(Heard::Body(Box::new(body)));
+            }
             state.devices.insert(id, Device { tx, mid: None, session: None });
         }
         let bus = Arc::clone(self);
@@ -232,6 +286,9 @@ impl Bus {
             }
             if matches!(body.m, Message::Hello { .. }) {
                 state.hellos.push(body.st.clone());
+            }
+            if matches!(body.m, Message::SyncReq { .. }) {
+                state.sync_asks += 1;
             }
             if state.replaced {
                 if matches!(body.m, Message::SyncReq { .. })
@@ -310,8 +367,9 @@ impl Bus {
                     }
                 }
             }
-            let unheard =
-                scripted && state.writes_unheard && matches!(heard.m, Message::Playhead(_));
+            let unheard = scripted
+                && ((state.writes_unheard && matches!(heard.m, Message::Playhead(_)))
+                    || (state.answers_unheard && matches!(heard.m, Message::SyncAns { .. })));
             if let Some(backlog) = state.offline.as_mut() {
                 if !unheard {
                     backlog.push(heard.clone());
@@ -505,6 +563,7 @@ impl FakeRoom {
                 st: Status::default(),
                 m: answer,
             };
+            room.asking("fake");
             room.receive(body, now);
         }
         let mut member = Scripted {
@@ -910,6 +969,23 @@ impl FakeRoom {
     }
 
     /// `name` comes back after a drop.
+    /// `name` comes back to the room on its player, its Hello saying it isn't ready for the
+    /// room's wait yet; the Status that would say it is never arrives (session F20). Later waits
+    /// it readies for as before.
+    pub fn member_rejoins_with_lost_status(&self, name: &str) {
+        self.act(name, |m, now| {
+            m.watch(now);
+            m.status.rdy = None;
+            Some(Message::Hello {
+                name: name.to_owned(),
+                app: "0.6".into(),
+                caps: vec![],
+                idpk: String::new(),
+                idsig: String::new(),
+            })
+        });
+    }
+
     pub fn member_returns(&self, name: &str) {
         if let Some(m) = self.bus.lock().members.get_mut(name) {
             m.silent = false;
@@ -1232,6 +1308,52 @@ impl FakeRoom {
     /// The members' sync answers reach the devices `ms` after they were written.
     pub fn answers_late(&self, ms: i64) {
         self.bus.lock().answers_late_ms = ms;
+    }
+
+    /// The members' sync answers don't reach the devices while `on`: a joiner's relays
+    /// dropped just as the room answered it.
+    pub fn answers_unheard(&self, on: bool) {
+        self.bus.lock().answers_unheard = on;
+    }
+
+    /// A device coming from now on hears, replayed by the relays, `name`'s answer to someone
+    /// else's sync request written `secs` before it came (with a heartbeat `name` wrote 10 s
+    /// before that). The answer's place is right; its playhead's lies `behind` seconds back,
+    /// where the answerer's run last stopped.
+    pub fn replay_stale_answer(&self, name: &str, secs: f64, behind: f64) {
+        self.bus.lock().replays.push(StaleReplay {
+            name: name.to_owned(),
+            age_ms: (secs * 1000.0) as i64,
+            behind,
+        });
+    }
+
+    /// `name` answers someone else's sync request from an old view of the room, `behind`
+    /// seconds back and paused, its wait not over: a phone back from minutes offline.
+    pub fn member_answers_from_old_view(&self, name: &str, behind: f64) {
+        let now = self.now();
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let nonce = format!("{:016x}", crate::mix("someone else", &n.to_string()));
+        self.act(name, |m, now_| {
+            let mut answer = m.room.sync_answer(&nonce, now_);
+            if let Message::SyncAns { playhead, now_pos, playing_now, wait_over, .. } =
+                &mut answer
+            {
+                let there = m.room.position(now).map(|p| (p - behind).max(0.0));
+                *now_pos = there;
+                *playing_now = false;
+                *wait_over = false;
+                if let (Some(head), Some(there)) = (playhead.as_mut(), there) {
+                    head.pos = there;
+                }
+            }
+            Some(answer)
+        });
+    }
+
+    /// How many sync requests the devices have sent.
+    pub fn sync_asks(&self) -> usize {
+        self.bus.lock().sync_asks
     }
 
     /// Where `name`'s room is now, by its own view.

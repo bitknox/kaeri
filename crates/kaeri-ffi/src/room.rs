@@ -270,6 +270,12 @@ mod fake {
             kaeri_engine::playback::seat::testing_seat_late(TITLE, &episode, ms);
         }
 
+        /// `name` comes back on its player not ready for the room's wait, and the Status that
+        /// would make it ready is lost (session F20).
+        pub fn member_rejoins_with_lost_status(&self, name: String) {
+            self.run(|f| f.member_rejoins_with_lost_status(&name));
+        }
+
         /// `name`'s Up next count ended: it moves the room on to `episode`.
         pub fn member_moves_on(&self, name: String, episode: String) {
             let next = episode.parse::<u32>().ok().map(|n| ep(&(n + 1).to_string()));
@@ -453,6 +459,28 @@ mod fake {
         /// The members' sync answers reach the device `ms` after they were written.
         pub fn answers_late(&self, ms: i64) {
             self.run(|f| f.answers_late(ms));
+        }
+
+        /// The members' sync answers don't reach the device while `on`.
+        pub fn answers_unheard(&self, on: bool) {
+            self.run(|f| f.answers_unheard(on));
+        }
+
+        /// A device coming from now on hears, replayed, `name`'s answer to someone else's
+        /// sync request, written `secs` before it came, its playhead `behind` seconds back.
+        pub fn replay_stale_answer(&self, name: String, secs: f64, behind: f64) {
+            self.run(|f| f.replay_stale_answer(&name, secs, behind));
+        }
+
+        /// `name` answers someone else's sync request from an old view, `behind` seconds back
+        /// and paused, its wait not over.
+        pub fn member_answers_from_old_view(&self, name: String, behind: f64) {
+            self.run(|f| f.member_answers_from_old_view(&name, behind));
+        }
+
+        /// How many sync requests the device has sent.
+        pub fn sync_asks(&self) -> u32 {
+            self.run(|f| f.sync_asks() as u32)
         }
 
         /// Where `name`'s room is now, by its own view.
