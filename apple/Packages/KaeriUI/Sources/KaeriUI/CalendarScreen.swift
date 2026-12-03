@@ -36,9 +36,9 @@ struct Broadcast: Identifiable, Equatable {
         entry.airingTranslation == .dub || entry.airingDubbed
     }
 
-    /// Whether you have watched this episode.
+    /// Whether you have watched this episode, as the engine marks the row by its own number.
     var watched: Bool {
-        (entry.progress?.done ?? 0) >= episode
+        entry.airingWatched
     }
 
     /// "E8 out 1d 2h ago" once it has aired, "E9 in 1h 30m" before, with "Dubbed" last for a dub.
@@ -107,19 +107,24 @@ enum CalendarWords {
 }
 
 extension AppStore {
-    /// The calendar's broadcasts, oldest first, timed from the window they were loaded against.
+    /// The calendar's broadcasts, oldest first, each at the instant the engine dates it.
     func broadcasts(mine: Bool) -> [Broadcast] {
-        let anchor = Date(timeIntervalSince1970: TimeInterval(calendar.anchor ?? Int64(Date.now.timeIntervalSince1970)))
-        return calendar.rows.compactMap { row -> Broadcast? in
-            guard let airingIn = row.airingIn, let episode = row.airingEpisode else { return nil }
+        calendar.rows.compactMap { row -> Broadcast? in
+            guard let airs = row.airs, let episode = row.airingEpisode else { return nil }
             // The title as it now stands: its progress may have moved since the calendar came.
             var entry = row
             if let known = titles[row.id] {
                 entry.progress = known.progress
                 entry.listStatus = known.listStatus
             }
+            // A watch since then: the title's episode table, when loaded, marks this episode by
+            // the same number the row was marked by.
+            let number = String(episode)
+            if let held = titles.episodes[row.id]?.first(where: { $0.number == number }) {
+                entry.airingWatched = held.completed
+            }
             if mine, !Self.isMine(entry) { return nil }
-            return Broadcast(entry: entry, episode: episode, airs: anchor.addingTimeInterval(TimeInterval(airingIn)))
+            return Broadcast(entry: entry, episode: episode, airs: airs)
         }
     }
 
@@ -274,8 +279,7 @@ struct CalendarScreen: View {
         let bounds = store.calendarBounds
         let calendar = Calendar.current
         let model = store.calendar
-        let anchor = TimeInterval(model.anchor ?? 0)
-        let airs = model.rows.compactMap { $0.airingIn.map { Date(timeIntervalSince1970: anchor + TimeInterval($0)) } }
+        let airs = model.rows.compactMap(\.airs)
         let firstDay = airs.first.map { calendar.startOfDay(for: $0) }
         let lastDay = airs.last.map { calendar.startOfDay(for: $0) }
         let anyInRange = days.contains { bounds.contains($0) }

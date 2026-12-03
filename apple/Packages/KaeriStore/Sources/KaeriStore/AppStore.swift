@@ -589,8 +589,8 @@ public final class AppStore {
     /// the person tries again (`retryCalendar`).
     public func ensureCalendar(from start: Date, to end: Date) {
         let rows = calendar.rows
-        let first = rows.first?.airingIn.map { Date(timeIntervalSince1970: TimeInterval(calendar.anchor ?? 0) + TimeInterval($0)) }
-        let last = rows.last?.airingIn.map { Date(timeIntervalSince1970: TimeInterval(calendar.anchor ?? 0) + TimeInterval($0)) }
+        let first = rows.first?.airs
+        let last = rows.last?.airs
         if calendar.morePast, !calendar.pastFailed, first.map({ $0 > start }) ?? true {
             loadCalendarPast(through: start)
         }
@@ -601,8 +601,7 @@ public final class AppStore {
 
     /// Whether `start...end` is loaded, or the calendar has nothing more to load for it.
     public func calendarCovers(from start: Date, to end: Date) -> Bool {
-        let anchor = TimeInterval(calendar.anchor ?? 0)
-        let rows = calendar.rows.compactMap { $0.airingIn.map { Date(timeIntervalSince1970: anchor + TimeInterval($0)) } }
+        let rows = calendar.rows.compactMap(\.airs)
         let behind = !calendar.morePast || (rows.first.map { $0 <= start } ?? false)
         let ahead = !calendar.moreAhead || (rows.last.map { $0 >= end } ?? false)
         return behind && ahead

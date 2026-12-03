@@ -213,6 +213,27 @@ pub struct Entry {
     /// [`Event::TitleDub`]: crate::event::Event::TitleDub
     #[cfg_attr(feature = "ffi", uniffi(default))]
     pub airing_dubbed: bool,
+    /// On a calendar row, when its episode airs or aired, in Unix seconds: the instant AniList's
+    /// schedule gives, or the engine's estimate of it ([`Self::airing_approximate`]). `None`
+    /// everywhere else.
+    ///
+    /// What a calendar dates a row by. [`Self::airing_in`] counts from the moment the row was
+    /// built, which no front end knows: a week paged in an hour after the window came, read
+    /// against the window's anchor, put every broadcast an hour early, and a day early on a Mac
+    /// left open for a day.
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub airing_at: Option<i64>,
+    /// On a calendar row, whether this episode is watched here: the history has it finished,
+    /// by the number the history keeps it under, as the Episodes table marks it. `false`
+    /// everywhere else.
+    ///
+    /// Per row, never from [`TitleProgress::done`], which counts the episodes finished and is
+    /// not an episode number: one finished out of order, or counted from a tracker under other
+    /// numbers, marked episodes as watched that never were, the week ahead's among them.
+    ///
+    /// [`TitleProgress::done`]: crate::progress::TitleProgress::done
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub airing_watched: bool,
     /// The translation the viewer watches the title in, as far as this device knows: the one
     /// they last played it in, from the watch history, which is what they will most likely
     /// play next; failing that, the one the title sets for itself, which a play of it would
@@ -808,6 +829,8 @@ impl Entry {
             airing_approximate: false,
             airing_translation: None,
             airing_dubbed: false,
+            airing_at: None,
+            airing_watched: false,
             watched_in: None,
             trailer: None,
             prequels: Vec::new(),

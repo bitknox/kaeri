@@ -74,6 +74,13 @@ public final class ListModel {
     }
 }
 
+extension Entry {
+    /// On a calendar row, when its episode airs or aired, as the engine dates it.
+    public var airs: Date? {
+        airingAt.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+    }
+}
+
 /// The broadcasts around now, and how to page back through earlier ones.
 @Observable @MainActor
 public final class CalendarModel {
