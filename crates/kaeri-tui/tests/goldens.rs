@@ -1279,6 +1279,7 @@ fn calendar(s: &mut Screen) {
     let airing = |entry: Entry, episode: u32, secs: i64| Entry {
         airing_episode: Some(episode),
         airing_in: Some(secs),
+        airing_at: Some(NOW + secs),
         ..entry
     };
     let pick = |at: usize| catalogue(9).swap_remove(at);
