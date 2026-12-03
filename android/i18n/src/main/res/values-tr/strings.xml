@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Hiçbir kaynak ayarlanmadı. Kaynaklar ekranını açıp bir kaynak ekleyin.</string>
     <string name="cause_no_connection">Bağlantı yok. Çevrimiçi olunca tekrar dene.</string>
+    <string name="cause_title_lookup_unreachable">Başlığı aramak için AniList\'e ulaşılamadı. Biraz sonra yeniden deneyin.</string>
+    <string name="cause_title_lookup_trouble">AniList başlığı ararken sorun yaşadı. Biraz sonra yeniden deneyin.</string>
     <string name="notice_not_aired">Bölüm %1$d, %2$s yayınlanacak.</string>
     <string name="notice_not_aired_yet">Bölüm %1$d henüz yayınlanmadı. Bölüm %2$d, %3$s yayınlanacak.</string>
     <string name="cause_airs_today">bugün saat %1$s</string>

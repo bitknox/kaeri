@@ -337,6 +337,14 @@ object Strings {
     fun causeNoConnection(context: Context): String =
         context.getString(R.string.cause_no_connection)
 
+    /** Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again. */
+    fun causeTitleLookupUnreachable(context: Context): String =
+        context.getString(R.string.cause_title_lookup_unreachable)
+
+    /** Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again. */
+    fun causeTitleLookupTrouble(context: Context): String =
+        context.getString(R.string.cause_title_lookup_trouble)
+
     /** A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date. */
     fun noticeNotAired(context: Context, episode: Int, `when`: String): String =
         context.getString(R.string.notice_not_aired, episode, `when`)
