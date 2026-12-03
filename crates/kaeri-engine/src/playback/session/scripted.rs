@@ -934,6 +934,19 @@ async fn a_party_steers_the_player_and_hears_what_it_does() {
     );
 }
 
+/// F56: a playback started in a room was told its own Up next card ("auto, from near the end")
+/// before the file took its seat. A player still at the last episode's end counted it down at
+/// once, and its Play next moved the room on a whole episode. In a room, never the card.
+#[tokio::test]
+async fn a_playback_in_a_room_is_never_offered_its_own_up_next() {
+    let (rig, _, _) = at_a_party(true, RUNTIME - 1.0).await;
+    let calls = rig.opener.calls();
+    assert!(
+        !calls.iter().any(|c| matches!(c, Call::Overlay(Overlay::Next { card: Some(_), .. }))),
+        "{calls:#?}"
+    );
+}
+
 #[tokio::test]
 async fn a_party_play_left_part_way_keeps_no_position() {
     let (rig, _, reports) = at_a_party(false, 50.0).await;

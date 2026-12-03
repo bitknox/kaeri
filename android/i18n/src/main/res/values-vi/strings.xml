@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Chưa thiết lập các nguồn. Hãy thêm một nguồn trong mục Các nguồn.</string>
     <string name="cause_no_connection">Không có kết nối. Hãy thử lại khi bạn trực tuyến.</string>
+    <string name="cause_title_lookup_unreachable">Không thể kết nối AniList để tra cứu tựa phim. Hãy thử lại sau giây lát.</string>
+    <string name="cause_title_lookup_trouble">AniList gặp sự cố khi tra cứu tựa phim. Hãy thử lại sau giây lát.</string>
     <string name="notice_not_aired">Tập %1$d sẽ phát sóng %2$s.</string>
     <string name="notice_not_aired_yet">Tập %1$d chưa phát sóng. Tập %2$d sẽ phát sóng %3$s.</string>
     <string name="cause_airs_today">hôm nay lúc %1$s</string>

@@ -89,6 +89,12 @@ impl Drop for RelayHandle {
 
 /// Rustls on ring with the web's public roots, as the rest of the app.
 fn tls() -> Connector {
+    Connector::Rustls(tls_config())
+}
+
+/// The relays' TLS: rustls on ring with the web's public roots built into the binary, never the
+/// platform's verifier. The sockets and the NIP-11 clock client ([`crate::pool`]) both take it.
+pub(crate) fn tls_config() -> Arc<rustls::ClientConfig> {
     static CONFIG: std::sync::LazyLock<Arc<rustls::ClientConfig>> =
         std::sync::LazyLock::new(|| {
             let roots =
@@ -102,7 +108,7 @@ fn tls() -> Connector {
             .with_no_client_auth();
             Arc::new(config)
         });
-    Connector::Rustls(Arc::clone(&CONFIG))
+    Arc::clone(&CONFIG)
 }
 
 /// Start relay `i` at `url`; it reports to `reports` as `(i, …)`.

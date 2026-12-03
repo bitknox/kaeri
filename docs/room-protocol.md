@@ -237,8 +237,12 @@ A socket is lost when an event sent on it has no `OK` or a ping no pong within 8
 gone without a word (packets dropped) is noticed in seconds, not left to TCP's own retries. Back
 on any relay the device subscribes again, sends its status and always asks for a sync answer;
 heartbeats, statuses and sync asks that weren't answered on the lost socket aren't sent again,
-and a heartbeat heard more than 15 s after it was written is dropped. Sockets are opened afresh
-when the app comes to the foreground and on any network change.
+and a heartbeat heard more than 15 s after it was written is dropped. What was said meanwhile
+comes back as the relays' stored events, newest first, a few ms apart, with sync answers written
+for other members' asks among them. For 1 s after coming back the device holds what it hears and
+then takes it in the order it was written, so each seek, pause and play of the gap is said in the
+feed, and an answer carrying the newest playhead doesn't make the older writes lose without a
+word. Sockets are opened afresh when the app comes to the foreground and on any network change.
 
 Pauses the system makes (a call, going to the background) never reach the room. A phone going to
 the background sends a last status that says Player closed, and the app ends its background task

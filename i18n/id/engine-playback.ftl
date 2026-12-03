@@ -1,6 +1,8 @@
 notice-reason = { $reason }
 cause-no-sources = Belum ada { -source-pl } yang diatur. Tambahkan satu di layar { -source-cap-pl }.
 cause-no-connection = Tidak ada koneksi. Coba lagi saat kamu kembali online.
+cause-title-lookup-unreachable = Tidak bisa menghubungi AniList untuk mencari judulnya. Coba lagi sebentar lagi.
+cause-title-lookup-trouble = AniList mengalami masalah saat mencari judulnya. Coba lagi sebentar lagi.
 notice-not-aired = Episode { $episode } tayang { $when }.
 notice-not-aired-yet = Episode { $episode } belum tayang. Episode { $next } tayang { $when }.
 cause-airs-today = hari ini pukul { $time }

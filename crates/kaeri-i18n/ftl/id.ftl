@@ -240,6 +240,12 @@ cause-no-sources = Belum ada sumber-sumber yang diatur. Tambahkan satu di layar 
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = Tidak ada koneksi. Coba lagi saat kamu kembali online.
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = Tidak bisa menghubungi AniList untuk mencari judulnya. Coba lagi sebentar lagi.
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = AniList mengalami masalah saat mencari judulnya. Coba lagi sebentar lagi.
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = Episode { $episode } tayang { $when }.
 
