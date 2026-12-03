@@ -1177,8 +1177,11 @@ impl Room {
     pub fn will_answer(&mut self, nonce: &str, now: i64) {
         // In the background, this device leaves answering to the others; so does one that
         // doesn't know where the room is (session F51: a phone back from 120 s offline answered
-        // with its old view, and reopened a wait the room had cleared).
-        if self.my_status().bg || !self.placed {
+        // with its old view, and reopened a wait the room had cleared). Alone, it is the room:
+        // nobody else can answer, and its own ask never gets an answer (F63: a room's only
+        // member back on a relay after none answered no newcomer, and nobody could join).
+        let alone = self.present(now).len() <= 1;
+        if self.my_status().bg || (!self.placed && !alone) {
             return;
         }
         let due = now + self.rank(nonce, now) as i64 * ANSWER_STEP_MS;

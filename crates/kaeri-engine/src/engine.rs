@@ -171,6 +171,9 @@ enum Message {
     /// A step that panics, as a bug in one would: see [`Engine::panic_once`].
     #[cfg(feature = "testing")]
     Panic,
+    /// Let go of the room's task as when the system ends the app: see [`Engine::lose_room`].
+    #[cfg(all(feature = "testing", feature = "room"))]
+    LoseRoom,
 }
 
 /// The count jobs are numbered by, from one: shared by [`Engine::send`], which numbers the
@@ -821,6 +824,14 @@ impl Engine {
     pub fn panic_once(&self) {
         let _ = self.commands.send(Message::Panic);
     }
+
+    /// Let go of the room's task with no quit, as when the system ends the app, while the
+    /// runtime keeps going: what that task then does is a crash's, without the race of the
+    /// runtime going under it (session F62).
+    #[cfg(all(feature = "testing", feature = "room"))]
+    pub fn lose_room(&self) {
+        let _ = self.commands.send(Message::LoseRoom);
+    }
 }
 
 /// Say whatever the background plugin load concluded, once. A plugin that failed to load must
@@ -1106,6 +1117,8 @@ impl Actor {
                         let step = panic::catch_unwind(|| panic!("a step that panics"));
                         self.carry_on("a test's step", step);
                     }
+                    #[cfg(all(feature = "testing", feature = "room"))]
+                    Some(Message::LoseRoom) => crate::room::lose(&mut self.state),
                     // Every handle on the engine has gone.
                     None => return,
                 },
@@ -1508,6 +1521,10 @@ impl Actor {
     /// for the next launch to join. Only a Stop casting the viewer asked for, as a desktop's
     /// quit question sends ahead of the quit, ends it, and that is waited on as a stop here is.
     async fn stop(&mut self) {
+        // The room is told this device left, while the playback's record is kept beside it:
+        // the only Leave a quit sends (F62).
+        #[cfg(feature = "room")]
+        let left = crate::room::quit(&mut self.state);
         let playing = self.under_way();
         let on_tv = self.on_tv();
         if !on_tv {
@@ -1518,6 +1535,10 @@ impl Actor {
             self.stopped_casting(playing).await;
         }
         self.close_torrents().await;
+        #[cfg(feature = "room")]
+        if let Some(left) = left {
+            let _ = left.await;
+        }
     }
 
     /// Whether a TV is held or what plays is cast: what the exit leaves running.
