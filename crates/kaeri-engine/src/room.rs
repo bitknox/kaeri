@@ -1010,9 +1010,10 @@ struct Task {
     ran_at: Option<i64>,
     /// When this device last asked the room where it is ([`Task::ask_place`]).
     place_asked: i64,
-    /// The wait this paused seat was last cued to the room's place for, and when
+    /// The wait the player was last cued to a seek for, and when: its seat says that wait's
+    /// Ready at a frame there, never the engine from a place reported mid-seek
     /// ([`Task::ready_check`]).
-    ready_cued: Option<(u64, i64)>,
+    seek_cued: std::cell::Cell<Option<(u64, i64)>>,
     /// When this room was last stamped alive in its kept row (see [`alive_every_ms`]).
     alive_stamped: i64,
     /// While unanswered, what the relays replayed from before this device came, held: taken
@@ -1401,6 +1402,9 @@ impl Task {
             tracing::info!(target: kaeri_room::SESSION, "cue Seek to={to:.3} wait={cue:?}");
         }
         if let Some(cues) = &self.cues {
+            if let SeatCue::Seek { cue: Some(wseq), .. } = &cue {
+                self.seek_cued.set(Some((*wseq, self.now())));
+            }
             let _ = cues.send(cue);
         }
     }
@@ -1782,8 +1786,9 @@ impl Task {
     /// A paused player says its place once and then nothing, and its seat says Ready only on
     /// a frame at a cue's target: one paused off the target, or at the room's place with no cue,
     /// never said it (session F51: rooms held 153 s for it). In a paused room this seat, paused
-    /// at the room's place, is ready for the room's wait; paused elsewhere, it is cued there
-    /// again, its Ready owed, every [`READY_RECUE_MS`] at most.
+    /// at the room's place, is ready for a wait no seek was cued for (one that was is the seat's
+    /// to say, at a frame there); paused elsewhere, it is cued there again, its Ready owed, every
+    /// [`READY_RECUE_MS`] at most.
     fn ready_check(&mut self, now: i64) {
         let Some(head) = self.room.playhead() else { return };
         let (wseq, ep) = (head.wseq, head.ep.clone());
@@ -1799,7 +1804,13 @@ impl Task {
         let (Some(place), Some(pos)) = (self.room.position(now), self.status.pos) else {
             return;
         };
+        let cued = self.seek_cued.get();
         if (place - pos).abs() <= READY_WITHIN_S {
+            // Cued a seek for this wait, the player may say the place while still seeking, before
+            // any frame there: its seat says Ready once it lands.
+            if cued.is_some_and(|(w, _)| w == wseq) {
+                return;
+            }
             if session_log() {
                 tracing::info!(
                     target: kaeri_room::SESSION,
@@ -1807,9 +1818,7 @@ impl Task {
                 );
             }
             self.set_status(|s| s.rdy = Some(wseq));
-        } else if self.ready_cued.is_none_or(|(w, at)| w != wseq || now - at >= READY_RECUE_MS)
-        {
-            self.ready_cued = Some((wseq, now));
+        } else if cued.is_none_or(|(w, at)| w != wseq || now - at >= READY_RECUE_MS) {
             self.drift.cued_seek(place, now);
             self.cue(SeatCue::Seek { to: place, cue: Some(wseq) });
         }
@@ -3336,7 +3345,7 @@ async fn run(
         synced: false,
         ran_at: None,
         place_asked: 0,
-        ready_cued: None,
+        seek_cued: std::cell::Cell::new(None),
         alive_stamped: 0,
         replays: Vec::new(),
         episodes,
