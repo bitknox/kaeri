@@ -2701,6 +2701,60 @@ fn a_paused_seat_off_a_seeks_place_is_cued_there_and_says_ready() {
     engine.shutdown();
 }
 
+/// F51's review: a paused player cued to a seek's place says that place while it is still
+/// seeking, before any frame there. The room's wait isn't over until the seek lands.
+#[test]
+fn a_paused_seat_still_seeking_to_the_place_is_not_ready_yet() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..8 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    room.member_seeks("Mika".into(), 700.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        seeks(r).into_iter().any(|to| (to - 700.0).abs() < 0.5)
+    });
+    // Paused, it seeks there: its place reads 700 while `seeking` holds, for 2.5 s.
+    property("pause", "true".into());
+    thread::sleep(Duration::from_millis(300));
+    property("seeking", "true".into());
+    property("time-pos", "700.00".into());
+    thread::sleep(Duration::from_millis(2_500));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    assert!(!view.playing, "ready before its first frame at the place");
+    // It lands: ready, and the room plays on.
+    property("seeking", "false".into());
+    until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    engine.shutdown();
+}
+
 /// Session F2: "Ada paused at 11:04" twice in every feed, "carried on" twice (the second on a
 /// SyncAns 8 s later). A second write of the same change (a pause while paused, a carry-on of
 /// a wait already carried on) is said once: only a change of the room's state is a line.
@@ -3766,6 +3820,48 @@ fn a_seat_back_from_an_outage_says_what_the_room_did_meanwhile() {
         })
         .collect();
     assert_eq!(said, ["seeked", "paused", "resumed"], "{:?}", lines(&read));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F54c (t1c's catch): back from an outage, the relays' stored events are held for the
+/// catch-up and then taken; how long the relays kept them was taken as each member's delay, and
+/// a member who said more than the window holds had no other. The answer to this seat's own
+/// ask, seconds fresher, then read seconds early: its place was dropped, and the seat,
+/// unplaced, had to ask again. What the relays kept judges no lateness:
+/// the one ask after the outage places it.
+#[test]
+fn a_seat_back_from_an_outage_is_placed_by_its_one_ask() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing);
+
+    room.device_offline(true);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    });
+    // Meanwhile both say more than a member's window of delays holds, and the relays keep it
+    // for 5 s: every delay this seat has of them is then how long the relays kept it.
+    for i in 0..10 {
+        room.member_says("Mika".into(), format!("line {i}"));
+        room.member_says("Ren".into(), format!("line {i}"));
+    }
+    thread::sleep(Duration::from_secs(5));
+
+    let asked = room.sync_asks();
+    room.device_offline(false);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Connected) && v.playing
+    });
+    // Past the 5 s after which an unplaced seat asks again.
+    thread::sleep(Duration::from_millis(6_500));
+    assert_eq!(room.sync_asks() - asked, 1, "asked again after its own answer");
+    let here = view_position(&view).unwrap();
+    let there = room.member_room_position("Mika".into()).unwrap();
+    let _ = members;
+    assert!((here - there).abs() < 1.0, "this room at {here}, Mika's at {there}");
     std::mem::forget(room);
     engine.shutdown();
 }
