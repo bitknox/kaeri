@@ -465,6 +465,18 @@ impl Run<'_> {
                             }
                             if let SeatCue::Seek { to, cue: Some(id) } = &cue {
                                 room_cue = Some((*id, *to));
+                                // Paused at the target already: no frame will come to say it
+                                // (session F51), so it is ready now.
+                                if ever_played
+                                    && !seeking
+                                    && !buffering
+                                    && tracker.is_paused()
+                                    && (tracker.position() - to).abs() <= 1.5
+                                    && let Some(seat) = &seat
+                                {
+                                    room_cue = None;
+                                    seat.report(SeatReport::Ready { cue: Some(*id) });
+                                }
                             }
                             match &cue {
                                 SeatCue::Seek { to, .. } => {
@@ -1108,8 +1120,13 @@ impl Run<'_> {
                 {
                     cued_seek = None;
                 }
+                // A pause at the target is its last word there too: a paused player sends no
+                // frame (session F51).
                 if let Some((id, to)) = room_cue
-                    && matches!(event, PlaybackEvent::Progress { .. })
+                    && matches!(
+                        event,
+                        PlaybackEvent::Progress { .. } | PlaybackEvent::Paused(true)
+                    )
                     && !seeking
                     && !buffering
                     && (tracker.position() - to).abs() <= 1.5
