@@ -26,9 +26,14 @@ pub const BACKOFF_S: [u64; 10] = [1, 2, 3, 5, 5, 5, 5, 5, 5, 15];
 pub const PING: Duration = Duration::from_secs(20);
 /// No frame at all for this long: the socket is half open.
 pub const SILENT_SOCKET: Duration = Duration::from_secs(45);
-/// Something sent (an event, a subscription, a ping) and no frame back for this long: the
+/// Something sent (an event, a subscription, a ping) and no frame back at all for this long: the
 /// network went without closing the socket (packets dropped). Waiting for TCP's own retries
 /// would deliver what was sent tens of seconds late; a fresh socket is found within seconds.
+/// Any frame proves the socket alive: an event a relay never answers (no OK, no echo) while the
+/// socket goes on answering is that relay not acknowledging, never a lost socket (F57). Half way
+/// through, with nothing heard since the event, a ping asks for a frame: a relay holding events
+/// back still answers it at its socket (F57's slow relay), a network dropping packets doesn't
+/// (F10).
 pub const ANSWER_LIMIT: Duration = Duration::from_secs(8);
 /// How long a connect may take.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
@@ -136,6 +141,9 @@ struct Conn {
     resubscribe_after_auth: bool,
     /// Up was reported for this socket.
     announced: bool,
+    /// The relay let one of our events go unanswered (no OK, no echo) while the socket
+    /// answered: said once in the log (F57).
+    unacknowledged: bool,
 }
 
 enum Ended {
@@ -166,6 +174,7 @@ async fn run(
         after_auth: Vec::new(),
         resubscribe_after_auth: false,
         announced: false,
+        unacknowledged: false,
     };
     let mut failures: u32 = 0;
     loop {
@@ -297,9 +306,37 @@ impl Conn {
             tokio::select! {
                 _ = check.tick() => {
                     let late = |at: &Instant| at.elapsed() > ANSWER_LIMIT;
-                    if ping_at.as_ref().is_some_and(late) || self.unanswered.values().any(late) {
+                    // Nothing at all heard on the socket in the second half of the limit after
+                    // `at`, when the ping below asks for a frame: one already on its way when the
+                    // event went proves nothing of now.
+                    let unheard = |at: &Instant| heard_at <= *at + ANSWER_LIMIT / 2;
+                    if ping_at.as_ref().is_some_and(late)
+                        || self.unanswered.values().any(|at| late(at) && unheard(at))
+                    {
                         tracing::debug!(target: WIRE, relay = %self.url, me = %self.session.pk8(), why = "no answer", "lost");
                         return Ended::Lost;
+                    }
+                    // No OK and no echo, while the socket answers: the relay doesn't acknowledge
+                    // our events, and the socket stays (F57).
+                    let owed = self.unanswered.len();
+                    self.unanswered.retain(|_, at| !late(at));
+                    if self.unanswered.len() < owed && !self.unacknowledged {
+                        self.unacknowledged = true;
+                        tracing::debug!(target: WIRE, relay = %self.url, me = %self.session.pk8(), "unacknowledged");
+                        if crate::session_log() {
+                            tracing::info!(target: crate::SESSION, "unacknowledged relay={}", self.url);
+                        }
+                    }
+                    // Half the limit with nothing heard since an event went: ask for a frame.
+                    let asking = self
+                        .unanswered
+                        .values()
+                        .any(|at| at.elapsed() > ANSWER_LIMIT / 2 && unheard(at));
+                    if asking && ping_at.is_none() {
+                        if write.send(Ws::Ping(Vec::new().into())).await.is_err() {
+                            return Ended::Lost;
+                        }
+                        ping_at = Some(Instant::now());
                     }
                 }
                 _ = ping.tick() => {
