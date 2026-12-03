@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,7 +52,8 @@ fun roomCopy(): RoomCopy {
 }
 
 /**
- * The conversation, newest at the foot, then "Couldn't send" when a line never came back.
+ * The conversation, newest at the foot, then "Couldn't send" with Try again when a line never
+ * came back. Try again says the line again; a late echo clears the row by itself.
  * [roomOnly]: Hide chat in rooms is on, so only the room's own lines show.
  */
 @Composable
@@ -74,7 +76,14 @@ fun RoomChatList(room: RoomModel, modifier: Modifier = Modifier, roomOnly: Boole
                 Text(c.chatSentence(line).orEmpty(), style = style, color = ObiSilk.Haze)
             }
         }
-        if (failed != null) item(key = "failed") { Text(c.NOT_SENT, style = style, color = ObiSilk.Haze) } // i18n-skip: a key
+        if (failed != null) item(key = "failed") { // i18n-skip: a key
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(c.NOT_SENT, style = style, color = ObiSilk.Haze)
+                TextButton(onClick = { room.send(RoomCommand.Say(failed)) }, enabled = !held) {
+                    Text(c.TRY_AGAIN, color = ObiSilk.Amber)
+                }
+            }
+        }
     }
 }
 
@@ -87,7 +96,16 @@ fun RoomChatField(room: RoomModel, modifier: Modifier = Modifier) {
     val max = chat?.maxLength?.toInt() ?: 150
     var value by remember { mutableStateOf("") }
     val failed = conversation?.failed
-    LaunchedEffect(failed) { if (failed != null && value.isBlank()) value = failed }
+    // A line that was not sent comes back into an empty field. When it is sent after all (a late
+    // echo, or Try again) the field lets it go, unless it was changed meanwhile: a Send would say
+    // it twice.
+    var lastFailed by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(failed) {
+        val was = lastFailed
+        lastFailed = failed
+        if (failed != null && value.isBlank()) value = failed
+        else if (failed == null && was != null && value == was) value = ""
+    }
     val send = {
         val said = value.trim()
         if (said.isNotEmpty()) {
