@@ -104,6 +104,9 @@ pub struct Column {
     act: ActCell,
     shown: RefCell<Option<(String, String, LineButtons)>>,
     conv_shown: RefCell<Vec<ConvLine>>,
+    /// The conversation's last row while a line of yours went unechoed: Couldn't send, with
+    /// Try again (F60).
+    failed_row: RefCell<Option<gtk::Widget>>,
 }
 
 impl Column {
@@ -323,6 +326,7 @@ impl Column {
             act,
             shown: RefCell::default(),
             conv_shown: RefCell::default(),
+            failed_row: RefCell::default(),
         })
     }
 
@@ -592,6 +596,36 @@ impl Column {
             self.conv.append(&conv_label(line));
         }
         self.conv_shown.replace(lines.to_vec());
+    }
+
+    /// A line of yours no relay echoed (the engine's `failed`): one row at the end of the
+    /// conversation, Couldn't send with Try again, which says it again; gone once it clears.
+    pub fn show_failed(self: &Rc<Self>, failed: Option<&str>) {
+        // Drawn again from nothing, the conversation took the old row with it.
+        if let Some(old) = self.failed_row.take()
+            && old.parent().as_ref() == Some(self.conv.upcast_ref())
+        {
+            self.conv.remove(&old);
+        }
+        let Some(text) = failed else { return };
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.add_css_class("room-failed");
+        let said = crate::widgets::haze(&c::not_sent(), "");
+        said.set_valign(gtk::Align::Center);
+        row.append(&said);
+        let again = gtk::Button::with_label(&c::try_again());
+        again.add_css_class("flat");
+        again.set_valign(gtk::Align::Center);
+        let me = Rc::downgrade(self);
+        let text = text.to_owned();
+        again.connect_clicked(move |_| {
+            if let Some(me) = me.upgrade() {
+                me.act(Act::Say(text.clone()));
+            }
+        });
+        row.append(&again);
+        self.conv.append(&row);
+        self.failed_row.replace(Some(row.upcast()));
     }
 
     /// For a shot: open the Invite or Details popover, or Details' relay editor.
@@ -926,6 +960,50 @@ mod tests {
             crate::gtk_test::pump(200);
             assert_eq!(adj.value(), 0.0, "reading back stays put");
             window.destroy();
+        });
+    }
+
+    /// The conversation's last row: a line of yours no relay echoed, with Try again (F60).
+    #[test]
+    fn a_line_no_relay_echoed_says_so_with_try_again() {
+        run(|| {
+            let (room, said, _window) = room();
+            let conversation = |failed: Option<&str>| {
+                Event::RoomChat(kaeri_model::room::RoomConversation {
+                    lines: Vec::new(),
+                    marks: Vec::new(),
+                    failed: failed.map(str::to_owned),
+                })
+            };
+            room.heard(&conversation(Some("see you at the end")));
+            let last = room.column.conv.last_child().expect("a row for the failed line");
+            let mut labels = Vec::new();
+            let mut again = None;
+            let mut stack = vec![last];
+            while let Some(w) = stack.pop() {
+                if let Some(l) = w.downcast_ref::<gtk::Label>() {
+                    labels.push(l.label().to_string());
+                }
+                if let Some(b) = w.downcast_ref::<gtk::Button>()
+                    && b.label().as_deref() == Some(kaeri_i18n::t::action_try_again().as_str())
+                {
+                    again = Some(b.clone());
+                }
+                let mut child = w.first_child();
+                while let Some(c) = child {
+                    child = c.next_sibling();
+                    stack.push(c);
+                }
+            }
+            assert!(
+                labels.contains(&kaeri_i18n::t::room_chat_not_sent()),
+                "it says Couldn't send: {labels:?}"
+            );
+            let again = again.expect("Try again");
+            again.emit_clicked();
+            assert_eq!(*said.borrow(), ["see you at the end"], "Try again sends it again");
+            room.heard(&conversation(None));
+            assert!(room.column.conv.last_child().is_none(), "sent: the row goes");
         });
     }
 

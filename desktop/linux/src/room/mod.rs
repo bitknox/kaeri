@@ -345,6 +345,7 @@ impl Room {
             }
             Event::RoomChat(conversation) => {
                 self.show_conversation(&model::ConvLine::from_engine(conversation));
+                self.column.show_failed(conversation.failed.as_deref());
             }
             Event::RoomChatRefused(RoomChatRefusal::Wait { seconds }) => {
                 self.column.chat_refused(*seconds);
@@ -598,6 +599,7 @@ impl Room {
         self.banner.show(&RoomView::default(), None);
         self.up_next.show(None, 0);
         self.column.show_conversation(&[]);
+        self.column.show_failed(None);
         self.split.set_show_sidebar(false);
         self.toggle.set_visible(false);
         self.toggle.set_active(false);

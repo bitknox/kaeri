@@ -417,6 +417,10 @@ pub fn paste() -> String {
 pub fn join() -> String {
     t::action_join()
 }
+/// A line of yours no relay echoed.
+pub fn not_sent() -> String {
+    t::room_chat_not_sent()
+}
 pub fn try_again() -> String {
     t::action_try_again()
 }
