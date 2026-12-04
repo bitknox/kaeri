@@ -180,8 +180,10 @@ impl Run<'_> {
             );
         };
         // The governor keeps its steps across episodes in this window, but its evidence is
-        // per file.
+        // per file. A new window starts where an earlier one found the renderer couldn't go.
         player.picture.governor.new_file();
+        let refused = player.picture.renderer.eased(self.look);
+        player.picture.governor.at_least(refused);
         self.hdr = None;
 
         // The watch party's seat, when there is a party: this file's while it plays, taken at
@@ -773,6 +775,7 @@ impl Run<'_> {
                     if failed && picture.governor.step_down().is_some() {
                         tracing::warn!(%hook, "the renderer disabled a shader hook; easing");
                         picture.failed = Some(picture.applied.clone());
+                        picture.renderer.note(self.look, picture.governor.eased());
                         self.apply_picture(
                             &mut player.picture,
                             link,
@@ -820,9 +823,12 @@ impl Run<'_> {
                 PlaybackEvent::Script(ScriptEvent::Choose(Choice::Upscaling(id))) => {
                     if let Some(look) = Look::from_id(id) {
                         self.look = look;
-                        // A new look starts at full budget; the governor earns its steps again.
+                        // A new look starts at full budget, short of what the renderer refused
+                        // of it this run; the governor earns its steps again.
                         player.picture.governor.reset();
                         player.picture.failed = None;
+                        let refused = player.picture.renderer.eased(look);
+                        player.picture.governor.at_least(refused);
                         self.apply_picture(
                             &mut player.picture,
                             link,

@@ -774,6 +774,49 @@ async fn a_hook_the_renderer_disabled_steps_the_chain_down_once() {
     assert_eq!(settled, Some(chosen(P480, true, true, 1, dir.path())));
 }
 
+#[tokio::test]
+async fn a_new_window_starts_on_the_chain_the_renderer_left_in_an_earlier_one() {
+    // F78: AniSD fails on this GPU in the first window, which eases. The episode ends with no
+    // Up next, so the window closes, and the next playback opens a new one: it starts on the
+    // eased chain rather than compile AniSD again and stall the picture while it fails.
+    let dir = tempfile::tempdir().unwrap();
+    let file = |events: Vec<PlaybackEvent>| {
+        let mut file = opening(&[]);
+        *file.last_mut().expect("the opening ends on the display") = display(true);
+        file.extend(events);
+        file.push(PlaybackEvent::Ended { complete: true });
+        file
+    };
+    let refused = PlaybackEvent::HookDisabled("ArtCNN C4F32 (Conv2D-1-ReLU)".into());
+    let rig = Rig::new(vec![
+        file(vec![params(P480, "yuv420p"), refused]),
+        file(vec![params(P480, "yuv420p")]),
+    ]);
+    let settings = || PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings()).await;
+    rig.play(stream(StreamKind::Mp4), context("2", None), settings()).await;
+
+    let calls = rig.opener.calls();
+    let second = calls
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| matches!(c, Call::Open { .. }))
+        .nth(1)
+        .map(|(i, _)| i)
+        .expect("the second playback opens a window of its own");
+    let full = chosen(P480, true, true, 0, dir.path());
+    let eased = chosen(P480, true, true, 1, dir.path());
+    let chains: Vec<_> = calls[second..]
+        .iter()
+        .filter_map(|c| match c {
+            Call::Shaders(paths) => Some(paths.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(!chains.contains(&full), "the refused chain is not tried again: {chains:?}");
+    assert_eq!(chains.last(), Some(&eased), "the new window runs the eased chain");
+}
+
 /// The fixture's stream, served from `host`.
 fn served_from(host: &str) -> Stream {
     Stream {

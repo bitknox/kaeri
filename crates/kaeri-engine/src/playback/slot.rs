@@ -21,7 +21,10 @@ use kaeri_core::{ids::AnilistId, media::Translation};
 use kaeri_playback::{PlaybackEvent, TrackPolicy, TrackPreferences};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use crate::playback::link::{PlayerLink, PlayerTarget};
+use crate::playback::{
+    link::{PlayerLink, PlayerTarget},
+    shaders::Look,
+};
 
 /// How long a parked window waits for the next playback.
 ///
@@ -63,14 +66,51 @@ impl Player {
     }
 }
 
-/// At most one parked player, shared by every playback the task runner starts.
+/// What the renderer would not run, for as long as the app runs: per look, the chain steps a
+/// hook it disabled took. A new window starts there rather than compile a chain this GPU has
+/// already refused, which stalls the picture for seconds before it eases again (F78).
+///
+/// Held in memory only. The renderer's refusal belongs to a GPU and its driver, and either can
+/// change between runs (a driver update, an external display, another device restoring the
+/// data), so the next launch tries the full chain once more.
+#[derive(Clone, Default)]
+pub struct RendererMemory(Arc<Mutex<Vec<(Look, u8)>>>);
+
+impl RendererMemory {
+    /// The steps a window starts `look` at.
+    pub fn eased(&self, look: Look) -> u8 {
+        self.lock().iter().find(|(l, _)| *l == look).map_or(0, |(_, steps)| *steps)
+    }
+
+    /// The renderer disabled a hook of `look`'s chain and the window stepped to `steps`.
+    pub fn note(&self, look: Look, steps: u8) {
+        let mut kept = self.lock();
+        match kept.iter_mut().find(|(l, _)| *l == look) {
+            Some((_, was)) => *was = (*was).max(steps),
+            None => kept.push((look, steps)),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(Look, u8)>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// At most one parked player, shared by every playback the task runner starts, and what the
+/// renderer refused in any of them.
 #[derive(Clone, Default)]
 pub struct PlayerSlot {
     parked: Arc<Mutex<Option<(u64, Player)>>>,
     generation: Arc<AtomicU64>,
+    renderer: RendererMemory,
 }
 
 impl PlayerSlot {
+    /// What the renderer refused in this run, for a new window to start from.
+    pub fn renderer(&self) -> RendererMemory {
+        self.renderer.clone()
+    }
+
     /// Keep a player for whichever playback comes next.
     pub fn park(&self, player: Player) {
         let token = self.generation.fetch_add(1, Ordering::Relaxed);
@@ -127,5 +167,21 @@ impl PlayerSlot {
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<(u64, Player)>> {
         // A poisoned lock means a panic mid-swap; the value is still a valid Option.
         self.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_renderer_memory_is_per_look_keeps_the_most_and_is_shared_by_clones() {
+        let slot = PlayerSlot::default();
+        let memory = slot.renderer();
+        assert_eq!(memory.eased(Look::Natural), 0);
+        memory.note(Look::Natural, 1);
+        memory.note(Look::Natural, 0);
+        assert_eq!(slot.renderer().eased(Look::Natural), 1, "a later window sees it");
+        assert_eq!(slot.renderer().eased(Look::Sharp), 0, "another look is its own");
     }
 }

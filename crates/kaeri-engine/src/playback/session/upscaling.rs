@@ -66,6 +66,9 @@ pub struct PictureState {
     pub(super) battery_checked: Option<tokio::time::Instant>,
     /// The governor's clock: monotonic, so a pause or a seek cannot move it.
     pub(super) clock: std::time::Instant,
+    /// What the renderer refused in earlier windows of this run: the slot's, once the window
+    /// is the session's.
+    pub(super) renderer: crate::playback::slot::RendererMemory,
 }
 
 impl Default for PictureState {
@@ -78,6 +81,7 @@ impl Default for PictureState {
             on_battery: false,
             battery_checked: None,
             clock: std::time::Instant::now(),
+            renderer: Default::default(),
         }
     }
 }
