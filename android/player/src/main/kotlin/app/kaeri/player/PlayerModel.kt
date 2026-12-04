@@ -2055,6 +2055,19 @@ class PlayerModel(
     }
 
     /**
+     * A drag that ended without the finger letting go: the seek line left the screen under it
+     * (a layout change, the room's side closing). Nothing is sought, so nothing moves, the room
+     * least of all; the line and the time go back to the player's (F64). A release is [endScrub].
+     */
+    fun cancelScrub() {
+        if (scrubbing == null) return
+        scrubbing = null
+        scrubSent = null
+        hold("scrub", false)
+        position = playhead
+    }
+
+    /**
      * Play at [target] times normal speed: set outright, whatever the speed is now, as the speed
      * menu picks it. Not a factor of the speed this side last heard, which the engine multiplies
      * by whatever plays then.

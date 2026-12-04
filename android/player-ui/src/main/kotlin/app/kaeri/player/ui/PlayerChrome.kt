@@ -434,8 +434,11 @@ data class ReactionTick(val at: Double, val label: String) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<ReactionTick>, modifier: Modifier) {
+internal fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<ReactionTick>, modifier: Modifier) {
     val haptics = LocalHapticFeedback.current
+    // A line that leaves the screen mid-drag never hears the release: the scrub would stay on,
+    // the controls held and the bubble up for good (F64). The finger never let go, so it drops.
+    DisposableEffect(model) { onDispose { model.cancelScrub() } }
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val dragged by touch.collectIsDraggedAsState()
