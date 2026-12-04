@@ -56,6 +56,11 @@ pub struct EngineOptions {
     /// What kind of device this is, for the other devices' lists in sync. `None` leaves it
     /// unsaid (the terminal).
     pub device_kind: Option<kaeri_model::group::SyncDeviceKind>,
+    /// What kind of device this is, for the name a room knows it by when the person chose none:
+    /// "Mac", "Android phone". Never the device's own name: a room's names go out over public
+    /// relays, and a device's name often carries its owner's (F79). `None` gives the neutral
+    /// word for a guest.
+    pub room_kind: Option<RoomKind>,
     /// The language the front end speaks, as a tag from `kaeri_i18n::languages()`, for what
     /// the engine writes where the front end can't render it: a TV's episode line while casting.
     /// `None` for English.
@@ -123,6 +128,7 @@ impl EngineOptions {
             phone: false,
             terminal: false,
             device_kind: None,
+            room_kind: None,
             language: None,
             sources: None,
             background: Background::default(),
@@ -321,5 +327,59 @@ mod tests {
                 rejoin_cast: false,
             }
         );
+    }
+}
+
+/// The kinds of device a room names a member by when they chose no name (F79): see
+/// [`EngineOptions::room_kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoomKind {
+    Mac,
+    Iphone,
+    Ipad,
+    AndroidPhone,
+    AndroidTablet,
+    AndroidTv,
+    Linux,
+    Windows,
+    /// The terminal app, on whatever computer.
+    Terminal,
+}
+
+impl RoomKind {
+    /// The catalogue's word for it, in the language the engine speaks.
+    pub fn name(self) -> String {
+        use kaeri_i18n::t;
+        match self {
+            Self::Mac => t::room_member_kind_mac(),
+            Self::Iphone => t::room_member_kind_iphone(),
+            Self::Ipad => t::room_member_kind_ipad(),
+            Self::AndroidPhone => t::room_member_kind_android_phone(),
+            Self::AndroidTablet => t::room_member_kind_android_tablet(),
+            Self::AndroidTv => t::room_member_kind_android_tv(),
+            Self::Linux => t::room_member_kind_linux(),
+            Self::Windows => t::room_member_kind_windows(),
+            Self::Terminal => t::room_member_kind_terminal(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod room_kind_tests {
+    use super::RoomKind;
+
+    /// F79: every kind names a member by a word from the catalogue, never by the app's name.
+    #[test]
+    fn no_kind_names_a_member_after_the_app() {
+        use RoomKind::*;
+        let kinds =
+            [Mac, Iphone, Ipad, AndroidPhone, AndroidTablet, AndroidTv, Linux, Windows, Terminal];
+        let names: Vec<String> = kinds.iter().map(|k| k.name()).collect();
+        for name in &names {
+            assert!(!name.trim().is_empty());
+            assert!(!name.to_lowercase().contains(kaeri_core::APP_NAME), "{name}");
+        }
+        assert_eq!(names[0], "Mac");
+        assert_eq!(names[3], "Android phone");
     }
 }

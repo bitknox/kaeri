@@ -500,7 +500,8 @@ pub enum PlayerUi {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RoomConfig {
-    /// The name shown in rooms.
+    /// The name shown in rooms, when the person set one: see [`RoomConfig::chosen_name`]. Empty
+    /// by default, so a room names this device by its kind and never by the app's name (F79).
     pub name: String,
     /// The relays new rooms use, `wss://` URLs. Empty means the built-in set: public relays run
     /// by others.
@@ -515,7 +516,17 @@ pub struct RoomConfig {
 
 impl Default for RoomConfig {
     fn default() -> Self {
-        Self { name: "kaeri".into(), relays: Vec::new(), spare_relays: None, hide_chat: false }
+        Self { name: String::new(), relays: Vec::new(), spare_relays: None, hide_chat: false }
+    }
+}
+
+impl RoomConfig {
+    /// The name the person chose for rooms, if they chose one. Empty is none, and so is
+    /// "kaeri", the default earlier versions wrote into config files: the app's name, never a
+    /// person's (F79).
+    pub fn chosen_name(&self) -> Option<&str> {
+        let name = self.name.trim();
+        (!name.is_empty() && !name.eq_ignore_ascii_case(crate::APP_NAME)).then_some(name)
     }
 }
 
@@ -1732,7 +1743,19 @@ mod tests {
         assert!(unknown_keys(old, &cfg).is_empty());
         let both = "[syncplay]\nname = \"Mika\"\n[room]\nname = \"Ren\"\n";
         assert_eq!(Config::parse(both).unwrap().room.name, "Ren");
-        assert_eq!(Config::parse("").unwrap().room.name, "kaeri");
+        assert_eq!(Config::parse("").unwrap().room.name, "");
+    }
+
+    /// F79: a member who never set a name showed as "kaeri", the app's name as a person.
+    #[test]
+    fn the_app_name_earlier_versions_stored_is_no_chosen_room_name() {
+        assert_eq!(Config::parse("").unwrap().room.chosen_name(), None);
+        for unset in ["", "  ", "kaeri", "Kaeri", " kaeri "] {
+            let cfg = Config::parse(&format!("[room]\nname = \"{unset}\"\n")).unwrap();
+            assert_eq!(cfg.room.chosen_name(), None, "{unset:?} is no name");
+        }
+        let cfg = Config::parse("[room]\nname = \" Mika \"\n").unwrap();
+        assert_eq!(cfg.room.chosen_name(), Some("Mika"));
     }
 
     #[test]
