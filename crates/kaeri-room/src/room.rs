@@ -623,6 +623,10 @@ impl Room {
 
     /// Taking what the relays replayed from before this device came, while `on`: their delays
     /// judge no member's lateness ([`Room::heard_delay`]).
+    pub fn replaying(&self) -> bool {
+        self.replaying
+    }
+
     pub fn set_replaying(&mut self, on: bool) {
         self.replaying = on;
     }

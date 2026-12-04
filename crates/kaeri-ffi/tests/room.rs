@@ -2658,6 +2658,132 @@ fn a_joiner_hearing_only_someone_elses_old_answer_asks_again() {
     engine.shutdown();
 }
 
+/// Session F74 (R1): the iPad rejoined by link. The look it made just before (its own request,
+/// from a throwaway member) and heartbeats 5 to 26 s old came to its join from a relay coming
+/// up after the join was answered. It answered the look's request itself, and the stored
+/// heartbeats set the members' least delays: the room's fresh answer read 4.6 s early, its
+/// place was dropped, and the iPad played from 0:00, Reconnecting, until it asked again 5 s on.
+#[test]
+fn a_join_after_a_look_takes_the_rooms_place_from_its_first_answer() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.replay_a_look_before_join("Mika".into());
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |_, _, read| read.iter().any(|e| matches!(e, Event::RoomJoined(_))));
+    let joined = std::time::Instant::now();
+    // Before the next ask (5 s on): placed by the first answer.
+    let fake = Arc::clone(&room);
+    let (view, members, _) = until_from(&engine, (Some(view), members), move |v, m, _| {
+        let there = fake.member_room_position("Mika".into());
+        your_row(m).is_some_and(|s| s != MemberState::Reconnecting)
+            && view_position(v)
+                .zip(there)
+                .is_some_and(|(here, there)| (here - there).abs() < 1.0)
+    });
+    let _ = (view, members);
+    assert!(
+        joined.elapsed() < Duration::from_secs(4),
+        "placed only {:?} after joining: by a later ask",
+        joined.elapsed()
+    );
+    assert_eq!(room.look_answered(), 0, "it answered the look's own request");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// An engine of its own on `root`'s data, joined to `room` by Mika's invite as `name`.
+fn join_as(
+    root: &tempfile::TempDir,
+    room: &kaeri_ffi::FfiFakeRoom,
+    name: &str,
+) -> Arc<FfiEngine> {
+    let device = engine(root);
+    device.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: Some(name.into()),
+        pick: None,
+        anyway: true,
+    }));
+    until(&device, |_, _, r| r.iter().any(|e| matches!(e, Event::RoomJoined(_))));
+    device
+}
+
+/// Session F74's risk: a device unsure of its place answers no one while anyone else is around,
+/// so a room where every device lost its place (its starter gone, the rest back from an outage
+/// together) would wait for ever, each asking. Everyone else asking too, the first by member id
+/// takes its own place after 10 s, and answers the rest: the room settles on one place.
+#[test]
+fn a_room_whose_devices_all_lost_their_place_settles_on_one() {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let (ada_root, ben_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let ada = join_as(&ada_root, &room, "Ada");
+    let ben = join_as(&ben_root, &room, "Ben");
+    // The starter goes, and every relay drops and comes back: both ask, and no one placed is
+    // left to answer.
+    room.member_leaves("Mika".into());
+    thread::sleep(Duration::from_secs(1));
+    room.relays_down_everywhere(true);
+    thread::sleep(Duration::from_millis(500));
+    room.relays_down_everywhere(false);
+    // 10 s for the first, 6 s more for the second, and an ask's 5 s: settled by 25 s, and
+    // asking no more.
+    thread::sleep(Duration::from_secs(25));
+    let asked = room.sync_asks();
+    thread::sleep(Duration::from_secs(8));
+    assert_eq!(room.sync_asks(), asked, "still asking where the room is");
+    // On one place: the first's, which the second took from its answer. The room waits before
+    // play (Mika's start waits for everyone's player, and neither has one), so its place stands.
+    let (a, _, _) = until(&ada, |v, _, _| v.position.is_some());
+    let (b, _, _) = until(&ben, |v, _, _| v.position.is_some());
+    let (here, there) = (view_position(&a).unwrap(), view_position(&b).unwrap());
+    assert!((here - there).abs() < 1.0, "Ada at {here}, Ben at {there}");
+    std::mem::forget(room);
+    ben.shutdown();
+    ada.shutdown();
+    host.shutdown();
+}
+
+/// Session F74's risk, a room with nothing playing: two newcomers come by the same link at once,
+/// after the one who made it left. Each hears the other ask, so neither is alone, and neither
+/// knows the room: no one answers. In turn, the first takes its own place and answers the other,
+/// and the asking stops.
+#[test]
+fn two_newcomers_at_once_in_an_empty_room_settle() {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    let invite = room.invite("Mika".into());
+    room.member_leaves("Mika".into());
+    let (ada_root, ben_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (ada, ben) = (engine(&ada_root), engine(&ben_root));
+    for (device, name) in [(&ada, "Ada"), (&ben, "Ben")] {
+        device.send(Command::Room(RoomCommand::Lobby {
+            invite: Some(invite.clone()),
+            name: Some(name.into()),
+            pick: None,
+            anyway: true,
+        }));
+    }
+    until(&ada, |_, _, r| r.iter().any(|e| matches!(e, Event::RoomJoined(_))));
+    until(&ben, |_, _, r| r.iter().any(|e| matches!(e, Event::RoomJoined(_))));
+    // 10 s for the first, 6 s more for the second, and an ask's 5 s: settled by 25 s.
+    thread::sleep(Duration::from_secs(25));
+    let asked = room.sync_asks();
+    thread::sleep(Duration::from_secs(8));
+    assert_eq!(room.sync_asks(), asked, "still asking where the room is");
+    std::mem::forget(room);
+    ben.shutdown();
+    ada.shutdown();
+    host.shutdown();
+}
+
 /// Session F51: a phone back from 120 s offline answered someone else's request from its old
 /// view: paused, 77 s back, the wait not over. A seat that knew where the room was took it,
 /// paused for a wait it would never clear, and Carry on rewound everyone 77 s. A seat placed
