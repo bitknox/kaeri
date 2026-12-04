@@ -25,32 +25,16 @@ struct PhoneRoomUpright: View {
     let episodes: () -> Void
     @State private var everyone = false
     @FocusState private var fieldFocus: Bool
+    /// The keyboard is up: the room under the video is shorter by it.
+    @State private var keyboardUp = false
+    /// The title row, the room's line and the faces at their full height.
+    @State private var topHeight: CGFloat = 0
 
     var body: some View {
         RoomClock { now in
             let status = room.status(now: now)
             VStack(alignment: .leading, spacing: 0) {
-                titleRow
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(status.title)
-                        .font(.system(size: 22, weight: .bold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !status.detail.isEmpty {
-                        Text(status.detail)
-                            .font(.system(size: 15))
-                            .foregroundStyle(.haze)
-                            .monospacedDigit()
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    RoomLineActions(room: room, status: status)
-                        .padding(.top, 10)
-                }
-                .contentTransition(.opacity)
-                .animation(.fadeIn, value: status)
-                .padding(.top, 14)
-                faces(now)
-                    .padding(.top, 14)
-                Rectangle().fill(Palette.faintRule).frame(height: 1).padding(.top, 14)
+                top(status, now)
                 ScrollView {
                     RoomConversation(room: room, size: 15, lineHeight: 20, gap: 8)
                         .padding(.vertical, 10)
@@ -66,11 +50,54 @@ struct PhoneRoomUpright: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
+            // The keyboard's region is the one inset left here (the container's bottom is
+            // ignored where the player places the room).
+            .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.bottom > 0 }) { keyboardUp = $0 }
         }
         .foregroundStyle(.silk)
         .background(Palette.ground)
         .sheet(isPresented: $everyone) { PhoneRoomEveryone(room: room) }
         .modifier(PhoneRoomSheets(room: room))
+    }
+
+    /// The title row, the room's line and the faces. With the keyboard up they take what the
+    /// field leaves and scroll, so the field stays above the keyboard; with it down they stand
+    /// as they are.
+    @ViewBuilder private func top(_ status: RoomStatus, _ now: Int64) -> some View {
+        let block = VStack(alignment: .leading, spacing: 0) {
+            titleRow
+            VStack(alignment: .leading, spacing: 0) {
+                Text(status.title)
+                    .font(.system(size: 22, weight: .bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                if !status.detail.isEmpty {
+                    Text(status.detail)
+                        .font(.system(size: 15))
+                        .foregroundStyle(.haze)
+                        .monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                RoomLineActions(room: room, status: status)
+                    .padding(.top, 10)
+            }
+            .contentTransition(.opacity)
+            .animation(.fadeIn, value: status)
+            .padding(.top, 14)
+            faces(now)
+                .padding(.top, 14)
+            Rectangle().fill(Palette.faintRule).frame(height: 1).padding(.top, 14)
+        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { topHeight = $0 }
+        if keyboardUp {
+            ScrollView { block }
+                .scrollIndicators(.never)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: topHeight)
+                // Measured first: what the field and the chat need comes off what's left.
+                .layoutPriority(1)
+        } else {
+            block
+        }
     }
 
     /// The episode and how many are in the room.

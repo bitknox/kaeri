@@ -14,6 +14,10 @@ struct RoomColumn: View {
     var height: CGFloat = 720
     @FocusState private var fieldFocus: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// An iPad's keyboard is up: the column is shorter by it.
+    @State private var keyboardUp = false
+    /// The room's line and the people at their full height.
+    @State private var topHeight: CGFloat = 0
 
     static let width: CGFloat = 336
 
@@ -21,8 +25,7 @@ struct RoomColumn: View {
         RoomClock { now in
             VStack(alignment: .leading, spacing: 0) {
                 header
-                line(now)
-                rows(now)
+                top(now)
                 Rectangle().fill(Palette.faintRule).frame(height: 1)
                 // Scrolls once it is longer than the room left for it, the newest line at the
                 // bottom; the header and the field stay where they are.
@@ -39,6 +42,9 @@ struct RoomColumn: View {
             }
             .padding(.horizontal, 16)
             .frame(maxHeight: .infinity)
+            // On an iPad the keyboard's region is the one inset left here (the player ignores
+            // the container's); a Mac has none.
+            .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.bottom > 0 }) { keyboardUp = $0 }
             .background(Color(rgb: 0x1C2034), in: .rect(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.glassEdge, lineWidth: 1))
             .overlay {
@@ -93,6 +99,26 @@ struct RoomColumn: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .help(label)
+    }
+
+    /// The room's line and the people. With an iPad's keyboard up they take what the field
+    /// leaves and scroll, so the field stays above the keyboard; otherwise they stand as they are.
+    @ViewBuilder private func top(_ now: Int64) -> some View {
+        let block = VStack(alignment: .leading, spacing: 0) {
+            line(now)
+            rows(now)
+        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { topHeight = $0 }
+        if keyboardUp {
+            ScrollView { block }
+                .scrollIndicators(.never)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: topHeight)
+                // Measured first: what the field and the chat need comes off what's left.
+                .layoutPriority(1)
+        } else {
+            block
+        }
     }
 
     // MARK: The room's line

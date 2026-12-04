@@ -139,7 +139,9 @@ public struct PhonePlayerView: View {
                 .ignoresSafeArea(.container, edges: upright ? .top : .horizontal)
                 if beside {
                     RoomColumn(room: store.room, height: outer.size.height)
-                        .ignoresSafeArea()
+                        // The container's insets only: the keyboard's region still shortens the
+                        // column, so its field stays above the keyboard.
+                        .ignoresSafeArea(.container)
                         .transition(.opacity)
                 }
             }
