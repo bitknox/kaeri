@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -42,7 +44,10 @@ import app.kaeri.design.KaeriTheme
 import app.kaeri.engine.model.Ending
 import app.kaeri.engine.model.Event
 import app.kaeri.engine.model.PlayerOp
+import app.kaeri.player.ui.INVITE_TURN_MS
+import app.kaeri.player.ui.PlayerFrame
 import app.kaeri.player.ui.PlayerScreen
+import app.kaeri.store.room.RoomTarget
 import app.kaeri.store.AppStore
 import app.kaeri.testkit.FixtureArt
 import app.kaeri.ui.LocalAppStore
@@ -127,6 +132,57 @@ class PlayerScreenTest {
         compose.waitForIdle()
         assertFalse(model.isPresented)
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, orientation)
+    }
+
+    /** An invite link opened while [store]'s app is up. */
+    private fun invite(store: AppStore) = compose.runOnUiThread {
+        store.room.invitedBy(RoomTarget(link = "https://kaeri.app/r#v1.invite", relays = emptyList(), by = "Mika", title = null, episode = null))
+    }
+
+    // F86: a sideways player outside a room, and an invite link opened over it. Its Join screen is
+    // upright, so the phone turns upright; Not now turns it back. The video plays on under the
+    // Join screen, where it was.
+    @Config(qualifiers = "w915dp-h412dp-land-420dpi")
+    @Test
+    fun anInvitationTurnsASidewaysPlayerUprightAndNotNowTurnsItBack() {
+        val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
+        playing()
+        shown(store)
+        picture()
+        play(2_000)
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, orientation)
+
+        invite(store)
+        compose.waitForIdle()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, orientation)
+        play(1_000)
+        assertTrue("the player is still up", model.isPresented)
+        assertFalse("and still playing", model.paused)
+        assertEquals("where it was, and on", 3.0, model.position, 0.01)
+
+        compose.runOnUiThread { store.room.notNow() }
+        compose.waitForIdle()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, orientation)
+    }
+
+    // While the phone is still sideways the Join screen waits for the turn, and comes after
+    // INVITE_TURN_MS when the phone doesn't turn (here the window never does).
+    @Config(qualifiers = "w915dp-h412dp-land-420dpi")
+    @Test
+    fun theJoinScreenWaitsForTheTurnThenComesAnyway() {
+        val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
+        playing()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            KaeriTheme {
+                CompositionLocalProvider(LocalAppStore provides store) { PlayerFrame(model).Over() }
+            }
+        }
+        invite(store)
+        compose.mainClock.advanceTimeBy(INVITE_TURN_MS / 2)
+        compose.onAllNodesWithText("Invitation").assertCountEquals(0)
+        compose.mainClock.advanceTimeBy(INVITE_TURN_MS)
+        compose.onAllNodesWithText("Invitation").onFirst().assertIsDisplayed()
     }
 
     /** An episode playing, its picture up. */

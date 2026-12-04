@@ -196,6 +196,8 @@ fun PlayerScreen(
 
     val appRoom = LocalAppStore.current.room
     val roomed = appRoom.view.collectAsStateWithLifecycle().value != null
+    // An invitation opened: its Join screen is upright, over the player too (F86).
+    val invited = appRoom.invited.collectAsStateWithLifecycle().value != null
     // Upright in a room the status bar stays, above the room's video, as the board has it.
     val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     // The room upright, phone or tablet; sideways the room opens beside the picture from the chrome.
@@ -254,9 +256,11 @@ fun PlayerScreen(
         }
     }
     // In a room the phone turns as it is held: upright is the room, sideways the full picture.
-    LaunchedEffect(settled, phone, presented, roomed, roomFull, uprightHeld) {
+    // An invitation's Join screen turns it upright over any of them, and Not now turns it back as
+    // it was; the video plays on under the Join screen, where it was (F86).
+    LaunchedEffect(settled, phone, presented, roomed, roomFull, uprightHeld, invited) {
         if (!phone) return@LaunchedEffect
-        if (!presented) {
+        if (!presented || invited) {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else if (roomed) {
             activity?.requestedOrientation = when {

@@ -6,8 +6,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kaeri.design.ObiSilk
@@ -21,6 +26,9 @@ import app.kaeri.ui.ArtworkImage
 import app.kaeri.ui.LocalAppStore
 import app.kaeri.ui.PlayerSlot
 import app.kaeri.ui.pixels
+
+/** The longest an invitation's Join screen waits for a sideways phone to turn upright. */
+internal const val INVITE_TURN_MS = 800L
 
 /** [model]'s screen in the frame's player slot: the frame navigates to it while it is up. */
 @Stable
@@ -75,7 +83,21 @@ class PlayerFrame(
                 }
             }
             BackHandler { room.notNow() }
-            RoomInvitedScreen(room, inv, onClose = { room.notNow() }, joinOnTv = onTv)
+            // Over a sideways player the phone turns upright first (PlayerScreen's orientation),
+            // and the Join screen comes once it has, or after INVITE_TURN_MS if it doesn't turn:
+            // it never shows sideways and then turns under its still (F86, as Apple's F83). The
+            // wait is this invitation's, and goes with it.
+            val configuration = LocalConfiguration.current
+            val sideways = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val phone = configuration.smallestScreenWidthDp < 600
+            var waited by remember(inv.invite) { mutableStateOf(false) }
+            LaunchedEffect(inv.invite) {
+                kotlinx.coroutines.delay(INVITE_TURN_MS)
+                waited = true
+            }
+            if (!(phone && sideways && model.isPresented && !waited)) {
+                RoomInvitedScreen(room, inv, onClose = { room.notNow() }, joinOnTv = onTv)
+            }
             // The look into it found nothing, whatever room this device is in: closing says no to the invite.
             inv.failed?.let { why -> RoomLeftAlert(room, why, onClose = room::notNow) }
         }
