@@ -41,6 +41,8 @@ struct PhoneRoomUpright: View {
                 }
                 .defaultScrollAnchor(.bottom)
                 .scrollIndicators(.never)
+                // A swipe down the chat puts the keyboard away, as Messages does.
+                .scrollDismissesKeyboard(.interactively)
                 .frame(maxHeight: .infinity)
                 if room.chatOff {
                     Color.clear.frame(height: 16)
