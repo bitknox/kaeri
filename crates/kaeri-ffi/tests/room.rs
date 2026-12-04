@@ -4225,10 +4225,7 @@ fn a_member_who_never_set_a_name_is_named_by_their_device_kind() {
     assert_eq!(view.name, "Mac");
     // Not kept as the person's name: a name they choose later, or another language, still
     // applies.
-    engine.send(Command::Room(RoomCommand::Leave));
-    thread::sleep(Duration::from_millis(300));
-    let config = std::fs::read_to_string(root.path().join("config/config.toml")).unwrap();
-    assert!(!config.contains("Mac"), "the kind word was kept as a name:\n{config}");
+    assert_eq!(room_name_in_the_file(&engine, &root), "kaeri");
     std::mem::forget(room);
     engine.shutdown();
 }
@@ -4262,6 +4259,68 @@ fn a_member_on_an_unknown_device_is_a_guest_never_the_app() {
     let view = joined_without_a_name(&engine);
     assert_eq!(view.name, "Guest");
     assert!(!view.name.eq_ignore_ascii_case("kaeri"));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F79: the room name the config file holds once the engine has done with what it was told
+/// before: a setting changed now is written after anything the joined event wrote, and said
+/// with `Event::Settings`, so the file is read after both.
+fn room_name_in_the_file(engine: &Arc<FfiEngine>, root: &tempfile::TempDir) -> String {
+    use kaeri_core::settings::SettingValue;
+    use kaeri_model::settings::SettingKey;
+    let after =
+        Command::SetSetting { key: SettingKey::Titles, value: SettingValue::Str("romaji".into()) };
+    assert_eq!(engine.send(after), None);
+    before_the_room(engine, |e| matches!(e, Event::Settings(_)));
+    let text = std::fs::read_to_string(root.path().join("config/config.toml")).unwrap();
+    kaeri_core::config::Config::parse(&text).unwrap().room.name
+}
+
+/// F79: leave the room and join it again from Recent rooms, its stored name first made
+/// `stored`. The view the rejoin joined with.
+fn rejoined_as(engine: &Arc<FfiEngine>, root: &tempfile::TempDir, stored: &str) -> RoomView {
+    engine.send(Command::Room(RoomCommand::Leave));
+    before_the_room(engine, |e| matches!(e, Event::RoomLeft { .. }));
+    let store = kaeri_store::Store::open(root.path().join("data/kaeri.db")).unwrap();
+    let mut kept = store.recent_rooms().unwrap().into_iter().next().expect("a recent room");
+    kept.name = stored.into();
+    store.remember_room(&kept).unwrap();
+    engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
+    let read = before_the_room(engine, |e| matches!(e, Event::RoomJoined(_)));
+    read.iter()
+        .find_map(|e| match e {
+            Event::RoomJoined(view) => Some(view.clone()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// F79, the review's Rejoin: a room from before F79 kept "kaeri" as the name it was joined
+/// under, and a rejoin gave it back. It joins under the device's kind.
+#[test]
+fn a_rejoin_of_a_room_kept_as_kaeri_joins_under_the_device_kind() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    joined_without_a_name(&engine);
+    let view = rejoined_as(&engine, &root, "kaeri");
+    assert_eq!(view.name, "Mac");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F79, the review's Rejoin: a room joined as "Mac" gave "Mac" back on a rejoin, as if the
+/// person had chosen it, and the engine kept it in the config as their name.
+#[test]
+fn a_rejoin_of_a_room_joined_as_the_device_kind_keeps_no_name() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    joined_without_a_name(&engine);
+    let view = rejoined_as(&engine, &root, "Mac");
+    assert_eq!(view.name, "Mac");
+    assert_eq!(room_name_in_the_file(&engine, &root), "");
     std::mem::forget(room);
     engine.shutdown();
 }

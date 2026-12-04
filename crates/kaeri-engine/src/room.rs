@@ -153,9 +153,14 @@ pub fn command(
             Err(why) => look_failed(Look::Invite(invite), String::new(), why, tx),
         },
         RoomCommand::Rejoin { room_id } => match recent(&room_id, services) {
-            Some((target, name)) => {
+            Some((target, stored)) => {
                 let start = Start::Join { anyway: false, invite: false };
-                begin(target, start, Some(name), engine, services, tx);
+                // The name the room was last joined under is kept only when it is the one the
+                // person chose: a stored "kaeri" or a kind word ("Mac", "Guest") is never theirs,
+                // and given back would be saved as theirs (F79).
+                let chosen = engine.config.effective().room.chosen_name();
+                let name = chosen.filter(|c| *c == stored.trim()).map(str::to_owned);
+                begin(target, start, name, engine, services, tx);
             }
             None => gone(room_id, tx),
         },
@@ -802,7 +807,7 @@ fn begin(
     }
     let chosen = name
         .map(|n| n.trim().to_owned())
-        .filter(|n| !n.is_empty())
+        .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(kaeri_core::APP_NAME))
         .or_else(|| engine.config.effective().room.chosen_name().map(str::to_owned));
     engine.room_name_unchosen = chosen.is_none();
     let name = chosen.unwrap_or_else(|| unchosen_name(engine.room_kind));
