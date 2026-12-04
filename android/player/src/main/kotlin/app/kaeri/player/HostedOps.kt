@@ -119,9 +119,13 @@ fun playerEnd(reason: String?): PlayerEnd = when (reason) {
     else -> PlayerEnd.UNKNOWN
 }
 
-/** What libplacebo says when it gives up on a shader hook, as the engine's `HookDisabled` takes it. */
+/**
+ * What libplacebo says when it gives up on a shader hook, as the engine's `HookDisabled` takes it:
+ * only its own words ("Failed executing hook, disabling"), as the engine remembers a refused
+ * shader for the app's run.
+ */
 fun disabledHook(event: MpvEvent): String? {
     if (event.id != MpvNative.Event.LOG_MESSAGE) return null
-    val text = event.value["text"].string ?: return null
-    return if ("hook" in text && "disabling" in text) text.trim() else null
+    val line = event.value["text"].string?.trim() ?: return null
+    return if (line.startsWith("Failed") && "hook" in line && line.endsWith(", disabling")) line else null
 }

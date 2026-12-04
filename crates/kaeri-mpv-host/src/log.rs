@@ -16,9 +16,13 @@ pub fn redacting(text: &str) -> String {
 }
 
 /// What libplacebo says when it gives up on a shader hook, as the engine's `HookDisabled`
-/// takes it: the line, trimmed, when it is one.
+/// takes it: the line, trimmed, when it is one. Only its own words ("Failed executing hook,
+/// disabling"): the engine remembers a refused shader for the app's run, so a line that merely
+/// mentions both words must not count.
 pub fn disabled_hook(text: &str) -> Option<String> {
-    (text.contains("hook") && text.contains("disabling")).then(|| text.trim().to_owned())
+    let line = text.trim();
+    (line.starts_with("Failed") && line.contains("hook") && line.ends_with(", disabling"))
+        .then(|| line.to_owned())
 }
 
 #[cfg(test)]
@@ -55,6 +59,13 @@ mod tests {
             disabled_hook("Failed executing hook ArtCNN, disabling\n").as_deref(),
             Some("Failed executing hook ArtCNN, disabling")
         );
+        assert_eq!(
+            disabled_hook("Failed executing hook ArtCNN C4F32 (Conv2D-1-ReLU), disabling")
+                .as_deref(),
+            Some("Failed executing hook ArtCNN C4F32 (Conv2D-1-ReLU), disabling")
+        );
         assert_eq!(disabled_hook("Opening the file"), None);
+        assert_eq!(disabled_hook("hook: disabling vsync for this display"), None);
+        assert_eq!(disabled_hook("Failed loading hook script, not disabling anything"), None);
     }
 }
