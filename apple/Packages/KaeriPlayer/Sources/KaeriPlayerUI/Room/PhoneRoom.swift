@@ -35,19 +35,30 @@ struct PhoneRoomUpright: View {
             let status = room.status(now: now)
             VStack(alignment: .leading, spacing: 0) {
                 top(status, now)
-                ScrollView {
-                    RoomConversation(room: room, size: 15, lineHeight: 20, gap: 8)
-                        .padding(.vertical, 10)
-                }
-                .defaultScrollAnchor(.bottom)
-                .scrollIndicators(.never)
-                // A swipe down the chat puts the keyboard away, as Messages does.
-                .scrollDismissesKeyboard(.interactively)
-                .frame(maxHeight: .infinity)
-                if room.chatOff {
-                    Color.clear.frame(height: 16)
+                if !room.inRoom {
+                    // An invitation: no chat, field or reactions until you join (F84). Its note
+                    // sits right under the faces, as on Android.
+                    Text(RoomCopy.chatOpensWhenJoin)
+                        .font(.system(size: 15))
+                        .foregroundStyle(.haze)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 10)
+                    Spacer(minLength: 0)
                 } else {
-                    field
+                    ScrollView {
+                        RoomConversation(room: room, size: 15, lineHeight: 20, gap: 8)
+                            .padding(.vertical, 10)
+                    }
+                    .defaultScrollAnchor(.bottom)
+                    .scrollIndicators(.never)
+                    // A swipe down the chat puts the keyboard away, as Messages does.
+                    .scrollDismissesKeyboard(.interactively)
+                    .frame(maxHeight: .infinity)
+                    if room.chatOff {
+                        Color.clear.frame(height: 16)
+                    } else {
+                        field
+                    }
                 }
             }
             .padding(.horizontal, 16)
