@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import app.kaeri.i18n.Strings
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +46,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,6 +96,39 @@ import app.kaeri.store.room.RoomWords
 import app.kaeri.ui.REACTIONS
 import app.kaeri.ui.reactionGlyph
 import app.kaeri.ui.reactionLabel
+
+/**
+ * The least the conversation keeps while the keyboard is up: three lines of its text, their two
+ * gaps and its padding, 96 dp at the usual font size. The text follows the reader's font size,
+ * so the floor does too. With the keyboard down there is none: nothing moves (F72).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun roomChatFloor(): Dp {
+    if (!WindowInsets.isImeVisible) return 0.dp
+    val line = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+    return line * 3 + 8.dp * 2 + 10.dp * 2
+}
+
+/**
+ * [top] at its own height and [chat] in what is left, until the keyboard leaves too little for
+ * both: then [chat] keeps [floor] (or all there is) and [top] gets the rest, scrolling itself.
+ * A plain Column gives its one weighted child the remainder, which was nothing (F72, F66).
+ */
+@Composable
+internal fun RoomSqueeze(floor: Dp, modifier: Modifier, top: @Composable () -> Unit, chat: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(top, chat), modifier = modifier) { (tops, chats), constraints ->
+        val height = constraints.maxHeight
+        val keep = floor.roundToPx().coerceAtMost(height)
+        val above = tops.firstOrNull()?.measure(constraints.copy(minHeight = 0, maxHeight = height - keep))
+        val rest = height - (above?.height ?: 0)
+        val below = chats.firstOrNull()?.measure(constraints.copy(minHeight = rest, maxHeight = rest))
+        layout(constraints.maxWidth, height) {
+            above?.place(0, 0)
+            below?.place(0, above?.height ?: 0)
+        }
+    }
+}
 
 /** The video's height when the room is upright on a phone. */
 val RoomVideoHeight = 232.dp
@@ -182,9 +219,9 @@ fun RoomUpright(
         modifier.fillMaxSize().background(ObiSilk.Ground)
             .then(if (joinScreen) Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier),
     ) {
-        // Everything over the chat bar takes what the bar leaves, the keyboard under it included, and
-        // gives way from its foot: sideways a phone is too short for the room and an open keyboard,
-        // and the field must still show over it (F66).
+        // Everything over the chat bar takes what the bar leaves, the keyboard under it included: the
+        // field always shows over the keyboard (F66), and the conversation keeps three lines while
+        // the header, the line and the faces give way and scroll (F72).
         Column(Modifier.fillMaxWidth().then(if (joinScreen) Modifier else Modifier.weight(1f).clipToBounds())) {
             if (showVideo) {
                 Box(Modifier.fillMaxWidth().background(Color.Black).statusBarsPadding().height(roomVideoHeight())) {
@@ -194,70 +231,82 @@ fun RoomUpright(
             } else {
                 Spacer(Modifier.statusBarsPadding().height(8.dp))
             }
-            RoomHeader(
-                view = shown,
-                count = members.count { it.state != MemberState.LEFT },
-                onBack = onBack,
-                // Beside a sideways picture, back closes the room's side, not the room to the bar.
-                backLabel = if (showVideo) c.CLOSE_TO_BAR else c.CLOSE,
-                // Not joined yet: nothing in the room is yours to invite to, move or leave.
-                onInvite = if (invited != null) null else { { open = RoomOpen.Invite } },
-                onMore = if (invited != null) null else { { open = RoomOpen.Menu } },
-                heading = if (invited != null) c.INVITATION else null,
-                menu = {
-                    RoomMenu(
-                        expanded = open == RoomOpen.Menu,
-                        onDismiss = { open = RoomOpen.None },
-                        onLeave = { open = RoomOpen.Leave },
-                        onCopy = { open = RoomOpen.None; onCopyLink() },
-                        onMove = { open = RoomOpen.Move },
-                        onDetails = { open = RoomOpen.Details },
-                        onSubtitles = { open = RoomOpen.None; onSubtitles() },
-                    )
-                },
-            )
-            // The line, and what it brings forward: Carry on at 20 s, Join / Not now, Go along / Stay here.
-            val line: RoomLine
-            var buttons: (@Composable () -> Unit)? = null
-            val inv = invited
-            val off = offer
-            if (inv != null) {
-                // The card over the still names the show and the episode; the line says who asked, and the cap past it.
-                line = RoomLine(inv.by?.let { c.invited(it) } ?: c.JOIN, if (inv.over) c.overCap(inv.names.size) else "")
-                buttons = {
-                    Column {
-                        PairButtons(if (inv.over) c.JOIN_ANYWAY else c.JOIN, c.NOT_NOW, { room.join(inv.over) }, { room.notNow(); onBack() }, joining = joiningFor != null && joiningFor == inv.invite)
-                        joinOnTv?.let { (tv, join) ->
-                            TextButton(onClick = join, modifier = Modifier.padding(top = 4.dp)) {
-                                Text(Strings.partyJoinOnDevice(LocalContext.current, tv), color = ObiSilk.Silk, fontSize = 15.sp)
+            val top: @Composable () -> Unit = {
+                RoomHeader(
+                    view = shown,
+                    count = members.count { it.state != MemberState.LEFT },
+                    onBack = onBack,
+                    // Beside a sideways picture, back closes the room's side, not the room to the bar.
+                    backLabel = if (showVideo) c.CLOSE_TO_BAR else c.CLOSE,
+                    // Not joined yet: nothing in the room is yours to invite to, move or leave.
+                    onInvite = if (invited != null) null else { { open = RoomOpen.Invite } },
+                    onMore = if (invited != null) null else { { open = RoomOpen.Menu } },
+                    heading = if (invited != null) c.INVITATION else null,
+                    menu = {
+                        RoomMenu(
+                            expanded = open == RoomOpen.Menu,
+                            onDismiss = { open = RoomOpen.None },
+                            onLeave = { open = RoomOpen.Leave },
+                            onCopy = { open = RoomOpen.None; onCopyLink() },
+                            onMove = { open = RoomOpen.Move },
+                            onDetails = { open = RoomOpen.Details },
+                            onSubtitles = { open = RoomOpen.None; onSubtitles() },
+                        )
+                    },
+                )
+                // The line, and what it brings forward: Carry on at 20 s, Join / Not now, Go along / Stay here.
+                val line: RoomLine
+                var buttons: (@Composable () -> Unit)? = null
+                val inv = invited
+                val off = offer
+                if (inv != null) {
+                    // The card over the still names the show and the episode; the line says who asked, and the cap past it.
+                    line = RoomLine(inv.by?.let { c.invited(it) } ?: c.JOIN, if (inv.over) c.overCap(inv.names.size) else "")
+                    buttons = {
+                        Column {
+                            PairButtons(if (inv.over) c.JOIN_ANYWAY else c.JOIN, c.NOT_NOW, { room.join(inv.over) }, { room.notNow(); onBack() }, joining = joiningFor != null && joiningFor == inv.invite)
+                            joinOnTv?.let { (tv, join) ->
+                                TextButton(onClick = join, modifier = Modifier.padding(top = 4.dp)) {
+                                    Text(Strings.partyJoinOnDevice(LocalContext.current, tv), color = ObiSilk.Silk, fontSize = 15.sp)
+                                }
                             }
                         }
                     }
+                } else if (off != null) {
+                    line = RoomLine(c.movedTheRoom(off.by), c.goAlong(off.names, RoomWords.clock(positionS)))
+                    buttons = {
+                        PairButtons(c.GO_ALONG, c.STAY_HERE, { room.send(RoomCommand.AnswerMove(off.id, true)) }, { room.send(RoomCommand.AnswerMove(off.id, false)) })
+                    }
+                } else {
+                    line = RoomWords.line(c, shown, members, now, positionS)
+                    RoomWords.carryLabel(c, shown, now)?.let { label -> buttons = { CarryOnButton(label) { room.send(RoomCommand.CarryOn) } } }
                 }
-            } else if (off != null) {
-                line = RoomLine(c.movedTheRoom(off.by), c.goAlong(off.names, RoomWords.clock(positionS)))
-                buttons = {
-                    PairButtons(c.GO_ALONG, c.STAY_HERE, { room.send(RoomCommand.AnswerMove(off.id, true)) }, { room.send(RoomCommand.AnswerMove(off.id, false)) })
+                RoomLineBlock(line, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp))
+                // The buttons as they last were, so Carry on or Go along fades out drawn, not as nothing.
+                val drawn = app.kaeri.design.keptWhile(buttons != null, buttons)
+                SwapFade(buttons != null, label = "room-carry") { has -> // i18n-skip
+                    if (has) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) { drawn?.invoke() } else Spacer(Modifier.height(0.dp))
+                }
+                FacesRow(shown, members, now, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) { open = RoomOpen.Everyone }
+                HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), color = ObiSilk.FaintRule)
+            }
+            if (joinScreen) {
+                top()
+                // No composer below it on the Join screen, so it clears the gesture bar itself.
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text(c.CHAT_OPENS, Modifier.navigationBarsPadding(), style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = ObiSilk.Haze))
                 }
             } else {
-                line = RoomWords.line(c, shown, members, now, positionS)
-                RoomWords.carryLabel(c, shown, now)?.let { label -> buttons = { CarryOnButton(label) { room.send(RoomCommand.CarryOn) } } }
-            }
-            RoomLineBlock(line, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp))
-            // The buttons as they last were, so Carry on or Go along fades out drawn, not as nothing.
-            val drawn = app.kaeri.design.keptWhile(buttons != null, buttons)
-            SwapFade(buttons != null, label = "room-carry") { has -> // i18n-skip
-                if (has) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) { drawn?.invoke() } else Spacer(Modifier.height(0.dp))
-            }
-            FacesRow(shown, members, now, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) { open = RoomOpen.Everyone }
-            HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), color = ObiSilk.FaintRule)
-            Box(Modifier.then(if (joinScreen) Modifier else Modifier.weight(1f)).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.BottomStart) {
-                if (inv != null) {
-                    // No composer below it on the Join screen, so it clears the gesture bar itself.
-                    Text(c.CHAT_OPENS, Modifier.navigationBarsPadding(), style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = ObiSilk.Haze))
-                } else {
-                    RoomChatList(room, Modifier.fillMaxWidth().then(if (hideChat) Modifier.navigationBarsPadding() else Modifier), roomOnly = hideChat, held = live == null)
-                }
+                RoomSqueeze(
+                    floor = roomChatFloor(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    top = { Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState())) { top() } },
+                    chat = {
+                        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.BottomStart) {
+                            RoomChatList(room, Modifier.fillMaxWidth().then(if (hideChat) Modifier.navigationBarsPadding() else Modifier), roomOnly = hideChat, held = live == null)
+                        }
+                    },
+                )
             }
         }
         if (invited == null && !hideChat) RoomChatBar(room, open == RoomOpen.React, { open = if (it) RoomOpen.React else RoomOpen.None })

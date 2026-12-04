@@ -65,10 +65,15 @@ fun RoomChatList(room: RoomModel, modifier: Modifier = Modifier, roomOnly: Boole
     val failed = conversation?.failed?.takeUnless { roomOnly }
     val state = rememberLazyListState()
     val count = lines.size + if (failed != null) 1 else 0
-    LaunchedEffect(count) { if (count > 0) state.scrollToItem(count - 1) }
+    LaunchedEffect(count) { if (count > 0) state.scrollToItem(0) }
     val style = MaterialTheme.typography.bodyMedium
-    LazyColumn(modifier, state = state, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(lines, key = { it.id.toLong() }) { line ->
+    // Laid out from the foot, newest first: when the keyboard shrinks the list it keeps its
+    // newest lines, as a chat does (F72), and a short conversation sits at the bottom.
+    LazyColumn(modifier, state = state, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
+        if (failed != null) item(key = "failed") { // i18n-skip: a key
+            NotSentRow(room, failed, held, style)
+        }
+        items(lines.asReversed(), key = { it.id.toLong() }) { line ->
             val body = line.body
             if (body is RoomChatBody.Said) {
                 Text(saidText(c.chatName(line), body.text, if (line.you) ObiSilk.Haze else Color.Unspecified), style = style, color = ObiSilk.Silk)
@@ -76,13 +81,17 @@ fun RoomChatList(room: RoomModel, modifier: Modifier = Modifier, roomOnly: Boole
                 Text(c.chatSentence(line).orEmpty(), style = style, color = ObiSilk.Haze)
             }
         }
-        if (failed != null) item(key = "failed") { // i18n-skip: a key
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(c.NOT_SENT, style = style, color = ObiSilk.Haze)
-                TextButton(onClick = { room.send(RoomCommand.Say(failed)) }, enabled = !held) {
-                    Text(c.TRY_AGAIN, color = ObiSilk.Amber)
-                }
-            }
+    }
+}
+
+/** "Couldn't send" and Try again, at the conversation's foot. */
+@Composable
+private fun NotSentRow(room: RoomModel, failed: String, held: Boolean, style: androidx.compose.ui.text.TextStyle) {
+    val c = roomCopy()
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(c.NOT_SENT, style = style, color = ObiSilk.Haze)
+        TextButton(onClick = { room.send(RoomCommand.Say(failed)) }, enabled = !held) {
+            Text(c.TRY_AGAIN, color = ObiSilk.Amber)
         }
     }
 }

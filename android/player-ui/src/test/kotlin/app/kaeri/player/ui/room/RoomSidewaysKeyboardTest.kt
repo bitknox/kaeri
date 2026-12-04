@@ -1,5 +1,6 @@
-// Sideways, the room beside the picture keeps its chat field above an open keyboard, as it does
-// upright (F66: on a phone turned sideways the keyboard covered the field and Send).
+// The room keeps its chat field above an open keyboard (F66: on a phone turned sideways the
+// keyboard covered the field and Send), and its conversation too: upright and sideways the
+// header, the line and the faces took all that was left and the chat had no height (F72).
 
 package app.kaeri.player.ui.room
 
@@ -7,23 +8,38 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import app.kaeri.engine.model.RoomChatBody
+import app.kaeri.engine.model.RoomChatLine
 import app.kaeri.engine.model.RoomConnection
 import app.kaeri.engine.model.RoomConversation
 import app.kaeri.engine.model.RoomEpisode
 import app.kaeri.engine.model.RoomView
 import app.kaeri.store.room.RoomModel
 import kotlin.math.roundToInt
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -59,10 +75,28 @@ class RoomSidewaysKeyboardTest {
         ViewCompat.dispatchApplyWindowInsets(content, insets)
     }
 
+    /** Eight lines, so the conversation is taller than any room over a keyboard. */
+    private val lines = (1..8).map { RoomChatLine(it.toUInt(), "Ada", false, RoomChatBody.Said("line 0$it"), false) }
+
+    private fun room() = RoomModel { }.also { room ->
+        compose.runOnUiThread { room.show(view, conversation = RoomConversation(lines = lines, marks = emptyList(), failed = null)) }
+    }
+
+    private fun line(n: Int): DpRect = compose.onNodeWithText("line 0$n", substring = true).getBoundsInRoot()
+
+    /** The newest [n] lines show whole between the faces' rule and the field. */
+    private fun newestShow(n: Int) {
+        val field = compose.onNode(hasSetTextAction()).getBoundsInRoot()
+        for (k in 8 downTo 9 - n) {
+            val at = line(k)
+            assertTrue("line $k is shown: ${at.top}..${at.bottom}", at.bottom - at.top >= 18.dp)
+            assertTrue("line $k ends at ${at.bottom}, over the field at ${field.top}", at.bottom <= field.top)
+        }
+    }
+
     @Test
     fun theFieldStaysAboveAnOpenKeyboardSideways() {
-        val room = RoomModel { }
-        compose.runOnUiThread { room.show(view, conversation = RoomConversation(lines = emptyList(), marks = emptyList(), failed = null)) }
+        val room = room()
         // The room beside the picture, as RoomAround draws it: the upright room less its video.
         compose.setContent {
             Box(Modifier.width(RoomSideWidth).fillMaxHeight()) {
@@ -83,5 +117,80 @@ class RoomSidewaysKeyboardTest {
             assertTrue("$name is shown: ${at.top}..${at.bottom}", at.bottom > at.top)
             assertTrue("$name ends at ${at.bottom}, the keyboard starts at $keyboardTop", at.bottom <= keyboardTop)
         }
+        // 130 dp over the keyboard: the bar takes 64 and the conversation all the rest, under its
+        // floor, so the newest line shows whole (a 411 dp phone has room for two).
+        newestShow(1)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-port")
+    fun theConversationKeepsThreeLinesOverAnOpenKeyboardUpright() {
+        val room = room()
+        compose.setContent { RoomUpright(room, 404.0, video = {}, showVideo = true) }
+        compose.waitForIdle()
+        // An upright phone's keyboard with its suggestion row, about a third of the screen.
+        keyboard(330)
+        compose.waitForIdle()
+
+        newestShow(3)
+        // The header gives way from its foot and keeps its top: Back, Invite and More stay.
+        val more = compose.onNodeWithContentDescription("More").getBoundsInRoot()
+        assertTrue("More is shown: ${more.top}..${more.bottom}", more.bottom > more.top)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-port")
+    fun aClosedKeyboardChangesNothingUpright() {
+        val room = room()
+        compose.setContent { RoomUpright(room, 404.0, video = {}, showVideo = true) }
+        compose.waitForIdle()
+        // Nothing is squeezed: the faces sit under the line and the newest lines over the field.
+        val faces = compose.onNodeWithContentDescription("People in the room").getBoundsInRoot()
+        assertTrue("the faces are whole: ${faces.top}..${faces.bottom}", faces.bottom - faces.top >= 90.dp)
+        newestShow(8)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-port")
+    fun theThreeLinesFollowTheReadersFontSize() {
+        val room = room()
+        // Text 1.3 times the usual size: three lines are 26 dp each, so a 96 dp floor held two.
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.3f)) {
+                RoomUpright(room, 404.0, video = {}, showVideo = true)
+            }
+        }
+        compose.waitForIdle()
+        keyboard(330)
+        compose.waitForIdle()
+
+        newestShow(3)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-port")
+    fun aClosedKeyboardKeepsNoFloorInAShortWindow() {
+        val room = room()
+        var height by mutableStateOf(Dp.Unspecified)
+        compose.setContent {
+            Box(if (height == Dp.Unspecified) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(height)) {
+                RoomUpright(room, 404.0, video = {}, showVideo = true)
+            }
+        }
+        compose.waitForIdle()
+        val faces = compose.onNodeWithContentDescription("People in the room").getBoundsInRoot()
+        val field = compose.onNode(hasSetTextAction()).getBoundsInRoot()
+        // The conversation's space: from under the faces' rule (14 dp and the rule) to the field.
+        val chat = field.top - (faces.bottom + 16.dp)
+        // A window short enough that the conversation gets 40 dp less than it had, under the
+        // floor's 96 dp: a split screen, a small phone. With the keyboard down nothing gives way
+        // for it: the header, the line and the faces keep their whole height, as before.
+        val window = compose.onRoot().getBoundsInRoot().let { it.bottom - it.top }
+        compose.runOnUiThread { height = window - (chat - 40.dp) }
+        compose.waitForIdle()
+        val after = compose.onNodeWithContentDescription("People in the room").getBoundsInRoot()
+        assertEquals("the faces stay where they were", faces.top.value, after.top.value, 0.5f)
+        assertTrue("the faces are whole: ${after.top}..${after.bottom}", after.bottom - after.top >= faces.bottom - faces.top - 0.5.dp)
     }
 }
