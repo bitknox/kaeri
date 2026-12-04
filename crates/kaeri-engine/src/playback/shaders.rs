@@ -322,6 +322,25 @@ pub const STOPPED: u8 = LEVELS + 1;
 ///    runs as ever.
 /// 9. **A software renderer** (WARP, the Basic Render Driver) runs none, whatever the look.
 pub fn choose(look: Look, source: &Source, display: Option<Display>, budget: Budget) -> Chain {
+    choose_avoiding(look, source, display, budget, &[])
+}
+
+/// [`choose`], passing over every chain with a file in `refused`: what the renderer would not
+/// run in this app's run (`slot::RendererMemory`). The budget's level counts the chains that
+/// are left, so a refused network gives way to the next one down on whichever tier has it,
+/// and a tier without it is untouched (F78). Chroma only drops a refused pass of its own.
+pub fn choose_avoiding(
+    look: Look,
+    source: &Source,
+    display: Option<Display>,
+    budget: Budget,
+    refused: &[&str],
+) -> Chain {
+    let runs = |chain: &Chain| !chain.files.iter().any(|file| refused.contains(file));
+    let without = |mut files: Vec<&'static str>| {
+        files.retain(|file| !refused.contains(file));
+        files
+    };
     if look == Look::Off {
         return Chain::off();
     }
@@ -338,7 +357,7 @@ pub fn choose(look: Look, source: &Source, display: Option<Display>, budget: Bud
             return Chain::new(Vec::new(), "Dolby Vision: none", None);
         }
         Some(_) if !source.planar => return Chain::new(Vec::new(), "HDR: none", None),
-        Some(_) => return Chain::new(vec![KRIG], "HDR: chroma only", None),
+        Some(_) => return Chain::new(without(vec![KRIG]), "HDR: chroma only", None),
         None => {}
     }
 
@@ -353,17 +372,21 @@ pub fn choose(look: Look, source: &Source, display: Option<Display>, budget: Bud
     let tier = tier(source);
 
     let chroma = || match (source.planar, scale < 1.0) {
-        (true, true) => Chain::new(vec![KRIG, SSIM], "Chroma only", None),
-        (true, false) => Chain::new(vec![KRIG], "Chroma only", None),
+        (true, true) => Chain::new(without(vec![KRIG, SSIM]), "Chroma only", None),
+        (true, false) => Chain::new(without(vec![KRIG]), "Chroma only", None),
         // No chroma plane for KrigBilateral to rebuild; SSimDownscaler works on the scaled
         // picture, which there still is.
-        (false, true) => Chain::new(vec![SSIM], "Downscale only", None),
+        (false, true) => Chain::new(without(vec![SSIM]), "Downscale only", None),
         (false, false) => Chain::new(Vec::new(), "Zero-copy frames: none", None),
     };
 
     if scale <= CNN_MIN_SCALE {
         return match look {
-            Look::Sharp if scale >= 1.0 => sharp_native(tier, level).unwrap_or_else(chroma),
+            Look::Sharp if scale >= 1.0 => sharp_native(tier)
+                .into_iter()
+                .filter(runs)
+                .nth(usize::from(level))
+                .unwrap_or_else(chroma),
             _ => chroma(),
         };
     }
@@ -379,14 +402,18 @@ pub fn choose(look: Look, source: &Source, display: Option<Display>, budget: Bud
                 (Tier::Hd | Tier::Fhd, true) => &[(ARTCNN_LIGHT, "ArtCNN C4F16")],
                 (Tier::Hd | Tier::Fhd, false) => &[],
             };
-            let Some(&(model, label)) = rungs.get(usize::from(level)) else {
-                return chroma();
-            };
-            let mut files = vec![model, KRIG];
-            if scale < 2.0 {
-                files.push(SSIM);
-            }
-            Chain::new(files, label, Some("ArtCNN"))
+            rungs
+                .iter()
+                .map(|&(model, label)| {
+                    let mut files = vec![model, KRIG];
+                    if scale < 2.0 {
+                        files.push(SSIM);
+                    }
+                    Chain::new(files, label, Some("ArtCNN"))
+                })
+                .filter(runs)
+                .nth(usize::from(level))
+                .unwrap_or_else(chroma)
         }
         Look::Sharp => {
             // `true` is HQ (VL networks), `false` Fast (M).
@@ -395,10 +422,12 @@ pub fn choose(look: Look, source: &Source, display: Option<Display>, budget: Bud
                 Tier::Hd => (Mode::B, &[true, false]),
                 Tier::Fhd => (Mode::A, &[false]),
             };
-            match rungs.get(usize::from(level)) {
-                Some(&hq) => Chain::new(mode.chain(hq), mode.label(hq), Some("Anime4K")),
-                None => chroma(),
-            }
+            rungs
+                .iter()
+                .map(|&hq| Chain::new(mode.chain(hq), mode.label(hq), Some("Anime4K")))
+                .filter(runs)
+                .nth(usize::from(level))
+                .unwrap_or_else(chroma)
         }
     }
 }
@@ -456,21 +485,26 @@ impl Mode {
     }
 }
 
-/// Sharp at native size: the mode's restore pass alone. Mode C has none (it starts with an
-/// upscaler, which would skip itself), so SD falls through to chroma only.
-fn sharp_native(tier: Tier, level: u8) -> Option<Chain> {
-    let restore = match (tier, level) {
-        (Tier::Fhd, 0) => ("Anime4K_Restore_CNN_VL.glsl", "Anime4K A restore (HQ)"),
-        (Tier::Fhd, 1) => ("Anime4K_Restore_CNN_M.glsl", "Anime4K A restore (Fast)"),
-        (Tier::Hd, 0) => ("Anime4K_Restore_CNN_Soft_VL.glsl", "Anime4K B restore (HQ)"),
-        (Tier::Hd, 1) => ("Anime4K_Restore_CNN_Soft_M.glsl", "Anime4K B restore (Fast)"),
-        _ => return None,
+/// Sharp at native size: the mode's restore pass alone, HQ then Fast. Mode C has none (it
+/// starts with an upscaler, which would skip itself), so SD falls through to chroma only.
+fn sharp_native(tier: Tier) -> Vec<Chain> {
+    let restores: &[(&'static str, &'static str)] = match tier {
+        Tier::Fhd => &[
+            ("Anime4K_Restore_CNN_VL.glsl", "Anime4K A restore (HQ)"),
+            ("Anime4K_Restore_CNN_M.glsl", "Anime4K A restore (Fast)"),
+        ],
+        Tier::Hd => &[
+            ("Anime4K_Restore_CNN_Soft_VL.glsl", "Anime4K B restore (HQ)"),
+            ("Anime4K_Restore_CNN_Soft_M.glsl", "Anime4K B restore (Fast)"),
+        ],
+        Tier::Sd => &[],
     };
-    Some(Chain::new(
-        vec!["Anime4K_Clamp_Highlights.glsl", restore.0],
-        restore.1,
-        Some("Anime4K"),
-    ))
+    restores
+        .iter()
+        .map(|&(file, label)| {
+            Chain::new(vec!["Anime4K_Clamp_Highlights.glsl", file], label, Some("Anime4K"))
+        })
+        .collect()
 }
 
 // --- Files on disk -----------------------------------------------------------------------
@@ -571,6 +605,25 @@ pub fn hook_file(hook: &str) -> Option<&'static str> {
                 .any(|desc| !desc.is_empty() && hook.contains(desc))
         })
         .map(|shader| shader.name)
+}
+
+/// The network a running chain is named for, from its paths: its first file that is not a pass
+/// every chain of its look shares (KrigBilateral, SSimDownscaler, Anime4K's clamp and
+/// downscale passes). What a hook the renderer disabled without naming it is put down to.
+pub fn lead_network(paths: &[String]) -> Option<&'static str> {
+    const SHARED: &[&str] = &[
+        KRIG,
+        SSIM,
+        "Anime4K_Clamp_Highlights.glsl",
+        "Anime4K_AutoDownscalePre_x2.glsl",
+        "Anime4K_AutoDownscalePre_x4.glsl",
+    ];
+    paths
+        .iter()
+        .filter_map(|path| Path::new(path).file_name()?.to_str())
+        .filter_map(|name| SHADERS.iter().find(|shader| shader.name == name))
+        .map(|shader| shader.name)
+        .find(|name| !SHARED.contains(name))
 }
 
 /// Absolute paths for `glsl-shaders`, in chain order. Set them as one native array over
@@ -905,6 +958,76 @@ mod tests {
         assert_eq!(hook_file("'KrigBilateral Upscaling UV'"), Some(KRIG));
         assert_eq!(hook_file("some user shader"), None);
         assert_eq!(hook_file(""), None);
+    }
+
+    #[test]
+    fn a_refused_network_gives_way_on_its_own_tier_and_nowhere_else() {
+        // F78: AniSD refused on an SD file. SD steps to C4F16, which this GPU runs; an HD file
+        // keeps C4F16 too, where a step count carried over would have left it chroma only.
+        let refused = [ANISD];
+        let sd = choose_avoiding(Look::Natural, &SD, Some(MAC), FULL, &refused);
+        assert_eq!(sd, choose(Look::Natural, &SD, Some(MAC), Budget { eased: 1, ..FULL }));
+        assert_eq!(sd.files[0], ARTCNN_LIGHT);
+        let hd = choose_avoiding(Look::Natural, &HD, Some(MAC), FULL, &refused);
+        assert_eq!(hd, choose(Look::Natural, &HD, Some(MAC), FULL));
+        assert_eq!(hd.files[0], ARTCNN_LIGHT);
+
+        // Sharp HQ refused on SD: SD runs Fast, and a 1080p file keeps its own Fast chain.
+        let refused = ["Anime4K_Upscale_Denoise_CNN_x2_VL.glsl"];
+        let sd = choose_avoiding(Look::Sharp, &SD, Some(MAC), FULL, &refused);
+        assert_eq!(sd.label, "Anime4K C (Fast)");
+        let fhd = choose_avoiding(Look::Sharp, &FHD, Some(UHD), FULL, &refused);
+        assert_eq!(fhd, choose(Look::Sharp, &FHD, Some(UHD), FULL));
+        assert_eq!(fhd.label, "Anime4K A (Fast)");
+    }
+
+    #[test]
+    fn a_network_refused_on_battery_is_not_tried_again_on_mains() {
+        let battery = Budget { on_battery: true, eased: 0 };
+        let on_battery = choose(Look::Natural, &SD, Some(MAC), battery);
+        assert_eq!(on_battery.files[0], ARTCNN_LIGHT, "battery starts a step down");
+        let refused = [ARTCNN_LIGHT];
+        let mains = choose_avoiding(Look::Natural, &SD, Some(MAC), FULL, &refused);
+        assert_eq!(
+            mains.files[0], ANISD,
+            "mains runs the heavier network, never the refused one"
+        );
+        let still_battery = choose_avoiding(Look::Natural, &SD, Some(MAC), battery, &refused);
+        assert_eq!(still_battery.label, "Chroma only");
+        for chain in [mains, still_battery] {
+            assert!(!chain.files.contains(&ARTCNN_LIGHT), "{chain:?}");
+        }
+    }
+
+    #[test]
+    fn a_refused_pass_leaves_chroma_only_without_it() {
+        let chain = choose_avoiding(Look::Natural, &SD, Some(MAC), FULL, &[KRIG]);
+        assert_eq!(chain.label, "Chroma only");
+        assert!(!chain.files.contains(&KRIG), "{chain:?}");
+    }
+
+    #[test]
+    fn a_running_chain_is_put_down_to_its_lead_network() {
+        let dir = Path::new("/shaders");
+        let paths = |chain: Chain| super::paths(&chain, dir);
+        assert_eq!(
+            lead_network(&paths(choose(Look::Natural, &SD, Some(MAC), FULL))),
+            Some(ANISD)
+        );
+        assert_eq!(
+            lead_network(&paths(choose(Look::Sharp, &FHD, Some(UHD), FULL))),
+            Some("Anime4K_Restore_CNN_M.glsl")
+        );
+        assert_eq!(
+            lead_network(&paths(choose(
+                Look::Natural,
+                &SD,
+                Some(MAC),
+                Budget { eased: 2, ..FULL }
+            ))),
+            None
+        );
+        assert_eq!(lead_network(&["/elsewhere/user.glsl".to_owned()]), None);
     }
 
     #[test]

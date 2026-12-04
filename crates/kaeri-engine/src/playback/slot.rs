@@ -21,10 +21,7 @@ use kaeri_core::{ids::AnilistId, media::Translation};
 use kaeri_playback::{PlaybackEvent, TrackPolicy, TrackPreferences};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use crate::playback::{
-    link::{PlayerLink, PlayerTarget},
-    shaders::Look,
-};
+use crate::playback::link::{PlayerLink, PlayerTarget};
 
 /// How long a parked window waits for the next playback.
 ///
@@ -66,32 +63,38 @@ impl Player {
     }
 }
 
-/// What the renderer would not run, for as long as the app runs: per look, the chain steps a
-/// hook it disabled took. A new window starts there rather than compile a chain this GPU has
-/// already refused, which stalls the picture for seconds before it eases again (F78).
+/// The shader files the renderer would not run, for as long as the app runs. The chooser
+/// passes over any chain with one of them, on every tier and power source, so a new window
+/// does not compile a shader this GPU has already refused, which stalls the picture for
+/// seconds before it eases again (F78). Only what was refused: the governor's steps for
+/// dropped frames stay the window's own.
 ///
 /// Held in memory only. The renderer's refusal belongs to a GPU and its driver, and either can
-/// change between runs (a driver update, an external display, another device restoring the
-/// data), so the next launch tries the full chain once more.
+/// change while the app runs or between runs (a driver update, another GPU or display), so
+/// picking a look clears it, and the next launch tries every shader once more.
 #[derive(Clone, Default)]
-pub struct RendererMemory(Arc<Mutex<Vec<(Look, u8)>>>);
+pub struct RendererMemory(Arc<Mutex<Vec<&'static str>>>);
 
 impl RendererMemory {
-    /// The steps a window starts `look` at.
-    pub fn eased(&self, look: Look) -> u8 {
-        self.lock().iter().find(|(l, _)| *l == look).map_or(0, |(_, steps)| *steps)
+    /// The files refused so far.
+    pub fn refused(&self) -> Vec<&'static str> {
+        self.lock().clone()
     }
 
-    /// The renderer disabled a hook of `look`'s chain and the window stepped to `steps`.
-    pub fn note(&self, look: Look, steps: u8) {
+    /// The renderer gave up on `file`.
+    pub fn refuse(&self, file: &'static str) {
         let mut kept = self.lock();
-        match kept.iter_mut().find(|(l, _)| *l == look) {
-            Some((_, was)) => *was = (*was).max(steps),
-            None => kept.push((look, steps)),
+        if !kept.contains(&file) {
+            kept.push(file);
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(Look, u8)>> {
+    /// Try everything again: the viewer picked a look.
+    pub fn clear(&self) {
+        self.lock().clear();
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<&'static str>> {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
@@ -175,13 +178,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_renderer_memory_is_per_look_keeps_the_most_and_is_shared_by_clones() {
+    fn the_renderer_memory_keeps_each_refused_file_once_for_every_window_until_cleared() {
         let slot = PlayerSlot::default();
         let memory = slot.renderer();
-        assert_eq!(memory.eased(Look::Natural), 0);
-        memory.note(Look::Natural, 1);
-        memory.note(Look::Natural, 0);
-        assert_eq!(slot.renderer().eased(Look::Natural), 1, "a later window sees it");
-        assert_eq!(slot.renderer().eased(Look::Sharp), 0, "another look is its own");
+        assert!(memory.refused().is_empty());
+        memory.refuse("AniSD_ArtCNN_C4F32_i4.glsl");
+        memory.refuse("AniSD_ArtCNN_C4F32_i4.glsl");
+        assert_eq!(
+            slot.renderer().refused(),
+            ["AniSD_ArtCNN_C4F32_i4.glsl"],
+            "a later window sees it"
+        );
+        slot.renderer().clear();
+        assert!(memory.refused().is_empty(), "a look picked again tries it again");
     }
 }

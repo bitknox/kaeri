@@ -817,6 +817,45 @@ async fn a_new_window_starts_on_the_chain_the_renderer_left_in_an_earlier_one() 
     assert_eq!(chains.last(), Some(&eased), "the new window runs the eased chain");
 }
 
+#[tokio::test]
+async fn a_network_refused_on_an_sd_file_leaves_an_hd_file_its_own() {
+    // F78's review: AniSD refused on an SD file says nothing of C4F16, which HD runs. A step
+    // count carried to the next window would have left the 720p file chroma only.
+    let dir = tempfile::tempdir().unwrap();
+    let file = |events: Vec<PlaybackEvent>| {
+        let mut file = opening(&[]);
+        *file.last_mut().expect("the opening ends on the display") = display(true);
+        file.extend(events);
+        file.push(PlaybackEvent::Ended { complete: true });
+        file
+    };
+    let refused = PlaybackEvent::HookDisabled("ArtCNN C4F32 (Conv2D-1-ReLU)".into());
+    let rig = Rig::new(vec![
+        file(vec![params(P480, "yuv420p"), refused]),
+        file(vec![params(P720, "yuv420p")]),
+    ]);
+    let settings = || PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings()).await;
+    rig.play(stream(StreamKind::Mp4), context("2", None), settings()).await;
+
+    let hd = chosen(P720, true, true, 0, dir.path());
+    assert!(hd.iter().any(|path| path.ends_with("ArtCNN_C4F16.glsl")), "{hd:?}");
+    assert_eq!(last_shaders(&rig.opener.calls()), Some(hd), "the HD file keeps C4F16");
+}
+
+#[tokio::test]
+async fn a_look_picked_again_tries_what_the_renderer_refused() {
+    // The GPU or its driver may have changed since: picking the look clears what was refused.
+    let dir = tempfile::tempdir().unwrap();
+    let refused = PlaybackEvent::HookDisabled("ArtCNN C4F32 (Conv2D-1-ReLU)".into());
+    let pick = PlaybackEvent::Script(ScriptEvent::Choose(kaeri_playback::Choice::Upscaling(
+        Look::Natural.id().to_owned(),
+    )));
+    let events = vec![params(P480, "yuv420p"), refused, pick];
+    let settled = chain_after(display(true), events, dir.path()).await;
+    assert_eq!(settled, Some(chosen(P480, true, true, 0, dir.path())), "AniSD again");
+}
+
 /// The fixture's stream, served from `host`.
 fn served_from(host: &str) -> Stream {
     Stream {

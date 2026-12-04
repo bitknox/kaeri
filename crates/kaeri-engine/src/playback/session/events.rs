@@ -180,10 +180,8 @@ impl Run<'_> {
             );
         };
         // The governor keeps its steps across episodes in this window, but its evidence is
-        // per file. A new window starts where an earlier one found the renderer couldn't go.
+        // per file.
         player.picture.governor.new_file();
-        let refused = player.picture.renderer.eased(self.look);
-        player.picture.governor.at_least(refused);
         self.hdr = None;
 
         // The watch party's seat, when there is a party: this file's while it plays, taken at
@@ -756,10 +754,12 @@ impl Run<'_> {
                     drops = *count;
                     continue;
                 }
-                // The renderer gave up on a hook of the chain: the chain does not run as chosen,
-                // so it steps down as the governor steps it, once for the chain that failed. A
-                // hook of a chain that has been replaced since is late news, and changes nothing;
-                // one no shader here describes cannot be placed in a chain, and eases only once.
+                // The renderer gave up on a hook of the chain: the chain does not run as chosen.
+                // The file the hook belongs to is remembered for the app's run, and the chooser
+                // passes over every chain with it, here and in any later window (F78). A hook no
+                // shader here describes is put down to the chain's lead network, once per
+                // window: it may be late news of a chain already replaced. A hook of a chain
+                // replaced since is late news, and changes nothing.
                 PlaybackEvent::HookDisabled(hook) => {
                     let picture = &mut player.picture;
                     let running = |file: &str| {
@@ -771,11 +771,22 @@ impl Run<'_> {
                         Some(file) => running(file),
                         None => !picture.applied.is_empty() && picture.failed.is_none(),
                     };
-                    let failed = ours && picture.failed.as_ref() != Some(&picture.applied);
-                    if failed && picture.governor.step_down().is_some() {
-                        tracing::warn!(%hook, "the renderer disabled a shader hook; easing");
+                    if !ours || picture.failed.as_ref() == Some(&picture.applied) {
+                        continue;
+                    }
+                    let file = shaders::hook_file(hook)
+                        .or_else(|| shaders::lead_network(&picture.applied));
+                    let eased = match file {
+                        Some(file) => {
+                            picture.renderer.refuse(file);
+                            true
+                        }
+                        // Nothing to name: the window steps down as the governor steps it.
+                        None => picture.governor.step_down().is_some(),
+                    };
+                    if eased {
+                        tracing::warn!(%hook, ?file, "the renderer disabled a shader hook; easing");
                         picture.failed = Some(picture.applied.clone());
-                        picture.renderer.note(self.look, picture.governor.eased());
                         self.apply_picture(
                             &mut player.picture,
                             link,
@@ -823,12 +834,12 @@ impl Run<'_> {
                 PlaybackEvent::Script(ScriptEvent::Choose(Choice::Upscaling(id))) => {
                     if let Some(look) = Look::from_id(id) {
                         self.look = look;
-                        // A new look starts at full budget, short of what the renderer refused
-                        // of it this run; the governor earns its steps again.
+                        // A look picked starts at full budget and tries every shader again,
+                        // those the renderer refused this run too: the GPU or its driver may
+                        // have changed. The governor earns its steps again.
                         player.picture.governor.reset();
                         player.picture.failed = None;
-                        let refused = player.picture.renderer.eased(look);
-                        player.picture.governor.at_least(refused);
+                        player.picture.renderer.clear();
                         self.apply_picture(
                             &mut player.picture,
                             link,

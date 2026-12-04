@@ -258,12 +258,6 @@ impl Governor {
         self.restart(None);
     }
 
-    /// No fewer than `steps` taken: where an earlier window found the renderer could not run
-    /// the chain. Never past the cap.
-    pub fn at_least(&mut self, steps: u8) {
-        self.eased = self.eased.max(steps.min(self.cap));
-    }
-
     /// Back to the full chain: the user picked a look, or the source tier changed.
     pub fn reset(&mut self) {
         self.eased = 0;
@@ -796,16 +790,5 @@ mod tests {
         advance(&mut picked, 0.0, 30.0, |_| 1.0, never);
         picked.reset();
         assert_eq!(picked.eased(), 0);
-    }
-
-    #[test]
-    fn at_least_starts_where_an_earlier_window_was_refused_never_past_the_cap() {
-        let mut g = Governor::new(2);
-        g.at_least(1);
-        assert_eq!(g.eased(), 1);
-        g.at_least(0);
-        assert_eq!(g.eased(), 1, "never back up");
-        g.at_least(7);
-        assert_eq!(g.eased(), 2, "capped");
     }
 }

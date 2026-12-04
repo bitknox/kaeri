@@ -29,7 +29,9 @@ impl Run<'_> {
         let (Some(source), Some(dir)) = (source, &self.settings.shader_dir) else { return };
         let budget =
             shaders::Budget { on_battery: picture.on_battery, eased: picture.governor.eased() };
-        let chain = shaders::choose(self.look, source, picture.display, budget);
+        let refused = picture.renderer.refused();
+        let chain =
+            shaders::choose_avoiding(self.look, source, picture.display, budget, &refused);
         let paths = shaders::paths(&chain, dir);
         if paths != picture.applied && link.shaders(&paths).await.is_ok() {
             tracing::info!(label = chain.label, ?budget, "upscaling chain");
