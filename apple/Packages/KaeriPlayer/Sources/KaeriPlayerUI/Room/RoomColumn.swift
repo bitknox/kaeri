@@ -24,26 +24,29 @@ struct RoomColumn: View {
                 line(now)
                 rows(now)
                 Rectangle().fill(Palette.faintRule).frame(height: 1)
-                // Scrolls once it is longer than the room left for it, the newest line at the
-                // bottom; the header and the field stay where they are.
-                ScrollView {
-                    RoomConversation(room: room, size: 13, lineHeight: 18, gap: 7)
-                        .padding(.top, 12)
-                        .padding(.bottom, 10)
-                }
-                .defaultScrollAnchor(.bottom)
-                .scrollIndicators(.never)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                // Hide chat in rooms: no field; the room's own lines still say what it does.
                 if !room.inRoom {
-                    // An invitation: no field until you join (F84), as on Android.
+                    // An invitation: no chat or field until you join (F84). Its note sits right
+                    // under the people, as on Android.
                     Text(RoomCopy.chatOpensWhenJoin)
                         .font(.system(size: 13))
                         .foregroundStyle(.haze)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.bottom, 14)
-                } else if !room.chatOff {
-                    field
+                        .padding(.top, 12)
+                    Spacer(minLength: 0)
+                } else {
+                    // Scrolls once it is longer than the room left for it, the newest line at
+                    // the bottom; the header and the field stay where they are.
+                    ScrollView {
+                        RoomConversation(room: room, size: 13, lineHeight: 18, gap: 7)
+                            .padding(.top, 12)
+                            .padding(.bottom, 10)
+                    }
+                    .defaultScrollAnchor(.bottom)
+                    .scrollIndicators(.never)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    // Hide chat in rooms: no field; the room's own lines still say what it does.
+                    if !room.chatOff { field }
                 }
             }
             .padding(.horizontal, 16)

@@ -51,24 +51,28 @@ struct PhoneRoomUpright: View {
                 faces(now)
                     .padding(.top, 14)
                 Rectangle().fill(Palette.faintRule).frame(height: 1).padding(.top, 14)
-                ScrollView {
-                    RoomConversation(room: room, size: 15, lineHeight: 20, gap: 8)
-                        .padding(.vertical, 10)
-                }
-                .defaultScrollAnchor(.bottom)
-                .scrollIndicators(.never)
-                .frame(maxHeight: .infinity)
                 if !room.inRoom {
-                    // An invitation: no field or reactions until you join (F84), as on Android.
+                    // An invitation: no chat, field or reactions until you join (F84). Its note
+                    // sits right under the faces, as on Android.
                     Text(RoomCopy.chatOpensWhenJoin)
                         .font(.system(size: 15))
                         .foregroundStyle(.haze)
-                        .padding(.top, 8)
-                        .padding(.bottom, 40)
-                } else if room.chatOff {
-                    Color.clear.frame(height: 16)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 10)
+                    Spacer(minLength: 0)
                 } else {
-                    field
+                    ScrollView {
+                        RoomConversation(room: room, size: 15, lineHeight: 20, gap: 8)
+                            .padding(.vertical, 10)
+                    }
+                    .defaultScrollAnchor(.bottom)
+                    .scrollIndicators(.never)
+                    .frame(maxHeight: .infinity)
+                    if room.chatOff {
+                        Color.clear.frame(height: 16)
+                    } else {
+                        field
+                    }
                 }
             }
             .padding(.horizontal, 16)
