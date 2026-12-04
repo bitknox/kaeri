@@ -1206,6 +1206,24 @@ impl Run<'_> {
             if let PlaybackEvent::Ended { complete } = event
                 && file_ended
             {
+                // In a room, the last word of where the player was: at its file's end. A seek
+                // straight to the end goes from seeking to end-file, and the samples held while
+                // it sought never went (session F71): this one carries the viewer's seek to the
+                // room, and the place the seat ended at.
+                if complete
+                    && ever_played
+                    && let Some(seat) = &seat
+                {
+                    let at = tracker.position();
+                    seat.report(SeatReport::Sample {
+                        position: tracker.duration().map_or(at, |d| d.max(at)),
+                        paused: tracker.is_paused(),
+                        speed: tracker.speed(),
+                        seeked: std::mem::take(&mut viewer_seeked),
+                        pressed: std::mem::take(&mut viewer_pressed),
+                        asked: std::mem::take(&mut viewer_asked),
+                    });
+                }
                 // `end-file` for a quit arrives before the socket closes, so the window is
                 // already as good as gone when mpv says it is quitting.
                 break FileOutcome::Ended {
