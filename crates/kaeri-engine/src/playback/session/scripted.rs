@@ -947,16 +947,28 @@ async fn a_playback_in_a_room_is_never_offered_its_own_up_next() {
     );
 }
 
+/// F75: a room episode keeps your place as a solo watch does. Left at 40%, Continue resumes
+/// where the room was when you left, not marked watched. The room's paused seek before play
+/// (to 42 s) writes nothing of its own: a file that never played says nothing.
 #[tokio::test]
-async fn a_party_play_left_part_way_keeps_no_position() {
-    let (rig, _, reports) = at_a_party(false, 50.0).await;
+async fn a_room_episode_left_at_forty_percent_resumes_there() {
+    let (rig, _, reports) = at_a_party(false, 0.4 * RUNTIME).await;
     assert!(
         matches!(reports.last(), Some(crate::playback::seat::SeatReport::Ended { .. })),
         "{reports:?}"
     );
     let id = AnilistId::new(900_001);
-    assert_eq!(rig.store.resume_position(id, "1").unwrap(), None);
+    assert_eq!(rig.store.resume_position(id, "1").unwrap(), Some(0.4 * RUNTIME));
     assert!(rig.store.completed_episodes(id).unwrap().is_empty());
+}
+
+/// F75: in a room, 85% marks the episode watched, as solo, though the file is left before its
+/// end.
+#[tokio::test]
+async fn a_room_episode_watched_to_eighty_five_percent_is_marked_watched() {
+    let (rig, _, _) = at_a_party(false, (0.86 * RUNTIME).ceil()).await;
+    let id = AnilistId::new(900_001);
+    assert_eq!(rig.store.completed_episodes(id).unwrap(), ["1"]);
 }
 
 /// Until `calls` holds a call `matches` accepts, for a test that reports more once the session
