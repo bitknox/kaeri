@@ -22,6 +22,11 @@ public struct PhonePlayerView: View {
     @State private var panelTab: PanelTab = .episodes
     /// The phone is held sideways: the room's reactions stand at the trailing edge.
     @State private var sideways = false
+    /// An invitation opened over the video has landed (F83): on an iPad its hero has crossfaded
+    /// over the whole video, so the column may come in; on a phone the player has turned upright,
+    /// so its hero may come in. Until then the video's surface never resizes under a fade.
+    @State private var landing = InviteLanding()
+    private var inviteLanded: Bool { landing.landed }
     /// The sideways strip's 8 s after any change in the room, as on the Mac's full screen.
     @State private var stripFresh = false
     @State private var stripTask: Task<Void, Never>?
@@ -118,12 +123,15 @@ public struct PhonePlayerView: View {
     public var body: some View {
         GeometryReader { outer in
             let upright = roomUpright(outer.size)
-            let beside = roomBeside(outer.size)
+            // The Mac's panel from the start on an iPad, even while its column waits: the panel
+            // never swaps under the column's arrival.
+            let macPanel = roomBeside(outer.size)
+            let beside = macPanel && (store.room.invitation == nil || inviteLanded)
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     // Upright, the video sits under the status bar: the padding takes the top
                     // inset, so the player's own ignoresSafeArea has none left to grow into.
-                    playerBody(beside: beside)
+                    playerBody(macPanel: macPanel)
                         .overlay { roomLayer(upright: upright, beside: beside) }
                         .frame(height: upright ? (outer.size.width * 220 / 390).rounded() : nil)
                         .clipped()
@@ -149,7 +157,14 @@ public struct PhonePlayerView: View {
             .animation(reduceMotion ? .fadeIn : .standard, value: beside)
             .statusBarHidden(!upright)
             .onChange(of: upright ? 0 : outer.safeAreaInsets.top, initial: true) { _, inset in statusInset = inset }
-            .onChange(of: upright, initial: true) { _, on in roomUpright = on }
+            .onChange(of: upright, initial: true) { _, on in
+                roomUpright = on
+                if on { landing.turnedUpright() }
+            }
+            .onChange(of: InviteLanding.key(store.room.invitation), initial: true) { _, key in
+                landing.see(key, pad: UIDevice.current.userInterfaceIdiom == .pad, upright: roomUpright)
+            }
+            .onDisappear { landing.stop() }
             // Leave the room?, over the whole player: drawn here, as an alert's presentation
             // takes the player's cover down with it.
             .overlay {
@@ -266,7 +281,8 @@ public struct PhonePlayerView: View {
     @ViewBuilder
     private func roomPanel(beside: Bool) -> some View {
         let room = store.room
-        if let panel = room.videoPanel {
+        if let panel = room.videoPanel,
+           !(UIDevice.current.userInterfaceIdiom == .phone && room.invitation != nil && !inviteLanded) {
             Group {
                 // An iPad with the Mac's column beside the video takes the Mac's panel too.
                 if beside {
@@ -277,7 +293,12 @@ public struct PhonePlayerView: View {
             }
             .contentShape(.rect)
             .onTapGesture { toggleControls() }
-            .transition(.opacity)
+            // A crossfade with the video under it, on its own curve: it comes and goes whatever
+            // else changes with it.
+            .transition(.asymmetric(
+                insertion: .opacity.animation(.fadeIn),
+                removal: .opacity.animation(.fadeOut)
+            ))
         }
     }
 
@@ -292,7 +313,7 @@ public struct PhonePlayerView: View {
         openEpisodesPanel()
     }
 
-    private func playerBody(beside: Bool) -> some View {
+    private func playerBody(macPanel: Bool) -> some View {
         GeometryReader { proxy in
             ZStack {
                 Color.black
@@ -322,7 +343,7 @@ public struct PhonePlayerView: View {
                     .onTapGesture { toggleControls() }
                     .accessibilityHidden(true)
 
-                roomPanel(beside: beside)
+                roomPanel(beside: macPanel)
 
                 Group {
                     PlayerScrim().allowsHitTesting(false)

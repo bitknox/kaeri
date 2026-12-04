@@ -15,6 +15,7 @@ import UIKit
 
 struct RoomPlace: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var compact: Bool { sizeClass == .compact }
@@ -33,7 +34,15 @@ struct RoomPlace: View {
                 if room.active {
                     RoomPlaceCard(room: room, compact: compact)
                         .padding(.top, 22)
-                        .transition(.opacity)
+                        // The card fades in as the sections below move down, shown from its top
+                        // only as far as they have moved: it never lies over them, and the gap
+                        // they leave is never empty (F83).
+                        .transition(.asymmetric(
+                            insertion: .modifier(active: RoomCardUnveil(shown: 0), identity: RoomCardUnveil(shown: 1))
+                                .combined(with: .opacity.animation(.fadeIn)),
+                            // With Reduce Motion nothing else animates it, so it fades on its own.
+                            removal: reduceMotion ? .opacity.animation(.fadeOut) : .opacity
+                        ))
                 }
                 join(room).padding(.top, 26)
                 recent(room).padding(.top, 26)
@@ -47,7 +56,8 @@ struct RoomPlace: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         #endif
-        .animation(.standard, value: room.active)
+        // Reduce Motion: the sections take their places at once and the card only fades.
+        .animation(reduceMotion ? nil : .standard, value: room.active)
         .onAppear { room.loadRecent() }
         .alert(RoomCopy.leaveTheRoom, isPresented: Binding(get: { room.afterLeaving != nil }, set: { if !$0 { room.afterLeaving = nil } })) {
             Button(RoomCopy.cancel, role: .cancel) { room.afterLeaving = nil }
@@ -195,6 +205,24 @@ struct RoomPlace: View {
                 .frame(minHeight: 56)
                 .frame(maxWidth: 820)
                 .overlay(alignment: .top) { if index > 0 { Rectangle().fill(Palette.faintRule).frame(height: 1) } }
+            }
+        }
+    }
+}
+
+/// The card shown from its top down to `shown` of its height, on the same curve as the sections
+/// that move down for it.
+private struct RoomCardUnveil: ViewModifier, @MainActor Animatable {
+    var shown: Double
+    var animatableData: Double {
+        get { shown }
+        set { shown = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.mask(alignment: .top) {
+            GeometryReader { proxy in
+                Rectangle().frame(height: proxy.size.height * min(max(shown, 0), 1))
             }
         }
     }
