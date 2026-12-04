@@ -794,15 +794,23 @@ impl Room {
                 wseq: 0,
                 carry: Vec::new(),
                 up: Up::None,
+                paused_by: old.as_ref().and_then(Playhead::pauser).cloned(),
             },
             (None, None) => return None,
         };
+        let pauser = head.pauser().cloned();
         head.pos = pos;
         head.seq = self.seq() + 1;
         head.t = t;
         head.pk = session;
         head.by = self.me.clone();
         change(&mut head);
+        // A pause is this device's; a play clears it; anything else while paused keeps it.
+        head.paused_by = match (head.play, head.cause) {
+            (true, _) => None,
+            (false, Cause::Pause) => Some(self.me.clone()),
+            (false, _) => pauser,
+        };
         if head.cause.starts_wait() {
             head.wseq = head.seq;
             head.carry.clear();

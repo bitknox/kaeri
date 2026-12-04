@@ -182,9 +182,22 @@ pub struct Playhead {
     pub carry: Vec<Mid>,
     #[serde(default)]
     pub up: Up,
+    /// Who paused the room, kept by every write while it stays paused (a seek, a new episode)
+    /// and cleared by a play. Writers before 0.6.0 leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_by: Option<Mid>,
 }
 
 impl Playhead {
+    /// Who paused the room, while it is paused: this write's [`Playhead::paused_by`], or for a
+    /// writer that leaves it out, the writer of a pause.
+    pub fn pauser(&self) -> Option<&Mid> {
+        if self.play {
+            return None;
+        }
+        self.paused_by.as_ref().or((self.cause == Cause::Pause).then_some(&self.by))
+    }
+
     /// Whether this write wins over `other`.
     pub fn beats(&self, other: &Playhead) -> bool {
         (self.seq, std::cmp::Reverse(self.t), std::cmp::Reverse(&self.pk))
@@ -370,6 +383,7 @@ mod tests {
             wseq: 0,
             carry: vec![],
             up: Up::None,
+            paused_by: None,
         };
         assert!(at(42, 100, "b").beats(&at(42, 400, "a")));
         assert!(at(42, 100, "a").beats(&at(42, 100, "b")));

@@ -696,6 +696,7 @@ impl FakeRoom {
             let mut head = m.room.playhead()?.clone();
             head.play = play;
             head.cause = if play { Cause::Play } else { Cause::Pause };
+            head.paused_by = (!play).then(|| m.mid.clone());
             head.by = m.mid.clone();
             head.pk = m.session.clone();
             head.t -= 1;

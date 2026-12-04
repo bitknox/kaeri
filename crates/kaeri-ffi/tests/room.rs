@@ -1164,6 +1164,115 @@ fn late_writes_heard_a_moment_apart_cue_the_player_once() {
     engine.shutdown();
 }
 
+/// A fake room watching together, past its start, and the view once it plays.
+fn watching_room(
+    engine: &Arc<FfiEngine>,
+) -> (Arc<kaeri_ffi::FfiFakeRoom>, RoomView, Vec<RoomMember>) {
+    let room = Arc::clone(engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(engine, |v, _, _| v.playing && !v.before_play);
+    (room, view, members)
+}
+
+/// The view once the room's place is `at`, paused.
+fn paused_at(
+    engine: &Arc<FfiEngine>,
+    seen: (Option<RoomView>, Vec<RoomMember>),
+    at: f64,
+) -> (RoomView, Vec<RoomMember>) {
+    let (view, members, _) = until_from(engine, seen, move |v, _, _| {
+        !v.playing && v.position.is_some_and(|p| (p - at).abs() < 1.0)
+    });
+    (view, members)
+}
+
+/// Session F68 (R1 step 4): Ada paused, then Linux seeked to 15:00 while paused, and every
+/// client's header fell from "Ada paused" to "Watching together", the room still paused. A seek
+/// while paused keeps who paused the room; a play clears it.
+#[test]
+fn a_seek_while_paused_keeps_who_paused_the_room() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        !v.playing && v.paused_by.as_deref() == Some("Mika")
+    });
+    // Someone else seeks.
+    room.member_seeks("Ren".into(), 900.0);
+    let (view, members) = paused_at(&engine, (Some(view), members), 900.0);
+    assert_eq!(view.paused_by.as_deref(), Some("Mika"), "after Ren's seek: {view:?}");
+    assert!(!view.paused_by_you);
+    // The one who paused seeks.
+    room.member_seeks("Mika".into(), 950.0);
+    let (view, members) = paused_at(&engine, (Some(view), members), 950.0);
+    assert_eq!(view.paused_by.as_deref(), Some("Mika"), "after Mika's seek: {view:?}");
+    // A play clears it.
+    room.member_plays("Ren".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    assert_eq!(view.paused_by, None, "{view:?}");
+    // Paused here, then a seek by someone else: still paused by you.
+    engine.send(Command::Room(RoomCommand::Play { play: false }));
+    let (view, members, _) =
+        until_from(&engine, (Some(view), members), |v, _, _| !v.playing && v.paused_by_you);
+    room.member_seeks("Ren".into(), 600.0);
+    let (view, _) = paused_at(&engine, (Some(view), members), 600.0);
+    assert!(view.paused_by_you, "after Ren's seek of your pause: {view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F68: a new episode while paused stays paused, and keeps who paused it.
+#[test]
+fn an_episode_changed_while_paused_keeps_who_paused_the_room() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        !v.playing && v.paused_by.as_deref() == Some("Mika")
+    });
+    let next = view.next_episode.clone().expect("the room's next episode");
+    let episode = next.episode.clone();
+    engine.send(Command::Room(RoomCommand::ChangeEpisode { id: next.id, episode }));
+    let (view, _, _) = until_from(&engine, (Some(view), members), move |v, _, _| {
+        v.room_episode.as_ref().is_some_and(|e| e.episode == next.episode)
+    });
+    assert!(!view.playing, "{view:?}");
+    assert_eq!(view.paused_by.as_deref(), Some("Mika"), "after the new episode: {view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F68: one who comes in after a seek while paused hears only that seek, and reads who
+/// paused the room all the same.
+#[test]
+fn a_late_joiner_after_a_seek_while_paused_reads_who_paused_the_room() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    engine.send(Command::Room(RoomCommand::Leave));
+    let _ = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomLeft { .. }))
+    });
+    room.member_pauses("Mika".into());
+    room.member_seeks("Ren".into(), 900.0);
+    engine.send(Command::Room(RoomCommand::LoadRecent));
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomRecent(r) if !r.is_empty()));
+    let kept = read
+        .iter()
+        .find_map(|e| match e {
+            Event::RoomRecent(rooms) => rooms.first().cloned(),
+            _ => None,
+        })
+        .unwrap();
+    engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
+    let (view, _) = paused_at(&engine, (None, Vec::new()), 900.0);
+    assert_eq!(view.paused_by.as_deref(), Some("Mika"), "the late joiner's view: {view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F30: Linux's player jumped 2.25 s within 0.2 s of applying Ada's resume (a player
 /// bug), said `seeking` for it, and the engine took it for the viewer's seek: a Playhead moved
 /// the whole room. A jump that soon after a room write is the player settling: no seek written.

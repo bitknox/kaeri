@@ -1711,11 +1711,11 @@ impl Task {
             playing: room.playing(),
             before_play: room.before_play(),
             starts_at_ms: room.starts_at(),
-            paused_by: head
-                .filter(|h| !h.play && h.cause == Cause::Pause)
-                .map(|h| self.name_of(&h.by)),
+            // Kept through a seek or a new episode while paused (session F68).
+            paused_by: head.and_then(wire::Playhead::pauser).map(|by| self.name_of(by)),
             paused_by_you: head
-                .is_some_and(|h| !h.play && h.cause == Cause::Pause && h.by == self.me),
+                .and_then(wire::Playhead::pauser)
+                .is_some_and(|by| *by == self.me),
             position: room.position(now),
             position_at_ms: now,
             wait_shown_at_ms: oldest.map(|at| at + kaeri_room::room::WAIT_SHOWN_AFTER),
