@@ -1164,6 +1164,155 @@ fn late_writes_heard_a_moment_apart_cue_the_player_once() {
     engine.shutdown();
 }
 
+/// A fake room watching together with this device's player in it, playing at the room's place
+/// for 4 s, past its opening (a seek in its first 3 s is the player's own): the room, the view,
+/// the members and the player's playback.
+fn watching_with_a_player(
+    engine: &Arc<FfiEngine>,
+) -> (Arc<kaeri_ffi::FfiFakeRoom>, RoomView, Vec<RoomMember>, kaeri_model::playback::PlaybackId)
+{
+    let room = Arc::clone(engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(engine, &read);
+    let (view, members, read) = until_from(engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    player_says(engine, playback, PlayerReport::FileLoaded);
+    player_has(engine, playback, "duration", "1440.0");
+    player_has(engine, playback, "pause", "false");
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    for _ in 0..16 {
+        let at = base + started.elapsed().as_secs_f64();
+        player_has(engine, playback, "time-pos", &format!("{at:.2}"));
+        thread::sleep(Duration::from_millis(250));
+    }
+    (room, view, members, playback)
+}
+
+fn player_says(
+    engine: &Arc<FfiEngine>,
+    playback: kaeri_model::playback::PlaybackId,
+    report: PlayerReport,
+) {
+    assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+}
+
+fn player_has(
+    engine: &Arc<FfiEngine>,
+    playback: kaeri_model::playback::PlaybackId,
+    name: &str,
+    json: &str,
+) {
+    player_says(
+        engine,
+        playback,
+        PlayerReport::Property { name: name.into(), json: json.into() },
+    );
+}
+
+/// The player reaches its file's end and says so.
+fn player_ends(engine: &Arc<FfiEngine>, playback: kaeri_model::playback::PlaybackId) {
+    player_says(
+        engine,
+        playback,
+        PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof },
+    );
+}
+
+/// Session F71 (R1): the iPad seeked to the file's end (25:00) in a room. Its mpv went from
+/// seeking straight to end-file, so the sample that would have carried the seek never went: the
+/// room played on at 5:00 with the iPad reading Watching. A seek to the end is the room's: the
+/// room goes there, and Up next counts for everyone.
+#[test]
+fn a_seek_to_the_end_in_a_room_takes_the_room_there_and_up_next_counts_for_everyone() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, playback) = watching_with_a_player(&engine);
+    // The viewer drags the player's own bar to the end: seeking, then the file ends, with no
+    // place said in between, as the iPad's mpv did.
+    player_has(&engine, playback, "seeking", "true");
+    player_ends(&engine, playback);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.position.is_some_and(|p| p >= 1430.0)
+    });
+    assert_ne!(state(&members, "Ada"), Some(MemberState::PlayerClosed), "{members:?}");
+    // The others reach the end there too.
+    room.member_reaches_up_next("Mika".into());
+    room.member_reaches_up_next("Ren".into());
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    assert!(
+        read.iter()
+            .any(|e| matches!(e, Event::RoomStarted { kind: RoomStartKind::MoveOn, .. })),
+        "{read:?}"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F71: someone seeks the room to the very end. A player that goes there ends at once,
+/// with no frame there to say Ready by: the room's wait takes its end for Ready, and Up next
+/// counts.
+#[test]
+fn a_room_seek_to_the_very_end_is_answered_by_a_player_that_ends_there_at_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, playback) = watching_with_a_player(&engine);
+    room.member_seeks("Mika".into(), 1440.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| match e {
+            Event::PlayerOps { playback: p, ops } if *p == playback => {
+                ops.iter().any(|op| matches!(op, PlayerOp::Seek { .. }))
+            }
+            _ => false,
+        })
+    });
+    player_has(&engine, playback, "seeking", "true");
+    player_has(&engine, playback, "time-pos", "1440.0");
+    player_ends(&engine, playback);
+    room.member_reaches_up_next("Mika".into());
+    room.member_reaches_up_next("Ren".into());
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    assert!(
+        read.iter()
+            .any(|e| matches!(e, Event::RoomStarted { kind: RoomStartKind::MoveOn, .. })),
+        "{read:?}"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F71: a player that ends while the room is far from the end has closed: the seat
+/// reads Player closed, not Watching, and still gets the room's next episode.
+#[test]
+fn a_player_that_ends_away_from_the_room_reads_player_closed_and_still_moves_on() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, playback) = watching_with_a_player(&engine);
+    // The player runs off to its end by itself, nobody's seek, and ends.
+    player_has(&engine, playback, "time-pos", "1439.9");
+    player_ends(&engine, playback);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ada") == Some(MemberState::PlayerClosed)
+    });
+    assert!(view.position.is_some_and(|p| p < 1000.0), "the room stays where it was: {view:?}");
+    assert!(view.up_next.is_none(), "{view:?}");
+    room.member_moves_on("Mika".into(), "10".into());
+    let _ = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F30: Linux's player jumped 2.25 s within 0.2 s of applying Ada's resume (a player
 /// bug), said `seeking` for it, and the engine took it for the viewer's seek: a Playhead moved
 /// the whole room. A jump that soon after a room write is the player settling: no seek written.
@@ -1960,10 +2109,14 @@ fn your_pick_of_the_rooms_next_episode_in_the_player_puts_it_on_for_everyone() {
 }
 
 /// Session F24: the end of the file rolls on to nothing here either; the room's Up next waits
-/// for the others.
+/// for the others. This player reaches the end a moment before the room does (session F71: one
+/// that ends far from the room's place has closed, and reads Player closed).
 #[test]
 fn your_players_end_of_file_is_the_rooms_up_next_never_a_play_alone() {
-    let (_root, engine) = staged(FfiRoomScene::Watching);
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
     let (view, members, read) = until(&engine, |_, _, r| {
         r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
     });
@@ -1981,6 +2134,12 @@ fn your_players_end_of_file_is_the_rooms_up_next_never_a_play_alone() {
     property("duration", "1440.0".into());
     property("pause", "false".into());
     property("time-pos", format!("{:.2}", view.position.unwrap_or(0.0)));
+    // The room goes to just before the end; this player follows, and gets there a moment early.
+    room.member_seeks("Mika".into(), 1436.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.position.is_some_and(|p| p >= 1436.0)
+    });
+    property("time-pos", "1436.00".into());
     thread::sleep(Duration::from_millis(300));
     property("time-pos", "1439.50".into());
     report(PlayerReport::Ended { reason: kaeri_model::hosted::PlayerEnd::Eof });
@@ -1999,6 +2158,7 @@ fn your_players_end_of_file_is_the_rooms_up_next_never_a_play_alone() {
     };
     assert!(!read.iter().any(alone), "played on alone: {read:?}");
     assert_eq!(view.room_episode.as_ref().unwrap().episode, "9", "{view:?}");
+    std::mem::forget(room);
     engine.shutdown();
 }
 

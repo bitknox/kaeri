@@ -274,6 +274,11 @@ const COUNT_SLACK_SECONDS: f64 = 1.0;
 /// asked for a seek after that write), ms.
 const SETTLING_MS: i64 = 1_000;
 
+/// A seat whose player played to its end is at the room's end while the room's place is within
+/// this of where it ended: it waits there for Up next. Further back, its player has closed short
+/// of the room (session F71).
+const END_SLACK_S: f64 = 10.0;
+
 /// The longest a new room started from this device's player waits for that player's seat, ms.
 const SEAT_WAIT_MS: u64 = 3_000;
 
@@ -2596,9 +2601,26 @@ impl Task {
                 }
             }
             SeatReport::Ended { finished, .. } => {
-                if finished {
-                    self.set_status(|s| s.ue = true);
+                let now = self.now();
+                let head = self.room.playhead().map(|h| (h.ep.clone(), h.wseq));
+                // Played to its end with the room there too (its own seek to the end, or the end
+                // the room plays to): it waits there for Up next, and is ready for the room's
+                // wait at the end, which a player that ends at once on a seek to the very end
+                // never shows a frame to answer (session F71).
+                let at_end = finished
+                    && head.as_ref().is_some_and(|(ep, _)| self.status.ep.as_ref() == Some(ep))
+                    && self.status.pos.is_some_and(|end| {
+                        self.room.position(now).is_some_and(|p| p + END_SLACK_S >= end)
+                    });
+                if at_end {
+                    let wseq = head.map(|(_, wseq)| wseq);
+                    self.set_status(|s| {
+                        s.ue = true;
+                        s.rdy = wseq;
+                    });
                 } else {
+                    // Its player closed short of the room's end: Player closed, never Watching
+                    // (session F71: the iPad read Watching while the room played on at 5:00).
                     self.close_player();
                 }
                 self.cues = None;
