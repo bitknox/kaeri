@@ -90,16 +90,16 @@ struct PhoneRoomUpright: View {
             Rectangle().fill(Palette.faintRule).frame(height: 1).padding(.top, 14)
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { topHeight = $0 }
-        if keyboardUp {
-            ScrollView { block }
-                .scrollIndicators(.never)
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: topHeight)
-                // Measured first: what the field and the chat need comes off what's left.
-                .layoutPriority(1)
-        } else {
-            block
-        }
+        // One scroll view either way, so nothing in it starts over as the keyboard comes and goes:
+        // with the keyboard down it hugs what it holds and stays still.
+        ScrollView { block }
+            .scrollIndicators(.never)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDisabled(!keyboardUp)
+            .fixedSize(horizontal: false, vertical: !keyboardUp)
+            .frame(maxHeight: keyboardUp ? topHeight : nil)
+            // Measured first: what the field and the chat need comes off what's left.
+            .layoutPriority(1)
     }
 
     /// The episode and how many are in the room.
