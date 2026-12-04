@@ -2689,7 +2689,7 @@ fn airs_words(at: i64, now: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gtk_test::run;
+    use crate::gtk_test::{pump_until, run};
 
     fn pump(ms: u64) {
         let until = Instant::now() + Duration::from_millis(ms);
@@ -3052,6 +3052,11 @@ mod tests {
             let asking = || ListingState::Asking;
             panel.set_progress(said(asking(), asking(), asking()));
             pump(300);
+            // Rows have a height from the first frame, and a spinner is gone once its fade ends
+            // on a later frame. Both are waited on, not timed: a stall of this thread can let a
+            // fixed pump go by without that frame.
+            let drawn = || loading_rows(&panel).iter().all(|r| r.4 > 0);
+            assert!(pump_until(5000, drawn), "the rows are drawn");
             let heights: Vec<i32> = loading_rows(&panel).iter().map(|r| r.4).collect();
             age(&panel, Duration::from_millis(3500));
             pump(300);
@@ -3059,7 +3064,9 @@ mod tests {
 
             let why = "Episode 7 hasn't aired yet";
             panel.sources_failed(why.to_owned());
-            pump(400);
+            let still =
+                || panel.listing_rows.borrow().iter().all(|r| !r.parts.spinner.is_visible());
+            assert!(pump_until(5000, still), "the spinners fade out");
             let now = loading_rows(&panel);
             assert_eq!(now.iter().map(|r| r.4).collect::<Vec<_>>(), heights, "no row moved");
             for row in &now[..3] {
