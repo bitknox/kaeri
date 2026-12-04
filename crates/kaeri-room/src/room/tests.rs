@@ -1015,7 +1015,9 @@ fn an_episode_slow_to_open_is_still_waited_for() {
     }
     everyone_loads(&mut seats, wseq, 14_000, 16_000);
     assert!(seats.iter().all(|s| s.room.waited(19_000).is_empty()));
-    assert_eq!(views(&seats, 19_000), [(true, Some(3.5)); 2]);
+    // The count's zero is 13 s, and the room plays from it, not from when a seat first looked
+    // (13.5 s, session F76): 1 s played before the loaders held it, then 3 s since 16 s.
+    assert_eq!(views(&seats, 19_000), [(true, Some(4.0)); 2]);
 }
 
 #[test]
