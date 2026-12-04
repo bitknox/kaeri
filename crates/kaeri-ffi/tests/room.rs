@@ -4201,16 +4201,26 @@ fn engine_on(
         .expect("the engine starts")
 }
 
-/// F79: the name this device joins a new room under, given no name.
+/// F79: the name this device joins a new room under, given no name: a room started from a
+/// playing episode, as [`a_room_of_your_own`] starts one, so it is kept in Recent rooms.
 fn joined_without_a_name(engine: &Arc<FfiEngine>) -> RoomView {
     let id = kaeri_core::ids::AnilistId::new(900_001);
+    engine.send(Command::Play { id, episode: "9".into(), from_start: false, translation: None });
+    let read = before_the_room(engine, |e| loads(e).is_some());
+    let playback = read.iter().find_map(loads).unwrap();
+    let report =
+        |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    report(PlayerReport::FileLoaded);
+    for (name, json) in [("duration", "1440.0"), ("pause", "false"), ("time-pos", "620.0")] {
+        report(PlayerReport::Property { name: name.into(), json: json.into() });
+    }
     engine.send(Command::Room(RoomCommand::Lobby {
         invite: None,
         name: None,
         pick: Some(RoomEpisode { id, episode: "9".into() }),
         anyway: false,
     }));
-    until(engine, |v, _, _| !v.name.is_empty()).0
+    until(engine, |v, _, _| v.playing && !v.name.is_empty()).0
 }
 
 /// F79: a member who never set a name showed as "kaeri", the app's name as a person: the default
@@ -4280,6 +4290,18 @@ fn room_name_in_the_file(engine: &Arc<FfiEngine>, root: &tempfile::TempDir) -> S
 /// F79: leave the room and join it again from Recent rooms, its stored name first made
 /// `stored`. The view the rejoin joined with.
 fn rejoined_as(engine: &Arc<FfiEngine>, root: &tempfile::TempDir, stored: &str) -> RoomView {
+    // The room is kept in Recent rooms once its episode's title is known, a moment after it
+    // starts: asked until it is listed.
+    let deadline = std::time::Instant::now() + PATIENCE;
+    loop {
+        engine.send(Command::Room(RoomCommand::LoadRecent));
+        let read = before_the_room(engine, |e| matches!(e, Event::RoomRecent(_)));
+        if read.iter().any(|e| matches!(e, Event::RoomRecent(r) if !r.is_empty())) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "the room was never kept");
+        thread::sleep(Duration::from_millis(200));
+    }
     engine.send(Command::Room(RoomCommand::Leave));
     before_the_room(engine, |e| matches!(e, Event::RoomLeft { .. }));
     let store = kaeri_store::Store::open(root.path().join("data/kaeri.db")).unwrap();
