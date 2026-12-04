@@ -10728,6 +10728,28 @@ notif-chapter-hidden = 新しい章
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = 読む
 
+room-member-kind-mac = Mac
+
+room-member-kind-iphone = iPhone
+
+room-member-kind-ipad = iPad
+
+room-member-kind-android-phone = Android スマートフォン
+
+room-member-kind-android-tablet = Android タブレット
+
+room-member-kind-android-tv = Android TV
+
+room-member-kind-linux = Linux パソコン
+
+room-member-kind-windows = Windows パソコン
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = パソコン
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = ゲスト
+
 # Button that shows the season before.
 seasonal-previous = 前のシーズン
 

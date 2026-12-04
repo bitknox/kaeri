@@ -2979,6 +2979,16 @@
     </plurals>
     <string name="notif_chapter_hidden">新しい章</string>
     <string name="notif_chapter_read">読む</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Android スマートフォン</string>
+    <string name="room_member_kind_android_tablet">Android タブレット</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Linux パソコン</string>
+    <string name="room_member_kind_windows">Windows パソコン</string>
+    <string name="room_member_kind_terminal">パソコン</string>
+    <string name="room_guest_name">ゲスト</string>
     <string name="seasonal_previous">前のシーズン</string>
     <string name="seasonal_next">次のシーズン</string>
     <string name="seasonal_loading">シーズンを読み込んでいます</string>

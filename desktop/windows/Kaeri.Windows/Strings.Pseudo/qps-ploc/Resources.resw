@@ -11612,6 +11612,38 @@
     <value>[Ýöü~]</value>
     <comment>Your own name under your face on a phone and in the place's room card.</comment>
   </data>
+  <data name="RoomMemberKindMac" xml:space="preserve">
+    <value>[Ṁàç~]</value>
+  </data>
+  <data name="RoomMemberKindIphone" xml:space="preserve">
+    <value>[îÞĥöñé~~]</value>
+  </data>
+  <data name="RoomMemberKindIpad" xml:space="preserve">
+    <value>[îÞàð~~]</value>
+  </data>
+  <data name="RoomMemberKindAndroidPhone" xml:space="preserve">
+    <value>[Åñðŕöîð þĥöñé~~~~]</value>
+  </data>
+  <data name="RoomMemberKindAndroidTablet" xml:space="preserve">
+    <value>[Åñðŕöîð ţàƀļéţ~~~~~]</value>
+  </data>
+  <data name="RoomMemberKindAndroidTv" xml:space="preserve">
+    <value>[Åñðŕöîð ŢṼ~~~]</value>
+  </data>
+  <data name="RoomMemberKindLinux" xml:space="preserve">
+    <value>[Ļîñüẋ çöɱþüţéŕ~~~~~]</value>
+  </data>
+  <data name="RoomMemberKindWindows" xml:space="preserve">
+    <value>[Ŵîñðöŵš ÞÇ~~~]</value>
+  </data>
+  <data name="RoomMemberKindTerminal" xml:space="preserve">
+    <value>[Çöɱþüţéŕ~~~]</value>
+    <comment>The terminal app, on whatever computer it runs.</comment>
+  </data>
+  <data name="RoomGuestName" xml:space="preserve">
+    <value>[Ĝüéšţ~~]</value>
+    <comment>Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.</comment>
+  </data>
   <data name="RoomYouInList" xml:space="preserve">
     <value>[ýöü~]</value>
     <comment>You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so.</comment>

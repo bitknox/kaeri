@@ -3227,6 +3227,16 @@
     </plurals>
     <string name="notif_chapter_hidden">Capítulo nuevo</string>
     <string name="notif_chapter_read">Leer</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Teléfono Android</string>
+    <string name="room_member_kind_android_tablet">Tablet Android</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Computadora Linux</string>
+    <string name="room_member_kind_windows">PC con Windows</string>
+    <string name="room_member_kind_terminal">Computadora</string>
+    <string name="room_guest_name">Invitado</string>
     <string name="seasonal_previous">Temporada anterior</string>
     <string name="seasonal_next">Próxima temporada</string>
     <string name="seasonal_loading">Cargando esta temporada</string>

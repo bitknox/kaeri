@@ -18950,6 +18950,48 @@ pub fn room_you() -> String {
     text("room-you", &[])
 }
 
+pub fn room_member_kind_mac() -> String {
+    text("room-member-kind-mac", &[])
+}
+
+pub fn room_member_kind_iphone() -> String {
+    text("room-member-kind-iphone", &[])
+}
+
+pub fn room_member_kind_ipad() -> String {
+    text("room-member-kind-ipad", &[])
+}
+
+pub fn room_member_kind_android_phone() -> String {
+    text("room-member-kind-android-phone", &[])
+}
+
+pub fn room_member_kind_android_tablet() -> String {
+    text("room-member-kind-android-tablet", &[])
+}
+
+pub fn room_member_kind_android_tv() -> String {
+    text("room-member-kind-android-tv", &[])
+}
+
+pub fn room_member_kind_linux() -> String {
+    text("room-member-kind-linux", &[])
+}
+
+pub fn room_member_kind_windows() -> String {
+    text("room-member-kind-windows", &[])
+}
+
+/// The terminal app, on whatever computer it runs.
+pub fn room_member_kind_terminal() -> String {
+    text("room-member-kind-terminal", &[])
+}
+
+/// Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+pub fn room_guest_name() -> String {
+    text("room-guest-name", &[])
+}
+
 /// You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so.
 pub fn room_you_in_list() -> String {
     text("room-you-in-list", &[])
