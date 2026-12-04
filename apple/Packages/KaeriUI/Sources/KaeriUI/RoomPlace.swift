@@ -40,7 +40,8 @@ struct RoomPlace: View {
                         .transition(.asymmetric(
                             insertion: .modifier(active: RoomCardUnveil(shown: 0), identity: RoomCardUnveil(shown: 1))
                                 .combined(with: .opacity.animation(.fadeIn)),
-                            removal: .opacity
+                            // With Reduce Motion nothing else animates it, so it fades on its own.
+                            removal: reduceMotion ? .opacity.animation(.fadeOut) : .opacity
                         ))
                 }
                 join(room).padding(.top, 26)

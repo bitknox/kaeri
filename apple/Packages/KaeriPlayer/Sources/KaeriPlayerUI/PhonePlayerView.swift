@@ -25,7 +25,8 @@ public struct PhonePlayerView: View {
     /// An invitation opened over the video has landed (F83): on an iPad its hero has crossfaded
     /// over the whole video, so the column may come in; on a phone the player has turned upright,
     /// so its hero may come in. Until then the video's surface never resizes under a fade.
-    @State private var inviteLanded = false
+    @State private var landing = InviteLanding()
+    private var inviteLanded: Bool { landing.landed }
     /// The sideways strip's 8 s after any change in the room, as on the Mac's full screen.
     @State private var stripFresh = false
     @State private var stripTask: Task<Void, Never>?
@@ -156,9 +157,12 @@ public struct PhonePlayerView: View {
             .onChange(of: upright ? 0 : outer.safeAreaInsets.top, initial: true) { _, inset in statusInset = inset }
             .onChange(of: upright, initial: true) { _, on in
                 roomUpright = on
-                if on, store.room.invitation != nil { inviteLanded = true }
+                if on { landing.turnedUpright() }
             }
-            .onChange(of: store.room.invitation != nil, initial: true) { _, invited in landInvite(invited) }
+            .onChange(of: InviteLanding.key(store.room.invitation), initial: true) { _, key in
+                landing.see(key, pad: UIDevice.current.userInterfaceIdiom == .pad, upright: roomUpright)
+            }
+            .onDisappear { landing.stop() }
             // Leave the room?, over the whole player: drawn here, as an alert's presentation
             // takes the player's cover down with it.
             .overlay {
@@ -269,20 +273,6 @@ public struct PhonePlayerView: View {
         .onChange(of: roomFieldFocus) { _, focused in if !focused, room.draft.isEmpty { room.writing = false } }
     }
 
-    /// An invitation over the video lands in turn, never under a resizing surface (F83). An iPad
-    /// lets the hero crossfade over the whole video first (fadeIn's 0.2 s) and brings the column
-    /// after; a phone keeps the video while it turns upright and brings the hero once it has,
-    /// or after 0.8 s if it doesn't turn.
-    private func landInvite(_ invited: Bool) {
-        guard invited else { inviteLanded = false; return }
-        let pad = UIDevice.current.userInterfaceIdiom == .pad
-        if !pad, roomUpright { inviteLanded = true; return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(pad ? 250 : 800))
-            if store.room.invitation != nil { inviteLanded = true }
-        }
-    }
-
     /// The room's panel over the video, under the player's controls. With no source a tap on it
     /// brings the controls up, as one on the video does, and their Episodes and Sources button
     /// chooses a source for the room.
@@ -303,7 +293,10 @@ public struct PhonePlayerView: View {
             .onTapGesture { toggleControls() }
             // A crossfade with the video under it, on its own curve: it comes and goes whatever
             // else changes with it.
-            .transition(.opacity.animation(.fadeIn))
+            .transition(.asymmetric(
+                insertion: .opacity.animation(.fadeIn),
+                removal: .opacity.animation(.fadeOut)
+            ))
         }
     }
 
