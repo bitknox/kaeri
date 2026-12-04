@@ -435,6 +435,7 @@ const val LEFT_KEPT_MS = 4000L
 internal fun RoomChatBar(room: RoomModel, reacting: Boolean, onReacting: (Boolean) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val c = roomCopy()
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     Row(
         // The app draws edge to edge, so the window doesn't resize for the keyboard: the bar
         // rises above it, or clears the gesture bar when it's down.
@@ -445,7 +446,9 @@ internal fun RoomChatBar(room: RoomModel, reacting: Boolean, onReacting: (Boolea
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box {
-            IconButton(onClick = { onReacting(true) }, modifier = Modifier.size(48.dp)) {
+            // React lets go of the field first: Back hides the keyboard but leaves the field
+            // focused, and a focused field brings the keyboard back as the menu closes.
+            IconButton(onClick = { focus.clearFocus(); onReacting(true) }, modifier = Modifier.size(48.dp)) {
                 Icon(reactionGlyph(REACTIONS.first()), contentDescription = c.REACT, tint = ObiSilk.Silk, modifier = Modifier.size(24.dp))
             }
             DropdownMenu(reacting, { onReacting(false) }, containerColor = ObiSilk.RaisedHigh) {
