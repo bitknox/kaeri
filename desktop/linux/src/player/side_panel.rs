@@ -2980,10 +2980,12 @@ mod tests {
 
             // From 600 ms a spinner and Asking, in rows of the same height.
             later(&panel, Duration::from_millis(700));
-            pump(400);
+            // The spinner's fade is waited on, not timed: a stall of this thread can let a
+            // fixed pump go by without the frames that finish it.
+            let spinning = || loading_rows(&panel)[0].2;
+            assert!(pump_until(5000, spinning), "the spinner shows");
             let now = loading_rows(&panel);
             assert_eq!(now[0].1, "Asking");
-            assert!(now[0].2, "the spinner shows");
             assert!(!now[3].2, "never one for a source switched off");
             assert_eq!(now.iter().map(|r| r.4).collect::<Vec<_>>(), heights);
             let home = panel.listing_rows.borrow()[0].row.clone();
@@ -2998,10 +3000,10 @@ mod tests {
                 ListingState::Listed { releases: index },
                 asking(),
             ));
-            pump(400);
+            let still = || !loading_rows(&panel)[0].2;
+            assert!(pump_until(5000, still), "the spinner went as the answer came");
             let now = loading_rows(&panel);
             assert_eq!(now[0].1, "1080p · 1.4 GiB", "the one release's own detail");
-            assert!(!now[0].2, "the spinner went as the answer came");
             assert_eq!(now.iter().map(|r| r.4).collect::<Vec<_>>(), heights, "no row moved");
             assert!(home.is_activatable() && home.is_focusable());
             {
@@ -3041,10 +3043,11 @@ mod tests {
                 },
                 ListingState::Missed { miss: ListingMiss::Failed },
             ));
-            pump(400);
+            let gone = || !loading_rows(&panel)[2].2;
+            assert!(pump_until(5000, gone), "no spinner once it failed");
             let now = loading_rows(&panel);
             assert_eq!(now[2].1, "Didn't answer");
-            assert!(!now[2].2 && now[2].3, "no spinner, its name in haze");
+            assert!(now[2].3, "its name in haze");
             assert_eq!(now.iter().map(|r| r.4).collect::<Vec<_>>(), heights);
             assert!(!panel.pending(), "nothing is asked now");
 
