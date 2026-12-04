@@ -210,6 +210,19 @@ public class RoomTests
     }
 
     [Fact]
+    public void BeforeJoiningTheColumnSaysTheChatOpensInPlaceOfTheField()
+    {
+        // F84: an invitation has no chat field yet, only the line saying when the chat opens.
+        Assert.Equal(RoomFoot.OpensOnJoin, Rooms.ColumnFoot(Invited(3), chatHidden: false));
+        Assert.Equal(RoomFoot.OpensOnJoin, Rooms.ColumnFoot(Invited(10), chatHidden: false));
+        Assert.Equal("The chat opens when you join", RoomWords.ChatOpensOnJoin);
+        Assert.Equal(RoomFoot.Field, Rooms.ColumnFoot(Scene(View(), Three(MemberState.Watching)), chatHidden: false));
+        // Hide chat takes the chat away, the line about it too.
+        Assert.Equal(RoomFoot.None, Rooms.ColumnFoot(Invited(3), chatHidden: true));
+        Assert.Equal(RoomFoot.None, Rooms.ColumnFoot(Scene(View(), Three(MemberState.Watching)), chatHidden: true));
+    }
+
+    [Fact]
     public void AMoveOfferAsksGoAlongInTheLine()
     {
         var offer = new RoomMoveOffer("o1", "Mika", "Natsukaze Relay", "9", Now + 600_000, ["Ada", "Ren"]);

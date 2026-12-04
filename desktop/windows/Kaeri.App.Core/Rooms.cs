@@ -148,6 +148,13 @@ public static class Rooms
     /// </summary>
     public static bool OffersLeave(RoomScene s) => s.Invited is null;
 
+    /// <summary>
+    /// What the column's foot holds (F84): the chat field, or before joining one line, "The chat
+    /// opens when you join", in its place. Hide chat takes either away.
+    /// </summary>
+    public static RoomFoot ColumnFoot(RoomScene s, bool chatHidden) =>
+        chatHidden ? RoomFoot.None : s.Invited is null ? RoomFoot.Field : RoomFoot.OpensOnJoin;
+
     /// <summary>The room's line, highest first as the board orders it.</summary>
     public static RoomLine Line(RoomScene s)
     {
@@ -367,6 +374,17 @@ public static class Rooms
 }
 
 /// <summary>What the video area shows when the player has nothing to show, or before play.</summary>
+/// <summary>The foot of the room's column: see <see cref="Rooms.ColumnFoot"/>.</summary>
+public enum RoomFoot
+{
+    /// <summary>Hide chat is on: no chat, no field.</summary>
+    None,
+    /// <summary>In the room: the chat field and Send.</summary>
+    Field,
+    /// <summary>Invited, not joined yet: the line that the chat opens on joining.</summary>
+    OpensOnJoin,
+}
+
 public enum RoomPanelKind
 {
     None,
