@@ -52,6 +52,9 @@ public final class SeekPreview {
     @ObservationIgnored private var settling: [CheckedContinuation<Void, Never>] = []
     /// The screen the preview was last on, for the next file's mpv.
     @ObservationIgnored private var screen: DisplayInfo?
+    /// The mpv has begun: a move goes to it straight away. Before that it has no handle to take
+    /// one, and the opening tells it the newest screen once it has.
+    @ObservationIgnored private var begun = false
 
     init(make: @escaping @MainActor () -> any PlayerBackend) {
         self.make = make
@@ -118,7 +121,7 @@ public final class SeekPreview {
         Task { @MainActor [weak self] in
             do {
                 try await backend.begin(on: handed.layer)
-                if let screen = self?.screen { await backend.display(screen) }
+                if let screen = self?.began(backend) { await backend.display(screen) }
                 var options = source.options
                 options["start"] = String(seconds)
                 _ = try await backend.perform(.load(url: source.url, options: options))
@@ -173,8 +176,18 @@ public final class SeekPreview {
     /// request, the keyframe's meanwhile (F45).
     func moved(to display: DisplayInfo) {
         screen = display
-        guard let backend else { return }
+        // While it opens, the opening tells it, once: sent now, mpv would drop it before it has
+        // begun or take it twice after (F87).
+        guard let backend, begun else { return }
         Task { await backend.display(display) }
+    }
+
+    /// The opening's mpv has begun: from now on moves go straight to it, and the screen it is on
+    /// goes now. Nothing for an mpv closed meanwhile.
+    private func began(_ opened: any PlayerBackend) -> DisplayInfo? {
+        guard backend === opened else { return nil }
+        begun = true
+        return screen
     }
 
     /// The layer changed size.
@@ -227,6 +240,7 @@ public final class SeekPreview {
         rough = nil
         busy = false
         ready = false
+        begun = false
         settle()
     }
 }

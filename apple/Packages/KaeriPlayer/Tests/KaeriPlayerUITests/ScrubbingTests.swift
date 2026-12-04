@@ -104,7 +104,8 @@ struct PreviewTests {
 
     /// The preview's mpv learns the screen it is on, as the playback's does, and the next
     /// file's mpv has it from the start: without it the Mac showed each rest's exact frame only
-    /// at the next request (F45).
+    /// at the next request (F45). A move while it opens reaches it once, after it has begun:
+    /// before, mpv had no handle to take it, and after, it took it twice (F87).
     @Test func thePreviewsMpvLearnsItsScreen() async throws {
         let rig = Rig()
         try await rig.opened()
@@ -112,12 +113,18 @@ struct PreviewTests {
         let preview = try #require(rig.previews.first)
         let screen = DisplayInfo(width: 3024, height: 1964, scale: 2, refreshRate: 120, edrHeadroom: 1, edrPotential: 16)
         rig.model.preview.moved(to: screen)
-        try await until("told") { preview.state.withLock { $0.displays } == [screen] }
+        // The opening tells it before it loads, so with the load taken nothing more is coming.
+        try await until("the load") { !preview.calls.isEmpty }
+        #expect(preview.state.withLock { $0.displays } == [screen], "told once, after it began")
+        let side = DisplayInfo(width: 1920, height: 1080, scale: 1, refreshRate: 60, edrHeadroom: 1, edrPotential: 1)
+        rig.model.preview.moved(to: side)
+        try await until("told of the move") { preview.state.withLock { $0.displays } == [screen, side] }
         rig.model.preview.close()
         rig.model.scrub(to: 40)
         let next = try #require(rig.previews.last)
         #expect(next !== preview)
-        try await until("the next told") { next.state.withLock { $0.displays } == [screen] }
+        try await until("the next loaded") { !next.calls.isEmpty }
+        #expect(next.state.withLock { $0.displays } == [side])
     }
 
     @Test func theEnginesThumbnailsAddressIsReadInsteadOfTheStream() async throws {
