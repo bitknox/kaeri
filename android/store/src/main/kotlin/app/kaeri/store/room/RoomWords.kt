@@ -417,7 +417,13 @@ object RoomWords {
             MemberState.READY -> c.READY
             MemberState.PAUSED -> if (member.pausedRoom) c.PAUSED_IT else c.PAUSED
             MemberState.BEHIND -> c.behind((member.behindS ?: 0f).toInt())
-            MemberState.LOADING -> c.loading(secs(member.sinceMs, nowMs))
+            // Loading the room's new place after someone sought: the room says why it waits, as
+            // its line does (F70: the line said Seeking, the row Loading, for the same wait).
+            MemberState.LOADING -> if (view.waiting.any { it.id == member.id && it.reason == WaitReason.SEEKING }) {
+                c.reasonFor(WaitReason.SEEKING, secs(member.sinceMs, nowMs))
+            } else {
+                c.loading(secs(member.sinceMs, nowMs))
+            }
             MemberState.BUFFERING -> c.buffering(secs(member.sinceMs, nowMs))
             MemberState.OTHER_EPISODE -> c.onEpisode(member.episode?.episode ?: "")
             MemberState.CHOOSING -> c.CHOOSING
