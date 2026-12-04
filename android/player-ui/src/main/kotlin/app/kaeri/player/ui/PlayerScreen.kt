@@ -52,6 +52,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -705,6 +706,7 @@ fun PlayerScreen(
         val room = LocalAppStore.current.room
         val roomView by room.view.collectAsStateWithLifecycle()
         val inRoom = roomView != null
+        SideEffect { model.inRoom = inRoom }
         val sideways = landscape
         app.kaeri.player.ui.room.ReportChoosing(
             room,

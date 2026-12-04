@@ -2020,11 +2020,22 @@ class PlayerModel(
         control(PlayerCommand.SeekTo(seconds))
     }
 
-    /** The finger on the seek line: keyframe seeks while it moves, an exact one on release. */
+    /**
+     * Watching in a room: the room keeps everyone at one place, so the seek line moves only the
+     * bubble and the time while the finger is down, and the room hears one seek, on release
+     * (F44b). Set by the player screen from the room's own view.
+     */
+    var inRoom = false
+
+    /**
+     * The finger on the seek line: keyframe seeks while it moves, an exact one on release. In a
+     * room, the exact one on release alone: each keyframe seek moved the room under the finger.
+     */
     fun scrub(seconds: Double) {
         if (scrubbing == null) hold("scrub", true)
         scrubbing = seconds
         position = seconds
+        if (inRoom) return
         // A keyframe seek each half second of movement: mpv drops the ones it cannot keep up with.
         scrubSent?.let { if (kotlin.math.abs(it - seconds) < 0.5) return }
         scrubSent = seconds

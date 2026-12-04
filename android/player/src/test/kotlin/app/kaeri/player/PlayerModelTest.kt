@@ -1088,6 +1088,27 @@ class ViewerTest {
     }
 
     @Test
+    fun inARoomTheSeekLineSeeksOnceOnReleaseAndNeverUnderTheFinger() = runTest {
+        // F44b: each keyframe seek under the finger was a seek the room took as the viewer's,
+        // so the room jumped about while the finger moved and again on release.
+        val rig = Rig(this)
+        rig.opened()
+        rig.model.inRoom = true
+        val before = rig.mpv.calls.size
+        rig.model.scrub(10.0)
+        rig.model.scrub(30.0)
+        rig.model.scrub(42.0)
+        rig.settle()
+        assertEquals("the bubble and the time move", 42.0, rig.model.position, 0.0)
+        assertFalse("no seek reaches mpv under the finger", rig.mpv.calls.drop(before).any { it is MpvCall.Seek })
+        assertFalse(rig.controls.any { it is PlayerCommand.SeekTo })
+        rig.model.endScrub()
+        rig.settle()
+        assertEquals("one exact seek, on release", listOf(PlayerCommand.SeekTo(42.0)), rig.controls.filterIsInstance<PlayerCommand.SeekTo>())
+        assertFalse(rig.mpv.calls.drop(before).any { it is MpvCall.Seek && it.mode == SeekMode.Keyframe })
+    }
+
+    @Test
     fun theBufferingLineShowsAfterASecondOfWaitingAndGoesWithIt() = runTest {
         val rig = Rig(this)
         rig.opened()
