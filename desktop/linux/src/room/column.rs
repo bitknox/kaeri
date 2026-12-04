@@ -85,11 +85,15 @@ pub struct Column {
     rows: RefCell<HashMap<String, Row>>,
     conv: gtk::Box,
     conv_scroll: gtk::ScrolledWindow,
-    entry: gtk::Entry,
     /// Send's wait: "Wait 3 s" at the field's end (three lines in five seconds at most).
     send_wait: Rc<SendWait>,
-    /// The chat field: away with Hide chat in rooms.
+    /// The chat field: away with Hide chat in rooms, and while an invite shows.
     field: gtk::Box,
+    /// "The chat opens when you join", in the field's place while an invite shows (F84).
+    chat_opens: gtk::Label,
+    /// Whether an invite shows, and whether Hide chat in rooms is on: the field shows when neither.
+    invited: Cell<bool>,
+    chat_hidden: Cell<bool>,
     pub invite: gtk::MenuButton,
     pub details: gtk::MenuButton,
     /// Leave in the header: away while an invite shows, which Not now answers.
@@ -294,6 +298,14 @@ impl Column {
         body.append(&list_scroll);
         body.append(&conv_scroll);
         body.append(&field);
+        let chat_opens = gtk::Label::new(Some(&kaeri_i18n::t::room_chat_opens()));
+        chat_opens.add_css_class("dim-label");
+        chat_opens.set_xalign(0.0);
+        chat_opens.set_wrap(true);
+        chat_opens.set_margin_top(12);
+        chat_opens.set_margin_bottom(14);
+        chat_opens.set_visible(false);
+        body.append(&chat_opens);
 
         let widget = adw::ToolbarView::new();
         widget.add_css_class("room-column");
@@ -312,9 +324,11 @@ impl Column {
             rows: RefCell::default(),
             conv,
             conv_scroll,
-            entry,
             send_wait,
             field,
+            chat_opens,
+            invited: Cell::new(false),
+            chat_hidden: Cell::new(false),
             invite,
             details,
             leave: leave.clone(),
@@ -364,11 +378,11 @@ impl Column {
     /// is on screen.
     #[cfg(feature = "fixtures")]
     pub fn say(&self, text: &str) -> bool {
-        if !self.entry.is_mapped() {
+        if !self.send_wait.entry.is_mapped() {
             return false;
         }
-        self.entry.set_text(text);
-        self.entry.emit_activate();
+        self.send_wait.entry.set_text(text);
+        self.send_wait.entry.emit_activate();
         true
     }
 
@@ -382,7 +396,7 @@ impl Column {
     /// never typed over.
     #[cfg(feature = "fixtures")]
     pub fn field(&self) -> (String, u32) {
-        (self.entry.text().to_string(), self.send_wait.left.get())
+        (self.send_wait.entry.text().to_string(), self.send_wait.left.get())
     }
 
     pub fn on_act(&self, f: impl Fn(Act) + 'static) {
@@ -404,7 +418,10 @@ impl Column {
         self.invite_pop.show(view);
         self.details_pop.show(view);
         let joined = view.invited_by.is_none();
-        self.entry.set_sensitive(joined);
+        // Before joining there is no chat to write in: the field gives way to the line that says
+        // when it opens, as on Android and Apple (F84).
+        self.invited.set(!joined);
+        self.show_field();
         self.invite.set_sensitive(joined);
         // Leave would leave the room under the invite, or nothing: Not now answers an invite.
         self.leave.set_visible(joined);
@@ -566,7 +583,16 @@ impl Column {
     /// Hide chat in rooms: the conversation and the field go; the people stay.
     pub fn set_chat_hidden(&self, hidden: bool) {
         self.conv_scroll.set_visible(!hidden);
-        self.field.set_visible(!hidden);
+        self.chat_hidden.set(hidden);
+        self.show_field();
+    }
+
+    /// The chat field while joined (unless Hide chat in rooms is on), and its opening line in
+    /// its place while an invite shows, as Android's.
+    fn show_field(&self) {
+        let invited = self.invited.get();
+        self.field.set_visible(!invited && !self.chat_hidden.get());
+        self.chat_opens.set_visible(invited);
     }
 
     /// The conversation, newest last, scrolled to its end.
@@ -817,8 +843,8 @@ mod tests {
     }
 
     fn type_and_send(room: &Room, text: &str) {
-        room.column.entry.set_text(text);
-        room.column.entry.emit_activate();
+        room.column.send_wait.entry.set_text(text);
+        room.column.send_wait.entry.emit_activate();
     }
 
     fn wait_state(seconds: u32) -> Event {
@@ -839,7 +865,11 @@ mod tests {
             assert_eq!(*said.borrow(), ["fourth line"]);
             room.heard(&Event::RoomChatRefused(RoomChatRefusal::Wait { seconds: 3 }));
             let column = &room.column;
-            assert_eq!(column.entry.text(), "fourth line", "the refused line is kept");
+            assert_eq!(
+                column.send_wait.entry.text(),
+                "fourth line",
+                "the refused line is kept"
+            );
             assert!(
                 column.send_wait.label.property::<bool>("visible"),
                 "Send waits, and says so"
@@ -847,9 +877,9 @@ mod tests {
             assert_eq!(column.send_wait.label.label(), kaeri_i18n::t::room_chat_wait(3));
             assert!(!column.send_wait.button.is_sensitive(), "Send is off while it waits");
             // Return while it waits keeps the line and sends nothing.
-            column.entry.emit_activate();
+            column.send_wait.entry.emit_activate();
             assert_eq!(said.borrow().len(), 1);
-            assert_eq!(column.entry.text(), "fourth line");
+            assert_eq!(column.send_wait.entry.text(), "fourth line");
         });
     }
 
@@ -860,7 +890,7 @@ mod tests {
             room.heard(&wait_state(4));
             type_and_send(&room, "too soon");
             assert!(said.borrow().is_empty(), "nothing goes while Send waits");
-            assert_eq!(room.column.entry.text(), "too soon");
+            assert_eq!(room.column.send_wait.entry.text(), "too soon");
             assert_eq!(room.column.send_wait.label.label(), kaeri_i18n::t::room_chat_wait(4));
             room.heard(&wait_state(0));
             assert!(
@@ -868,9 +898,13 @@ mod tests {
                 "the wait is over"
             );
             assert!(room.column.send_wait.button.is_sensitive());
-            room.column.entry.emit_activate();
+            room.column.send_wait.entry.emit_activate();
             assert_eq!(*said.borrow(), ["too soon"]);
-            assert_eq!(room.column.entry.text(), "", "a line that went clears the field");
+            assert_eq!(
+                room.column.send_wait.entry.text(),
+                "",
+                "a line that went clears the field"
+            );
         });
     }
 
@@ -879,14 +913,18 @@ mod tests {
         run(|| {
             let (room, _, _window) = room();
             let column = &room.column;
-            assert_eq!(column.entry.max_length(), 500, "the engine would cut a longer paste");
-            column.entry.set_text(&"a".repeat(479));
+            assert_eq!(
+                column.send_wait.entry.max_length(),
+                500,
+                "the engine would cut a longer paste"
+            );
+            column.send_wait.entry.set_text(&"a".repeat(479));
             assert!(!column.send_wait.label.property::<bool>("visible"), "21 left: no count");
-            column.entry.set_text(&"a".repeat(485));
+            column.send_wait.entry.set_text(&"a".repeat(485));
             assert!(column.send_wait.label.property::<bool>("visible"));
             assert_eq!(column.send_wait.label.label(), "15");
-            column.entry.set_text(&"a".repeat(600));
-            assert_eq!(column.entry.text().chars().count(), 500);
+            column.send_wait.entry.set_text(&"a".repeat(600));
+            assert_eq!(column.send_wait.entry.text().chars().count(), 500);
             assert_eq!(column.send_wait.label.label(), "0");
         });
     }
@@ -1036,10 +1074,47 @@ mod tests {
             room.heard(&wait_state(5));
             assert_eq!(*said.borrow(), ["third line"]);
             assert_eq!(
-                room.column.entry.text(),
+                room.column.send_wait.entry.text(),
                 "",
                 "the third line went: the field stays clear"
             );
+        });
+    }
+
+    /// Whether `root` shows a label reading `text`: it and every parent up to `root` marked visible (the window is never shown).
+    fn shows_text(root: &gtk::Widget, text: &str) -> bool {
+        let mut next = root.first_child();
+        while let Some(w) = next {
+            if w.get_visible()
+                && (w.downcast_ref::<gtk::Label>().is_some_and(|l| l.label() == text)
+                    || shows_text(&w, text))
+            {
+                return true;
+            }
+            next = w.next_sibling();
+        }
+        false
+    }
+
+    /// F84: before joining, the invitation shows "The chat opens when you join" where the chat
+    /// field goes, as Android's and Apple's; joined, the field is back.
+    #[test]
+    fn an_invitation_says_the_chat_opens_on_join_in_place_of_the_field() {
+        use crate::room::{fixture, words::Moves};
+        run(|| {
+            let (room, _, _window) = room();
+            let column = &room.column;
+            let root = column.widget.clone().upcast::<gtk::Widget>();
+            let opens = kaeri_i18n::t::room_chat_opens();
+            column.show(&fixture::view("invited"), &Moves::default(), fixture::NOW);
+            assert!(!column.field.get_visible(), "no chat field before joining");
+            assert!(shows_text(&root, &opens), "the line says when the chat opens");
+            column.set_chat_hidden(true);
+            assert!(shows_text(&root, &opens), "with Hide chat too, as Android's");
+            column.set_chat_hidden(false);
+            column.show(&fixture::view(""), &Moves::default(), fixture::NOW);
+            assert!(column.field.get_visible(), "joined: the field is back");
+            assert!(!shows_text(&root, &opens));
         });
     }
 }
