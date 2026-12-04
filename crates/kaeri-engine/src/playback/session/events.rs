@@ -400,6 +400,7 @@ impl Run<'_> {
                             seeked: std::mem::take(&mut viewer_seeked),
                             pressed: std::mem::take(&mut viewer_pressed),
                             asked: std::mem::take(&mut viewer_asked),
+                            last: false,
                         });
                     }
                     continue;
@@ -534,6 +535,7 @@ impl Run<'_> {
                                 seeked: false,
                                 pressed: false,
                                 asked: false,
+                                last: false,
                             });
                         }
                     }
@@ -1157,6 +1159,7 @@ impl Run<'_> {
                         seeked: std::mem::take(&mut viewer_seeked),
                         pressed: std::mem::take(&mut viewer_pressed),
                         asked: std::mem::take(&mut viewer_asked),
+                        last: false,
                     });
                 }
             }
@@ -1222,6 +1225,7 @@ impl Run<'_> {
                         seeked: std::mem::take(&mut viewer_seeked),
                         pressed: std::mem::take(&mut viewer_pressed),
                         asked: std::mem::take(&mut viewer_asked),
+                        last: true,
                     });
                 }
                 // `end-file` for a quit arrives before the socket closes, so the window is

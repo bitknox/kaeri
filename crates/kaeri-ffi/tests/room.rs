@@ -1313,6 +1313,64 @@ fn a_player_that_ends_away_from_the_room_reads_player_closed_and_still_moves_on(
     engine.shutdown();
 }
 
+/// t26's review of F71: a seek with the player's own keys or bar says no `asked`, and one
+/// within 1 s of a room write was taken for the player settling on that write and dropped. At
+/// the file's end the seat then closed short of the room: the seek was lost and it read Player
+/// closed. A seek to the end is the room's whenever it comes.
+#[test]
+fn a_seek_to_the_end_just_after_a_room_write_still_takes_the_room_there() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, playback) = watching_with_a_player(&engine);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    // At once, within the second a player settles in, the viewer drags the bar to the end.
+    player_has(&engine, playback, "seeking", "true");
+    player_ends(&engine, playback);
+    let (_, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.position.is_some_and(|p| p >= 1430.0)
+    });
+    assert_ne!(state(&members, "Ada"), Some(MemberState::PlayerClosed), "{members:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// t26's review of F71: a player opened at the room's very end can end before its first frame,
+/// with no place said. Its seat had nothing to tell how near the room it ended, and read Player
+/// closed with no Up next. It ended where the room is: it waits there for Up next.
+#[test]
+fn a_player_that_ends_before_its_first_frame_at_the_rooms_end_waits_for_up_next() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    // The room is at its very end before this device's player opens.
+    room.member_seeks("Mika".into(), 1439.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.position.is_some_and(|p| p >= 1430.0)
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    player_says(&engine, playback, PlayerReport::FileLoaded);
+    player_has(&engine, playback, "duration", "1440.0");
+    // It ends at once: no frame, no place said.
+    player_ends(&engine, playback);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        v.up_next.as_ref().is_some_and(|u| !u.waiting_for.is_empty())
+            || state(m, "Ada") == Some(MemberState::PlayerClosed)
+    });
+    assert_ne!(state(&members, "Ada"), Some(MemberState::PlayerClosed), "{members:?}");
+    assert!(view.up_next.is_some(), "{view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F30: Linux's player jumped 2.25 s within 0.2 s of applying Ada's resume (a player
 /// bug), said `seeking` for it, and the engine took it for the viewer's seek: a Playhead moved
 /// the whole room. A jump that soon after a room write is the player settling: no seek written.
