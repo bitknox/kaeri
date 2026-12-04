@@ -1240,3 +1240,20 @@ fn a_device_alone_answers_while_its_place_is_in_doubt() {
     with_mika.will_answer("n2", 1_000);
     assert!(with_mika.answers_due(60_000).is_empty(), "Mika is there to answer");
 }
+
+/// F88: a joiner seated by the relays' replay knows no one yet. That is not alone: it answers no
+/// one until an answer to its own request places it, then it answers as anyone does.
+#[test]
+fn a_joiner_answers_no_one_until_its_own_answer_places_it() {
+    let mut joiner = Room::new("a", "Ada", "pa", 0);
+    joiner.joining();
+    joiner.will_answer("n1", 1_000);
+    assert!(joiner.answers_due(60_000).is_empty(), "knows no one: new, not alone");
+    joiner.place_here();
+    joiner.will_answer("n2", 2_000);
+    assert_eq!(
+        joiner.answers_due(2_000),
+        ["n2".to_owned()],
+        "placed and alone, it is the room"
+    );
+}

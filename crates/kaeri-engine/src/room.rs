@@ -258,6 +258,9 @@ fn session_log() -> bool {
 /// A joiner by a link that no one has answered this long (no sync answer, nothing from another
 /// member written since it came) leaves, saying so: past a heartbeat and its jitter.
 const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
+/// A word written this long before this device's join began still counts as since it came:
+/// clocks a little apart, as the corrected `t` may still be.
+const SINCE_CAME_SLACK_MS: i64 = 2_000;
 /// An unanswered join by a link asks the room again this often while it waits.
 const SYNC_ASK_AGAIN_MS: i64 = 5_000;
 /// A paused player this near the room's place is there, s: as near as a cue's frame must be.
@@ -1126,6 +1129,9 @@ struct Task {
     /// key retired) or a room no one is in answers nothing; past [`NO_ANSWER_AFTER_JOIN_MS`]
     /// the join says so rather than sitting in an empty room.
     unanswered_since: Option<i64>,
+    /// When this device's join began, on the corrected clock `t` is on; `None` for the room's
+    /// starter. Only a Hello written since then says "joined" (session F81).
+    came_t: Option<i64>,
     /// Before the room ever synced this device, someone moved it to a new key not given to this
     /// device: the invite it came by was replaced.
     replaced: bool,
@@ -2163,7 +2169,9 @@ impl Task {
                 // Someone in the room, written since this device came (not a replay from before
                 // it): the join was answered. Both sides on the corrected clock, as `t` is.
                 match self.unanswered_since {
-                    Some(since) if body.t >= self.link.corrected(since) - 2_000 => {
+                    Some(since)
+                        if body.t >= self.link.corrected(since) - SINCE_CAME_SLACK_MS =>
+                    {
                         self.answered()
                     }
                     Some(_) => {
@@ -2208,7 +2216,28 @@ impl Task {
                     let late = self.room.lateness(&body.mid, now - body.t).clamp(0, 60_000);
                     self.seek_from = self.room.position(now - late);
                 }
+                // Session F81: the relays replay a room's last seconds to a device as it comes,
+                // and the answers to its own request list who is there. Only a Hello written
+                // since this device came is someone joining; a member first seen any other way
+                // (an older Hello, a sync answer's list) was there already.
+                let says_joined = match &body.m {
+                    Message::Hello { .. } => {
+                        self.came_t.is_none_or(|came| body.t >= came - SINCE_CAME_SLACK_MS)
+                    }
+                    Message::SyncAns { .. } => false,
+                    _ => true,
+                };
+                // Session F88: a sync request written before this device came was the others' to
+                // answer, and was; answering it now only adds traffic.
+                let asked_before = matches!(body.m, Message::SyncReq { .. })
+                    && self.came_t.is_some_and(|came| body.t < came - SINCE_CAME_SLACK_MS);
                 for happening in self.room.receive(*body, now) {
+                    if !says_joined && matches!(happening, Happening::Joined { .. }) {
+                        continue;
+                    }
+                    if asked_before && matches!(happening, Happening::SyncRequested { .. }) {
+                        continue;
+                    }
                     self.on_happening(happening);
                 }
                 self.seek_from = None;
@@ -3194,6 +3223,7 @@ impl Task {
     async fn begin(&mut self, start: Start) -> bool {
         self.replaced = false;
         self.unanswered_since = None;
+        self.came_t = None;
         self.replays.clear();
         self.catch_up = None;
         self.synced = !matches!(start, Start::Join { .. });
@@ -3204,7 +3234,8 @@ impl Task {
         let invite = matches!(start, Start::Join { invite: true, .. });
         let since = self.now();
         self.unanswered_since = Some(since);
-        self.room.unplace();
+        self.came_t = Some(self.link.corrected(since));
+        self.room.joining();
         self.place_asked = since;
         self.send(Message::SyncReq { nonce: nonce.clone(), peek: false });
         let deadline = tokio::time::sleep(SYNC_WAIT);
@@ -3569,6 +3600,7 @@ async fn run(
         joined: false,
         rehello_at: None,
         unanswered_since: None,
+        came_t: None,
         replaced: false,
         synced: false,
         ran_at: None,

@@ -208,6 +208,9 @@ pub struct Room {
     /// is the room). A joiner isn't placed until its own answer comes: it asks again, and its
     /// own row never reads in step.
     placed: bool,
+    /// Joining, and not yet placed by an answer to its own request (session F88): it knows no
+    /// one yet, so it is never the room alone, and answers no one.
+    joining: bool,
     /// Taking what the relays replayed from before this device came: their delays are how long
     /// the relays kept them, not how long they took, and judge no member's lateness.
     replaying: bool,
@@ -276,6 +279,7 @@ impl Room {
             relays_judged: Vec::new(),
             asked: std::collections::VecDeque::new(),
             placed: true,
+            joining: false,
             replaying: false,
         }
     }
@@ -609,10 +613,18 @@ impl Room {
         self.placed = false;
     }
 
+    /// A join begins: unplaced, and silent until an answer to its own request places it
+    /// ([`Room::will_answer`]).
+    pub fn joining(&mut self) {
+        self.placed = false;
+        self.joining = true;
+    }
+
     /// No one answered and no one else is here: this device is the room, and its place is the
     /// room's.
     pub fn place_here(&mut self) {
         self.placed = true;
+        self.joining = false;
     }
 
     /// The room's place here came from an answer to this device's own request, or this device
@@ -918,6 +930,7 @@ impl Room {
             }
             if ours && playhead.is_none() {
                 self.placed = true;
+                self.joining = false;
             }
             if let Some(head) = playhead.clone().filter(|_| ours) {
                 let (seq, t, by) = (head.seq, head.t, head.by.clone());
@@ -965,6 +978,7 @@ impl Room {
                 // the answerer's run last stopped, maybe minutes back.
                 if took && (pos.is_some() || !*playing_now) {
                     self.placed = true;
+                    self.joining = false;
                 }
                 if let Some(pos) = pos {
                     if let Some(h) = self.playhead.as_mut() {
@@ -1180,8 +1194,11 @@ impl Room {
         // with its old view, and reopened a wait the room had cleared). Alone, it is the room:
         // nobody else can answer, and its own ask never gets an answer (F63: a room's only
         // member back on a relay after none answered no newcomer, and nobody could join).
+        // A joiner that knows no one yet is not alone, only new (session F88: seated by the
+        // relays' replay before any answer of its own, Linux answered another joiner at once
+        // with no place, and the members who knew the room held their answers back).
         let alone = self.present(now).len() <= 1;
-        if self.my_status().bg || (!self.placed && !alone) {
+        if self.my_status().bg || (!self.placed && (self.joining || !alone)) {
             return;
         }
         let due = now + self.rank(nonce, now) as i64 * ANSWER_STEP_MS;
