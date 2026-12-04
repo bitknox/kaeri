@@ -279,6 +279,9 @@ const SEAT_WAIT_MS: u64 = 3_000;
 
 /// A paused room resuming moves a player held further than this from its place, seconds.
 const RESUME_ALIGN_SECONDS: f64 = 0.25;
+/// A follower further than this from where someone paused the room is moved there, paused
+/// (session F4b: heard 0.7 to 1 s late, players rested up to 0.58 s past the pauser).
+const PAUSE_ALIGN_SECONDS: f64 = 0.1;
 
 /// How often the session's log says where the player is, between its corrections.
 const SESSION_LOG_EVERY_MS: i64 = 2_000;
@@ -1096,6 +1099,8 @@ struct Task {
     /// Whether the player last said it was paused: a room started from the player starts
     /// playing or paused as it is.
     player_paused: Option<bool>,
+    /// When the player's last place ([`Status::pos`]) was sampled.
+    sampled_at: Option<i64>,
     /// When the player said its pause changed with no cue behind it: a press is the viewer's
     /// only then.
     pressed_at: Option<i64>,
@@ -1363,6 +1368,16 @@ impl Task {
         self.after_playhead(old, new);
     }
 
+    /// Where the player is now: its last sample, and the time since while it plays.
+    fn player_place(&self) -> Option<f64> {
+        let pos = self.status.pos?;
+        let moved = match (self.player_paused, self.sampled_at) {
+            (Some(false), Some(at)) => (self.now() - at).max(0) as f64 / 1000.0,
+            _ => 0.0,
+        };
+        Some(pos + moved)
+    }
+
     /// The line a playhead that won says in the chat.
     fn playhead_word(
         &self,
@@ -1493,6 +1508,20 @@ impl Task {
             let to = self.room_place(now).unwrap_or(new.pos);
             self.drift.cued_seek(to, now);
             self.cue(SeatCue::Seek { to, cue: None });
+        } else if !new_episode
+            && !new.play
+            && new.cause == Cause::Pause
+            && new.by != self.me
+            && old.as_ref().is_some_and(|o| o.play)
+            && self.status.ep.as_ref() == Some(&new.ep)
+            && self.player_place().is_some_and(|p| (p - new.pos).abs() > PAUSE_ALIGN_SECONDS)
+        {
+            // Someone paused the room: every seat rests where they did (session F4b: the pause
+            // heard 0.7 to 1 s late, players played on until it came and rested up to 0.58 s
+            // past the pauser). A cued seek, never the viewer's, and no line of its own.
+            let now = self.now();
+            self.drift.cued_seek(new.pos, now);
+            self.cue(SeatCue::Seek { to: new.pos, cue: None });
         } else if !new_episode
             && new.play
             && old.as_ref().is_some_and(|o| !o.play)
@@ -2546,6 +2575,7 @@ impl Task {
                 let held = false;
                 if !held {
                     self.status.pos = Some(position);
+                    self.sampled_at = Some(self.now());
                 }
                 self.player_paused = Some(paused);
                 // Away, a pause is the system's (a call, the lock screen): never the room's.
@@ -3551,6 +3581,7 @@ async fn run(
         stall_since: None,
         no_source: false,
         player_paused: None,
+        sampled_at: None,
         pressed_at: None,
         #[cfg(feature = "testing")]
         held: false,

@@ -1164,6 +1164,83 @@ fn late_writes_heard_a_moment_apart_cue_the_player_once() {
     engine.shutdown();
 }
 
+/// Session F4b (R1 step 3, public relays): Ada paused at 1414.000. The others heard it 0.7 to
+/// 1 s late, played on until it came, and only paused: Linux rested 0.58 s past Ada, Android
+/// 0.38 s. A pause heard late lands every seat on the pauser's place, as the room's own seek:
+/// no jump said, one "paused" line.
+#[test]
+fn a_pause_heard_late_lands_on_the_pausers_place() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..16 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // The pause reaches this seat late: its player has played on 0.8 s past where Mika is.
+    for _ in 0..4 {
+        property("time-pos", format!("{:.2}", room_now() + 0.8));
+        thread::sleep(Duration::from_millis(250));
+    }
+    room.member_pauses("Mika".into());
+    let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, r| {
+        !v.playing
+            && r.iter().any(|e| {
+                matches!(e, Event::PlayerOps { ops, .. }
+                    if ops.iter().any(|op| matches!(op, PlayerOp::Set { property, value: MpvValue::Flag(true) } if property == "pause")))
+            })
+    });
+    let paused_at = view.position.expect("a paused room has a place");
+    // The last seek told: the seat's own opening cue came before.
+    let seek = read.iter().rev().find_map(|e| match e {
+        Event::PlayerOps { ops, .. } => ops.iter().rev().find_map(|op| match op {
+            PlayerOp::Seek { seconds, absolute: true } => Some(*seconds),
+            _ => None,
+        }),
+        _ => None,
+    });
+    let seek = seek.unwrap_or_else(|| panic!("rested 0.8 s past Mika's pause: {read:?}"));
+    assert!((seek - paused_at).abs() < 0.01, "sought {seek}, Mika paused at {paused_at}");
+    // The player does as told: it lands there, paused.
+    property("pause", "true".into());
+    property("seeking", "true".into());
+    property("time-pos", format!("{seek:.3}"));
+    property("seeking", "false".into());
+    thread::sleep(Duration::from_millis(1_500));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let said: Vec<_> = lines(&read).into_iter().chain(lines(&later)).collect();
+    let paused = said.iter().filter(|k| matches!(k, RoomMessageKind::Paused { .. })).count();
+    assert_eq!(paused, 1, "{said:?}");
+    assert!(!said.iter().any(|k| matches!(k, RoomMessageKind::Seeked { .. })), "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F30: Linux's player jumped 2.25 s within 0.2 s of applying Ada's resume (a player
 /// bug), said `seeking` for it, and the engine took it for the viewer's seek: a Playhead moved
 /// the whole room. A jump that soon after a room write is the player settling: no seek written.
