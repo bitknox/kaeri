@@ -372,8 +372,17 @@ mod room_kind_tests {
     #[test]
     fn no_kind_names_a_member_after_the_app() {
         use RoomKind::*;
-        let kinds =
-            [Mac, Iphone, Ipad, AndroidPhone, AndroidTablet, AndroidTv, Linux, Windows, Terminal];
+        let kinds = [
+            Mac,
+            Iphone,
+            Ipad,
+            AndroidPhone,
+            AndroidTablet,
+            AndroidTv,
+            Linux,
+            Windows,
+            Terminal,
+        ];
         let names: Vec<String> = kinds.iter().map(|k| k.name()).collect();
         for name in &names {
             assert!(!name.trim().is_empty());

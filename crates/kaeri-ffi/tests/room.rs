@@ -4197,15 +4197,24 @@ fn engine_on(
     std::fs::create_dir_all(root.path().join("config")).unwrap();
     std::fs::write(root.path().join("config/config.toml"), config).unwrap();
     let dirs = FfiDirs { config: dir("config"), data: dir("data"), cache: dir("cache") };
-    FfiEngine::start_testing(dirs, Arc::new(Quiet), FfiStart { platform, ..FfiStart::default() })
-        .expect("the engine starts")
+    FfiEngine::start_testing(
+        dirs,
+        Arc::new(Quiet),
+        FfiStart { platform, ..FfiStart::default() },
+    )
+    .expect("the engine starts")
 }
 
 /// F79: the name this device joins a new room under, given no name: a room started from a
 /// playing episode, as [`a_room_of_your_own`] starts one, so it is kept in Recent rooms.
 fn joined_without_a_name(engine: &Arc<FfiEngine>) -> RoomView {
     let id = kaeri_core::ids::AnilistId::new(900_001);
-    engine.send(Command::Play { id, episode: "9".into(), from_start: false, translation: None });
+    engine.send(Command::Play {
+        id,
+        episode: "9".into(),
+        from_start: false,
+        translation: None,
+    });
     let read = before_the_room(engine, |e| loads(e).is_some());
     let playback = read.iter().find_map(loads).unwrap();
     let report =
@@ -4249,9 +4258,10 @@ fn a_device_s_own_name_never_names_it_in_a_room() {
     let room = Arc::clone(&engine).start_fake_room();
     let personal = "Someone's MacBook Pro";
     engine.send(Command::SyncGroup(SyncCommand::RenameDevice { name: personal.into() }));
-    before_the_room(&engine, move |e| {
-        matches!(e, Event::SyncStatus(s) if s.device_name.as_deref() == Some(personal))
-    });
+    before_the_room(
+        &engine,
+        move |e| matches!(e, Event::SyncStatus(s) if s.device_name.as_deref() == Some(personal)),
+    );
     let view = joined_without_a_name(&engine);
     assert_eq!(view.name, "Mac");
     assert!(!view.name.contains("Someone"), "{view:?}");
@@ -4279,8 +4289,10 @@ fn a_member_on_an_unknown_device_is_a_guest_never_the_app() {
 fn room_name_in_the_file(engine: &Arc<FfiEngine>, root: &tempfile::TempDir) -> String {
     use kaeri_core::settings::SettingValue;
     use kaeri_model::settings::SettingKey;
-    let after =
-        Command::SetSetting { key: SettingKey::Titles, value: SettingValue::Str("romaji".into()) };
+    let after = Command::SetSetting {
+        key: SettingKey::Titles,
+        value: SettingValue::Str("romaji".into()),
+    };
     assert_eq!(engine.send(after), None);
     before_the_room(engine, |e| matches!(e, Event::Settings(_)));
     let text = std::fs::read_to_string(root.path().join("config/config.toml")).unwrap();

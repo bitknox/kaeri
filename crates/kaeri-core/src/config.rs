@@ -497,7 +497,7 @@ pub enum PlayerUi {
 /// A room writes no private history but the episodes it finishes: the room pausing or jumping is
 /// never kept as where you left off. Earlier versions' `[syncplay]` table is read for its `name`
 /// only, then ignored.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RoomConfig {
     /// The name shown in rooms, when the person set one: see [`RoomConfig::chosen_name`]. Empty
@@ -512,12 +512,6 @@ pub struct RoomConfig {
     /// Hide chat in every room on this device: lines, reactions and the moments they make stay
     /// off the video. The terminal's `i` turns it over; the apps keep their own.
     pub hide_chat: bool,
-}
-
-impl Default for RoomConfig {
-    fn default() -> Self {
-        Self { name: String::new(), relays: Vec::new(), spare_relays: None, hide_chat: false }
-    }
 }
 
 impl RoomConfig {
