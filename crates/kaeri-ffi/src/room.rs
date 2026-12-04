@@ -536,6 +536,18 @@ mod fake {
             self.run(|f| f.invite_replaced_just_now(on));
         }
 
+        /// A device coming from now on hears the room's last seconds replayed as on the R2
+        /// joins (session F81): see `FakeRoom::replay_join_backlog`.
+        pub fn replay_join_backlog(
+            &self,
+            hello: String,
+            hello_secs: f64,
+            answerer: String,
+            answer_secs: f64,
+        ) {
+            self.run(|f| f.replay_join_backlog(&hello, hello_secs, &answerer, answer_secs));
+        }
+
         /// The relays replay a Hello `name` wrote `secs` ago, before the device came.
         pub fn replay_old_hello(&self, name: String, secs: f64) {
             self.run(|f| f.replay_old_hello(&name, secs));

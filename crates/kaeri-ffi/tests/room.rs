@@ -2214,6 +2214,91 @@ fn a_joiner_while_the_room_plays_says_only_that_it_joined() {
     engine.shutdown();
 }
 
+/// A line saying someone joined.
+fn joined(kind: &RoomMessageKind) -> bool {
+    matches!(kind, RoomMessageKind::Joined { .. } | RoomMessageKind::JoinedAt { .. })
+}
+
+/// Session F81 (R2, Linux's join): the relays replayed the room's last seconds as the device
+/// came. A second-old answer to someone else ended its wait, and what came behind it said
+/// "iPad iPad joined" (a Hello written 8 s before the device came) and "Ada joined" (the starter,
+/// who never said Hello, first seen in the answer to the device's own request). Only a Hello
+/// written since the device came says joined; a real join after it still does.
+#[test]
+fn a_joiner_says_no_one_joined_from_what_the_relays_replay() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.replay_join_backlog("Ren".into(), 8.0, "Mika".into(), 13.0);
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, m, _| {
+        m.iter().any(|m| m.name == "Ren") && m.iter().any(|m| m.name == "Mika")
+    });
+    thread::sleep(Duration::from_millis(1_000));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, members, more) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let said: Vec<_> = lines(&read).into_iter().chain(lines(&more)).collect();
+    assert!(!said.iter().any(joined), "{said:?}");
+    // Someone who joins after this device still says so.
+    room.add_member("Kai".into());
+    until_from(&engine, (Some(view), members), |_, _, r| {
+        lines(r).iter().any(|k| matches!(k, RoomMessageKind::Joined { name } if name == "Kai"))
+    });
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F81 (R2, the iPad's rejoin): picked up again from Recent rooms, the device said
+/// "Linux joined" from Linux's Hello the relays replayed (written 3.3 s before it came) and
+/// "Ada joined" from the starter's answer. A rejoin too says joined only for a Hello written
+/// since it came.
+#[test]
+fn a_rejoin_says_no_one_joined_from_what_the_relays_replay() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, m, _| {
+        v.room_episode.as_ref().is_some_and(|e| !e.title.is_empty()) && m.iter().any(|m| m.you)
+    });
+    engine.send(Command::Room(RoomCommand::Leave));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomLeft { why: RoomLeftWhy::Left }))
+    });
+    engine.send(Command::Room(RoomCommand::LoadRecent));
+    let room_id = view.room_id.clone();
+    let (view, members, read) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| {
+            matches!(e, Event::RoomRecent(rooms) if rooms.iter().any(|x| x.room_id == room_id))
+        })
+    });
+    let kept = read
+        .iter()
+        .find_map(|e| match e {
+            Event::RoomRecent(rooms) => rooms.first().cloned(),
+            _ => None,
+        })
+        .unwrap();
+    room.replay_join_backlog("Ren".into(), 3.3, "Mika".into(), 5.0);
+    engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, m, r| {
+        r.iter().any(|e| matches!(e, Event::RoomJoined(_)))
+            && m.iter().any(|m| m.name == "Ren")
+            && m.iter().any(|m| m.name == "Mika")
+    });
+    thread::sleep(Duration::from_millis(1_000));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, more) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let said: Vec<_> = lines(&read).into_iter().chain(lines(&more)).collect();
+    assert!(!said.iter().any(joined), "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F10: after a network gap, a socket's own retries delivered heartbeats 12 to 42 s
 /// late, all at once. One a heartbeat late is dropped: a silent member stays Reconnecting.
 #[test]
