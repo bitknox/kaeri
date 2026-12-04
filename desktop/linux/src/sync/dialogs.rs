@@ -88,6 +88,58 @@ struct Pace {
     /// The sign-in got as far as making the folder.
     finishing: bool,
     timer: Option<glib::SourceId>,
+    /// A test's own clock, standing still between its steps: the pace goes by it, not by the
+    /// time a busy test thread happened to take.
+    #[cfg(test)]
+    clock: Option<Instant>,
+    /// The next step while a test holds the clock: due then, run when the test moves past it.
+    #[cfg(test)]
+    held: Option<(Instant, Box<dyn FnOnce()>)>,
+}
+
+impl Pace {
+    /// The time the pace goes by: now, or a test's clock.
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(at) = self.clock {
+            return at;
+        }
+        Instant::now()
+    }
+
+    fn since(&self, at: Instant) -> Duration {
+        self.now().saturating_duration_since(at)
+    }
+
+    /// The next step called off.
+    fn cancel(&mut self) {
+        if let Some(id) = self.timer.take() {
+            id.remove();
+        }
+        #[cfg(test)]
+        {
+            self.held = None;
+        }
+    }
+}
+
+/// Run `then` after `delay` on `pace`'s clock: a main loop timer, or held for the test that
+/// holds the clock.
+fn pace_after(pace: &Rc<RefCell<Pace>>, delay: Duration, then: impl FnOnce() + 'static) {
+    #[cfg(test)]
+    {
+        let held_at = pace.borrow().clock;
+        if let Some(at) = held_at {
+            pace.borrow_mut().held = Some((at + delay, Box::new(then)));
+            return;
+        }
+    }
+    let ours = Rc::clone(pace);
+    let id = glib::timeout_add_local_once(delay, move || {
+        ours.borrow_mut().timer = None;
+        then();
+    });
+    pace.borrow_mut().timer = Some(id);
 }
 
 #[derive(Clone)]
@@ -1346,9 +1398,7 @@ pub fn restore(ctx: &Rc<Ctx>, service: &SyncFolderKind) {
     dialog.connect_closed({
         let r = r.clone();
         move |_| {
-            if let Some(id) = r.pace.borrow_mut().timer.take() {
-                id.remove();
-            }
+            r.pace.borrow_mut().cancel();
             with(|u| {
                 if u.restore.as_ref().is_some_and(|o| o.dialog == r.dialog) {
                     u.restore = None;
@@ -1418,10 +1468,8 @@ fn send_start_over(ctx: &Rc<Ctx>, r: &Restore) {
     });
     {
         let mut pace = r.pace.borrow_mut();
-        if let Some(id) = pace.timer.take() {
-            id.remove();
-        }
-        pace.returned = Some(Instant::now());
+        pace.cancel();
+        pace.returned = Some(pace.now());
         pace.shown = None;
     }
     r.joining.set(false);
@@ -1462,33 +1510,27 @@ fn restore_to(r: &Restore, stage: Over, error: Option<String>) {
     let working = matches!(stage, Over::Clearing | Over::SettingUp);
     let delay = {
         let mut pace = r.pace.borrow_mut();
-        if let Some(id) = pace.timer.take() {
-            id.remove();
-        }
+        pace.cancel();
         let mut delay = Duration::ZERO;
         if working && pace.shown.is_none() {
-            let since = pace.returned.map(|t| t.elapsed()).unwrap_or_default();
+            let since = pace.returned.map(|t| pace.since(t)).unwrap_or_default();
             delay = Duration::from_millis(600).saturating_sub(since);
         }
         if let Some(shown) = pace.shown {
-            delay = delay.max(Duration::from_millis(400).saturating_sub(shown.elapsed()));
+            delay = delay.max(Duration::from_millis(400).saturating_sub(pace.since(shown)));
         }
         delay
     };
     let r2 = r.clone();
     let apply = move || {
-        r2.pace.borrow_mut().shown = working.then(Instant::now);
+        let now = r2.pace.borrow().now();
+        r2.pace.borrow_mut().shown = working.then_some(now);
         show_over(&r2, stage, error.as_deref());
     };
     if delay.is_zero() {
         apply();
     } else {
-        let r3 = r.clone();
-        let id = glib::timeout_add_local_once(delay, move || {
-            r3.pace.borrow_mut().timer = None;
-            apply();
-        });
-        r.pace.borrow_mut().timer = Some(id);
+        pace_after(&r.pace, delay, apply);
     }
 }
 
@@ -1496,19 +1538,16 @@ fn restore_to(r: &Restore, stage: Over, error: Option<String>) {
 fn close_restore_after_stage(r: &Restore) {
     let delay = {
         let mut pace = r.pace.borrow_mut();
-        if let Some(id) = pace.timer.take() {
-            id.remove();
-        }
-        pace.shown
-            .map_or(Duration::ZERO, |s| Duration::from_millis(400).saturating_sub(s.elapsed()))
+        pace.cancel();
+        pace.shown.map_or(Duration::ZERO, |s| {
+            Duration::from_millis(400).saturating_sub(pace.since(s))
+        })
     };
     let r2 = r.clone();
-    let id = glib::timeout_add_local_once(delay, move || {
-        r2.pace.borrow_mut().timer = None;
+    pace_after(&r.pace, delay, move || {
         r2.dialog.set_can_close(true);
         r2.dialog.force_close();
     });
-    r.pace.borrow_mut().timer = Some(id);
 }
 
 /// Put the restore dialog in `stage` at once: the title and the content crossfade, and the header
@@ -1596,7 +1635,7 @@ pub fn restore_started(_ctx: &Rc<Ctx>) {
         });
         {
             let mut pace = r.pace.borrow_mut();
-            pace.returned = Some(Instant::now());
+            pace.returned = Some(pace.now());
             pace.shown = None;
         }
         hold_still(&r);
@@ -2545,6 +2584,34 @@ mod tests {
         with(|u| u.restore.clone()).expect("the restore dialog is open")
     }
 
+    /// The dialog's pace stands still from here: only [`later`] moves it. A stall of the test
+    /// thread (another build's load) then never moves the dialog a step on.
+    fn stop_the_clock(r: &Restore) {
+        r.pace.borrow_mut().clock = Some(Instant::now());
+    }
+
+    /// The dialog's pace moves on `ms`, each step due on the way taken at its own moment; then a
+    /// moment of the main loop for the crossfade it starts.
+    fn later(r: &Restore, ms: u64) {
+        let until =
+            r.pace.borrow().clock.expect("the test's clock") + Duration::from_millis(ms);
+        loop {
+            let due =
+                r.pace.borrow().held.as_ref().map(|(at, _)| *at).filter(|at| *at <= until);
+            let Some(at) = due else { break };
+            let step = {
+                let mut pace = r.pace.borrow_mut();
+                pace.clock = Some(at);
+                pace.held.take().map(|(_, step)| step)
+            };
+            if let Some(step) = step {
+                step();
+            }
+        }
+        r.pace.borrow_mut().clock = Some(until);
+        pump(50);
+    }
+
     #[test]
     fn a_start_over_keeps_its_steps_and_shows_the_new_key_in_the_same_dialog() {
         run(|| {
@@ -2615,6 +2682,7 @@ mod tests {
             let ctx = ready(dir.path(), &runtime, 2);
             restore(&ctx, &DRIVE);
             let r = open();
+            stop_the_clock(&r);
             r.entry.set_text("K7QM4XR9TB2HWN6CP3ZD8FLA");
             assert!(r.start.is_sensitive() && r.end.is_sensitive() && r.over.is_sensitive());
             let held = |r: &Restore| {
@@ -2628,29 +2696,29 @@ mod tests {
             assert!(held(&r), "the key field holds still after the confirm");
             let sent = r.pace.borrow().returned;
             ctx.hub.take(vec![step(Some(SyncSignInStep::Clearing))]);
-            pump(300);
+            later(&r, 300);
             assert!(held(&r), "still held inside the 600 ms");
             // Typing does not wake Restore either.
             r.entry.set_text("K7QM4XR9TB2HWN6CP3ZD8FLB");
             assert!(!r.end.is_sensitive());
             assert_eq!(r.pace.borrow().returned, sent, "no second start over was sent");
-            pump(450);
+            later(&r, 450);
             assert_eq!(r.stage.get(), Over::Clearing);
             assert!(r.start.is_sensitive() && r.dialog.can_close(), "Close works on the work");
             // The failure, then Try again: its Cancel and Try again hold still the same way.
             ctx.hub.take(vec![Event::SyncProblem(SyncProblem::Unreachable)]);
-            pump(450);
+            later(&r, 450);
             assert_eq!(r.stage.get(), Over::Error);
             assert!(r.start.is_sensitive() && r.end.is_sensitive());
             r.end.emit_clicked();
             assert!(held(&r), "the failure holds still after Try again");
             ctx.hub.take(vec![Event::SyncProblem(SyncProblem::Unreachable)]);
-            pump(450);
+            later(&r, 450);
             assert_eq!(r.stage.get(), Over::Error);
             assert!(r.start.is_sensitive() && r.end.is_sensitive());
             // Back on the key field, Start over and Cancel work again.
             r.start.emit_clicked();
-            pump(450);
+            later(&r, 450);
             assert_eq!(r.stage.get(), Over::Enter);
             assert!(r.start.is_sensitive() && r.over.is_sensitive() && r.dialog.can_close());
             r.dialog.force_close();
