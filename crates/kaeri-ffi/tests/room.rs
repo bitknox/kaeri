@@ -4183,3 +4183,128 @@ fn a_line_echoed_late_shows_after_couldnt_send() {
     std::mem::forget(room);
     engine.shutdown();
 }
+
+fn epoch_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+        as i64
+}
+
+/// The player an app opens on `RoomStarted` (the last in `read`), loaded and showing its first
+/// frame at 0:00, paused as a room before play has it.
+fn open_and_load(
+    engine: &Arc<FfiEngine>,
+    state: (Option<RoomView>, Vec<RoomMember>),
+    read: &[Event],
+) -> (RoomView, Vec<RoomMember>, kaeri_model::playback::PlaybackId) {
+    let (id, episode) = read
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            Event::RoomStarted { id, episode, .. } => Some((*id, episode.clone())),
+            _ => None,
+        })
+        .expect("the room started here");
+    engine.send(Command::Play { id, episode, from_start: false, translation: None });
+    let (view, members, read) =
+        until_from(engine, state, |_, _, r| r.iter().any(|e| loads(e).is_some()));
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        engine.send(Command::PlayerReport { playback, report });
+    };
+    engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded });
+    property("duration", "1440.0".into());
+    property("pause", "true".into());
+    property("time-pos", "0.00".into());
+    (view, members, playback)
+}
+
+/// Session F76: after a start count each Apple player was let go 0.19 to 0.44 s after the room's
+/// zero, and stayed that far behind: the release waited for the engine's next 500 ms tick. The
+/// player is let go at the zero.
+#[test]
+fn a_start_counts_release_lands_on_the_rooms_zero() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::BeforePlay));
+    let (view, members, read) =
+        until(&engine, |_, _, r| r.iter().any(|e| matches!(e, Event::RoomStarted { .. })));
+    let (view, members, _) = open_and_load(&engine, (Some(view), members), &read);
+    // Mika presses Play for everyone while Ren still loads: the room waits for Ren alone, this
+    // device's player ready. Ren is ready a moment later, as another device's word comes, at no
+    // particular point of this engine's clock: the count starts then.
+    room.member_plays("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.waiting.len() == 1 && v.waiting[0].name == "Ren"
+    });
+    thread::sleep(Duration::from_millis(1_230));
+    room.member_ready("Ren".into());
+    let (view, members, _) =
+        until_from(&engine, (Some(view), members), |v, _, _| v.starts_at_ms.is_some());
+    let zero = view.starts_at_ms.unwrap();
+    let released = Arc::new(std::sync::Mutex::new(None));
+    let seen = Arc::clone(&released);
+    until_from(&engine, (Some(view), members), move |_, _, r| {
+        let unpaused = r.iter().any(|e| {
+            matches!(e, Event::PlayerOps { ops, .. } if ops.iter().any(|op| matches!(op,
+                PlayerOp::Set { property, value: MpvValue::Flag(false) } if property == "pause")))
+        });
+        if unpaused {
+            seen.lock().unwrap().get_or_insert(epoch_ms());
+        }
+        unpaused
+    });
+    let late = released.lock().unwrap().unwrap() - zero;
+    assert!((-20..=50).contains(&late), "let go {late} ms after the zero");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F76: the setter of an episode (the iPhone's pick of episode 10) put its zero 0.25 s
+/// later than its listeners and played that far behind them: its own write, heard by no one late,
+/// started its room at the next 500 ms tick, while listeners dated theirs to the count's zero.
+/// Every room plays from the zero, the setter's and a listener's alike.
+#[test]
+fn the_setter_and_its_listeners_agree_on_a_picks_zero() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = seat_a_player(&engine);
+    let ep = view.room_episode.clone().unwrap();
+    // This device picks the next episode for everyone, and its player opens it.
+    engine.send(Command::Play {
+        id: ep.id,
+        episode: "10".into(),
+        from_start: false,
+        translation: None,
+    });
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    let (view, members, _) = open_and_load(&engine, (Some(view), members), &read);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.starts_at_ms.is_some() && v.room_episode.as_ref().is_some_and(|e| e.episode == "10")
+    });
+    let zero = view.starts_at_ms.unwrap();
+    let (view, _, _) = until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    // When each room began to play, by its place now: the setter's, from its view, and Mika's,
+    // a listener's, once her room has looked at its clock.
+    let began = view.position_at_ms - (view.position.unwrap_or(0.0) * 1000.0).round() as i64;
+    assert!(
+        (began - zero).abs() <= 5,
+        "the setter's room began {} ms after the zero",
+        began - zero
+    );
+    room.tick();
+    let there = room.member_room_position("Mika".into()).unwrap();
+    let mika_began = epoch_ms() - (there * 1000.0).round() as i64;
+    assert!(
+        (mika_began - zero).abs() <= 10,
+        "Mika's room began {} ms after the zero",
+        mika_began - zero
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}

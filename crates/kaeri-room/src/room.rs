@@ -185,6 +185,9 @@ pub struct Room {
     /// A write heard late that plays: when it took effect, on this device's clock, for the run
     /// to start from rather than from when it was heard.
     run_from: Option<i64>,
+    /// The zero of the start count the room last played from, until the device has released its
+    /// player for it (see [`Room::take_count_zero`]).
+    count_zero: Option<i64>,
     /// Members gone Left by silence, not yet taken ([`Room::take_expired`]).
     expired: Vec<Mid>,
     relays: Vec<String>,
@@ -266,6 +269,7 @@ impl Room {
             answer_at: None,
             delays: std::collections::HashMap::new(),
             run_from: None,
+            count_zero: None,
             expired: Vec::new(),
             relays: Vec::new(),
             relays_seq: 0,
@@ -509,6 +513,12 @@ impl Room {
     }
 
     /// Before play, the moment play starts once everyone is ready: "Starting in 3".
+    /// The zero of the start count the room just played from, once: the device releasing its
+    /// player then knows how late it is (session F76).
+    pub fn take_count_zero(&mut self) -> Option<i64> {
+        self.count_zero.take()
+    }
+
     pub fn starts_at(&self) -> Option<i64> {
         (self.before_play && self.run.is_none())
             .then_some(self.clear_at?)
@@ -546,10 +556,17 @@ impl Room {
             let start = if self.before_play { clear_at + START_COUNT } else { clear_at };
             if now >= start {
                 let from = head.pos;
-                // A write heard late plays from when it took effect.
-                let begun = if self.run_from.take().is_some() { start } else { now };
+                // A write heard late plays from when it took effect, and a start count from its
+                // zero, however late this device looked (session F76): every device's room
+                // starts at the same moment.
+                let counted = self.before_play;
+                let late_write = self.run_from.take().is_some();
+                let begun = if late_write || counted { start } else { now };
                 self.run = Some(Run { start: begun, from });
                 self.before_play = false;
+                if counted {
+                    self.count_zero = Some(start);
+                }
             }
         }
         if self.run.is_some() && !self.wait_over && !self.arriving(now) {

@@ -255,6 +255,9 @@ fn session_log() -> bool {
     kaeri_room::session_log()
 }
 
+/// A start count's release later than this after its zero plays from the room's place (F76), ms.
+const RELEASE_LATE_MS: i64 = 50;
+
 /// A joiner by a link that no one has answered this long (no sync answer, nothing from another
 /// member written since it came) leaves, saying so: past a heartbeat and its jitter.
 const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
@@ -1607,9 +1610,24 @@ impl Task {
             return;
         }
         let paused = !self.room.playing();
-        if self.pause.tell(paused, self.now()) {
+        let now = self.now();
+        // A start count's release that comes late (the engine looked after the zero) plays from
+        // the room's place, not from where the player waited (session F76): a gap of a few
+        // tenths would stay, under what drift corrects.
+        let count_zero = (!paused).then(|| self.room.take_count_zero()).flatten();
+        if self.pause.tell(paused, now) {
             if !paused {
-                self.played_at = Some(self.now());
+                self.played_at = Some(now);
+                if count_zero.is_some_and(|zero| now - zero > RELEASE_LATE_MS)
+                    && self
+                        .room
+                        .playhead()
+                        .is_some_and(|h| self.status.ep.as_ref() == Some(&h.ep))
+                    && let Some(to) = self.room.position(now)
+                {
+                    self.drift.cued_seek(to, now);
+                    self.cue(SeatCue::Seek { to, cue: None });
+                }
             }
             self.cue(SeatCue::Pause(paused));
         }
@@ -3609,7 +3627,16 @@ async fn run(
     let mut late_until: Option<tokio::time::Instant> = None;
     task.late_heard = false;
     loop {
+        // A start count's zero: the release then, not at the next tick (session F76).
+        let release_at = task.room.starts_at().map(|at| {
+            let wait = u64::try_from(at - task.now()).unwrap_or(0);
+            tokio::time::Instant::now() + Duration::from_millis(wait)
+        });
         tokio::select! {
+            () = async { if let Some(at) = release_at { tokio::time::sleep_until(at).await } }, if release_at.is_some() => {
+                task.take_infos();
+                task.tick();
+            }
             () = async { if let Some(at) = late_until { tokio::time::sleep_until(at).await } }, if late_until.is_some() => {
                 late_until = None;
                 task.release_cues();
