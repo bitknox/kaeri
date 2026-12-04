@@ -2227,8 +2227,15 @@ impl Task {
                     Message::SyncAns { .. } => false,
                     _ => true,
                 };
+                // Session F88: a sync request written before this device came was the others' to
+                // answer, and was; answering it now only adds traffic.
+                let asked_before = matches!(body.m, Message::SyncReq { .. })
+                    && self.came_t.is_some_and(|came| body.t < came - SINCE_CAME_SLACK_MS);
                 for happening in self.room.receive(*body, now) {
                     if !says_joined && matches!(happening, Happening::Joined { .. }) {
+                        continue;
+                    }
+                    if asked_before && matches!(happening, Happening::SyncRequested { .. }) {
                         continue;
                     }
                     self.on_happening(happening);
@@ -3228,7 +3235,7 @@ impl Task {
         let since = self.now();
         self.unanswered_since = Some(since);
         self.came_t = Some(self.link.corrected(since));
-        self.room.unplace();
+        self.room.joining();
         self.place_asked = since;
         self.send(Message::SyncReq { nonce: nonce.clone(), peek: false });
         let deadline = tokio::time::sleep(SYNC_WAIT);

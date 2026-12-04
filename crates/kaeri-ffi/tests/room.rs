@@ -2250,6 +2250,37 @@ fn a_joiner_says_no_one_joined_from_what_the_relays_replay() {
     engine.shutdown();
 }
 
+/// Session F88 (R2): seated by the relays' replay before any answer of its own, a joiner knew
+/// no one and took itself for the room alone. It answered another joiner's request, 0.77 s old,
+/// at once and with no place, so the members who knew the room held their answers back; and it
+/// answered requests long since answered, 13 s old. A joiner answers no one until its own answer
+/// places it, and never a request from before it came; placed, it answers a newcomer as before.
+#[test]
+fn a_joiner_answers_no_one_until_its_own_answer_places_it() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.replay_join_backlog("Ren".into(), 8.0, "Mika".into(), 13.0);
+    // Another joiner a moment before this device, and one from long before it came.
+    room.replay_join_ask(0.8);
+    room.replay_join_ask(13.0);
+    assert!(room.stage(FfiRoomScene::Watching));
+    until(&engine, |v, m, _| {
+        v.playing && m.iter().any(|m| m.name == "Ren") && m.iter().any(|m| m.name == "Mika")
+    });
+    thread::sleep(Duration::from_millis(2_000));
+    assert_eq!(room.stranger_answers(), 0, "answered a request it had no place to answer");
+    // Placed, it answers a newcomer who asks now.
+    room.stranger_asks();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    while room.stranger_answers() == 0 && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(room.stranger_answers(), 1, "placed, it answered no newcomer");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F81 (R2, the iPad's rejoin): picked up again from Recent rooms, the device said
 /// "Linux joined" from Linux's Hello the relays replayed (written 3.3 s before it came) and
 /// "Ada joined" from the starter's answer. A rejoin too says joined only for a Hello written

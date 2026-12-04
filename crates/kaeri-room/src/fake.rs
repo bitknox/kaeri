@@ -167,6 +167,13 @@ struct BusState {
     /// A room's last seconds as the relays replay them to a device as it comes, in the order
     /// they came on the R2 joins (session F81): see [`FakeRoom::replay_join_backlog`].
     join_backlog: Option<JoinBacklog>,
+    /// Sync requests from newcomers the relays replay to a device as it comes, each written
+    /// this long before, ms (session F88): see [`FakeRoom::replay_join_ask`].
+    join_asks: Vec<i64>,
+    /// The nonces of the newcomers' requests ([`FakeRoom::replay_join_ask`],
+    /// [`FakeRoom::stranger_asks`]), and those a device answered.
+    stranger_nonces: Vec<String>,
+    stranger_answers: usize,
     /// How many sync requests the devices have sent.
     sync_asks: usize,
 }
@@ -179,6 +186,22 @@ struct StaleReplay {
     age_ms: i64,
     /// How far its playhead's place lies behind the room's place when it was written, s.
     behind: f64,
+}
+
+/// A sync request from a newcomer the room hasn't heard yet, written at `t`, and its nonce.
+fn stranger_ask(t: i64) -> (Body, String) {
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let nonce = format!("{:016x}", crate::mix("stranger", &n.to_string()));
+    let body = Body {
+        v: VERSION,
+        from: crate::keys::Session::new().pubkey(),
+        mid: format!("{:016x}", crate::mix("newcomer", &n.to_string())),
+        ctr: 1,
+        t,
+        st: Status::default(),
+        m: Message::SyncReq { nonce: nonce.clone(), peek: false },
+    };
+    (body, nonce)
 }
 
 /// What [`FakeRoom::replay_join_backlog`] replays.
@@ -306,7 +329,15 @@ impl Bus {
             }
             let _ = tx.send(Heard::Up { relays_up: up });
             let now = self.now();
-            for body in state.join_backlog(now).into_iter().chain(state.replayed(now)) {
+            let mut backlog = state.join_backlog(now);
+            // A newcomer's request, after the answer that ends the device's wait.
+            let at = backlog.len().min(1);
+            for (i, age_ms) in state.join_asks.clone().into_iter().enumerate() {
+                let (body, nonce) = stranger_ask(now - age_ms + state.members_clock_ms);
+                state.stranger_nonces.push(nonce);
+                backlog.insert(at + i, body);
+            }
+            for body in backlog.into_iter().chain(state.replayed(now)) {
                 let _ = tx.send(Heard::Body(Box::new(body)));
             }
             state.devices.insert(id, Device { tx, mid: None, session: None });
@@ -355,6 +386,11 @@ impl Bus {
             }
             if matches!(body.m, Message::SyncReq { .. }) {
                 state.sync_asks += 1;
+            }
+            if let Message::SyncAns { nonce, .. } = &body.m
+                && state.stranger_nonces.contains(nonce)
+            {
+                state.stranger_answers += 1;
             }
             if state.replaced {
                 if matches!(body.m, Message::SyncReq { .. })
@@ -1450,6 +1486,30 @@ impl FakeRoom {
     /// dropped just as the room answered it.
     pub fn answers_unheard(&self, on: bool) {
         self.bus.lock().answers_unheard = on;
+    }
+
+    /// A device coming from now on hears, in its join backlog, a newcomer's sync request written
+    /// `secs` before it came (session F88): another joiner a moment before it, or one long
+    /// since answered.
+    pub fn replay_join_ask(&self, secs: f64) {
+        self.bus.lock().join_asks.push((secs * 1000.0) as i64);
+    }
+
+    /// A newcomer the room hasn't heard yet asks it where it is, now.
+    pub fn stranger_asks(&self) {
+        let now = self.now();
+        let mut state = self.bus.lock();
+        let (body, nonce) = stranger_ask(now + state.members_clock_ms);
+        state.stranger_nonces.push(nonce);
+        for device in state.devices.values() {
+            let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
+        }
+    }
+
+    /// How many newcomers' requests ([`Self::replay_join_ask`], [`Self::stranger_asks`]) a
+    /// device answered.
+    pub fn stranger_answers(&self) -> usize {
+        self.bus.lock().stranger_answers
     }
 
     /// A device coming from now on hears the room's last seconds replayed as on the R2 joins
