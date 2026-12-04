@@ -58,7 +58,14 @@ struct PhoneRoomUpright: View {
                 .defaultScrollAnchor(.bottom)
                 .scrollIndicators(.never)
                 .frame(maxHeight: .infinity)
-                if room.chatOff {
+                if !room.inRoom {
+                    // An invitation: no field or reactions until you join (F84), as on Android.
+                    Text(RoomCopy.chatOpensWhenJoin)
+                        .font(.system(size: 15))
+                        .foregroundStyle(.haze)
+                        .padding(.top, 8)
+                        .padding(.bottom, 40)
+                } else if room.chatOff {
                     Color.clear.frame(height: 16)
                 } else {
                     field

@@ -35,7 +35,16 @@ struct RoomColumn: View {
                 .scrollIndicators(.never)
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 // Hide chat in rooms: no field; the room's own lines still say what it does.
-                if !room.chatOff { field }
+                if !room.inRoom {
+                    // An invitation: no field until you join (F84), as on Android.
+                    Text(RoomCopy.chatOpensWhenJoin)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.haze)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 14)
+                } else if !room.chatOff {
+                    field
+                }
             }
             .padding(.horizontal, 16)
             .frame(maxHeight: .infinity)
