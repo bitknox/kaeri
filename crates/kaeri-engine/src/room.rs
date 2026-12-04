@@ -1136,6 +1136,12 @@ struct Task {
     ran_at: Option<i64>,
     /// When this device last asked the room where it is ([`Task::ask_place`]).
     place_asked: i64,
+    /// A relay of this link has been up: a pool's first word, none up while its sockets open,
+    /// is no outage (session F67).
+    ever_up: bool,
+    /// When anyone else was last heard, a member this device knows or not (a joiner unanswered
+    /// knows nobody yet): with no one heard, this device is alone (session F67).
+    others_heard_at: Option<i64>,
     /// The wait the player was last cued to a seek for, and when: its seat says that wait's
     /// Ready at a frame there, never the engine from a place reported mid-seek
     /// ([`Task::ready_check`]).
@@ -2022,8 +2028,18 @@ impl Task {
         if self.joined {
             // Unplaced, or everyone says this device's place is far off: ask again.
             let lost = !self.room.placed() || self.room.far_off(now);
+            // Alone, its ask unanswered: this device is the room, and its place the room's
+            // (session F67: a lone device asked every 5 s and read Reconnecting for good).
+            let alone = self.room.present(now).len() <= 1
+                && self
+                    .others_heard_at
+                    .is_none_or(|at| now - at > kaeri_room::room::RECONNECTING_AFTER);
             if lost && now - self.place_asked >= SYNC_ASK_AGAIN_MS {
-                self.ask_place(now);
+                if alone && !self.room.placed() {
+                    self.room.place_here();
+                } else {
+                    self.ask_place(now);
+                }
             }
             self.ready_check(now);
             self.up_next(now);
@@ -2112,6 +2128,9 @@ impl Task {
                 }
             }
             Heard::Body(body) => {
+                if body.mid != self.me {
+                    self.others_heard_at = Some(self.now());
+                }
                 if body.mid == self.me {
                     if session_log() {
                         let now = self.now();
@@ -2211,7 +2230,12 @@ impl Task {
                 }
                 // Back on a relay after none: say where this device is and ask the room again.
                 // Nothing relies on relays keeping events.
-                let was_down = matches!(self.connection, RoomConnection::Reconnecting { .. });
+                // Only after one was up: a pool says none while its sockets open, after a
+                // starter's Hello, and a lone starter that asked then never had its place again
+                // (session F67).
+                let was_down = self.ever_up
+                    && matches!(self.connection, RoomConnection::Reconnecting { .. });
+                self.ever_up |= relays_up > 0;
                 if was_down && relays_up > 0 && self.joined {
                     // What was said meanwhile comes now, newest first: held, and taken in the
                     // order it was written (see `catch_up_done`).
@@ -3549,6 +3573,8 @@ async fn run(
         synced: false,
         ran_at: None,
         place_asked: 0,
+        ever_up: false,
+        others_heard_at: None,
         seek_cued: std::cell::Cell::new(None),
         alive_stamped: 0,
         replays: Vec::new(),

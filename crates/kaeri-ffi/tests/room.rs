@@ -3593,6 +3593,93 @@ fn a_rejoiner_whose_ready_status_is_lost_never_stops_up_next() {
     engine.shutdown();
 }
 
+/// Start a room alone from a playing player on episode 9, and wait for it to play.
+fn a_room_of_your_own(
+    engine: &Arc<FfiEngine>,
+) -> (RoomView, Vec<RoomMember>, kaeri_model::playback::PlaybackId) {
+    let id = kaeri_core::ids::AnilistId::new(900_001);
+    engine.send(Command::Play {
+        id,
+        episode: "9".into(),
+        from_start: false,
+        translation: None,
+    });
+    let read = before_the_room(engine, |e| loads(e).is_some());
+    let playback = read.iter().find_map(loads).unwrap();
+    let report =
+        |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    report(PlayerReport::FileLoaded);
+    let property = |name: &str, json: &str| {
+        report(PlayerReport::Property { name: name.into(), json: json.into() })
+    };
+    property("duration", "1440.0");
+    property("pause", "false");
+    property("time-pos", "620.0");
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode { id, episode: "9".into() }),
+        anyway: false,
+    }));
+    let (view, members, _) = until(engine, |v, _, _| v.playing);
+    (view, members, playback)
+}
+
+/// This device's own row, as `members` has it.
+fn your_row(members: &[RoomMember]) -> Option<MemberState> {
+    members.iter().find(|m| m.you).map(|m| m.state)
+}
+
+/// Session F67: Android started a room alone, all three relays up, and read "You, Reconnecting"
+/// the whole time, asking the room where it was every 5 s. Its relays said none up after its
+/// Hello (a pool's first word while its sockets open), then all three: taken for a return after
+/// an outage, the place went in doubt, and no one was there to answer.
+#[test]
+fn a_room_started_alone_as_the_relays_open_is_in_step_from_the_start() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    room.relays_open_like_a_pool();
+    let (view, members, _) = a_room_of_your_own(&engine);
+    // Past the 5 s between asks, watched all along: the room's view comes every moment.
+    let started = std::time::Instant::now();
+    let (_, members, read) = until_from(&engine, (Some(view), members), move |_, m, _| {
+        your_row(m) == Some(MemberState::Reconnecting)
+            || started.elapsed() > Duration::from_secs(7)
+    });
+    let lost = read.iter().any(|e| {
+        matches!(e, Event::RoomMembers(m) if your_row(m) == Some(MemberState::Reconnecting))
+    });
+    assert!(!lost, "alone, and lost, {:?} in", started.elapsed());
+    assert_ne!(your_row(&members), Some(MemberState::Reconnecting));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F67's other side: a device alone back on a relay after none asks where the room is,
+/// and nobody else can say. Its ask unanswered, it is the room: in step again, not Reconnecting
+/// for good.
+#[test]
+fn a_device_alone_back_on_a_relay_finds_its_place_itself() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    let (view, members, _) = a_room_of_your_own(&engine);
+    room.relays_down_everywhere(true);
+    thread::sleep(Duration::from_millis(500));
+    room.relays_down_everywhere(false);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        your_row(m) == Some(MemberState::Reconnecting)
+    });
+    // Its own ask goes unanswered: within the next ask's time it is the room again.
+    let (_, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        your_row(m).is_some_and(|s| s != MemberState::Reconnecting)
+    });
+    assert_eq!(your_row(&members), Some(MemberState::Watching));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// t16's lead (b), plain: this device starts the room from its playing player, alone, and its
 /// file plays to the end. Up next counts and the room rolls on, never the last frame for good.
 #[test]

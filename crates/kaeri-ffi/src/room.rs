@@ -424,6 +424,17 @@ mod fake {
             self.run(|f| f.member_cancels_up_next(&name));
         }
 
+        /// Links opened from now on say their relays as a real pool does: none up first.
+        pub fn relays_open_like_a_pool(&self) {
+            self.run(|f| f.relays_open_like_a_pool());
+        }
+
+        /// Every relay of every room on the fake's network stops answering, or answers again: a
+        /// room this device started is on a bus of its own.
+        pub fn relays_down_everywhere(&self, down: bool) {
+            self.run(|f| f.relays_down_everywhere(down));
+        }
+
         /// Relay `index` (0 to 2) stops answering, or answers again.
         pub fn relay_down(&self, index: u32, down: bool) {
             self.run(|f| f.relay_down(index as usize, down));

@@ -42,6 +42,9 @@ struct Net {
     clock: Option<Clock>,
     /// Relays that answer nothing at all.
     dead: Vec<String>,
+    /// Links opened from now on say their relays as a real pool does: none up at first, then
+    /// the ones that are (session F67).
+    open_like_a_pool: bool,
 }
 
 static NET: Mutex<Option<Net>> = Mutex::new(None);
@@ -54,6 +57,7 @@ fn net<T>(f: impl FnOnce(&mut Net) -> T) -> T {
         latest: None,
         clock: None,
         dead: Vec::new(),
+        open_like_a_pool: false,
     });
     f(net)
 }
@@ -232,6 +236,7 @@ impl Bus {
     }
 
     fn subscribe(self: &Arc<Self>, secret: [u8; 16], relays: Vec<String>) -> Link {
+        let like_a_pool = net(|net| net.open_like_a_pool);
         let (tx, heard) = mpsc::unbounded_channel();
         let (out, mut rx) = mpsc::unbounded_channel::<Out>();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -245,6 +250,10 @@ impl Bus {
             }
             let _ = tx.send(Heard::Relays(state.relays.clone()));
             let up = state.relays.iter().filter(|r| r.healthy).count() as u32;
+            // A pool says its count once before any socket is open: none.
+            if like_a_pool {
+                let _ = tx.send(Heard::Up { relays_up: 0 });
+            }
             let _ = tx.send(Heard::Up { relays_up: up });
             for body in state.replayed(self.now()) {
                 let _ = tx.send(Heard::Body(Box::new(body)));
@@ -1181,8 +1190,32 @@ impl FakeRoom {
     }
 
     /// Relay `i` stops answering here, or answers again.
+    /// Links opened from now on say their relays as a real pool does: none up at first, then
+    /// the ones that are, heard by a starter after its Hello (session F67).
+    pub fn relays_open_like_a_pool(&self) {
+        net(|net| net.open_like_a_pool = true);
+    }
+
+    /// Every relay of every room on this fake's network stops answering, or answers again: a
+    /// room this device started has a bus of its own, out of [`FakeRoom::relay_down`]'s reach.
+    pub fn relays_down_everywhere(&self, down: bool) {
+        let buses: Vec<Arc<Bus>> = net(|net| net.buses.values().cloned().collect());
+        for bus in buses {
+            let n = bus.lock().relays.len();
+            for i in 0..n {
+                bus.relay_down(i, down);
+            }
+        }
+    }
+
     pub fn relay_down(&self, i: usize, down: bool) {
-        let mut state = self.bus.lock();
+        self.bus.relay_down(i, down);
+    }
+}
+
+impl Bus {
+    fn relay_down(&self, i: usize, down: bool) {
+        let mut state = self.lock();
         if let Some(relay) = state.relays.get_mut(i) {
             relay.healthy = !down;
             relay.rtt_ms = if down { None } else { Some(40) };
@@ -1194,7 +1227,9 @@ impl FakeRoom {
             let _ = device.tx.send(Heard::Up { relays_up: up });
         }
     }
+}
 
+impl FakeRoom {
     /// Relay `i` refuses this device's events with `reason` (`rate-limited:`, `blocked:`).
     pub fn relay_refuses(&self, i: usize, reason: &str) {
         let _ = reason;
