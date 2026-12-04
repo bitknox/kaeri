@@ -10,6 +10,7 @@
 #   session-drive.cmd start | join <invite> | play | pause | seek <secs> | dont-wait
 #   session-drive.cmd chat <text> | react <reaction> | look <invite> | next | new-invite | leave | pos | state
 #   session-drive.cmd tick <secs> | preview <secs> | speed       a tick's label, the seek preview, the chosen speed
+#   session-drive.cmd mem                                   the guest's free memory (MB) and the app's working set
 #   session-drive.cmd shot [name] | log | clock | quit | background <secs> | foreground
 #   session-drive.cmd net-off | net-on                      the VM's network adapter only (QMP set_link)
 #   session-drive.cmd key f11 | esc | ...                   keys on the VM's keyboard (QMP send-key)

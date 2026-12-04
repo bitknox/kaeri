@@ -4,7 +4,7 @@
 #   sdrive.cmd <out dir> <verb> [args...]
 #
 # and reads <out dir>\reply.txt, one line: OK <verb> <epoch ms> [detail] or FAIL <verb> <reason>.
-# Verbs done here: launch, shot [name], log, clock, threads, applog, stat, window, quit, hold, unhold. Every
+# Verbs done here: launch, shot [name], log, clock, threads, applog, stat, mem, window, quit, hold, unhold. Every
 # other verb goes to the running app's pipe (kaeri-session-drive, MainWindow.Drive.cs).
 # Only the Fixtures build in this folder is started, on a fresh Fixtures home each launch.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Verb,
@@ -69,8 +69,55 @@ function Quiet-Guest {
   $did -join ','
 }
 
+# Every job runs in a console the guest agent opens (cmd.exe), and the hold job's stays up for
+# the whole session, over the app in every shot (R2, 4 December). Each job hides the consoles,
+# its own and any other, before its verb: the app's window is all the screen shows.
+function Hide-Consoles {
+  if (-not ('SdCon' -as [type])) {
+    Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class SdCon {
+  delegate bool Each(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+  public static int Hide() {
+    int n = 0;
+    var own = GetConsoleWindow();
+    if (own != IntPtr.Zero && IsWindowVisible(own)) { ShowWindow(own, 0); n++; }
+    EnumWindows((h, p) => {
+      var s = new StringBuilder(64); GetClassName(h, s, 64);
+      if (s.ToString() == "ConsoleWindowClass" && IsWindowVisible(h)) { ShowWindow(h, 0); n++; }
+      return true;
+    }, IntPtr.Zero);
+    return n;
+  }
+}
+'@
+  }
+  [SdCon]::Hide()
+}
+$hidden = try { Hide-Consoles } catch { -1 }
+
 try {
   switch ($Verb) {
+    # mem: the guest's memory, from the OS (MB), and the app's working set.
+    'mem' {
+      $app = (Kaeri-Procs | Measure-Object WorkingSet64 -Sum).Sum
+      try {
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+        $free = $os.FreePhysicalMemory * 1KB; $total = $os.TotalVisibleMemorySize * 1KB
+      } catch {
+        # CIM can be refused; the same figures from .NET.
+        Add-Type -AssemblyName Microsoft.VisualBasic
+        $ci = New-Object Microsoft.VisualBasic.Devices.ComputerInfo
+        $free = $ci.AvailablePhysicalMemory; $total = $ci.TotalPhysicalMemory
+      }
+      Reply ('OK mem {0} free_mb={1} total_mb={2} app_mb={3} consoles_hidden={4}' -f (Now),
+        [int]($free / 1MB), [int]($total / 1MB), [int]($app / 1MB), $hidden)
+    }
     'quiet' { Reply "OK quiet $(Now) $(Quiet-Guest)" }
     'launch' {
       $join = $null
