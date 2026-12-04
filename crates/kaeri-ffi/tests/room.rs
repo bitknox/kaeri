@@ -2241,6 +2241,15 @@ fn lines(read: &[Event]) -> Vec<RoomMessageKind> {
         .collect()
 }
 
+/// Wait until `name`'s room has heard the room play (or pause), as `playing` says.
+fn member_hears(room: &kaeri_ffi::FfiFakeRoom, name: &str, playing: bool) {
+    let deadline = std::time::Instant::now() + PATIENCE;
+    while room.member_room_playing(name.into()) != Some(playing) {
+        assert!(std::time::Instant::now() < deadline, "{name} never heard play={playing}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Session F14: "Ada already paused" with nobody pressing pause, and lines said twice ("You
 /// paused at 11:04" twice, "carried on" twice). Two writes at the same seq said both: the line
 /// raised for any play that won a tie, and the same change from a second device was said again.
@@ -2257,6 +2266,9 @@ fn a_tie_says_already_paused_only_for_a_play_that_lost_to_a_pause() {
     engine.send(Command::Room(RoomCommand::Play { play: true }));
     let (view, members, mut read) =
         until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    // A tie is with the last write Mika heard: this play, which reaches Mika a moment after
+    // this device shows it.
+    member_hears(&room, "Mika", true);
     room.member_ties("Mika".into(), true);
     thread::sleep(Duration::from_millis(500));
     engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
@@ -2280,6 +2292,7 @@ fn a_tie_says_already_paused_only_for_a_play_that_lost_to_a_pause() {
     engine.send(Command::Room(RoomCommand::Play { play: true }));
     let (view, members, mut read) =
         until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    member_hears(&room, "Mika", true);
     room.member_ties("Mika".into(), false);
     let (_, _, later) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
     read.extend(later);

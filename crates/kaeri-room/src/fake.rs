@@ -1448,6 +1448,11 @@ impl FakeRoom {
         self.bus.lock().members.get(name).and_then(|m| m.room.position(now))
     }
 
+    /// Whether `name`'s room plays, by the last write it heard (`None`: no write yet).
+    pub fn member_room_playing(&self, name: &str) -> Option<bool> {
+        self.bus.lock().members.get(name).and_then(|m| m.room.playhead().map(|h| h.play))
+    }
+
     /// What `name`'s room reads for member `mid` now (`None`: not a member there).
     pub fn member_sees(&self, name: &str, mid: &str) -> Option<crate::Word> {
         let now = self.now();
