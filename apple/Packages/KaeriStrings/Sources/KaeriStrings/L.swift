@@ -11306,6 +11306,28 @@ public enum L {
     /// Your own name under your face on a phone and in the place's room card.
     public static var roomYou: String { string("room-you", fallback: "You") }
 
+    public static var roomMemberKindMac: String { string("room-member-kind-mac", fallback: "Mac") }
+
+    public static var roomMemberKindIphone: String { string("room-member-kind-iphone", fallback: "iPhone") }
+
+    public static var roomMemberKindIpad: String { string("room-member-kind-ipad", fallback: "iPad") }
+
+    public static var roomMemberKindAndroidPhone: String { string("room-member-kind-android-phone", fallback: "Android phone") }
+
+    public static var roomMemberKindAndroidTablet: String { string("room-member-kind-android-tablet", fallback: "Android tablet") }
+
+    public static var roomMemberKindAndroidTv: String { string("room-member-kind-android-tv", fallback: "Android TV") }
+
+    public static var roomMemberKindLinux: String { string("room-member-kind-linux", fallback: "Linux computer") }
+
+    public static var roomMemberKindWindows: String { string("room-member-kind-windows", fallback: "Windows PC") }
+
+    /// The terminal app, on whatever computer it runs.
+    public static var roomMemberKindTerminal: String { string("room-member-kind-terminal", fallback: "Computer") }
+
+    /// Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+    public static var roomGuestName: String { string("room-guest-name", fallback: "Guest") }
+
     /// You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so.
     public static var roomYouInList: String { string("room-you-in-list", fallback: "you") }
 

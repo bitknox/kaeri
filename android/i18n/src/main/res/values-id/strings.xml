@@ -2981,6 +2981,16 @@
     </plurals>
     <string name="notif_chapter_hidden">Bab baru</string>
     <string name="notif_chapter_read">Baca</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Ponsel Android</string>
+    <string name="room_member_kind_android_tablet">Tablet Android</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Komputer Linux</string>
+    <string name="room_member_kind_windows">PC Windows</string>
+    <string name="room_member_kind_terminal">Komputer</string>
+    <string name="room_guest_name">Tamu</string>
     <string name="seasonal_previous">Musim sebelumnya</string>
     <string name="seasonal_next">Musim berikutnya</string>
     <string name="seasonal_loading">Memuat musim ini</string>

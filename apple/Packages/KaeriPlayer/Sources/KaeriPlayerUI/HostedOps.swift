@@ -132,9 +132,11 @@ extension PlayerReport {
 }
 
 /// What libplacebo says when it gives up on a shader hook, as the engine's `HookDisabled` takes
-/// it: the line, trimmed, when it is one.
+/// it: the line, trimmed, when it is one. Only its own words ("Failed executing hook,
+/// disabling"), as the engine remembers a refused shader for the app's run.
 func disabledHook(_ text: String) -> String? {
-    text.contains("hook") && text.contains("disabling") ? text.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+    let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return line.hasPrefix("Failed") && line.contains("hook") && line.hasSuffix(", disabling") ? line : nil
 }
 
 extension PlayerEnd {

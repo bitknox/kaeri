@@ -189,6 +189,7 @@ impl Window {
                 refresh_hz,
                 edr_headroom,
                 software,
+                older_renderer,
                 ..
             } => Some(PlaybackEvent::Display {
                 width,
@@ -197,6 +198,7 @@ impl Window {
                 refresh_hz,
                 edr_headroom,
                 software,
+                older_renderer,
             }),
             PlayerReport::HookDisabled { hook } => Some(PlaybackEvent::HookDisabled(hook)),
             PlayerReport::Closed | PlayerReport::Power { .. } => None,

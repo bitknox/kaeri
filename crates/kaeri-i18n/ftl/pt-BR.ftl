@@ -11000,6 +11000,28 @@ notif-chapter-hidden = Capítulo novo
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Ler
 
+room-member-kind-mac = Mac
+
+room-member-kind-iphone = iPhone
+
+room-member-kind-ipad = iPad
+
+room-member-kind-android-phone = Celular Android
+
+room-member-kind-android-tablet = Tablet Android
+
+room-member-kind-android-tv = Android TV
+
+room-member-kind-linux = Computador Linux
+
+room-member-kind-windows = PC com Windows
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = Computador
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = Convidado
+
 # Button that shows the season before.
 seasonal-previous = Temporada anterior
 

@@ -151,6 +151,7 @@ impl Run<'_> {
         rows: bool,
     ) -> PlayerStats {
         let picture = playing.picture;
+        let refused = picture.renderer.refused();
         let upscaling = playing.source.map(|source| {
             stats::upscaling(&Upscale {
                 look: self.look,
@@ -162,6 +163,7 @@ impl Run<'_> {
                     eased: picture.governor.eased(),
                 },
                 hook_failed: picture.failed.is_some(),
+                refused: &refused,
             })
         });
         let url = &playing.stream.url;

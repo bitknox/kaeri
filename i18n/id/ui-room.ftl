@@ -1,0 +1,10 @@
+room-member-kind-mac = Mac
+room-member-kind-iphone = iPhone
+room-member-kind-ipad = iPad
+room-member-kind-android-phone = Ponsel Android
+room-member-kind-android-tablet = Tablet Android
+room-member-kind-android-tv = Android TV
+room-member-kind-linux = Komputer Linux
+room-member-kind-windows = PC Windows
+room-member-kind-terminal = Komputer
+room-guest-name = Tamu

@@ -12480,6 +12480,38 @@ object Strings {
     fun roomYou(context: Context): String =
         context.getString(R.string.room_you)
 
+    fun roomMemberKindMac(context: Context): String =
+        context.getString(R.string.room_member_kind_mac)
+
+    fun roomMemberKindIphone(context: Context): String =
+        context.getString(R.string.room_member_kind_iphone)
+
+    fun roomMemberKindIpad(context: Context): String =
+        context.getString(R.string.room_member_kind_ipad)
+
+    fun roomMemberKindAndroidPhone(context: Context): String =
+        context.getString(R.string.room_member_kind_android_phone)
+
+    fun roomMemberKindAndroidTablet(context: Context): String =
+        context.getString(R.string.room_member_kind_android_tablet)
+
+    fun roomMemberKindAndroidTv(context: Context): String =
+        context.getString(R.string.room_member_kind_android_tv)
+
+    fun roomMemberKindLinux(context: Context): String =
+        context.getString(R.string.room_member_kind_linux)
+
+    fun roomMemberKindWindows(context: Context): String =
+        context.getString(R.string.room_member_kind_windows)
+
+    /** The terminal app, on whatever computer it runs. */
+    fun roomMemberKindTerminal(context: Context): String =
+        context.getString(R.string.room_member_kind_terminal)
+
+    /** Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name. */
+    fun roomGuestName(context: Context): String =
+        context.getString(R.string.room_guest_name)
+
     /** You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so. */
     fun roomYouInList(context: Context): String =
         context.getString(R.string.room_you_in_list)

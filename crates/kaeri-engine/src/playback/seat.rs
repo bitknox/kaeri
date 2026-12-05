@@ -54,7 +54,18 @@ pub enum SeatReport {
     /// viewer's own. Only these make a jump or a pause the viewer's; a slow decoder's bursts
     /// of positions never do.
     /// `asked`: the seek was asked for in the app's own controls, never a player's own jump.
-    Sample { position: f64, paused: bool, speed: f64, seeked: bool, pressed: bool, asked: bool },
+    /// `last`: the player's last word, at its file's end (session F71): its seek is the
+    /// viewer's whatever was written just before, and nothing is cued back to a player that
+    /// is going.
+    Sample {
+        position: f64,
+        paused: bool,
+        speed: f64,
+        seeked: bool,
+        pressed: bool,
+        asked: bool,
+        last: bool,
+    },
     /// Playback is held waiting for data mid-episode (`true`), or plays again.
     Stalled(bool),
     /// The first frame after the room's seek `cue` (see [`SeatCue::Seek`]).
@@ -89,22 +100,38 @@ impl Default for PartyHub {
 }
 
 /// A playback of this episode takes its seat at a party that opens this late after it opens
-/// (testing builds only): a slow device, its player busy a moment as the room starts. Once.
+/// (testing builds only): a slow device, its player busy a moment as the room starts. Once, and
+/// only on the runtime that asked (each test's engine has its own): another test's playback of
+/// the same episode in the same process never takes it.
 #[cfg(feature = "testing")]
-static SEAT_LATE: std::sync::Mutex<Option<(u32, String, u64)>> = std::sync::Mutex::new(None);
+type SeatsLate = std::collections::HashMap<Option<tokio::runtime::Id>, (u32, String, u64)>;
 
-/// See [`SEAT_LATE`].
+#[cfg(feature = "testing")]
+static SEAT_LATE: std::sync::LazyLock<std::sync::Mutex<SeatsLate>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// The runtime this runs on, when it runs on one.
+#[cfg(feature = "testing")]
+fn runtime() -> Option<tokio::runtime::Id> {
+    tokio::runtime::Handle::try_current().ok().map(|h| h.id())
+}
+
+/// See [`SEAT_LATE`]: for playbacks on the runtime this is called on.
 #[cfg(feature = "testing")]
 pub fn testing_seat_late(id: u32, episode: &str, ms: u64) {
-    *SEAT_LATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
-        Some((id, episode.to_owned(), ms));
+    SEAT_LATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(runtime(), (id, episode.to_owned(), ms));
 }
 
 /// How late a playback of this episode takes its seat: see [`SEAT_LATE`].
 #[cfg(feature = "testing")]
 pub(crate) fn seat_late(id: u32, episode: &str) -> Option<std::time::Duration> {
     let mut late = SEAT_LATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (_, _, ms) = late.take_if(|(i, e, _)| *i == id && e == episode)?;
+    let here = runtime();
+    let (_, _, ms) = late.get(&here).filter(|(i, e, _)| *i == id && e == episode)?.clone();
+    late.remove(&here);
     Some(std::time::Duration::from_millis(ms))
 }
 
@@ -187,6 +214,7 @@ mod tests {
             seeked: false,
             pressed: false,
             asked: false,
+            last: false,
         });
         assert!(matches!(
             party.recv().await,
@@ -203,3 +231,7 @@ mod tests {
         assert!(hub.seat().is_none());
     }
 }
+
+#[cfg(all(test, feature = "testing"))]
+#[path = "seat_iso_tests.rs"]
+mod iso_tests;

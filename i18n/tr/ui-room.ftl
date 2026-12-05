@@ -1,0 +1,10 @@
+room-member-kind-mac = Mac
+room-member-kind-iphone = iPhone
+room-member-kind-ipad = iPad
+room-member-kind-android-phone = Android telefon
+room-member-kind-android-tablet = Android tablet
+room-member-kind-android-tv = Android TV
+room-member-kind-linux = Linux bilgisayar
+room-member-kind-windows = Windows PC
+room-member-kind-terminal = Bilgisayar
+room-guest-name = Misafir
