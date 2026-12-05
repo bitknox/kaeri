@@ -3417,6 +3417,119 @@ fn devices_long_unsure_take_their_turns_from_when_the_room_became_all_unsure() {
     host.shutdown();
 }
 
+/// Session F88c (t1g's review): a device killed, no Leave said, and relaunched within 180 s,
+/// counted itself a joiner; the others, who never read it Left, didn't. With the other device
+/// unsure too, each put the other first, and both took a place of their own. A new session is a
+/// new join on every side: one takes its own place, the other takes it from its answer.
+#[test]
+fn a_device_relaunched_without_a_leave_is_a_joiner_to_everyone() {
+    use kaeri_model::command::AppState;
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let invite = room.invite("Mika".into());
+    let (a_root, b_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (a, a_id) = join_as(&a_root, &room, "Ada");
+    let (b, b_id) = join_as(&b_root, &room, "Ben");
+    room.member_leaves("Mika".into());
+    thread::sleep(Duration::from_secs(2));
+    // The one relaunched is first by member id: by id alone, the other puts it first.
+    let ((c, c_root, c_id, c_name), (r, r_id)) = if a_id < b_id {
+        ((a, &a_root, a_id, "Ada"), (b, b_id))
+    } else {
+        ((b, &b_root, b_id, "Ben"), (a, a_id))
+    };
+    // Answers between the devices take 1.5 s: two taking their turns at once can't place each
+    // other before their own 3 s are up.
+    room.device_answers_late(1_500);
+    // C is killed first, no Leave said: placed, it would have answered R.
+    c.end_abruptly();
+    thread::sleep(Duration::from_millis(300));
+    r.send(Command::AppPhase { phase: AppState::Background { playing: false } });
+    thread::sleep(Duration::from_millis(300));
+    r.send(Command::AppPhase { phase: AppState::Foreground });
+    let (asks, answers) = (room.sync_asks(), room.device_answers());
+    let c = engine(c_root);
+    join_by_link(&c, &invite, c_name);
+    let (_, members, _) = until(&c, |_, m, _| m.iter().any(|m| m.you));
+    let c_id = members.into_iter().find(|m| m.you).map(|m| m.id).unwrap_or(c_id);
+    thread::sleep(Duration::from_secs(25));
+    let own = kaeri_engine::room::testing_self_placings(&c_id)
+        + kaeri_engine::room::testing_self_placings(&r_id);
+    assert_eq!(
+        own,
+        1,
+        "{own} devices took a place of their own ({} asks, {} device answers since)",
+        room.sync_asks() - asks,
+        room.device_answers() - answers
+    );
+    std::mem::forget(room);
+    c.shutdown();
+    r.shutdown();
+    host.shutdown();
+}
+
+/// Session F88c (t1c's review): a joiner was one for 30 s after its Hello, by its own clock and
+/// by the others' hearing of it. Two devices reading that mark 2 s apart (a Hello heard 2 s late,
+/// as clocks 2 s off would read it), with their turns between, each put itself first and both
+/// took a place of their own. A joiner says so in its Status, read alike everywhere.
+#[test]
+fn devices_reading_a_joiners_30_s_mark_apart_take_one_place() {
+    use kaeri_model::command::AppState;
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.add_member("Ren".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let invite = room.invite("Mika".into());
+    let (a_root, b_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (a, a_id) = join_as(&a_root, &room, "Ada");
+    let (b, b_id) = join_as(&b_root, &room, "Ben");
+    // The joiner is first by member id.
+    let ((j, j_id, j_name), (r, r_id)) =
+        if a_id < b_id { ((a, a_id, "Ada"), (b, b_id)) } else { ((b, b_id, "Ben"), (a, a_id)) };
+    room.member_answers_none("Ren".into());
+    room.member_leaves("Mika".into());
+    j.send(Command::Room(RoomCommand::Leave));
+    thread::sleep(Duration::from_secs(2));
+    // R unsure of its place, with Ren there and not asking: no turns yet.
+    r.send(Command::AppPhase { phase: AppState::Background { playing: false } });
+    thread::sleep(Duration::from_millis(300));
+    r.send(Command::AppPhase { phase: AppState::Foreground });
+    thread::sleep(Duration::from_millis(500));
+    // J comes back, its Hello heard 2 s after it said it.
+    room.device_hellos_late(2_000);
+    room.device_answers_late(2_500);
+    let (asks, answers) = (room.sync_asks(), room.device_answers());
+    let joined = std::time::Instant::now();
+    join_by_link(&j, &invite, j_name);
+    let (_, members, _) = until(&j, |_, m, _| m.iter().any(|m| m.you));
+    let j_id = members.into_iter().find(|m| m.you).map(|m| m.id).unwrap_or(j_id);
+    // Ren says Hello again, so J knows him too: still no turns.
+    room.member_rejoins_with_lost_status("Ren".into());
+    // Ren goes 25 s after J came: the turns fall about 31 s after it, between J's own 30 s mark
+    // and R's, 2 s later.
+    thread::sleep(Duration::from_secs(25).saturating_sub(joined.elapsed()));
+    room.member_leaves("Ren".into());
+    thread::sleep(Duration::from_secs(25));
+    let own = kaeri_engine::room::testing_self_placings(&j_id)
+        + kaeri_engine::room::testing_self_placings(&r_id);
+    assert_eq!(
+        own,
+        1,
+        "{own} devices took a place of their own ({} asks, {} device answers since)",
+        room.sync_asks() - asks,
+        room.device_answers() - answers
+    );
+    std::mem::forget(room);
+    j.shutdown();
+    r.shutdown();
+    host.shutdown();
+}
+
 /// The absolute seeks the engine sent the player, in order.
 fn seeks(read: &[Event]) -> Vec<f64> {
     read.iter()

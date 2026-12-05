@@ -879,6 +879,21 @@ fn two_seats_playing() -> Vec<Seat> {
 }
 
 #[test]
+fn a_member_relaunched_without_a_leave_has_joined_anew() {
+    // Session F88c: Ren's app was killed, no Leave said, and relaunched 100 s on, before anyone
+    // read him Left: his new session's Hello is a new join, as he counts it himself.
+    let mut seats = two_seats_playing();
+    let joined = seats[0].room.member("r").unwrap().joined_at;
+    let mut ren = Seat::new("r");
+    let mut hello = ren.hello();
+    hello.from = "a new session".into();
+    seats[0].room.hear(hello, 100_000);
+    let now = seats[0].room.member("r").unwrap().joined_at;
+    assert!(now > joined, "Ren joined at {joined}, and still reads so: {now}");
+    assert_eq!(now, 100_000);
+}
+
+#[test]
 fn a_rejoiner_whose_ready_status_is_lost_holds_no_one() {
     // Linux comes back to a playing room on its player, its Hello saying it isn't ready for the
     // room's wait yet; the Status that says it is never arrives. Nobody else knows of any wait:

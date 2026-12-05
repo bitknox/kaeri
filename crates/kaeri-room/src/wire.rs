@@ -90,6 +90,10 @@ pub struct Status {
     /// Heartbeat period in seconds.
     #[serde(default = "default_hb")]
     pub hb: u8,
+    /// Joining: not yet placed by an answer or by itself. Everyone takes a member's turn order
+    /// from this, as the member does (session F88c). Absent from older builds: not joining.
+    #[serde(default)]
+    pub jn: bool,
 }
 
 fn default_hb() -> u8 {
@@ -114,6 +118,7 @@ impl Default for Status {
             ok: 0,
             rtt: 0,
             hb: default_hb(),
+            jn: false,
         }
     }
 }
@@ -353,6 +358,17 @@ mod tests {
         for word in ["source", "url", "provider", "plugin", "link", "stream"] {
             assert!(!json.contains(word), "{word} in {json}");
         }
+    }
+
+    #[test]
+    fn a_status_from_an_older_build_reads_as_not_joining() {
+        // Session F88c: `jn` is new; a Status written before it has none.
+        let old = r#"{"s":"w","ep":[4242,"9"],"pos":12.5,"play":true,"hb":15}"#;
+        let st: Status = serde_json::from_str(old).unwrap();
+        assert!(!st.jn);
+        assert_eq!(st.pos, Some(12.5));
+        let new = serde_json::to_string(&Status { jn: true, ..Status::default() }).unwrap();
+        assert!(serde_json::from_str::<Status>(&new).unwrap().jn);
     }
 
     #[test]

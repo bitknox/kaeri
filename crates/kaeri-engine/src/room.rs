@@ -290,9 +290,6 @@ const UNSURE_GIVE_UP_MS: i64 = 6_000;
 /// And this much later for each device before it in the order: the first, placed, answers the
 /// asks it held at once, so the next has its place long before its own turn, ms.
 const UNSURE_STEP_MS: i64 = 4_000;
-/// A member whose Hello came this recently is still new: in the turns, devices placed before
-/// go first, so a joiner's empty place never wins (session F88b), ms.
-const JOINER_MS: i64 = 30_000;
 /// Another member's ask this recent says it is unsure too, ms.
 const ASKED_FRESH_MS: i64 = 12_000;
 /// A paused player this near the room's place is there, s: as near as a cue's frame must be.
@@ -1190,10 +1187,6 @@ struct Task {
     /// turns count from then, the same moment on every device (session F88b: counted from each
     /// one's own doubt, two long unsure took their turns at once when a third left).
     all_unsure_since: Option<i64>,
-    /// When this device said its first Hello in this room: a joiner for [`JOINER_MS`] after, as
-    /// the others count it from hearing that Hello (session F88b: it counted itself one until
-    /// placed, the others for 30 s, and the turns' order parted).
-    hello_at: Option<i64>,
     /// Its turn came with everyone else unsure, and it asked once more then: it takes its own
     /// place only if that ask goes unanswered (F74 review: the first in turn, placed, answers it).
     turn_asked: bool,
@@ -1252,6 +1245,7 @@ impl Task {
         st.dg = [self.room.seq(), self.room.relays_seq(), self.room.epoch().0];
         st.play = self.room.playing();
         st.pos = wire_pos(&st, self.room.position(now));
+        st.jn = self.room.is_joining();
         Body {
             v: wire::VERSION,
             from: self.session.clone(),
@@ -2096,13 +2090,14 @@ impl Task {
         if others.is_empty() || !others.iter().all(|mid| fresh(mid)) {
             return None;
         }
-        // One rule for a joiner, here and everywhere: its first Hello less than [`JOINER_MS`]
-        // ago, by its own saying or by the others' hearing (session F88b).
+        // One rule for a joiner, read alike everywhere: joining, not yet placed, as this device
+        // knows of itself and the others hear in its Status (session F88c: judged by the time
+        // since its Hello, devices could read the 30 s mark either side and take two places).
         let joiner = |mid: &Mid| {
             if *mid == self.me {
-                self.hello_at.is_some_and(|at| now - at < JOINER_MS)
+                self.room.is_joining()
             } else {
-                self.room.member(mid).is_some_and(|m| now - m.joined_at < JOINER_MS)
+                self.room.member(mid).is_some_and(|m| m.status.jn)
             }
         };
         let mine = (joiner(&self.me), &self.me);
@@ -3433,7 +3428,6 @@ impl Task {
         self.replaced = false;
         self.unanswered_since = None;
         self.came_t = None;
-        self.hello_at = None;
         self.replays.clear();
         self.catch_up = None;
         self.synced = !matches!(start, Start::Join { .. });
@@ -3588,8 +3582,6 @@ impl Task {
 
     fn hello(&mut self) {
         self.joined = true;
-        let now = self.now();
-        self.hello_at.get_or_insert(now);
         if !matches!(self.connection, RoomConnection::Reconnecting { .. }) {
             self.connection = RoomConnection::Connected;
         }
@@ -3821,7 +3813,6 @@ async fn run(
         heard_others: HashMap::new(),
         turn_asked: false,
         all_unsure_since: None,
-        hello_at: None,
         asked_by: HashMap::new(),
         seek_cued: std::cell::Cell::new(None),
         alive_stamped: 0,
