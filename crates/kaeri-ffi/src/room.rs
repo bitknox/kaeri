@@ -354,6 +354,11 @@ mod fake {
         }
 
         /// `name`'s device goes silent: Reconnecting at once, Left after 3 minutes.
+        /// `name` answers no sync request from now on, and is still there (F92).
+        pub fn member_answers_none(&self, name: String) {
+            self.run(|f| f.member_answers_none(&name));
+        }
+
         pub fn member_drops(&self, name: String) {
             self.run(|f| f.member_drops(&name));
         }

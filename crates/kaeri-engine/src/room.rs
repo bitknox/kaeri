@@ -1341,7 +1341,8 @@ impl Task {
     fn send(&mut self, m: Message) {
         // Only an answer to one of this device's own requests is taken (session F48).
         if let Message::SyncReq { nonce, .. } = &m {
-            self.room.asking(nonce);
+            let now = self.now();
+            self.room.asking_at(nonce, now);
         }
         let body = self.body(m);
         if session_log() {
@@ -3586,6 +3587,10 @@ impl Task {
         let mut waited = false;
         let mut check = tokio::time::interval(Duration::from_secs(1));
         let mut asked = since;
+        // Each ask again is a request of its own: an answer is timed against the send it answers
+        // (F92 review: with one nonce for all, an answer to a later send was judged by the first,
+        // and one a relay held from the first by the last).
+        let mut nonces = vec![nonce];
         loop {
             tokio::select! {
                 () = &mut deadline, if !waited => {
@@ -3603,11 +3608,13 @@ impl Task {
                     if now - asked >= SYNC_ASK_AGAIN_MS {
                         asked = now;
                         self.place_asked = now;
-                        self.send(Message::SyncReq { nonce: nonce.clone(), peek: false });
+                        let nonce = random_hex(8);
+                        nonces.push(nonce.clone());
+                        self.send(Message::SyncReq { nonce, peek: false });
                     }
                 }
                 heard = self.link.heard.recv() => match heard {
-                    Some(Heard::Body(body)) if matches!(&body.m, Message::SyncAns { nonce: n, .. } if *n == nonce) => {
+                    Some(Heard::Body(body)) if matches!(&body.m, Message::SyncAns { nonce: n, .. } if nonces.contains(n)) => {
                         self.answered();
                         self.synced = true;
                         let now = self.now();

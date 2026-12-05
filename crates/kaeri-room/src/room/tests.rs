@@ -879,6 +879,24 @@ fn two_seats_playing() -> Vec<Seat> {
 }
 
 #[test]
+fn an_answer_to_a_request_asked_again_is_dated_from_its_own_send() {
+    // F92 review: a joiner asks at 20 s and again at 25 s, each a request of its own. The answer,
+    // to the second, is written at 25.1 s by a clock 950 ms behind: dated 24.15 s, before the
+    // send it answers. Judged by the first (one nonce for both), the joiner ran 0.95 s ahead.
+    let mut seats = two_seats_playing();
+    seats.push(Seat::new("l"));
+    seats[2].room.asking_at("n1", 20_000);
+    seats[2].room.asking_at("n2", 25_000);
+    let answer = seats[0].room.sync_answer("n2", 25_100);
+    let mut answer = seats[0].body(answer);
+    answer.t = 25_100 - 950;
+    seats[2].room.hear(answer, 25_150);
+    let ada = seats[0].room.position(30_000).unwrap();
+    let joiner = seats[2].room.position(30_000).unwrap();
+    assert!((joiner - ada).abs() <= 0.2, "the joiner at {joiner:.3}, Ada at {ada:.3}");
+}
+
+#[test]
 fn a_rejoiner_whose_ready_status_is_lost_holds_no_one() {
     // Linux comes back to a playing room on its player, its Hello saying it isn't ready for the
     // room's wait yet; the Status that says it is never arrives. Nobody else knows of any wait:

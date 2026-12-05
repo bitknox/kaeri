@@ -220,7 +220,8 @@ pub struct Room {
     relays_judged: Vec<String>,
     /// The nonces of this device's last few sync requests: only an answer to one of them is
     /// taken (session F48: a joiner took a replayed answer to someone else's request).
-    asked: std::collections::VecDeque<String>,
+    /// With when each was sent, on this device's clock, where known (session F92).
+    asked: std::collections::VecDeque<(String, Option<i64>)>,
     /// The room's place here came from an answer to this device's own request (or this device
     /// is the room). A joiner isn't placed until its own answer comes: it asks again, and its
     /// own row never reads in step.
@@ -644,9 +645,18 @@ impl Room {
 
     /// This device sent a sync request with `nonce`: an answer to it is taken.
     pub fn asking(&mut self, nonce: &str) {
-        self.asked.push_back(nonce.to_owned());
+        self.asked.push_back((nonce.to_owned(), None));
         if self.asked.len() > ASKED_KEPT {
             self.asked.pop_front();
+        }
+    }
+
+    /// [`Room::asking`], sent at `now`: an answer to it was written after then, whatever the
+    /// answerer's clock says (session F92).
+    pub fn asking_at(&mut self, nonce: &str, now: i64) {
+        self.asking(nonce);
+        if let Some(last) = self.asked.back_mut() {
+            last.1 = Some(now);
         }
     }
 
@@ -1003,8 +1013,21 @@ impl Room {
         // Only an answer to this device's own request is about this device: one to someone
         // else's, above all one the relays replay from before it came, says nothing of where
         // the room is now (session F48: its playhead without its place ran 100 s behind).
-        let ours =
-            matches!(&body.m, Message::SyncAns { nonce, .. } if self.asked.contains(nonce));
+        let asked = match &body.m {
+            Message::SyncAns { nonce, .. } => self.asked.iter().find(|(n, _)| n == nonce),
+            _ => None,
+        };
+        let ours = asked.is_some();
+        // An answer to this device's own request was written after the request went (session
+        // F92: an answerer's clock 950 ms behind read as an answer 950 ms old, and the joiner
+        // started that far ahead of the room for good). Dated before it, the clocks are off by
+        // at least that, and it is dated at the request: written a transit after it, within the
+        // round trip of a quick answer, and of one a relay held through an outage too (dated at
+        // the midpoint instead, a 30 s hold put it 15 s off). Dated after, as dated.
+        let at = match asked.and_then(|(_, sent)| *sent) {
+            Some(sent) if at < sent => sent,
+            _ => at,
+        };
         if let Message::SyncAns {
             playhead,
             roster,
