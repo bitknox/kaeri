@@ -3372,6 +3372,48 @@ fn a_returning_device_goes_before_joiners_in_the_turns() {
     host.shutdown();
 }
 
+/// Session F92: a joiner took its place from an answer dated by the answerer's clock. An
+/// answerer's clock 950 ms behind read as an answer 950 ms old, and the joiner started that far
+/// ahead of the room, and stayed there. An answer to its own request is never older than the
+/// request: the joiner is in step, within the round trip, whichever way the clocks are off.
+fn a_joiner_off_the_answerers_clock_by(ms: i64) {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    // The members' clocks run `ms` from this device's.
+    room.members_clock(ms);
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    let gap = |view: &RoomView| {
+        let here = view_position(view).unwrap();
+        let there = room.member_room_position("Mika".into()).unwrap();
+        ((here - there) * 1000.0).round() as i64
+    };
+    let settled = gap(&view);
+    thread::sleep(Duration::from_secs(15));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let later = gap(&view);
+    assert!(
+        settled.abs() <= 100 && later.abs() <= 100,
+        "the answerer's clock {ms:+} ms off: this room {settled:+} ms from Mika's, {later:+} ms 15 s on"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+#[test]
+fn a_joiner_whose_answerers_clock_is_behind_starts_in_step() {
+    a_joiner_off_the_answerers_clock_by(-950);
+}
+
+#[test]
+fn a_joiner_whose_answerers_clock_is_ahead_starts_in_step() {
+    a_joiner_off_the_answerers_clock_by(950);
+}
+
 /// The absolute seeks the engine sent the player, in order.
 fn seeks(read: &[Event]) -> Vec<f64> {
     read.iter()

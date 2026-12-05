@@ -1307,7 +1307,8 @@ impl Task {
     fn send(&mut self, m: Message) {
         // Only an answer to one of this device's own requests is taken (session F48).
         if let Message::SyncReq { nonce, .. } = &m {
-            self.room.asking(nonce);
+            let now = self.now();
+            self.room.asking_at(nonce, now);
         }
         let body = self.body(m);
         if session_log() {

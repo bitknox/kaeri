@@ -145,7 +145,8 @@ struct BusState {
     /// the devices hear them.
     members_clock_ms: i64,
     /// The members' sync answers reach the devices this long after they were written, ms (a
-    /// relay holding them while a joiner's sockets come up): their `t` and place as of then.
+    /// relay holding them while a joiner's sockets come up): held that long, as written. An
+    /// answer is never older than the request it answers (session F92).
     answers_late_ms: i64,
     /// The members' playhead writes reach the devices this long after they were written, ms
     /// (a phone back from a freeze hears them together): their `t` as of then.
@@ -552,14 +553,6 @@ impl Bus {
                 if state.writes_late_ms > 0 && matches!(heard.m, Message::Playhead(_)) {
                     heard.t -= state.writes_late_ms;
                 }
-                if state.answers_late_ms > 0
-                    && let Message::SyncAns { now_pos, playing_now, .. } = &mut heard.m
-                {
-                    heard.t -= state.answers_late_ms;
-                    if *playing_now && let Some(pos) = now_pos.as_mut() {
-                        *pos -= state.answers_late_ms as f64 / 1000.0;
-                    }
-                }
             }
             let unheard = scripted
                 && ((state.writes_unheard && matches!(heard.m, Message::Playhead(_)))
@@ -572,6 +565,25 @@ impl Bus {
                 if !unheard {
                     together.push(heard.clone());
                 }
+            } else if scripted
+                && state.answers_late_ms > 0
+                && matches!(heard.m, Message::SyncAns { .. })
+            {
+                // A relay holds the answer, as written, while the device's sockets come up.
+                let late = std::time::Duration::from_millis(state.answers_late_ms as u64);
+                let txs: Vec<_> = state
+                    .devices
+                    .iter()
+                    .filter(|(id, _)| !unheard && Some(**id) != skip)
+                    .map(|(_, device)| device.tx.clone())
+                    .collect();
+                let held = heard.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(late);
+                    for tx in txs {
+                        let _ = tx.send(Heard::Body(Box::new(held.clone())));
+                    }
+                });
             } else {
                 for (_, device) in
                     state.devices.iter().filter(|(id, _)| !unheard && Some(**id) != skip)
@@ -1547,7 +1559,8 @@ impl FakeRoom {
         }
     }
 
-    /// The members' sync answers reach the devices `ms` after they were written.
+    /// The members' sync answers reach the devices `ms` after they were written: a relay holds
+    /// them that long.
     pub fn answers_late(&self, ms: i64) {
         self.bus.lock().answers_late_ms = ms;
     }
