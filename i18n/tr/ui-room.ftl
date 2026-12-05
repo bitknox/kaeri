@@ -18,6 +18,7 @@ room-name-change = Adını değiştir…
 room-name-save = Kaydet
 room-name-field = Ad
 room-name-own-hint = Adını değiştir
+room-name-tv-ok-hint = OK ile adını değiştir
 room-invited-as = Diğerleri seni { $name } olarak görür
 room-invited-as-change = Değiştir
 room-invited = Davet edildin

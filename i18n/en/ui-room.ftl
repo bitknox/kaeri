@@ -1194,6 +1194,11 @@ room-name-field = Name
 # @max 40
 room-name-own-hint = Change your name
 
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens
+# the name entry.
+# @max 40
+room-name-tv-ok-hint = OK changes your name
+
 # Invite screen, under Join the room: the name you'll join under.
 # @arg name: text
 # @max 48

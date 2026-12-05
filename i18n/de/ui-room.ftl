@@ -18,6 +18,7 @@ room-name-change = Namen ändern…
 room-name-save = Sichern
 room-name-field = Name
 room-name-own-hint = Namen ändern
+room-name-tv-ok-hint = OK ändert deinen Namen
 room-invited-as = Andere sehen dich als { $name }
 room-invited-as-change = Ändern
 room-invited = Du bist eingeladen

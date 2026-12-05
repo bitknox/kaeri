@@ -12720,6 +12720,9 @@ room-name-field = [Ñàɱé~~]
 # Accessibility hint on your own row or face in a room: activating it opens the editor.
 room-name-own-hint = [Çĥàñĝé ýöüŕ ñàɱé~~~~~]
 
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+room-name-tv-ok-hint = [ÖĶ çĥàñĝéš ýöüŕ ñàɱé~~~~~~]
+
 # Invite screen, under Join the room: the name you'll join under.
 room-invited-as = [Öţĥéŕš šéé ýöü àš { $name }~~~~~~~]
 

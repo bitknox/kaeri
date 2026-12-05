@@ -10780,6 +10780,9 @@ room-name-field = 名前
 # Accessibility hint on your own row or face in a room: activating it opens the editor.
 room-name-own-hint = 名前を変更
 
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+room-name-tv-ok-hint = OKで名前を変更
+
 # Invite screen, under Join the room: the name you'll join under.
 room-invited-as = ほかの人には { $name } と表示されます
 

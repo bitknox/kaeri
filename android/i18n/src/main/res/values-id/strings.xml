@@ -2999,6 +2999,7 @@
     <string name="room_name_save">Simpan</string>
     <string name="room_name_field">Nama</string>
     <string name="room_name_own_hint">Ganti namamu</string>
+    <string name="room_name_tv_ok_hint">OK untuk ganti namamu</string>
     <string name="room_invited_as">Orang lain melihatmu sebagai %1$s</string>
     <string name="room_invited_as_change">Ganti</string>
     <string name="room_invited">Kamu diundang</string>

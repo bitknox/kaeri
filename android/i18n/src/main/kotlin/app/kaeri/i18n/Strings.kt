@@ -13412,6 +13412,10 @@ object Strings {
     fun roomNameOwnHint(context: Context): String =
         context.getString(R.string.room_name_own_hint)
 
+    /** TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry. */
+    fun roomNameTvOkHint(context: Context): String =
+        context.getString(R.string.room_name_tv_ok_hint)
+
     /** Invite screen, under Join the room: the name you'll join under. */
     fun roomInvitedAs(context: Context, name: String): String =
         context.getString(R.string.room_invited_as, name)

@@ -3123,6 +3123,7 @@
     <string name="room_name_save">Spara</string>
     <string name="room_name_field">Namn</string>
     <string name="room_name_own_hint">Byt namn</string>
+    <string name="room_name_tv_ok_hint">OK byter namn</string>
     <string name="room_invited_as">Andra ser dig som %1$s</string>
     <string name="room_invited_as_change">Ändra</string>
     <string name="room_invited">Du är inbjuden</string>

@@ -10913,6 +10913,9 @@ room-name-field = Ad
 # Accessibility hint on your own row or face in a room: activating it opens the editor.
 room-name-own-hint = Adını değiştir
 
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+room-name-tv-ok-hint = OK ile adını değiştir
+
 # Invite screen, under Join the room: the name you'll join under.
 room-invited-as = Diğerleri seni { $name } olarak görür
 

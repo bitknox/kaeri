@@ -18,6 +18,7 @@ room-name-change = Ganti namamu…
 room-name-save = Simpan
 room-name-field = Nama
 room-name-own-hint = Ganti namamu
+room-name-tv-ok-hint = OK untuk ganti namamu
 room-invited-as = Orang lain melihatmu sebagai { $name }
 room-invited-as-change = Ganti
 room-invited = Kamu diundang

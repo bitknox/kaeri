@@ -3247,6 +3247,7 @@
     <string name="room_name_save">Guardar</string>
     <string name="room_name_field">Nombre</string>
     <string name="room_name_own_hint">Cambiar tu nombre</string>
+    <string name="room_name_tv_ok_hint">OK cambia tu nombre</string>
     <string name="room_invited_as">Los demás te ven como %1$s</string>
     <string name="room_invited_as_change">Cambiar</string>
     <string name="room_invited">Te invitaron</string>

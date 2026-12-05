@@ -3123,6 +3123,7 @@
     <string name="room_name_save">Kaydet</string>
     <string name="room_name_field">Ad</string>
     <string name="room_name_own_hint">Adını değiştir</string>
+    <string name="room_name_tv_ok_hint">OK ile adını değiştir</string>
     <string name="room_invited_as">Diğerleri seni %1$s olarak görür</string>
     <string name="room_invited_as_change">Değiştir</string>
     <string name="room_invited">Davet edildin</string>
