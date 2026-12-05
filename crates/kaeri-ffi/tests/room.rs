@@ -3799,6 +3799,8 @@ fn a_look_that_fails_never_leaves_the_room_youre_in() {
     let left: Vec<_> =
         read.iter().chain(&later).filter(|e| matches!(e, Event::RoomLeft { .. })).collect();
     assert!(left.is_empty(), "{left:?}");
+    // Its relays answer again: in one process, the fake network outlives this test.
+    room.unreachable(false);
     engine.shutdown();
 }
 
