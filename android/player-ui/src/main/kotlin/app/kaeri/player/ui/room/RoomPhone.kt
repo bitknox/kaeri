@@ -112,29 +112,40 @@ import app.kaeri.ui.reactionLabel
  * follows the reader's font size, so the floor does too. With the keyboard down there is none:
  * nothing moves (F72).
  */
+internal fun roomChatFloor(line: Dp): Dp = if (line > 0.dp) line * 3 + 8.dp * 2 + 10.dp * 2 else 0.dp
+
+/**
+ * The least the conversation keeps while the keyboard is up even under the header: its newest
+ * line and its padding. Less than that, the header goes rather than the line (F66, F101).
+ */
+internal fun roomChatLeast(line: Dp): Dp = if (line > 0.dp) line + 10.dp * 2 else 0.dp
+
+/** One line of the conversation as its row draws it, while the keyboard is up; 0 dp with it down. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun roomChatFloor(): Dp {
+internal fun roomChatLine(): Dp {
     if (!WindowInsets.isImeVisible) return 0.dp
     val style = MaterialTheme.typography.bodyMedium
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer(cacheSize = 1)
-    val line = remember(style, density, measurer) { with(density) { measurer.measure("Ag", style).size.height.toDp() } }
-    return line * 3 + 8.dp * 2 + 10.dp * 2
+    return remember(style, density, measurer) { with(density) { measurer.measure("Ag", style).size.height.toDp() } }
 }
 
 /**
  * [header], then [top] at its own height and [chat] in what is left, until the keyboard leaves
  * too little for all three: then [chat] keeps [floor] (or what the header leaves) and [top] gets
- * the rest, scrolling itself. The header is never cut: its height wins over the floor, in a window
- * too short for both (a split screen, a freeform window, a keyboard with a banner) (F101). A plain
- * Column gives its one weighted child the remainder, which was nothing (F72, F66).
+ * the rest, scrolling itself. The header shows whole or not at all, never cut (F101): its height
+ * wins over the floor in a window too short for both (a split screen, a freeform window, a
+ * keyboard with a banner), and it goes only when it would leave the conversation less than
+ * [least], its newest line (beside a sideways picture, F66). A plain Column gives its one
+ * weighted child the remainder, which was nothing (F72, F66).
  */
 @Composable
-internal fun RoomSqueeze(floor: Dp, modifier: Modifier, header: @Composable () -> Unit, top: @Composable () -> Unit, chat: @Composable () -> Unit) {
+internal fun RoomSqueeze(floor: Dp, least: Dp, modifier: Modifier, header: @Composable () -> Unit, top: @Composable () -> Unit, chat: @Composable () -> Unit) {
     androidx.compose.ui.layout.Layout(contents = listOf(header, top, chat), modifier = modifier) { (heads, tops, chats), constraints ->
         val height = constraints.maxHeight
-        val head = heads.firstOrNull()?.measure(constraints.copy(minHeight = 0, maxHeight = height))
+        val measured = heads.firstOrNull()?.measure(constraints.copy(minHeight = 0, maxHeight = height))
+        val head = measured?.takeIf { floor <= 0.dp || height - it.height >= least.roundToPx() }
         val under = height - (head?.height ?: 0).coerceAtMost(height)
         val keep = floor.roundToPx().coerceAtMost(under)
         val above = tops.firstOrNull()?.measure(constraints.copy(minHeight = 0, maxHeight = under - keep))
@@ -366,9 +377,11 @@ fun RoomUpright(
                     Text(c.CHAT_OPENS, Modifier.navigationBarsPadding(), style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = ObiSilk.Haze))
                 }
             } else {
-                val floor = roomChatFloor()
+                val line = roomChatLine()
+                val floor = roomChatFloor(line)
                 RoomSqueeze(
                     floor = floor,
+                    least = roomChatLeast(line),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     header = header,
                     top = { RoomTopRows(whole = floor > 0.dp) { top() } },

@@ -134,6 +134,11 @@ class RoomSidewaysKeyboardTest {
         // 130 dp over the keyboard: the bar takes 64 and the conversation all the rest, under its
         // floor, so the newest line shows whole (a 411 dp phone has room for two).
         newestShow(1)
+        // The header would leave the conversation 2 dp: it goes whole, never cut (F101).
+        for (node in compose.onAllNodes(hasText("2 in the room", substring = true)).fetchSemanticsNodes().filter { it.layoutInfo.isPlaced }) {
+            val shown = with(compose.density) { node.boundsInRoot.height.toDp() }
+            assertTrue("the header's line shows $shown", shown <= 0.5.dp || shown >= 19.5.dp)
+        }
     }
 
     @Test
