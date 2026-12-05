@@ -2419,6 +2419,9 @@ settings-note-cast-tvs-computer = They appear under Chromecast in Play on TV. Th
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = With this on, a TV with Chromecast built in can play torrents. This computer sends the episode for as long as it plays.
 
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Natural
+
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Open plugin stores
 
@@ -12159,7 +12162,7 @@ room-open-sources = Open sources
 # Button that searches titles in your sources.
 room-search-titles = Search titles
 
-# Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+# Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
 room-header-line = Episode { $episode } · { $count } in the room
 
 # Button and accessibility label that opens the invite.

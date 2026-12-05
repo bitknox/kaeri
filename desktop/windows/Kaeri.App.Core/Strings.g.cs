@@ -8460,7 +8460,7 @@ public static partial class T
     /// <summary>Button that searches titles in your sources.</summary>
     public static string RoomSearchTitles => Get("RoomSearchTitles");
 
-    /// <summary>Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.</summary>
+    /// <summary>Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.</summary>
     public static string RoomHeaderLine(string episode, long count) => Fill(Get("RoomHeaderLine"), ("episode", episode), ("count", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
     /// <summary>Button and accessibility label that opens the invite.</summary>

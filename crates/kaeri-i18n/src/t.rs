@@ -3722,6 +3722,11 @@ pub fn settings_note_torrents_while_casting_computer() -> String {
     text("settings-note-torrents-while-casting-computer", &[])
 }
 
+/// Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+pub fn settings_upscaling_natural_plain() -> String {
+    text("settings-upscaling-natural-plain", &[])
+}
+
 /// Button on a notice that asks to open the plugin stores.
 pub fn shell_open_stores() -> String {
     text("shell-open-stores", &[])
@@ -19232,7 +19237,7 @@ pub fn room_search_titles() -> String {
     text("room-search-titles", &[])
 }
 
-/// Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+/// Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
 pub fn room_header_line(episode: &str, count: i64) -> String {
     text("room-header-line", &[("episode", Arg::Text(episode)), ("count", Arg::Int(count))])
 }

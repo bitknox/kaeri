@@ -879,6 +879,39 @@ fn two_seats_playing() -> Vec<Seat> {
 }
 
 #[test]
+fn an_answer_to_a_request_asked_again_is_dated_from_its_own_send() {
+    // F92 review: a joiner asks at 20 s and again at 25 s, each a request of its own. The answer,
+    // to the second, is written at 25.1 s by a clock 950 ms behind: dated 24.15 s, before the
+    // send it answers. Judged by the first (one nonce for both), the joiner ran 0.95 s ahead.
+    let mut seats = two_seats_playing();
+    seats.push(Seat::new("l"));
+    seats[2].room.asking_at("n1", 20_000);
+    seats[2].room.asking_at("n2", 25_000);
+    let answer = seats[0].room.sync_answer("n2", 25_100);
+    let mut answer = seats[0].body(answer);
+    answer.t = 25_100 - 950;
+    seats[2].room.hear(answer, 25_150);
+    let ada = seats[0].room.position(30_000).unwrap();
+    let joiner = seats[2].room.position(30_000).unwrap();
+    assert!((joiner - ada).abs() <= 0.2, "the joiner at {joiner:.3}, Ada at {ada:.3}");
+}
+
+#[test]
+fn a_member_relaunched_without_a_leave_has_joined_anew() {
+    // Session F88c: Ren's app was killed, no Leave said, and relaunched 100 s on, before anyone
+    // read him Left: his new session's Hello is a new join, as he counts it himself.
+    let mut seats = two_seats_playing();
+    let joined = seats[0].room.member("r").unwrap().joined_at;
+    let mut ren = Seat::new("r");
+    let mut hello = ren.hello();
+    hello.from = "a new session".into();
+    seats[0].room.hear(hello, 100_000);
+    let now = seats[0].room.member("r").unwrap().joined_at;
+    assert!(now > joined, "Ren joined at {joined}, and still reads so: {now}");
+    assert_eq!(now, 100_000);
+}
+
+#[test]
 fn a_rejoiner_whose_ready_status_is_lost_holds_no_one() {
     // Linux comes back to a playing room on its player, its Hello saying it isn't ready for the
     // room's wait yet; the Status that says it is never arrives. Nobody else knows of any wait:
@@ -1162,7 +1195,7 @@ fn replays_judge_no_lateness() {
     old.t = 110_000;
     ren.hear(old, 128_000);
     ren.set_replaying(false);
-    assert_eq!(ren.lateness("m", 300), 300);
+    assert_eq!(ren.lateness("m", "pm", 300), 300);
 }
 
 /// Session F48: a seat whose room view was 100 s off read in step while every Status said
@@ -1563,4 +1596,203 @@ fn a_rejoin_under_a_new_name_is_a_join() {
     let heard = room.hear(hello_as("b", "Ada"), 2_000);
     assert!(heard.iter().any(|h| matches!(h, Happening::Joined { .. })), "{heard:?}");
     assert!(!heard.iter().any(|h| matches!(h, Happening::Renamed { .. })), "{heard:?}");
+}
+
+/// A Hello from `mid` (`name`), said at `t` by its clock, in session `from`.
+fn hello_from(mid: &str, name: &str, from: &str, t: i64, st: Status) -> Body {
+    let hello = Message::Hello {
+        name: name.into(),
+        app: "0.6".into(),
+        caps: vec![],
+        idpk: String::new(),
+        idsig: String::new(),
+    };
+    Body { t, from: from.into(), ..body(mid, hello, st) }
+}
+
+/// F90c: Ada and Ben are both waited for Kai's seek at 30 s. Ben's Ready, said at 31 s, is heard
+/// at once; Ada's, said earlier at 30.5 s, comes by a slow relay at 32 s. The wait ended with
+/// Ben's Ready, the last said: the room plays from then, not from Ada's.
+#[test]
+fn readys_heard_in_the_reverse_order_of_saying_start_the_room_at_the_last_said() {
+    let mut kai = Room::new("k", "Kai", "pk", 0);
+    for (mid, name) in [("a", "Ada"), ("b", "Ben")] {
+        kai.hear(hello_from(mid, name, &format!("p{mid}"), 1_000, Status::default()), 1_050);
+    }
+    let first = start(&mut kai, 1_000);
+    let mut at = 5_000;
+    while at < 30_000 {
+        for mid in ["a", "b"] {
+            let mut beat = body(mid, Message::Heartbeat, watching(Some(first)));
+            beat.t = at;
+            kai.hear(beat, at + 50);
+        }
+        at += 4_000;
+    }
+    kai.settle(29_500);
+    assert!(kai.playing(), "the room plays before the seek");
+    let head = kai
+        .write(
+            30_000,
+            30_000,
+            |h| {
+                h.pos = 600.0;
+                h.play = true;
+                h.cause = Cause::Seek;
+            },
+            None,
+        )
+        .unwrap();
+    kai.set_status(watching(Some(head.wseq)), 30_000);
+    let mut waited: Vec<_> = kai.waited(30_000).into_iter().map(|w| w.mid).collect();
+    waited.sort();
+    assert_eq!(waited, ["a", "b"]);
+    let mut ben = body("b", Message::Status, watching(Some(head.wseq)));
+    ben.t = 31_000;
+    kai.hear(ben, 31_050);
+    assert!(!kai.playing(), "Ada still holds the wait");
+    let mut ada = body("a", Message::Status, watching(Some(head.wseq)));
+    ada.t = 30_500;
+    kai.hear(ada, 32_000);
+    let start = run_start(&kai, 40_000);
+    assert!((start - 31_050).abs() <= 60, "the room began at {start}, before Ben was ready");
+}
+
+/// F90c: Ada left, and came back from a new launch whose clock had stepped back 5 s. Her old
+/// delays are not hers any more: her first Ready after coming back, heard at once, isn't dated
+/// 5 s back by them.
+#[test]
+fn a_member_back_with_a_clock_stepped_back_isnt_judged_by_its_old_delays() {
+    let mut kai = Room::new("k", "Kai", "pk", 0);
+    kai.hear(hello_from("a", "Ada", "pa", 1_000, Status::default()), 1_050);
+    let first = start(&mut kai, 1_000);
+    for at in [5_000, 9_000, 13_000] {
+        let mut beat = body("a", Message::Heartbeat, watching(Some(first)));
+        beat.t = at;
+        kai.hear(beat, at + 50);
+    }
+    let mut leave = body("a", Message::Leave, watching(Some(first)));
+    leave.t = 20_000;
+    kai.hear(leave, 20_050);
+    assert!(kai.member("a").unwrap().left_at.is_some(), "Ada left");
+    // Back from a new launch, her clock 5 s behind.
+    let skew = -5_000;
+    kai.hear(hello_from("a", "Ada", "pa2", 60_000 + skew, watching(Some(first))), 60_050);
+    for at in [64_000, 68_000] {
+        let mut beat = body("a", Message::Heartbeat, watching(Some(first)));
+        beat.from = "pa2".into();
+        beat.t = at + skew;
+        kai.hear(beat, at + 50);
+    }
+    let head = kai
+        .write(
+            70_000,
+            70_000,
+            |h| {
+                h.pos = 600.0;
+                h.play = true;
+                h.cause = Cause::Seek;
+            },
+            None,
+        )
+        .unwrap();
+    kai.set_status(watching(Some(head.wseq)), 70_000);
+    assert_eq!(kai.waited(70_000).iter().map(|w| w.mid.as_str()).collect::<Vec<_>>(), ["a"]);
+    let mut ready = body("a", Message::Status, watching(Some(head.wseq)));
+    ready.from = "pa2".into();
+    ready.t = 75_000 + skew;
+    kai.hear(ready, 75_050);
+    let start = run_start(&kai, 80_000);
+    assert!((start - 75_050).abs() <= 60, "the room began at {start}, by Ada's old clock");
+}
+
+/// F90c review (1): Ben stalls at 50 s, so the wait holds only him. Ada, not held, readies for it
+/// at 56 s; Ben's Ready, said at 55 s, comes by a slow relay at 57 s. The wait ended with Ben's
+/// Ready: the room plays from then, as on the devices that heard it in time, not from Ada's.
+#[test]
+fn a_ready_from_a_member_the_wait_didnt_hold_moves_no_start() {
+    let mut kai = Room::new("k", "Kai", "pk", 0);
+    for (mid, name) in [("a", "Ada"), ("b", "Ben")] {
+        kai.hear(hello_from(mid, name, &format!("p{mid}"), 1_000, Status::default()), 1_050);
+    }
+    let first = start(&mut kai, 1_000);
+    let mut at = 5_000;
+    while at < 50_000 {
+        for mid in ["a", "b"] {
+            let mut beat = body(mid, Message::Heartbeat, watching(Some(first)));
+            beat.t = at;
+            kai.hear(beat, at + 50);
+        }
+        at += 4_000;
+    }
+    kai.settle(49_500);
+    assert!(kai.playing(), "the room plays before the stall");
+    let mut stall = kai.playhead().unwrap().clone();
+    stall.seq += 1;
+    stall.wseq = stall.seq;
+    stall.cause = Cause::Stall;
+    stall.by = "b".into();
+    stall.pos = 600.0;
+    stall.play = true;
+    let wseq = stall.wseq;
+    let mut b = body(
+        "b",
+        Message::Playhead(stall),
+        Status { s: StateCode::Buffering, ..watching(Some(first)) },
+    );
+    b.t = 50_000;
+    kai.hear(b, 50_050);
+    kai.set_status(watching(Some(wseq)), 50_050);
+    assert_eq!(kai.waited(50_050).iter().map(|w| w.mid.as_str()).collect::<Vec<_>>(), ["b"]);
+    let mut ada = body("a", Message::Status, watching(Some(wseq)));
+    ada.t = 56_000;
+    kai.hear(ada, 56_050);
+    assert!(!kai.playing(), "Ben still holds the wait");
+    let mut ben = body("b", Message::Status, watching(Some(wseq)));
+    ben.t = 55_000;
+    kai.hear(ben, 57_000);
+    let start = run_start(&kai, 60_000);
+    assert!((start - 55_050).abs() <= 60, "the room began at {start}, by Ada's Ready");
+}
+
+/// F90c review (2): Ada relaunches quicker than she'd go Left, her new clock 5 s behind, and her
+/// Ready for Kai's seek comes before her Hello. Her old launch's delays aren't her new clock's:
+/// the Ready, heard at once, isn't dated 5 s back by them.
+#[test]
+fn a_quick_relaunchs_ready_heard_before_its_hello_isnt_judged_by_the_old_launch() {
+    let mut kai = Room::new("k", "Kai", "pk", 0);
+    kai.hear(hello_from("a", "Ada", "pa", 1_000, Status::default()), 1_050);
+    let first = start(&mut kai, 1_000);
+    for at in [5_000, 9_000, 13_000, 17_000, 21_000, 25_000, 29_000] {
+        let mut beat = body("a", Message::Heartbeat, watching(Some(first)));
+        beat.t = at;
+        kai.hear(beat, at + 50);
+    }
+    let head = kai
+        .write(
+            32_000,
+            32_000,
+            |h| {
+                h.pos = 600.0;
+                h.play = true;
+                h.cause = Cause::Seek;
+            },
+            None,
+        )
+        .unwrap();
+    kai.set_status(watching(Some(head.wseq)), 32_000);
+    assert_eq!(kai.waited(32_000).iter().map(|w| w.mid.as_str()).collect::<Vec<_>>(), ["a"]);
+    assert!(kai.member("a").unwrap().left_at.is_none(), "Ada never went Left");
+    // Relaunched, her clock 5 s behind; her Ready overtakes her Hello by a faster relay.
+    let skew = -5_000;
+    let mut ready = body("a", Message::Status, watching(Some(head.wseq)));
+    ready.from = "pa2".into();
+    ready.t = 35_000 + skew;
+    kai.hear(ready, 35_050);
+    kai.hear(hello_from("a", "Ada", "pa2", 34_900 + skew, watching(Some(head.wseq))), 35_100);
+    let start = run_start(&kai, 40_000);
+    assert!(
+        (start - 35_050).abs() <= 60,
+        "the room began at {start}, by Ada's old launch's clock"
+    );
 }

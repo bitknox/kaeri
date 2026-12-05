@@ -2419,6 +2419,9 @@ settings-note-cast-tvs-computer = [Ţĥéý àþþéàŕ üñðéŕ Çĥŕöɱé
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = [Ŵîţĥ ţĥîš öñ, à ŢṼ ŵîţĥ Çĥŕöɱéçàšţ ƀüîļţ îñ çàñ þļàý ţöŕŕéñţš. Ţĥîš çöɱþüţéŕ šéñðš ţĥé éþîšöðé ƒöŕ àš ļöñĝ àš îţ þļàýš.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
 
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = [Ñàţüŕàļ~~~]
+
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = [Öþéñ þļüĝîñ šţöŕéš~~~~~~]
 
@@ -12159,7 +12162,7 @@ room-open-sources = [Öþéñ šöüŕçéš~~~~]
 # Button that searches titles in your sources.
 room-search-titles = [Šéàŕçĥ ţîţļéš~~~~]
 
-# Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+# Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
 room-header-line = [Éþîšöðé { $episode } · { $count } îñ ţĥé ŕööɱ~~~~~~~~~]
 
 # Button and accessibility label that opens the invite.

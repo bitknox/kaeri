@@ -12696,7 +12696,7 @@ object Strings {
     fun roomSearchTitles(context: Context): String =
         context.getString(R.string.room_search_titles)
 
-    /** Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room. */
+    /** Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s. */
     fun roomHeaderLine(context: Context, episode: String, count: Int): String =
         context.getString(R.string.room_header_line, episode, count)
 

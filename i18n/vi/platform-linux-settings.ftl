@@ -31,3 +31,4 @@ controller-help-title = Tay cầm
 controller-help-buttons = Nút tay cầm
 settings-note-cast-tvs-computer = Các TV này xuất hiện dưới Chromecast trong Phát trên TV. Máy tính này gửi tập phim đến chúng.
 settings-note-torrents-while-casting-computer = Khi bật, TV có Chromecast tích hợp sẽ phát được torrent. Máy tính này gửi tập phim trong suốt thời gian phát.
+settings-upscaling-natural-plain = Tự nhiên

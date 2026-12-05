@@ -31,3 +31,4 @@ controller-help-title = Pengontrol
 controller-help-buttons = Tombol pengontrol
 settings-note-cast-tvs-computer = Muncul di bawah Chromecast pada Putar di TV. Komputer ini yang mengirim episodenya.
 settings-note-torrents-while-casting-computer = Jika ini aktif, TV dengan Chromecast bawaan bisa memutar torrent. Komputer ini mengirim episode selama TV memutarnya.
+settings-upscaling-natural-plain = Alami

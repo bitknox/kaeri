@@ -103,6 +103,36 @@ type Held = std::sync::Arc<std::sync::atomic::AtomicBool>;
 /// when (epoch ms), and whether the room was playing on from there.
 type Place = std::sync::Arc<std::sync::Mutex<Option<(Ep, f64, i64, bool)>>>;
 
+/// How long this device's own look at a room is known as its own, ms: a join just after it
+/// hears what the look said, handed on by the relays (session F96).
+const OWN_LOOK_KEPT_MS: i64 = 30_000;
+
+/// The member ids this device's looks used, by room, as they were said: a look speaks as a
+/// throwaway member, and a join right after it hears that member's request, 0.66 s old, as
+/// "Someone" asking (session F96, R2). The engine's, shared with its looks and its room's task.
+#[derive(Clone, Default)]
+pub struct OwnLooks(std::sync::Arc<std::sync::Mutex<Vec<(String, String, i64)>>>);
+
+impl OwnLooks {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(String, String, i64)>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A look at `room_id` speaks as `mid`, at `now`.
+    fn add(&self, room_id: &str, mid: &str, now: i64) {
+        let mut kept = self.lock();
+        kept.retain(|(_, _, at)| now - at <= OWN_LOOK_KEPT_MS);
+        kept.push((room_id.to_owned(), mid.to_owned(), now));
+    }
+
+    /// Whether `mid` in `room_id` is one of this device's own recent looks.
+    fn is_own(&self, room_id: &str, mid: &str, now: i64) -> bool {
+        self.lock().iter().any(|(room, look, at)| {
+            room == room_id && look == mid && now - at <= OWN_LOOK_KEPT_MS
+        })
+    }
+}
+
 /// Where a play of episode `episode` of `id` opens while a room is going: never this device's
 /// own resume point, but the room's place on the room's episode (`Some(at)`), or the start
 /// (`None`) before play and on any other episode. `None` outside a room.
@@ -155,7 +185,7 @@ pub fn command(
         }
         // A look never leaves the room this device is in: it fails as a look.
         RoomCommand::PeekInvite { invite } => match target(&invite) {
-            Ok(target) => peek(target, Look::Invite(invite), spares(engine), services, tx),
+            Ok(target) => peek(target, Look::Invite(invite), engine, services, tx),
             Err(why) => look_failed(Look::Invite(invite), String::new(), why, tx),
         },
         RoomCommand::Rejoin { room_id } => match recent(&room_id, services) {
@@ -171,9 +201,7 @@ pub fn command(
             None => gone(room_id, tx),
         },
         RoomCommand::LookIn { room_id } => match recent(&room_id, services) {
-            Some((target, _)) => {
-                peek(target, Look::Recent(room_id), spares(engine), services, tx)
-            }
+            Some((target, _)) => peek(target, Look::Recent(room_id), engine, services, tx),
             None => gone(room_id, tx),
         },
         RoomCommand::LoadRecent => {
@@ -320,9 +348,6 @@ const UNSURE_GIVE_UP_MS: i64 = 6_000;
 /// And this much later for each device before it in the order: the first, placed, answers the
 /// asks it held at once, so the next has its place long before its own turn, ms.
 const UNSURE_STEP_MS: i64 = 4_000;
-/// A member whose Hello came this recently is still new: in the turns, devices placed before
-/// go first, so a joiner's empty place never wins (session F88b), ms.
-const JOINER_MS: i64 = 30_000;
 /// Another member's ask this recent says it is unsure too, ms.
 const ASKED_FRESH_MS: i64 = 12_000;
 /// A paused player this near the room's place is there, s: as near as a cue's frame must be.
@@ -906,6 +931,7 @@ fn begin(
         spares: spares(engine),
         held: held.clone(),
         place: place.clone(),
+        looks: engine.room_looks.clone(),
     };
     let episodes = Episodes::default();
     // A new room started from the episode this device plays: the room waits for that player's
@@ -937,10 +963,14 @@ struct Env {
     place: Place,
     /// Whether the person set this device's name; else the room knows it by its kind.
     name_chosen: bool,
+    /// This device's own looks, whose words a join hears as its own (session F96).
+    looks: OwnLooks,
 }
 
 /// Look into a room without anyone seeing: an invite's, or a recent room's (`room_id`).
-fn peek(target: Target, look: Look, spares: Vec<String>, services: &Services, tx: &Outbox) {
+fn peek(target: Target, look: Look, engine: &EngineState, services: &Services, tx: &Outbox) {
+    let spares = spares(engine);
+    let looks = engine.room_looks.clone();
     let tx = tx.clone();
     let meta = services.meta.clone();
     let (room_id, invite) = match &look {
@@ -956,6 +986,7 @@ fn peek(target: Target, look: Look, spares: Vec<String>, services: &Services, tx
         };
         let now = now_ms();
         let me = random_hex(8);
+        looks.add(&RoomKeys::new(target.secret).room_id_hex(), &me, now);
         let session = link.session.pubkey();
         let mut room = Room::new(&me, "", &session, now);
         let nonce = random_hex(8);
@@ -1265,8 +1296,10 @@ struct Task {
     /// unanswered knows nobody yet): with no one heard, this device is alone (session F67). A
     /// relay's stored event isn't someone heard (F74).
     heard_others: HashMap<Mid, i64>,
-    /// Since when this device has been unsure of its place.
-    unsure_since: Option<i64>,
+    /// Since when this device, unsure of its place, has had everyone else here unsure too: the
+    /// turns count from then, the same moment on every device (session F88b: counted from each
+    /// one's own doubt, two long unsure took their turns at once when a third left).
+    all_unsure_since: Option<i64>,
     /// Its turn came with everyone else unsure, and it asked once more then: it takes its own
     /// place only if that ask goes unanswered (F74 review: the first in turn, placed, answers it).
     turn_asked: bool,
@@ -1325,6 +1358,7 @@ impl Task {
         st.dg = [self.room.seq(), self.room.relays_seq(), self.room.epoch().0];
         st.play = self.room.playing();
         st.pos = wire_pos(&st, self.room.position(now));
+        st.jn = self.room.is_joining();
         Body {
             v: wire::VERSION,
             from: self.session.clone(),
@@ -1386,7 +1420,8 @@ impl Task {
     fn send(&mut self, m: Message) {
         // Only an answer to one of this device's own requests is taken (session F48).
         if let Message::SyncReq { nonce, .. } = &m {
-            self.room.asking(nonce);
+            let now = self.now();
+            self.room.asking_at(nonce, now);
         }
         let body = self.body(m);
         if session_log() {
@@ -2175,12 +2210,10 @@ impl Task {
             })
     }
 
-    /// Everyone else present is unsure of their place too (each has asked lately), and this
-    /// device's turn has come: [`UNSURE_GIVE_UP_MS`] unsure, and [`UNSURE_STEP_MS`] more for
-    /// each before it by member id. A room whose devices all lost their place (its starter
-    /// gone, the rest back from an outage) settles on the first one's (session F74).
-    fn everyone_unsure(&self, now: i64) -> bool {
-        let Some(since) = self.unsure_since else { return false };
+    /// Everyone else here is unsure of their place too (each has asked lately): how many come
+    /// before this device in the turns. Devices placed before go first, then joiners, each by
+    /// member id (F74b review: a joiner's empty place could win over a returning device's).
+    fn all_unsure(&self, now: i64) -> Option<i64> {
         let fresh = |mid: &Mid| {
             self.asked_by.get(mid).is_some_and(|(at, _)| now - at <= ASKED_FRESH_MS)
         };
@@ -2196,21 +2229,32 @@ impl Task {
                 others.push(mid);
             }
         }
-        let asking = others.iter().all(|mid| fresh(mid));
-        // Devices placed before go first, then joiners, each by member id (F74b review: a
-        // joiner's empty place could win over a returning device's).
+        if others.is_empty() || !others.iter().all(|mid| fresh(mid)) {
+            return None;
+        }
+        // One rule for a joiner, read alike everywhere: joining, not yet placed, as this device
+        // knows of itself and the others hear in its Status (session F88c: judged by the time
+        // since its Hello, devices could read the 30 s mark either side and take two places).
         let joiner = |mid: &Mid| {
             if *mid == self.me {
                 self.room.is_joining()
             } else {
-                self.room.member(mid).is_some_and(|m| now - m.joined_at < JOINER_MS)
+                self.room.member(mid).is_some_and(|m| m.status.jn)
             }
         };
         let mine = (joiner(&self.me), &self.me);
-        let before = others.iter().filter(|mid| (joiner(mid), **mid) < mine).count() as i64;
-        !others.is_empty()
-            && asking
-            && now - since >= UNSURE_GIVE_UP_MS + before * UNSURE_STEP_MS
+        Some(others.iter().filter(|mid| (joiner(mid), **mid) < mine).count() as i64)
+    }
+
+    /// Everyone else here is unsure too, and this device's turn has come: [`UNSURE_GIVE_UP_MS`]
+    /// since the room became all unsure, and [`UNSURE_STEP_MS`] more for each before it. A room
+    /// whose devices all lost their place (its starter gone, the rest back from an outage)
+    /// settles on the first one's (session F74).
+    fn everyone_unsure(&self, now: i64) -> bool {
+        let (Some(since), Some(before)) = (self.all_unsure_since, self.all_unsure(now)) else {
+            return false;
+        };
+        now - since >= UNSURE_GIVE_UP_MS + before * UNSURE_STEP_MS
     }
 
     /// No one answered: this device takes the room's place as its own.
@@ -2268,10 +2312,12 @@ impl Task {
             // Unplaced, or everyone says this device's place is far off: ask again.
             let lost = !self.room.placed() || self.room.far_off(now);
             if self.room.placed() {
-                self.unsure_since = None;
                 self.turn_asked = false;
+            }
+            if !self.room.placed() && self.all_unsure(now).is_some() {
+                self.all_unsure_since.get_or_insert(now);
             } else {
-                self.unsure_since.get_or_insert(now);
+                self.all_unsure_since = None;
             }
             // Its ask unanswered, alone (session F67: a lone device asked every 5 s and read
             // Reconnecting for good), or with everyone else unsure too, in its turn (F74: an
@@ -2416,6 +2462,22 @@ impl Task {
                     }
                     return;
                 }
+                // What this device's own look just before said, handed on by the relays: its
+                // own words, not someone asking (session F96).
+                let room_id = RoomKeys::new(self.target.secret).room_id_hex();
+                if self.env.looks.is_own(&room_id, &body.mid, self.now()) {
+                    if session_log() {
+                        let now = self.now();
+                        tracing::info!(
+                            target: kaeri_room::SESSION,
+                            "echo {} (look) t={} late_ms={}",
+                            message_kind(&body.m),
+                            body.t,
+                            now - body.t,
+                        );
+                    }
+                    return;
+                }
                 let now = self.now();
                 if session_log() {
                     tracing::info!(
@@ -2449,7 +2511,9 @@ impl Task {
                 // in it was answered long ago (the look this device made just before joining).
                 let stored =
                     self.came_t.is_some_and(|came| body.t < came - SINCE_CAME_SLACK_MS);
-                if !stored {
+                // A look is no member: never someone around (session F96).
+                let look = matches!(body.m, Message::SyncReq { peek: true, .. });
+                if !stored && !look {
                     self.heard_others.insert(body.mid.clone(), now);
                     // Answering, it knows where the room is: no longer unsure (F74 review: its
                     // ask stayed fresh, and the next in turn took its own place too).
@@ -2460,10 +2524,10 @@ impl Task {
                 // A heartbeat a heartbeat late says nothing a later one won't: a socket's own
                 // retries after a network gap delivered them tens of seconds late, all at once.
                 // Judged by the member's own delays (`Room::lateness`), whatever the clocks.
-                let late = self.room.lateness(&body.mid, now - body.t);
+                let late = self.room.lateness(&body.mid, &body.from, now - body.t);
                 if matches!(body.m, Message::Heartbeat) && late > HEARTBEAT_MS {
                     if !stored {
-                        self.room.heard_delay(&body.mid, now - body.t);
+                        self.room.heard_delay(&body.mid, &body.from, now - body.t);
                     }
                     if session_log() {
                         tracing::info!(
@@ -2492,7 +2556,10 @@ impl Task {
                 // room resumed at 10:05.
                 // Heard late, from where the room was when it was written, not on hearing.
                 if matches!(body.m, Message::Playhead(_)) {
-                    let late = self.room.lateness(&body.mid, now - body.t).clamp(0, 60_000);
+                    let late = self
+                        .room
+                        .lateness(&body.mid, &body.from, now - body.t)
+                        .clamp(0, 60_000);
                     self.seek_from = self.room.position(now - late);
                 }
                 // Session F81: the relays replay a room's last seconds to a device as it comes,
@@ -3644,6 +3711,10 @@ impl Task {
         let mut waited = false;
         let mut check = tokio::time::interval(Duration::from_secs(1));
         let mut asked = since;
+        // Each ask again is a request of its own: an answer is timed against the send it answers
+        // (F92 review: with one nonce for all, an answer to a later send was judged by the first,
+        // and one a relay held from the first by the last).
+        let mut nonces = vec![nonce];
         loop {
             tokio::select! {
                 () = &mut deadline, if !waited => {
@@ -3661,11 +3732,13 @@ impl Task {
                     if now - asked >= SYNC_ASK_AGAIN_MS {
                         asked = now;
                         self.place_asked = now;
-                        self.send(Message::SyncReq { nonce: nonce.clone(), peek: false });
+                        let nonce = random_hex(8);
+                        nonces.push(nonce.clone());
+                        self.send(Message::SyncReq { nonce, peek: false });
                     }
                 }
                 heard = self.link.heard.recv() => match heard {
-                    Some(Heard::Body(body)) if matches!(&body.m, Message::SyncAns { nonce: n, .. } if *n == nonce) => {
+                    Some(Heard::Body(body)) if matches!(&body.m, Message::SyncAns { nonce: n, .. } if nonces.contains(n)) => {
                         self.answered();
                         self.synced = true;
                         let now = self.now();
@@ -4046,7 +4119,7 @@ async fn run(
         ever_up: false,
         heard_others: HashMap::new(),
         turn_asked: false,
-        unsure_since: None,
+        all_unsure_since: None,
         asked_by: HashMap::new(),
         seek_cued: std::cell::Cell::new(None),
         alive_stamped: 0,
@@ -4328,6 +4401,22 @@ enum Sampled {
     Pressed(bool),
     /// Send the player its told state again.
     Again(bool),
+}
+
+#[cfg(test)]
+mod own_looks_tests {
+    use super::{OWN_LOOK_KEPT_MS, OwnLooks};
+
+    /// F96: a look's member id is this device's own in that room, for 30 s, and nowhere else.
+    #[test]
+    fn a_look_is_known_as_ones_own_in_its_room_for_a_while() {
+        let looks = OwnLooks::default();
+        looks.add("room-a", "look1", 1_000);
+        assert!(looks.is_own("room-a", "look1", 1_000 + OWN_LOOK_KEPT_MS));
+        assert!(!looks.is_own("room-b", "look1", 2_000), "another room");
+        assert!(!looks.is_own("room-a", "mika", 2_000), "a member");
+        assert!(!looks.is_own("room-a", "look1", 1_001 + OWN_LOOK_KEPT_MS), "long ago");
+    }
 }
 
 #[cfg(test)]

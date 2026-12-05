@@ -393,6 +393,21 @@ mod fake {
         }
 
         /// `name`'s device goes silent: Reconnecting at once, Left after 3 minutes.
+        /// This device's sync answers reach the others `ms` after it sent them (0: at once).
+        pub fn device_answers_late(&self, ms: u64) {
+            self.run(|f| f.device_answers_late(ms));
+        }
+
+        /// This device's Hellos reach the others `ms` after it sent them (0: at once).
+        pub fn device_hellos_late(&self, ms: u64) {
+            self.run(|f| f.device_hellos_late(ms));
+        }
+
+        /// `name` answers no sync request from now on, and is still there (F92).
+        pub fn member_answers_none(&self, name: String) {
+            self.run(|f| f.member_answers_none(&name));
+        }
+
         pub fn member_drops(&self, name: String) {
             self.run(|f| f.member_drops(&name));
         }
@@ -575,6 +590,11 @@ mod fake {
         /// `name` asks the room where it is; another member answers.
         pub fn member_asks_sync(&self, name: String) {
             self.run(|f| f.member_asks_sync(&name));
+        }
+
+        /// How many answers the devices gave `name`'s own sync requests.
+        pub fn member_was_answered(&self, name: String) -> u32 {
+            self.run(|f| f.member_was_answered(&name) as u32)
         }
 
         /// The device's member id in the room, once it said Hello.

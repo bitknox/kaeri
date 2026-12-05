@@ -11506,7 +11506,7 @@ public enum L {
     /// Button that searches titles in your sources.
     public static var roomSearchTitles: String { string("room-search-titles", fallback: "Search titles") }
 
-    /// Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+    /// Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
     public static func roomHeaderLine(episode: String, count: Int) -> String {
         Self.format("room-header-line", fallback: "Episode %1$@ · %2$lld in the room", episode, count)
     }
