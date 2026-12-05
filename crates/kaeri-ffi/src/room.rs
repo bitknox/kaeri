@@ -490,6 +490,21 @@ mod fake {
         }
 
         /// How many sync requests the device has sent.
+        /// The device that comes next looked into the room by link just before (session F74).
+        pub fn replay_a_look_before_join(&self, name: String) {
+            self.run(|f| f.replay_a_look_before_join(&name));
+        }
+
+        /// How many times a device answered the look replayed to it.
+        pub fn look_answered(&self) -> u32 {
+            self.run(|f| f.look_answered() as u32)
+        }
+
+        /// How many sync answers the devices have sent, to anyone.
+        pub fn device_answers(&self) -> u32 {
+            self.run(|f| f.device_answers() as u32)
+        }
+
         pub fn sync_asks(&self) -> u32 {
             self.run(|f| f.sync_asks() as u32)
         }

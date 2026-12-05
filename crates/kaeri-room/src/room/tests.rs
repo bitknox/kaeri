@@ -1231,6 +1231,22 @@ fn a_placed_seat_keeps_its_place_against_an_old_view_of_the_same_write() {
 /// its own answer comes (F48, F51). Alone in its room no answer ever comes: it stayed in doubt
 /// for good, and answered no newcomer's request, so nobody could join or look in. Alone, it is
 /// the room: it answers. With others there it still leaves answering to them.
+/// F74 review (3): a relay's replay of a member's word is heard as of its writing. Taken as
+/// heard now, a member gone 30 s before stayed present 40 s more, and held a lone device's turn.
+#[test]
+fn a_replayed_word_keeps_a_member_present_only_from_its_writing() {
+    let mut room = room(&["r"]);
+    let mut word = numbered("r", Message::Heartbeat, watching(None), 5);
+    word.t = 70_000;
+    room.set_replaying(true);
+    room.receive(word, 100_000);
+    room.set_replaying(false);
+    assert!(
+        !room.present(115_000).iter().any(|m| m.mid == "r"),
+        "present 45 s after its last word"
+    );
+}
+
 #[test]
 fn a_device_alone_answers_while_its_place_is_in_doubt() {
     let mut alone = Room::new("a", "Ada", "pa", 0);
