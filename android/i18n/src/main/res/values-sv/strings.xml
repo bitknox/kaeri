@@ -3105,6 +3105,16 @@
     </plurals>
     <string name="notif_chapter_hidden">Nytt kapitel</string>
     <string name="notif_chapter_read">Läs</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Android-telefon</string>
+    <string name="room_member_kind_android_tablet">Android-surfplatta</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Linuxdator</string>
+    <string name="room_member_kind_windows">Windows-dator</string>
+    <string name="room_member_kind_terminal">Dator</string>
+    <string name="room_guest_name">Gäst</string>
     <string name="seasonal_previous">Föregående säsong</string>
     <string name="seasonal_next">Nästa säsong</string>
     <string name="seasonal_loading">Laddar säsongen</string>

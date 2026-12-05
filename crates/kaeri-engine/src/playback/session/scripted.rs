@@ -774,6 +774,126 @@ async fn a_hook_the_renderer_disabled_steps_the_chain_down_once() {
     assert_eq!(settled, Some(chosen(P480, true, true, 1, dir.path())));
 }
 
+#[tokio::test]
+async fn a_shader_the_render_api_could_not_compile_leaves_the_chain_and_says_so() {
+    // F78-linux: the render API (`vo=libmpv`, Linux) draws with mpv's older renderer, which
+    // names no hook when the GL compiler refuses a shader. mpv 0.41's words, with AniSD broken
+    // on purpose: the chain leaves AniSD for the light ArtCNN, and the player says so.
+    let dir = tempfile::tempdir().unwrap();
+    let mut file = opening(&[]);
+    *file.last_mut().expect("the opening ends on the display") = display(true);
+    file.extend([
+        params(P480, "yuv420p"),
+        PlaybackEvent::HookDisabled("fragment shader compile log (status=0):".into()),
+        PlaybackEvent::Ended { complete: true },
+    ]);
+    let rig = Rig::new(vec![file]);
+    let settings = PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings).await;
+
+    let calls = rig.opener.calls();
+    let full = chosen(P480, true, true, 0, dir.path());
+    assert!(full.iter().any(|p| p.ends_with("AniSD_ArtCNN_C4F32_i4.glsl")), "{full:?}");
+    let settled = last_shaders(&calls).expect("a chain");
+    assert_eq!(settled, chosen(P480, true, true, 1, dir.path()));
+    assert!(!settled.iter().any(|p| p.ends_with("AniSD_ArtCNN_C4F32_i4.glsl")), "{settled:?}");
+    let told: Vec<_> = calls
+        .iter()
+        .filter_map(|c| match c {
+            Call::Overlay(Overlay::Toast { text, .. })
+                if text.starts_with("Upscaling eased") =>
+            {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(!told[0].contains("AniSD"), "the toast names the chain that runs: {told:?}");
+}
+
+#[tokio::test]
+async fn a_new_window_starts_on_the_chain_the_renderer_left_in_an_earlier_one() {
+    // F78: AniSD fails on this GPU in the first window, which eases. The episode ends with no
+    // Up next, so the window closes, and the next playback opens a new one: it starts on the
+    // eased chain rather than compile AniSD again and stall the picture while it fails.
+    let dir = tempfile::tempdir().unwrap();
+    let file = |events: Vec<PlaybackEvent>| {
+        let mut file = opening(&[]);
+        *file.last_mut().expect("the opening ends on the display") = display(true);
+        file.extend(events);
+        file.push(PlaybackEvent::Ended { complete: true });
+        file
+    };
+    let refused = PlaybackEvent::HookDisabled("ArtCNN C4F32 (Conv2D-1-ReLU)".into());
+    let rig = Rig::new(vec![
+        file(vec![params(P480, "yuv420p"), refused]),
+        file(vec![params(P480, "yuv420p")]),
+    ]);
+    let settings = || PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings()).await;
+    rig.play(stream(StreamKind::Mp4), context("2", None), settings()).await;
+
+    let calls = rig.opener.calls();
+    let second = calls
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| matches!(c, Call::Open { .. }))
+        .nth(1)
+        .map(|(i, _)| i)
+        .expect("the second playback opens a window of its own");
+    let full = chosen(P480, true, true, 0, dir.path());
+    let eased = chosen(P480, true, true, 1, dir.path());
+    let chains: Vec<_> = calls[second..]
+        .iter()
+        .filter_map(|c| match c {
+            Call::Shaders(paths) => Some(paths.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(!chains.contains(&full), "the refused chain is not tried again: {chains:?}");
+    assert_eq!(chains.last(), Some(&eased), "the new window runs the eased chain");
+}
+
+#[tokio::test]
+async fn a_network_refused_on_an_sd_file_leaves_an_hd_file_its_own() {
+    // F78's review: AniSD refused on an SD file says nothing of C4F16, which HD runs. A step
+    // count carried to the next window would have left the 720p file chroma only.
+    let dir = tempfile::tempdir().unwrap();
+    let file = |events: Vec<PlaybackEvent>| {
+        let mut file = opening(&[]);
+        *file.last_mut().expect("the opening ends on the display") = display(true);
+        file.extend(events);
+        file.push(PlaybackEvent::Ended { complete: true });
+        file
+    };
+    let refused = PlaybackEvent::HookDisabled("ArtCNN C4F32 (Conv2D-1-ReLU)".into());
+    let rig = Rig::new(vec![
+        file(vec![params(P480, "yuv420p"), refused]),
+        file(vec![params(P720, "yuv420p")]),
+    ]);
+    let settings = || PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings()).await;
+    rig.play(stream(StreamKind::Mp4), context("2", None), settings()).await;
+
+    let hd = chosen(P720, true, true, 0, dir.path());
+    assert!(hd.iter().any(|path| path.ends_with("ArtCNN_C4F16.glsl")), "{hd:?}");
+    assert_eq!(last_shaders(&rig.opener.calls()), Some(hd), "the HD file keeps C4F16");
+}
+
+#[tokio::test]
+async fn a_look_picked_again_tries_what_the_renderer_refused() {
+    // The GPU or its driver may have changed since: picking the look clears what was refused.
+    let dir = tempfile::tempdir().unwrap();
+    let refused = PlaybackEvent::HookDisabled("ArtCNN C4F32 (Conv2D-1-ReLU)".into());
+    let pick = PlaybackEvent::Script(ScriptEvent::Choose(kaeri_playback::Choice::Upscaling(
+        Look::Natural.id().to_owned(),
+    )));
+    let events = vec![params(P480, "yuv420p"), refused, pick];
+    let settled = chain_after(display(true), events, dir.path()).await;
+    assert_eq!(settled, Some(chosen(P480, true, true, 0, dir.path())), "AniSD again");
+}
+
 /// The fixture's stream, served from `host`.
 fn served_from(host: &str) -> Stream {
     Stream {
@@ -947,16 +1067,28 @@ async fn a_playback_in_a_room_is_never_offered_its_own_up_next() {
     );
 }
 
+/// F75: a room episode keeps your place as a solo watch does. Left at 40%, Continue resumes
+/// where the room was when you left, not marked watched. The room's paused seek before play
+/// (to 42 s) writes nothing of its own: a file that never played says nothing.
 #[tokio::test]
-async fn a_party_play_left_part_way_keeps_no_position() {
-    let (rig, _, reports) = at_a_party(false, 50.0).await;
+async fn a_room_episode_left_at_forty_percent_resumes_there() {
+    let (rig, _, reports) = at_a_party(false, 0.4 * RUNTIME).await;
     assert!(
         matches!(reports.last(), Some(crate::playback::seat::SeatReport::Ended { .. })),
         "{reports:?}"
     );
     let id = AnilistId::new(900_001);
-    assert_eq!(rig.store.resume_position(id, "1").unwrap(), None);
+    assert_eq!(rig.store.resume_position(id, "1").unwrap(), Some(0.4 * RUNTIME));
     assert!(rig.store.completed_episodes(id).unwrap().is_empty());
+}
+
+/// F75: in a room, 85% marks the episode watched, as solo, though the file is left before its
+/// end.
+#[tokio::test]
+async fn a_room_episode_watched_to_eighty_five_percent_is_marked_watched() {
+    let (rig, _, _) = at_a_party(false, (0.86 * RUNTIME).ceil()).await;
+    let id = AnilistId::new(900_001);
+    assert_eq!(rig.store.completed_episodes(id).unwrap(), ["1"]);
 }
 
 /// Until `calls` holds a call `matches` accepts, for a test that reports more once the session

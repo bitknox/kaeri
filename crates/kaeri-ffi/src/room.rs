@@ -477,6 +477,11 @@ mod fake {
             self.run(|f| f.answers_unheard(on));
         }
 
+        /// This device's Status bodies reach the members `ms` after it sent them (0: at once).
+        pub fn statuses_late(&self, ms: u64) {
+            self.run(|f| f.statuses_late(ms));
+        }
+
         /// A device coming from now on hears, replayed, `name`'s answer to someone else's
         /// sync request, written `secs` before it came, its playhead `behind` seconds back.
         pub fn replay_stale_answer(&self, name: String, secs: f64, behind: f64) {
@@ -490,6 +495,21 @@ mod fake {
         }
 
         /// How many sync requests the device has sent.
+        /// The device that comes next looked into the room by link just before (session F74).
+        pub fn replay_a_look_before_join(&self, name: String) {
+            self.run(|f| f.replay_a_look_before_join(&name));
+        }
+
+        /// How many times a device answered the look replayed to it.
+        pub fn look_answered(&self) -> u32 {
+            self.run(|f| f.look_answered() as u32)
+        }
+
+        /// How many sync answers the devices have sent, to anyone.
+        pub fn device_answers(&self) -> u32 {
+            self.run(|f| f.device_answers() as u32)
+        }
+
         pub fn sync_asks(&self) -> u32 {
             self.run(|f| f.sync_asks() as u32)
         }
@@ -536,6 +556,41 @@ mod fake {
             self.run(|f| f.invite_replaced_just_now(on));
         }
 
+        /// A device coming from now on hears the room's last seconds replayed as on the R2
+        /// joins (session F81): see `FakeRoom::replay_join_backlog`.
+        pub fn replay_join_backlog(
+            &self,
+            hello: String,
+            hello_secs: f64,
+            answerer: String,
+            answer_secs: f64,
+        ) {
+            self.run(|f| f.replay_join_backlog(&hello, hello_secs, &answerer, answer_secs));
+        }
+
+        /// A device coming from now on hears, in its join backlog, a newcomer's sync request
+        /// written `secs` before it came (session F88).
+        pub fn replay_join_ask(&self, secs: f64) {
+            self.run(|f| f.replay_join_ask(secs));
+        }
+
+        /// A newcomer the room hasn't heard yet asks where it is, now.
+        pub fn stranger_asks(&self) {
+            self.run(FakeRoom::stranger_asks);
+        }
+
+        /// How many newcomers' requests a device answered.
+        pub fn stranger_answers(&self) -> u32 {
+            self.run(|f| f.stranger_answers() as u32)
+        }
+
+        /// How many sync answers the devices have sent in the room `link` invites to (one a
+        /// device started, too).
+        pub fn device_answers_on(&self, link: String) -> u32 {
+            let Ok(Some(share)) = RoomShare::parse(&link) else { return 0 };
+            FakeRoom::device_answers_in(share.secret) as u32
+        }
+
         /// The relays replay a Hello `name` wrote `secs` ago, before the device came.
         pub fn replay_old_hello(&self, name: String, secs: f64) {
             self.run(|f| f.replay_old_hello(&name, secs));
@@ -558,6 +613,18 @@ mod fake {
         /// past 5 s its line reads "Couldn't send", then shows when the echo comes (F59).
         pub fn own_echoes_late(&self, seconds: f64) {
             self.run(|f| f.own_echoes_late((seconds.max(0.0) * 1000.0) as u64));
+        }
+
+        /// While the device is offline its playhead writes are lost (`true`): no member hears
+        /// them and no relay echoes them (session F77).
+        pub fn offline_writes_lost(&self, lost: bool) {
+            self.run(|f| f.offline_writes_lost(lost));
+        }
+
+        /// While the device is offline its playhead writes wait, as the pool keeps them, and go
+        /// out `after_ms` after it is back (`Some`): `None`, heard at once (F77b).
+        pub fn offline_writes_kept(&self, after_ms: Option<u64>) {
+            self.run(|f| f.offline_writes_kept(after_ms));
         }
 
         pub fn swallow_chat(&self, swallow: bool) {
