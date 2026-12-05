@@ -10,9 +10,20 @@ final class RoomFlows: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// The More menu is the iPhone's alone: the iPad's room column has its actions in its header,
+    /// checked by the column's tests below.
+    private func onlyOnIPhone() throws {
+        try XCTSkipUnless(Self.form == "iphone", "the room's More menu is iPhone-only; the iPad's column header holds Leave, Details and Invite")
+    }
+
+    private func onlyOnIPad() throws {
+        try XCTSkipUnless(Self.form == "ipad", "the room column's header is the iPad's; the iPhone has the More menu")
+    }
+
     /// The upright room's More: Leave the room first, then Details, Copy invite link and Move to
     /// a new room.
     func testTheRoomsMoreMenu() throws {
+        try onlyOnIPhone()
         let app = launch(room: "menu")
         defer { app.terminate() }
         // Home's own More waits behind the player: the room's has an identifier of its own.
@@ -37,6 +48,7 @@ final class RoomFlows: XCTestCase {
     func testTheMoreMenuStaysOpenThroughAChatLine() throws { try menuStaysOpen("menusay") }
 
     private func menuStaysOpen(_ scene: String) throws {
+        try onlyOnIPhone()
         let app = launch(room: scene)
         defer { app.terminate() }
         let more = app.buttons["room-more"].firstMatch
@@ -48,7 +60,39 @@ final class RoomFlows: XCTestCase {
         // Past the event, which comes 12 s after the scene is up.
         Thread.sleep(forTimeInterval: 16)
         keep("\(Self.form)-\(scene)-after")
-        XCTAssertTrue(leave.exists, "the menu closed during \(scene)")
+        // A few seconds' look, not one: with the menu open over the playing room, one look took
+        // 24 s and a later one came back empty with the menu on screen (5 December). A closed
+        // menu never opens again by itself, so the wait hides no close.
+        XCTAssertTrue(leave.waitForExistence(timeout: 5), "the menu closed during \(scene)")
+    }
+
+    /// The iPad's column: More's actions are in its header, Leave and Details, and Invite, whose
+    /// panel copies the link and moves to a new room. The panel stays open while the room goes on,
+    /// through a seek by someone else and a chat line, as the iPhone's menu does.
+    func testTheColumnsInviteStaysOpenThroughASeek() throws { try inviteStaysOpen("menuseek") }
+    func testTheColumnsInviteStaysOpenThroughAChatLine() throws { try inviteStaysOpen("menusay") }
+
+    private func inviteStaysOpen(_ scene: String) throws {
+        try onlyOnIPad()
+        let app = launch(room: scene)
+        defer { app.terminate() }
+        let invite = app.buttons["Invite"].firstMatch
+        XCTAssertTrue(invite.waitForExistence(timeout: 120), "the room's column did not come up with Invite")
+        XCTAssertTrue(app.buttons["Details"].firstMatch.exists, "the column's header has no Details")
+        XCTAssertTrue(app.buttons["Leave"].firstMatch.exists, "the column's header has no Leave")
+        // The scene stages for a few seconds after the column shows: a panel opened before then
+        // closes as the picture comes.
+        Thread.sleep(forTimeInterval: 4)
+        let copy = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Copy link")).firstMatch
+        XCTAssertTrue(open(invite, showing: copy), "Invite did not open its panel")
+        let move = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Move to a new room")).firstMatch
+        XCTAssertTrue(move.exists, "the Invite panel has no Move to a new room")
+        keep("\(Self.form)-\(scene)-open")
+        // Past the event, which comes 12 s after the scene is up.
+        Thread.sleep(forTimeInterval: 16)
+        keep("\(Self.form)-\(scene)-after")
+        // A few seconds' look, as the iPhone's menu check: a closed panel never opens again by itself.
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "the Invite panel closed during \(scene)")
     }
 
     /// Taps More until its menu shows. The tap goes to More's place on the screen through
