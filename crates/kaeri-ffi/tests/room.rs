@@ -2705,6 +2705,38 @@ fn a_stale_answer_to_someone_else_moves_no_seat() {
     engine.shutdown();
 }
 
+/// Session F90: this device's Ready for a seek's wait reached the others 1.5 s late, and Mika's
+/// room, dating the wait's end from when it heard that Ready, played 1.5 s behind this device's
+/// for good. A Ready heard late ends the wait from when it was said: every room plays alike.
+#[test]
+fn a_ready_heard_late_ends_the_wait_from_when_it_was_said() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    room.statuses_late(1_500);
+    room.member_seeks("Mika".into(), 600.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.playing && v.position.is_some_and(|p| p >= 600.0)
+    });
+    room.statuses_late(0);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !room.member_room_position("Mika".into()).is_some_and(|p| p > 600.0) {
+        assert!(std::time::Instant::now() < deadline, "Mika's room never played on past 600");
+        thread::sleep(Duration::from_millis(20));
+    }
+    // Both rooms by their start: this device's from its view, Mika's from her place now.
+    let (view, _, _) = until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    let here = view.position_at_ms - (view.position.unwrap() * 1000.0).round() as i64;
+    let there = epoch_ms()
+        - (room.member_room_position("Mika".into()).unwrap() * 1000.0).round() as i64;
+    let gap = there - here;
+    assert!(gap.abs() <= 50, "Mika's room began {gap} ms after this device's");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// The absolute seeks the engine sent the player, in order.
 fn seeks(read: &[Event]) -> Vec<f64> {
     read.iter()
