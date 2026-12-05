@@ -352,13 +352,19 @@ impl BusState {
 struct Bus {
     state: Mutex<BusState>,
     clock: Clock,
+    /// The runtime the bus was made on: a test's engine and its fake share one, and each test
+    /// has its own, while the fake's network is the whole process's (see
+    /// [`FakeRoom::relays_down_everywhere`]).
+    runtime: Option<tokio::runtime::Id>,
 }
 
 impl Bus {
     fn new(clock: Clock) -> Arc<Self> {
-        let bus = Arc::new(Self { state: Mutex::new(BusState::default()), clock });
+        let handle = tokio::runtime::Handle::try_current().ok();
+        let runtime = handle.as_ref().map(tokio::runtime::Handle::id);
+        let bus = Arc::new(Self { state: Mutex::new(BusState::default()), clock, runtime });
         let weak = Arc::downgrade(&bus);
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        if let Some(handle) = handle {
             handle.spawn(heartbeats(weak));
         }
         bus
@@ -1374,8 +1380,18 @@ impl FakeRoom {
 
     /// Every relay of every room on this fake's network stops answering, or answers again: a
     /// room this device started has a bus of its own, out of [`FakeRoom::relay_down`]'s reach.
+    /// Only this test's rooms, those made on its runtime: the network is the whole process's,
+    /// and another test's room going silent read Reconnecting there (F74's tests and F67's lone
+    /// starter, run side by side).
     pub fn relays_down_everywhere(&self, down: bool) {
-        let buses: Vec<Arc<Bus>> = net(|net| net.buses.values().cloned().collect());
+        let ours = self.bus.runtime;
+        let buses: Vec<Arc<Bus>> = net(|net| {
+            net.buses
+                .values()
+                .filter(|bus| ours.is_some() && bus.runtime == ours)
+                .cloned()
+                .collect()
+        });
         for bus in buses {
             let n = bus.lock().relays.len();
             for i in 0..n {
