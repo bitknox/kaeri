@@ -34,3 +34,4 @@ controller-help-title = Контроллер
 controller-help-buttons = Кнопки контроллера
 settings-note-cast-tvs-computer = Они появятся в разделе Chromecast в «Смотреть на ТВ». Этот компьютер отправляет им эпизод.
 settings-note-torrents-while-casting-computer = Когда это включено, ТВ со встроенным Chromecast может воспроизводить торренты. Этот компьютер передаёт эпизод, пока он идёт.
+settings-upscaling-natural-plain = Естественный

@@ -34,3 +34,4 @@ controller-help-title = Kontroler
 controller-help-buttons = Przyciski kontrolera
 settings-note-cast-tvs-computer = Pojawiają się w Chromecast w sekcji Odtwórz w telewizorze. Ten komputer wysyła im odcinek.
 settings-note-torrents-while-casting-computer = Gdy to jest włączone, telewizor z wbudowanym Chromecastem może odtwarzać torrenty. Ten komputer wysyła odcinek, dopóki trwa odtwarzanie.
+settings-upscaling-natural-plain = Naturalny

@@ -29777,6 +29777,12 @@
     "at": "2026-10-31",
     "back": "Natural · ArtCNN"
   },
+  "settings-upscaling-natural-plain": {
+    "source": "6be9a291653c",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-05"
+  },
   "settings-upscaling-note-natural": {
     "source": "05dfd1d6bfed",
     "state": "draft",
