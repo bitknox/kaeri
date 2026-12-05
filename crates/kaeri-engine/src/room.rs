@@ -2614,8 +2614,8 @@ impl Task {
                 }
                 self.follow(position, paused, speed, seeked, pressed);
                 // The viewer pressed play or pause on the player; a sample from before the
-                // player took the room's last cue is not a press.
-                let sampled = self.pause.sample(paused, self.now());
+                // player took the room's last cue is not a press, unless the player said so.
+                let sampled = self.pause.report(paused, pressed, self.now());
                 let now = self.now();
                 let by_viewer = matches!(sampled, Sampled::Pressed(_))
                     && self.pressed_at.take().is_some_and(|at| now - at <= PRESSED_FOR_MS);
@@ -3867,6 +3867,21 @@ impl PlayerPause {
         *self = Self::default();
     }
 
+    /// A sample with the player's word: `pressed` when its pause changed with no cue asking,
+    /// which is the viewer's press however soon after the room's last cue it came. A player
+    /// sends no more samples while it stays paused, so the windows below would hold this one
+    /// back for good, and the next sample, seconds later, undo it (session F82: a pause 0.3 s
+    /// after the room's start, played over 7 s later).
+    fn report(&mut self, paused: bool, pressed: bool, now: i64) -> Sampled {
+        if pressed && self.told.is_some_and(|told| told != paused) {
+            self.told = Some(paused);
+            self.expect = None;
+            self.confirmed_at = Some(now);
+            return Sampled::Pressed(paused);
+        }
+        self.sample(paused, now)
+    }
+
     /// A sample from the player: the viewer's own press, the told state to send again, or
     /// nothing to do.
     fn sample(&mut self, paused: bool, now: i64) -> Sampled {
@@ -4148,6 +4163,35 @@ mod pause_tests {
         // Nothing told yet: no press.
         pause.forget();
         assert_eq!(pause.sample(false, 4_000), Sampled::Same);
+    }
+
+    #[test]
+    fn a_pause_the_player_says_was_pressed_just_after_the_rooms_start_is_the_viewers() {
+        // Session F82: the room starts playing; 0.3 s on, the viewer pauses. The player says it
+        // was pressed, then sends nothing more while paused until 7.5 s later.
+        let mut old = PlayerPause::default();
+        assert!(old.tell(false, 0));
+        assert_eq!(old.sample(false, 100), Sampled::Same, "it plays as told");
+        assert_eq!(old.sample(true, 400), Sampled::Same, "the old rule: settling, held back");
+        assert_eq!(old.sample(true, 7_900), Sampled::Pressed(true), "taken 7.5 s on, too late");
+
+        let mut pause = PlayerPause::default();
+        assert!(pause.tell(false, 0));
+        assert_eq!(pause.report(false, false, 100), Sampled::Same);
+        assert_eq!(pause.report(true, true, 400), Sampled::Pressed(true), "the viewer paused");
+        assert_eq!(pause.report(true, false, 7_900), Sampled::Same, "and stays paused");
+        assert!(!pause.tell(true, 7_950), "the room's pause is already the player's");
+
+        // Before the player showed the start's play, too: its word is the press.
+        let mut early = PlayerPause::default();
+        assert!(early.tell(false, 0));
+        assert_eq!(early.report(true, true, 300), Sampled::Pressed(true));
+        assert_eq!(early.report(true, false, 2_500), Sampled::Same, "never told to play again");
+
+        // Without the player's word, a contrary sample in the window is still stale.
+        let mut stale = PlayerPause::default();
+        assert!(stale.tell(false, 0));
+        assert_eq!(stale.report(true, false, 300), Sampled::Same);
     }
 
     #[test]
