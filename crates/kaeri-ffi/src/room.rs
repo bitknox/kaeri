@@ -614,6 +614,12 @@ mod fake {
             self.run(|f| f.offline_writes_lost(lost));
         }
 
+        /// While the device is offline its playhead writes wait, as the pool keeps them, and go
+        /// out `after_ms` after it is back (`Some`): `None`, heard at once (F77b).
+        pub fn offline_writes_kept(&self, after_ms: Option<u64>) {
+            self.run(|f| f.offline_writes_kept(after_ms));
+        }
+
         pub fn swallow_chat(&self, swallow: bool) {
             self.run(|f| f.swallow_chat(swallow));
         }

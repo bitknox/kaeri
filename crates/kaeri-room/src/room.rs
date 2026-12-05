@@ -871,6 +871,20 @@ impl Room {
         Some(head)
     }
 
+    /// The relays are back after none since `down_since`: what this device wrote meanwhile was
+    /// kept for a relay (the pool's [`crate::pool::UNSENT_FOR_MS`]) and leaves now, so its echo
+    /// is due from now, not from its writing (F77b: a pause made 20 s offline was given up for
+    /// an answer the room had written before it got the pause, and the room took the pause
+    /// without this device). One kept too long was dropped: still unheard as written.
+    pub fn writes_left(&mut self, now: i64, down_since: i64) {
+        if let Some((seq, t, at)) = self.unheard
+            && at >= down_since
+            && now - at < crate::pool::UNSENT_FOR_MS
+        {
+            self.unheard = Some((seq, t, now));
+        }
+    }
+
     /// This device's own playhead write came back from a relay: the room has it.
     pub fn echoed(&mut self, head: &Playhead) {
         if self.unheard.is_some_and(|(seq, t, _)| head.seq == seq && head.t == t) {

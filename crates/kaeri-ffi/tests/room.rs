@@ -5188,3 +5188,185 @@ fn a_player_left_on_another_episode_after_an_outage_is_told_the_rooms_again() {
     std::mem::forget(room);
     engine.shutdown();
 }
+
+/// F77b: the same place twice, a second apart: whether a room plays.
+fn mika_plays(room: &kaeri_ffi::FfiFakeRoom) -> bool {
+    let before = room.member_room_position("Mika".into());
+    thread::sleep(Duration::from_millis(1_000));
+    room.member_room_position("Mika".into()) != before
+}
+
+/// F77b: a pause made with no relay up waits in the pool and goes out when a relay is back,
+/// 20 s later. The room's answer to this device's ask, written before the room had the pause,
+/// came first: F77 took 20 s without an echo for a write that never left, gave the pause up
+/// and played on, while the room took the pause. It is kept: everyone ends paused.
+#[test]
+fn a_pause_made_offline_and_sent_on_return_is_kept_over_an_older_answer() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = seat_a_player(&engine);
+    room.offline_writes_kept(Some(1_500));
+    room.device_offline(true);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    });
+    engine.send(Command::Room(RoomCommand::Play { play: false }));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
+    thread::sleep(Duration::from_secs(20));
+    room.device_offline(false);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Connected)
+    });
+    // Past the kept pause's going out and its echo, and an ask or two after.
+    thread::sleep(Duration::from_secs(8));
+    let (view, _, _) = until_from(&engine, (Some(view), members), |_, _, _| true);
+    assert!(!mika_plays(&room), "Mika's room never took the pause");
+    assert!(!view.playing, "this device gave its own pause up and plays on");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F77b: the player opens the room's episode from `read` (its RoomStarted), as the app does,
+/// and plays from 0.
+fn seat_on_start(engine: &Arc<FfiEngine>, read: &[Event]) {
+    play_like_the_app(engine, read);
+    let (_, _, read) = until(engine, |_, _, r| r.iter().any(|e| loads(e).is_some()));
+    let playback = read.iter().find_map(loads).unwrap();
+    let report = |report| engine.send(Command::PlayerReport { playback, report });
+    report(PlayerReport::FileLoaded);
+    for (name, json) in [("duration", "1440.0"), ("pause", "false"), ("time-pos", "0.0")] {
+        report(PlayerReport::Property { name: name.into(), json: json.into() });
+    }
+}
+
+/// F77b: an engine of its own on `root`'s data, joined to `room` by Mika's invite as `name`,
+/// its player on the room's episode.
+fn device_joined_as(
+    root: &tempfile::TempDir,
+    room: &kaeri_ffi::FfiFakeRoom,
+    name: &str,
+) -> (Arc<FfiEngine>, RoomView, Vec<RoomMember>) {
+    let device = engine(root);
+    device.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: Some(name.into()),
+        pick: None,
+        anyway: true,
+    }));
+    let (view, members, read) = until(&device, |_, m, r| {
+        r.iter().any(|e| matches!(e, Event::RoomJoined(_)))
+            && r.iter().any(|e| matches!(e, Event::RoomStarted { .. }))
+            && m.iter().any(|m| m.you)
+    });
+    seat_on_start(&device, &read);
+    (device, view, members)
+}
+
+/// F77b: Ada and Ben both offline, each pauses, 2 s apart; their pauses wait in the pool and go
+/// out once they are back, after Mika has answered their asks with the room playing. F77 gave
+/// both pauses up for that answer, then each took the other's when it came: Ada on Ben's
+/// pause, Ben on Ada's, until Mika's place (two others) moved one back; in a room of the two
+/// alone, nothing would. Neither is given up: as soon as the pauses are out, one pause.
+#[test]
+fn two_devices_offline_both_pausing_end_on_one_pause() {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let (ada_root, ben_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    // Both join, and their players open the room's episode: the room plays, and their pauses
+    // fall 2 s apart.
+    let (ada, _, _) = device_joined_as(&ada_root, &room, "Ada");
+    let (ben, _, _) = device_joined_as(&ben_root, &room, "Ben");
+    let playing = |v: &RoomView, _: &[RoomMember], _: &[Event]| v.playing;
+    let (ada_view, ada_members, _) = until(&ada, playing);
+    let (ben_view, ben_members, _) = until(&ben, playing);
+    thread::sleep(Duration::from_secs(2));
+    room.offline_writes_kept(Some(1_500));
+    room.device_offline(true);
+    let offline = |v: &RoomView, _: &[RoomMember], _: &[Event]| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    };
+    let (ada_view, ada_members, _) = until_from(&ada, (Some(ada_view), ada_members), offline);
+    let (ben_view, ben_members, _) = until_from(&ben, (Some(ben_view), ben_members), offline);
+    ada.send(Command::Room(RoomCommand::Play { play: false }));
+    thread::sleep(Duration::from_secs(2));
+    ben.send(Command::Room(RoomCommand::Play { play: false }));
+    thread::sleep(Duration::from_secs(15));
+    room.device_offline(false);
+    // The pauses out at 1.5 s; before far_off's ask moves anyone back.
+    thread::sleep(Duration::from_secs(4));
+    let (ada_view, _, _) = until_from(&ada, (Some(ada_view), ada_members), |_, _, _| true);
+    let (ben_view, _, _) = until_from(&ben, (Some(ben_view), ben_members), |_, _, _| true);
+    let (a, b) = (view_position(&ada_view).unwrap(), view_position(&ben_view).unwrap());
+    let mika = room.member_room_position("Mika".into()).unwrap();
+    assert!(!ada_view.playing && !ben_view.playing, "a pause given up");
+    assert!((a - b).abs() < 0.5, "Ada paused at {a}, Ben at {b}");
+    assert!((a - mika).abs() < 0.5, "Ada at {a}, Mika at {mika}");
+    std::mem::forget(room);
+    ben.shutdown();
+    ada.shutdown();
+    host.shutdown();
+}
+
+/// F77b: in the background, the room moved on and its RoomStarted came while the app couldn't
+/// act on it. Back in the foreground with the player still on the old episode, F77 said it
+/// again only 10 s after the room's episode changed; it is said again at once.
+#[test]
+fn a_tell_missed_in_the_background_is_said_again_in_the_foreground() {
+    use kaeri_model::command::AppState;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback) = seat_a_player(&engine);
+    let next = view.next_episode.clone().expect("the episode after it").episode;
+    let base = view.position.unwrap_or(0.0);
+    let started = std::time::Instant::now();
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (engine, stop) = (Arc::clone(&engine), Arc::clone(&stop));
+        thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let pos = base + started.elapsed().as_secs_f64();
+                let report = PlayerReport::Property {
+                    name: "time-pos".into(),
+                    json: format!("{pos:.2}"),
+                };
+                engine.send(Command::PlayerReport { playback, report });
+                thread::sleep(Duration::from_millis(200));
+            }
+        })
+    };
+    engine.send(Command::AppPhase { phase: AppState::Background { playing: true } });
+    room.member_moves_on("Mika".into(), next.clone());
+    // Said, and missed: the app in the background.
+    let want = next.clone();
+    let (view, members, _) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if *episode == want))
+    });
+    thread::sleep(Duration::from_secs(1));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, _| true);
+    engine.send(Command::AppPhase { phase: AppState::Foreground });
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let (mut view, mut members) = (view, members);
+    let mut again = false;
+    while !again && std::time::Instant::now() < deadline {
+        let (v, m, read) = until_from(&engine, (Some(view), members), |_, _, _| true);
+        again = read
+            .iter()
+            .any(|e| matches!(e, Event::RoomStarted { episode, .. } if *episode == next));
+        (view, members) = (v, m);
+        thread::sleep(Duration::from_millis(200));
+    }
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    assert!(again, "not said again back in the foreground");
+    std::mem::forget(room);
+    engine.shutdown();
+}
