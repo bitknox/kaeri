@@ -59,6 +59,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -170,12 +177,14 @@ internal fun RoomSqueeze(floor: Dp, least: Dp, modifier: Modifier, header: @Comp
  * header isn't among them: [RoomSqueeze] keeps it whole above (F101). Otherwise the column scrolls
  * as it did, and its rows keep their state across the keyboard: only the modifier changes.
  *
- * While the keyboard moves, the rows it leaves out (or lets back in) go on its own curve rather
- * than in one frame: they fade and step aside with the IME animation's fraction, so the
- * conversation grows with the keyboard instead of jumping by a row (F100). A row comes back only
- * when it fits whole where the keyboard stops. Compose holds the view's one
- * WindowInsetsAnimationCompat callback, so the fraction is read from the motion's source and
- * target it keeps. With Remove animations a row goes and comes in one frame, as before.
+ * While the keyboard moves, the rows it leaves out (or lets back in) go with it rather than in one
+ * frame, on iPhone's timing (F100). Rising, their place closes on the IME animation's fraction
+ * and they fade out in the first half of it, so they are gone before the closing edge reaches
+ * them. Falling, their place opens on the fraction with them hidden, and they fade in whole
+ * ([roomRowsBack]) once it is open, never shown sliced. A row comes back only when it fits whole
+ * where the keyboard stops. Compose holds the view's one WindowInsetsAnimationCompat callback, so
+ * the fraction is read from the motion's source and target it keeps. With Remove animations a
+ * row goes and comes in one frame, as before.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -186,6 +195,32 @@ internal fun RoomTopRows(whole: Boolean, content: @Composable () -> Unit) {
     val target = WindowInsets.imeAnimationTarget
     val bars = WindowInsets.navigationBars
     val still = rememberAnimationsRemoved()
+    val density = LocalDensity.current
+    // How far the rows the keyboard let back in are faded in, and the first of them.
+    var back by remember { mutableFloatStateOf(1f) }
+    val returning = remember { RoomRowsReturning() }
+    LaunchedEffect(ime, source, target, bars, still, density) {
+        if (still) {
+            back = 1f
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            val now = ime.getBottom(density)
+            val from = source.getBottom(density)
+            val to = target.getBottom(density)
+            roomKeyboardMotion(now, from, to, bars.getBottom(density)) != null && to < from
+        }.distinctUntilChanged().collectLatest { falling ->
+            if (falling) {
+                back = 0f
+            } else if (back < 1f) {
+                val start = withFrameMillis { it }
+                do {
+                    val since = withFrameMillis { it } - start
+                    back = roomRowsBack(since)
+                } while (since < RoomRowsBackMillis)
+            }
+        }
+    }
     androidx.compose.ui.layout.Layout(
         content = content,
         modifier = Modifier.fillMaxWidth().clipToBounds().then(if (whole) Modifier else Modifier.verticalScroll(scroll)),
@@ -200,15 +235,33 @@ internal fun RoomTopRows(whole: Boolean, content: @Composable () -> Unit) {
             to = if (motion == null) budget else budget + motion.end,
             fraction = motion?.fraction ?: 1f,
         )
+        // Falling, the rows coming back are the ones to fade in once the keyboard is down.
+        if (motion != null) returning.first = if (motion.end > motion.start && plan.drawn > plan.whole) plan.whole else Int.MAX_VALUE
         layout(constraints.maxWidth, plan.height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            val first = returning.first
             var y = 0
             for ((i, row) in measured.subList(0, plan.drawn).withIndex()) {
-                if (i < plan.whole) row.place(0, y) else row.placeWithLayer(0, y) { alpha = plan.alpha }
+                val shown = (if (i < plan.whole) 1f else plan.alpha) * (if (i >= first) back else 1f)
+                if (shown >= 1f) row.place(0, y) else row.placeWithLayer(0, y) { alpha = shown }
                 y += row.height
             }
         }
     }
 }
+
+/** The first of the room's top rows the keyboard is letting back in, kept from its fall to their fade. */
+private class RoomRowsReturning {
+    var first = Int.MAX_VALUE
+}
+
+/** How long the rows the keyboard let back in take to fade in once their place is open: Motion.fadeIn's. */
+internal const val RoomRowsBackMillis = 200L
+
+/**
+ * How far the rows the keyboard let back in are faded in, [millis] after their place opened:
+ * Motion.fadeIn's 200 ms on its curve, as iPhone's faces come back after the keyboard's motion.
+ */
+internal fun roomRowsBack(millis: Long): Float = LinearOutSlowInEasing.transform((millis.toFloat() / RoomRowsBackMillis).coerceIn(0f, 1f))
 
 /**
  * The keyboard part way through its motion, as the room's top rows see it: how much more height
@@ -237,9 +290,10 @@ internal class RoomRowsPlan(val drawn: Int, val whole: Int, val alpha: Float, va
 
 /**
  * The rows of [heights] that fit whole in the height [from] the motion's start and [to] its end,
- * at [fraction] of the way: rows in both stay; rows in only one fade and step aside with the
- * fraction, out when the keyboard takes their room, in when it gives it back. With no motion
- * (from equal to to) it is the rows that fit, all whole.
+ * at [fraction] of the way. Rows in both stay. Rows in only one step aside with the fraction:
+ * going, they fade out by half way; coming back, they stay hidden while their place opens, and
+ * [roomRowsBack] fades them in once it is. With no motion (from equal to to) it is the rows that
+ * fit, all whole.
  */
 internal fun roomRowsPlan(heights: List<Int>, from: Int, to: Int, fraction: Float): RoomRowsPlan {
     fun fit(budget: Int): Int {
@@ -257,14 +311,14 @@ internal fun roomRowsPlan(heights: List<Int>, from: Int, to: Int, fraction: Floa
     val whole = minOf(before, after)
     val drawn = maxOf(before, after)
     val along = fraction.coerceIn(0f, 1f)
-    val alpha = when {
-        before > after -> 1f - along
-        after > before -> along
-        else -> 1f
+    val (alpha, place) = when {
+        before > after -> (1f - along * 2f).coerceAtLeast(0f) to 1f - along
+        after > before -> 0f to along
+        else -> 1f to 1f
     }
     val stay = heights.subList(0, whole).sum()
     val moving = heights.subList(whole, drawn).sum()
-    return RoomRowsPlan(drawn, whole, alpha, stay + (moving * alpha).roundToInt())
+    return RoomRowsPlan(drawn, whole, alpha, stay + (moving * place).roundToInt())
 }
 
 /** The video's height when the room is upright on a phone. */
