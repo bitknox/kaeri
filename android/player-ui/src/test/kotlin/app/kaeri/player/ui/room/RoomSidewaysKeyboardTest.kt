@@ -76,7 +76,7 @@ class RoomSidewaysKeyboardTest {
     }
 
     /** Eight lines, so the conversation is taller than any room over a keyboard. */
-    private val lines = (1..8).map { RoomChatLine(it.toUInt(), "Ada", false, RoomChatBody.Said("line 0$it"), false) }
+    private val lines = (1..8).map { RoomChatLine(it.toULong(), "Ada", false, RoomChatBody.Said("line 0$it"), false) }
 
     private fun room() = RoomModel { }.also { room ->
         compose.runOnUiThread { room.show(view, conversation = RoomConversation(lines = lines, marks = emptyList(), failed = null)) }
