@@ -325,6 +325,33 @@ private fun LazyListScope.playback(store: AppStore, view: SettingsView?, memory:
     playbackRows(store, view, memory, first)
     item(key = "subs/heading", contentType = "heading") { GroupLabel(stringResource(R.string.settings_group_subtitles)) }
     subtitleSettingsRows(store, view?.subtitleStyle)
+    item(key = "room/heading", contentType = "heading") { GroupLabel(Strings.roomSettingsGroup(LocalContext.current)) }
+    item(key = "room/name", contentType = "setting") { RoomNameRow(store, memory) }
+}
+
+/**
+ * Watch together's Your name in rooms: the name, or the kind of device while none is set, and
+ * the privacy line. OK opens the full-screen entry with the TV's keyboard.
+ */
+@Composable
+private fun RoomNameRow(store: AppStore, memory: FocusMemory) {
+    val context = LocalContext.current
+    val c = remember(context) { app.kaeri.store.room.RoomCopy(context) }
+    val name by store.room.name.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { store.room.loadName() }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val shown = name
+    TvListRow(
+        c.NAME_TITLE,
+        onClick = { if (shown != null) editing = true },
+        supporting = listOfNotNull(shown?.shown, c.NAME_LINE).joinToString(" · "), // i18n-skip: the separator
+        supportingLines = 2,
+        height = 88.dp,
+        modifier = Modifier.remembered(memory, "row/room-name"),
+    )
+    if (editing && shown != null) {
+        app.kaeri.tv.ui.TvNameEntry(shown, onSave = { store.room.rename(it); editing = false }, onCancel = { editing = false })
+    }
 }
 
 private fun LazyListScope.playbackRows(store: AppStore, view: SettingsView?, memory: FocusMemory, first: Modifier) {

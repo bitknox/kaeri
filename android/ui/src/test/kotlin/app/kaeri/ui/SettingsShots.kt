@@ -131,6 +131,32 @@ class SettingsShots {
         store.apply(listOf(Event.RoomRelays(app.kaeri.engine.model.RoomRelaySettings(defaults = defaults, spares = emptyList(), defaultSpares = emptyList(), chosen = emptyList()))))
     }
 
+    /** Watch together's first row, no name set: the kind of device dimmed, then the privacy line. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun phone_settings_room_name() = shoot("phone-settings-room-name", settingsRoute(SettingsPane.Playback), scrollTo = "Relays") { store -> // i18n-skip
+        store.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = null, device = "Android phone", max = 24u)))) // i18n-skip
+    }
+
+    /** The row tapped: the same dialog as in the room, Ada typed. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun phone_settings_room_name_editing() = shoot(
+        "phone-settings-room-name-editing",
+        settingsRoute(SettingsPane.Playback),
+        tap = "Your name in rooms", // i18n-skip
+        fill = { compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Ada") }, // i18n-skip
+    ) { store ->
+        store.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = null, device = "Android phone", max = 24u)))) // i18n-skip
+    }
+
+    /** A name set: the row shows it in the row's own colour. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun phone_settings_room_name_set() = shoot("phone-settings-room-name-set", settingsRoute(SettingsPane.Playback), scrollTo = "Relays") { store -> // i18n-skip
+        store.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = "Ada", device = "Android phone", max = 24u)))) // i18n-skip
+    }
+
     /** General: Title language and Show adult titles, under Titles, as the TV's General has them. */
     @Test
     @Config(qualifiers = PHONE)

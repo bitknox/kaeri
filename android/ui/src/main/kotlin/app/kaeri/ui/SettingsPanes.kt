@@ -355,6 +355,7 @@ internal fun PlaybackPane() {
             title = Strings.roomSettingsGroup(context),
             footer = Strings.roomSettingsGroupLine(context),
             rows = listOf(
+                { place -> RoomNameRow(place) },
                 { place -> SwitchRow(place, Strings.roomSettingsHideChat(context), checked = hidden, note = Strings.roomSettingsHideChatLine(context)) { store.room.setHideChat(context, it) } },
                 { place -> RoomRelaysRow(place) },
             ),

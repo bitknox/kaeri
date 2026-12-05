@@ -49,7 +49,8 @@ private fun gap(disc: Dp): Dp = if (disc >= 48.dp) 3.dp else 2.dp
 fun faceSize(disc: Dp): Dp = disc + (stroke(disc) + gap(disc)) * 2
 
 /**
- * One face. [arc] is how full the waiting arc is, 0 to 1, stepping once a second; [dim] fades the
+ * One face. [initial] is the letter it shows, the engine's first character of the name
+ * (`RoomNames.initial`). [arc] is how full the waiting arc is, 0 to 1, stepping once a second; [dim] fades the
  * disc for someone not with the room; [badge] marks who paused the room; [error] is the
  * vermilion dot for No source. Drawn without semantics: the row or strip that holds it says the
  * name and the word as one element.
@@ -95,11 +96,14 @@ fun RoomFace(
             Modifier.offset(inset, inset).size(disc).alpha(dim).clip(CircleShape).background(discColor),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                initial.take(1).uppercase(),
-                style = TextStyle(fontSize = (disc.value * 0.42f).sp, fontWeight = FontWeight.SemiBold, color = ObiSilk.Silk),
-                maxLines = 1,
-            )
+            // A new name's letter crossfades in over the old one's.
+            NameFade(initial, contentAlignment = Alignment.Center) { letter ->
+                Text(
+                    letter,
+                    style = TextStyle(fontSize = (disc.value * 0.42f).sp, fontWeight = FontWeight.SemiBold, color = ObiSilk.Silk),
+                    maxLines = 1,
+                )
+            }
         }
         if (badge) {
             val bz = maxOf(12.dp, disc * 0.42f)

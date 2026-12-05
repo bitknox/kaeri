@@ -11,6 +11,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import app.kaeri.design.NameFade
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.TextButton
@@ -117,7 +123,7 @@ internal fun Ring.face(): FaceRing = when (this) {
 fun PersonFace(view: RoomView, member: RoomMember, now: Long, disc: Dp, modifier: Modifier = Modifier, ground: Color = ObiSilk.Ground) {
     val look = RoomWords.look(view, member, now)
     RoomFace(
-        initial = member.name,
+        initial = app.kaeri.store.room.RoomNames.initial(member.name),
         disc = disc,
         ring = look.ring.face(),
         modifier = modifier,
@@ -130,7 +136,7 @@ fun PersonFace(view: RoomView, member: RoomMember, now: Long, disc: Dp, modifier
 }
 
 /** Which sheet or dialog the room has open over it. */
-enum class RoomOpen { None, Menu, Leave, Invite, Details, EditRelays, Move, Everyone, React }
+enum class RoomOpen { None, Menu, Leave, Invite, Details, EditRelays, Move, Everyone, React, Name }
 
 /**
  * The upright room under the video. [video] draws the picture into the box it is given; [panel]
@@ -158,6 +164,8 @@ fun RoomUpright(
      * chat. Only the Join screen passes it, so an invite never takes over the room you are in.
      */
     invited: RoomInvited? = null,
+    /** Where your name in rooms is read and changed: the room itself, or the real one behind the Join screen's glimpse. */
+    names: RoomModel = room,
 ) {
     // Once you leave, the room fades out as it was: its view, people and offer are kept while it does.
     val live = room.view.collectAsStateWithLifecycle().value
@@ -171,6 +179,8 @@ fun RoomUpright(
     val context = LocalContext.current
     androidx.compose.runtime.LaunchedEffect(room) { room.loadHideChat(context) }
     val hideChat by room.hideChat.collectAsStateWithLifecycle()
+    val name by names.name.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(names) { if (names.name.value == null) names.loadName() }
     val shown = view ?: return
 
     // The Join screen has no chat to keep at the bottom, so it scrolls: over a sideways player a
@@ -203,6 +213,7 @@ fun RoomUpright(
                     onDismiss = { open = RoomOpen.None },
                     onLeave = { open = RoomOpen.Leave },
                     onCopy = { open = RoomOpen.None; onCopyLink() },
+                    onName = { open = RoomOpen.Name },
                     onMove = { open = RoomOpen.Move },
                     onDetails = { open = RoomOpen.Details },
                     onSubtitles = { open = RoomOpen.None; onSubtitles() },
@@ -215,7 +226,8 @@ fun RoomUpright(
         val inv = invited
         val off = offer
         if (inv != null) {
-            line = RoomLine(inv.by?.let { c.invited(it) } ?: c.JOIN, if (inv.over) c.overCap(inv.names.size) else c.titleEpisode(inv.title, inv.episode))
+            // An invite made with no name carries none: "You're invited".
+            line = RoomLine(inv.by?.let { c.invited(it) } ?: c.INVITED, if (inv.over) c.overCap(inv.names.size) else c.titleEpisode(inv.title, inv.episode))
             buttons = {
                 Column {
                     PairButtons(if (inv.over) c.JOIN_ANYWAY else c.JOIN, c.NOT_NOW, { room.join(inv.over) }, { room.notNow(); onBack() })
@@ -224,6 +236,7 @@ fun RoomUpright(
                             Text(Strings.partyJoinOnDevice(LocalContext.current, tv), color = ObiSilk.Silk, fontSize = 15.sp)
                         }
                     }
+                    name?.let { InvitedAs(it.shown) { open = RoomOpen.Name } }
                 }
             }
         } else if (off != null) {
@@ -241,14 +254,28 @@ fun RoomUpright(
         SwapFade(buttons != null, label = "room-carry") { has -> // i18n-skip
             if (has) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) { drawn?.invoke() } else Spacer(Modifier.height(0.dp))
         }
-        FacesRow(shown, members, now, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) { open = RoomOpen.Everyone }
+        FacesRow(
+            shown,
+            members,
+            now,
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
+            // Not joined yet, your face isn't in the room: Change on the invite line is.
+            onYou = if (inv == null) ({ open = RoomOpen.Name }) else null,
+        ) { open = RoomOpen.Everyone }
         HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), color = ObiSilk.FaintRule)
         Box(Modifier.then(if (joinScreen) Modifier else Modifier.weight(1f)).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.BottomStart) {
             if (inv != null) {
                 // No composer below it on the Join screen, so it clears the gesture bar itself.
                 Text(c.CHAT_OPENS, Modifier.navigationBarsPadding(), style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = ObiSilk.Haze))
             } else {
-                RoomChatList(room, Modifier.fillMaxWidth().then(if (hideChat) Modifier.navigationBarsPadding() else Modifier), roomOnly = hideChat, held = live == null)
+                RoomChatList(
+                    room,
+                    Modifier.fillMaxWidth().then(if (hideChat) Modifier.navigationBarsPadding() else Modifier),
+                    roomOnly = hideChat,
+                    held = live == null,
+                    seenAs = name?.shown,
+                    onSetName = { open = RoomOpen.Name },
+                )
             }
         }
         if (inv == null && !hideChat) RoomChatBar(room, open == RoomOpen.React, { open = if (it) RoomOpen.React else RoomOpen.None })
@@ -261,6 +288,9 @@ fun RoomUpright(
         RoomOpen.EditRelays -> EditRelaysSheet(shown, onDone = { room.send(RoomCommand.EditRelays(it)); open = RoomOpen.None }, onDismiss = { open = RoomOpen.None })
         RoomOpen.Move -> MoveSheet(shown, positionS, members.firstOrNull { it.you }?.name ?: c.YOU, onMove = { room.send(RoomCommand.MoveRoom(it)); open = RoomOpen.None }, onDismiss = { open = RoomOpen.None })
         RoomOpen.Everyone -> EveryoneSheet(shown, members, now, onDismiss = { open = RoomOpen.None })
+        RoomOpen.Name -> name?.let { n ->
+            app.kaeri.ui.RoomNameDialog(n, onSave = { names.rename(it); open = RoomOpen.None }, onDismiss = { open = RoomOpen.None })
+        }
         else -> Unit
     }
 }
@@ -294,13 +324,14 @@ internal fun RoomHeader(view: RoomView, count: Int, onBack: () -> Unit, onInvite
     }
 }
 
-/** The ⋮ menu: Leave the room…, Copy invite link, Move to a new room…, Details, Subtitles and audio. */
+/** The ⋮ menu: Leave the room…, Copy invite link, Change your name…, Move to a new room…, Details, Subtitles and audio. */
 @Composable
 internal fun RoomMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onLeave: () -> Unit,
     onCopy: () -> Unit,
+    onName: () -> Unit,
     onMove: () -> Unit,
     onDetails: () -> Unit,
     onSubtitles: () -> Unit,
@@ -318,6 +349,7 @@ internal fun RoomMenu(
         )
         item(RoomGlyphs.Leave, c.LEAVE_MORE, onLeave)
         item(RoomGlyphs.Copy, c.COPY_INVITE, onCopy)
+        item(RoomGlyphs.Pen, c.NAME_CHANGE, onName)
         item(RoomGlyphs.People, c.MOVE_MORE, onMove)
         item(RoomGlyphs.Info, c.DETAILS, onDetails)
         item(RoomGlyphs.Captions, c.SUBTITLES_AUDIO, onSubtitles)
@@ -367,24 +399,70 @@ internal fun PairButtons(first: String, second: String, onFirst: () -> Unit, onS
 
 /**
  * The faces, 48 dp discs in 88 dp columns, each with its name and its one word: up to four, then
- * three and More with "All watching" or "2 not watching", which opens everyone.
+ * three and More with "All watching" or "2 not watching", which opens everyone. [onYou] makes
+ * your own face a button that opens the name editor; a long press shows your whole name over
+ * Change your name….
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun FacesRow(view: RoomView, members: List<RoomMember>, now: Long, modifier: Modifier = Modifier, onMore: () -> Unit) {
+fun FacesRow(view: RoomView, members: List<RoomMember>, now: Long, modifier: Modifier = Modifier, onYou: (() -> Unit)? = null, onMore: () -> Unit) {
     val c = roomCopy()
     val (shown, hidden) = RoomWords.capped(members.filter { it.state != MemberState.LEFT || it.sinceMs?.let { s -> now - s < LEFT_KEPT_MS } != false })
+    var held by remember { mutableStateOf(false) }
     // Named as a group for TalkBack: "People in the room", then each face.
     Row(modifier.fillMaxWidth().semantics { contentDescription = c.PEOPLE }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
         for (m in shown) {
-            val name = if (m.you) c.YOU else m.name
             val word = RoomWords.word(c, view, m, now)
-            Column(
-                Modifier.width(88.dp).clearAndSetSemantics { contentDescription = c.spoken(name, word) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                PersonFace(view, m, now, 48.dp)
-                Text(name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                Text(word, style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center).tabular(), color = ObiSilk.Haze, maxLines = 2)
+            val mine = m.you && onYou != null
+            Box {
+                Column(
+                    Modifier.width(88.dp)
+                        .then(
+                            if (mine) {
+                                Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                    .combinedClickable(
+                                        onClickLabel = c.NAME_OWN_HINT,
+                                        role = androidx.compose.ui.semantics.Role.Button,
+                                        onLongClick = { held = true },
+                                        onClick = { onYou?.invoke() },
+                                    )
+                            } else Modifier,
+                        )
+                        // Your own: "Android phone, you, Watching", a button that changes your name.
+                        .clearAndSetSemantics {
+                            contentDescription = if (m.you) c.spokenYou(m.name, word) else c.spoken(m.name, word)
+                            if (mine) {
+                                role = androidx.compose.ui.semantics.Role.Button
+                                onClick(c.NAME_OWN_HINT) { onYou?.invoke(); true }
+                            }
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    PersonFace(view, m, now, 48.dp)
+                    // Someone's new name crossfades in over the old; yours reads You.
+                    NameFade(if (m.you) c.YOU else m.name, Modifier.padding(top = 4.dp), contentAlignment = Alignment.TopCenter) { name ->
+                        Text(name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(word, style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center).tabular(), color = ObiSilk.Haze, maxLines = 2)
+                }
+                if (mine) {
+                    // The long press: your whole name, as the others see it, over the same item.
+                    DropdownMenu(held, { held = false }, containerColor = ObiSilk.RaisedHigh, modifier = Modifier.widthIn(min = 200.dp, max = 280.dp)) {
+                        Text(
+                            m.name,
+                            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                            color = ObiSilk.Haze,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                        DropdownMenuItem(
+                            text = { Text(c.NAME_CHANGE, fontSize = 15.sp) },
+                            onClick = { held = false; onYou?.invoke() },
+                            leadingIcon = { Icon(RoomGlyphs.Pen, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                            colors = MenuDefaults.itemColors(textColor = ObiSilk.Silk, leadingIconColor = ObiSilk.Silk),
+                            modifier = Modifier.height(48.dp),
+                        )
+                    }
+                }
             }
         }
         if (hidden.isNotEmpty()) {
@@ -398,6 +476,27 @@ fun FacesRow(view: RoomView, members: List<RoomMember>, now: Long, modifier: Mod
                 Text(c.MORE, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ObiSilk.Silk, modifier = Modifier.padding(top = 4.dp))
                 Text(word, fontSize = 12.sp, lineHeight = 16.sp, color = ObiSilk.Haze, textAlign = TextAlign.Center)
             }
+        }
+    }
+}
+
+/**
+ * Under Join and Not now on an invite: "Others see you as Android phone" and Change, which opens
+ * the name editor. Nobody waits on it; joining goes ahead with the name as it is.
+ */
+@Composable
+internal fun InvitedAs(name: String, onChange: () -> Unit) {
+    val c = roomCopy()
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        NameFade(name, Modifier.weight(1f, fill = false)) { shown ->
+            Text(
+                c.invitedAs(shown),
+                style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
+                color = ObiSilk.Haze,
+            )
+        }
+        TextButton(onClick = onChange, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(c.INVITED_AS_CHANGE, color = ObiSilk.Amber, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -598,8 +697,10 @@ fun RoomInvitedScreen(room: RoomModel, invited: RoomInvited, onClose: () -> Unit
         if (glimpse.invited.value != invited) glimpse.show(invited.asView(), invited.glimpse?.members.orEmpty(), invited)
     }
     val art = invited.glimpse?.roomEpisode?.let { it.bannerUrl ?: it.coverUrl }
+    androidx.compose.runtime.LaunchedEffect(room) { room.loadName() }
     RoomUpright(
         glimpse,
+        names = room,
         positionS = 0.0,
         video = { m -> app.kaeri.ui.ArtworkImage(art, ObiSilk.Raised, app.kaeri.ui.pixels(RoomVideoHeight * 2), m) },
         onBack = onClose,

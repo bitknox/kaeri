@@ -27,7 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RoomModelTest {
-    private fun view(id: String) = RoomView(
+    private fun view(id: String, nameChosen: Boolean = false) = RoomView(
         roomId = id,
         name = "Mika's room",
         episode = RoomEpisode(900001u, "9"),
@@ -35,6 +35,7 @@ class RoomModelTest {
         positionAtMs = 0,
         connection = RoomConnection.Connected,
         link = "https://kaeri.app/r#v1.$id",
+        nameChosen = nameChosen,
     )
 
     private val mika = RoomMember("mika", "Mika", you = false, state = MemberState.WATCHING)
@@ -224,5 +225,64 @@ class RoomModelTest {
             listOf<RoomCommand>(RoomCommand.SetRelays(emptyList()), RoomCommand.SetRelays(emptyList()), RoomCommand.SetSpareRelays(spares)),
             sent,
         )
+    }
+
+    // Your name in rooms.
+
+    private fun chat(vararg lines: RoomChatLine) = Event.RoomChat(RoomConversation(lines = lines.toList(), marks = emptyList(), failed = null))
+
+    @Test
+    fun theNameIsWhatTheEngineSaid() {
+        val room = RoomModel()
+        room.apply(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = null, device = "Android phone", max = 24u)))
+        assertEquals(RoomName(null, "Android phone", 24), room.name.value)
+        assertEquals("Android phone", room.name.value?.shown)
+        room.apply(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = "Ada", device = "Android phone", max = 24u)))
+        assertEquals("Ada", room.name.value?.shown)
+    }
+
+    @Test
+    fun renameSendsTheFieldsText() {
+        val sent = mutableListOf<RoomCommand>()
+        val room = RoomModel { sent += it }
+        room.loadName()
+        room.rename("Ada ")
+        assertEquals(listOf(RoomCommand.LoadName, RoomCommand.Rename("Ada ")), sent)
+    }
+
+    @Test
+    fun theSeenAsLineSitsUnderTheChatAsTheRoomFirstShows() {
+        val room = RoomModel()
+        room.apply(Event.RoomJoined(view("room-a")))
+        assertNull(room.seenAs.value)
+        room.apply(chat(said))
+        assertEquals(SeenAsLine("room-a", 1u), room.seenAs.value)
+        // Later lines go under it; it stays where it was placed.
+        room.apply(chat(said, RoomChatLine(2u, "Ren", false, RoomChatBody.Said("yes, go"), false)))
+        assertEquals(SeenAsLine("room-a", 1u), room.seenAs.value)
+    }
+
+    @Test
+    fun theSeenAsLineGoesOnceANameIsChosenAndNeverComesBackInThatRoom() {
+        val room = RoomModel()
+        room.apply(Event.RoomJoined(view("room-a")))
+        room.apply(chat(said))
+        room.apply(Event.RoomState(view("room-a", nameChosen = true)))
+        assertEquals(SeenAsLine("room-a", 1u, shows = false), room.seenAs.value)
+        room.apply(Event.RoomState(view("room-a", nameChosen = false)))
+        assertEquals(false, room.seenAs.value?.shows)
+        // Rejoining the same room later shows nothing again.
+        room.send(RoomCommand.Leave)
+        room.apply(Event.RoomJoined(view("room-a")))
+        room.apply(chat(said))
+        assertNull(room.seenAs.value)
+    }
+
+    @Test
+    fun aChosenNameNeverShowsTheSeenAsLine() {
+        val room = RoomModel()
+        room.apply(Event.RoomJoined(view("room-a", nameChosen = true)))
+        room.apply(chat(said))
+        assertNull(room.seenAs.value)
     }
 }

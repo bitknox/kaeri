@@ -3,7 +3,19 @@
 
 package app.kaeri.player.ui.room
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import app.kaeri.design.Motion
+import app.kaeri.store.room.RoomWords
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -11,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -52,29 +63,86 @@ fun roomCopy(): RoomCopy {
 
 /**
  * The conversation, newest at the foot, then "Couldn't send" when a line never came back.
- * [roomOnly]: Hide chat in rooms is on, so only the room's own lines show.
+ * [roomOnly]: Hide chat in rooms is on, so only the room's own lines show. [seenAs] is the name
+ * the others see; while none is chosen the room's one local line says it, with Set a name
+ * ([onSetName]), where [RoomModel.seenAs] placed it.
  */
 @Composable
-fun RoomChatList(room: RoomModel, modifier: Modifier = Modifier, roomOnly: Boolean = false, held: Boolean = false) {
+fun RoomChatList(
+    room: RoomModel,
+    modifier: Modifier = Modifier,
+    roomOnly: Boolean = false,
+    held: Boolean = false,
+    seenAs: String? = null,
+    onSetName: () -> Unit = {},
+) {
     val c = roomCopy()
     // Held while the room fades out after you left: its lines as they were.
     val conversation = app.kaeri.design.keptWhile(!held, room.conversation.collectAsStateWithLifecycle().value)
     val lines = conversation?.lines.orEmpty().filterNot { it.muted || (roomOnly && it.body !is RoomChatBody.Room) }
     val failed = conversation?.failed?.takeUnless { roomOnly }
+    val hint = room.seenAs.collectAsStateWithLifecycle().value?.takeIf { seenAs != null }
+    // The line sits after the line it was placed under, or first; a line hidden since goes by the last before it.
+    val hintAt = hint?.let { h -> if (h.after == null) 0 else lines.indexOfLast { it.id <= h.after } + 1 }
     val state = rememberLazyListState()
-    val count = lines.size + if (failed != null) 1 else 0
+    val count = lines.size + (if (failed != null) 1 else 0) + (if (hint != null) 1 else 0)
     LaunchedEffect(count) { if (count > 0) state.scrollToItem(count - 1) }
     val style = MaterialTheme.typography.bodyMedium
     LazyColumn(modifier, state = state, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(lines, key = { it.id.toLong() }) { line ->
-            val body = line.body
-            if (body is RoomChatBody.Said) {
-                Text(saidText(c.chatName(line), body.text, if (line.you) ObiSilk.Haze else Color.Unspecified), style = style, color = ObiSilk.Silk)
-            } else {
-                Text(c.chatSentence(line).orEmpty(), style = style, color = ObiSilk.Haze)
+        lines.forEachIndexed { index, line ->
+            if (hint != null && index == hintAt) item(key = "seen-as") { SeenAsLine(seenAs.orEmpty(), hint.shows, onSetName) } // i18n-skip: a key
+            item(key = line.id.toLong()) {
+                val body = line.body
+                // A name changing joins the chat with a fade, as the faces change.
+                val renamed = RoomWords.isRename(line)
+                val enter = if (renamed) Modifier.animateItem(fadeInSpec = Motion.fadeIn(), placementSpec = null, fadeOutSpec = null) else Modifier
+                if (body is RoomChatBody.Said) {
+                    Text(saidText(c.chatName(line), body.text, if (line.you) ObiSilk.Haze else Color.Unspecified), style = style, color = ObiSilk.Silk, modifier = enter)
+                } else {
+                    Text(c.chatSentence(line).orEmpty(), style = style, color = ObiSilk.Haze, modifier = enter)
+                }
             }
         }
+        if (hint != null && hintAt == lines.size) item(key = "seen-as") { SeenAsLine(seenAs.orEmpty(), hint.shows, onSetName) } // i18n-skip: a key
         if (failed != null) item(key = "failed") { Text(c.NOT_SENT, style = style, color = ObiSilk.Haze) } // i18n-skip: a key
+    }
+}
+
+/**
+ * "Others in the room see you as Android phone." with Set a name as a tonal button. Only this
+ * device shows it; it fades out, and the lines under it close up, once a name is set.
+ */
+@Composable
+private fun SeenAsLine(name: String, shows: Boolean, onSetName: () -> Unit) {
+    val c = roomCopy()
+    AnimatedVisibility(
+        visible = shows,
+        enter = EnterTransition.None,
+        exit = fadeOut(Motion.fadeOut()) + shrinkVertically(Motion.standard()),
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            val words = c.seenAs(name)
+            val at = words.indexOf(name)
+            Text(
+                buildAnnotatedString {
+                    append(words)
+                    if (at >= 0) addStyle(SpanStyle(color = ObiSilk.Silk), at, at + name.length)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = ObiSilk.Haze,
+            )
+            FilledTonalButton(
+                onClick = onSetName,
+                modifier = Modifier.height(40.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = ObiSilk.RaisedSelected, contentColor = ObiSilk.Silk),
+                contentPadding = PaddingValues(horizontal = 22.dp),
+            ) { Text(c.SET_A_NAME, style = MaterialTheme.typography.labelLarge) }
+        }
     }
 }
 

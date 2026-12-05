@@ -831,6 +831,31 @@ class TvShots {
         compose.onNodeWithText("Paused until", substring = true).assertExists()
     })
 
+    /** Settings, Playback, Watch together: Your name in rooms, the kind of device until one is set. */
+    @Test
+    fun settings_room_name() = shoot("tv-settings-room-name", section = "Playback", then = {
+        shot.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = null, device = "Android TV", max = 24u)))) // i18n-skip
+        settle()
+        press(Key.DirectionRight)
+        var presses = 0
+        while (!focusedText().startsWith("Your name in rooms") && presses++ < 30) press(Key.DirectionDown) // i18n-skip
+        compose.onNodeWithText("Your name in rooms").assertExists() // i18n-skip
+    })
+
+    /** OK on the row: the full-screen entry, its field focused for the TV's keyboard. */
+    @Test
+    fun settings_room_name_entry() = shoot(null, section = "Playback", then = {
+        shot.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = "Ada", device = "Android TV", max = 24u)))) // i18n-skip
+        settle()
+        press(Key.DirectionRight)
+        var presses = 0
+        while (!focusedText().startsWith("Your name in rooms") && presses++ < 30) press(Key.DirectionDown) // i18n-skip
+        press(Key.DirectionCenter)
+        settle()
+        // The entry is a window of its own over Settings.
+        captureScreenRoboImage("${roborazziSystemPropertyOutputDirectory()}/tv-settings-room-name-entry.png")
+    })
+
     /** Left walks back along the card's buttons: Yes, Adjust, Don't ask again, then Left to Adjust. */
     @Test
     fun found_prompt_left_walks_back() {

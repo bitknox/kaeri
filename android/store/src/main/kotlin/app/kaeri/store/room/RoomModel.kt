@@ -203,6 +203,47 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
         out(RoomCommand.ForgetRoom(roomId))
     }
 
+    private val _name = MutableStateFlow<RoomName?>(null)
+
+    /** Your name in rooms, once the engine said it: at start-up, after [loadName] and after each [rename]. */
+    val name: StateFlow<RoomName?> = _name.asStateFlow()
+
+    /** Ask for the name: Settings and the invite screen do as they open. */
+    fun loadName() = out(RoomCommand.LoadName)
+
+    /**
+     * Set the name for every room; empty clears it, and the others see the kind of device. The
+     * engine trims and cleans it, saves it and, in a room, renames this device there at once.
+     */
+    fun rename(text: String) {
+        val cleaned = RoomNames.clean(text).trim()
+        // Shown at once, so the row, the invite line and the hint follow Save without a wait.
+        _name.value?.let { _name.value = it.copy(chosen = cleaned.ifEmpty { null }) }
+        out(RoomCommand.Rename(text))
+    }
+
+    private val _seenAs = MutableStateFlow<SeenAsLine?>(null)
+
+    /** The room's one local line about the name the others see; `null` when it has none. */
+    val seenAs: StateFlow<SeenAsLine?> = _seenAs.asStateFlow()
+
+    /** The rooms whose line has been placed, so it shows once per room. */
+    private val seenAsRooms = mutableSetOf<String>()
+
+    /** Places the line under the chat as it stands when the room first shows, while no name is chosen. */
+    private fun placeSeenAs() {
+        val view = _view.value ?: return
+        val line = _seenAs.value
+        if (line != null && line.roomId == view.roomId) {
+            if (line.shows && view.nameChosen) _seenAs.value = line.copy(shows = false)
+            return
+        }
+        if (view.nameChosen || view.roomId in seenAsRooms) return
+        val conversation = _conversation.value ?: return
+        seenAsRooms += view.roomId
+        _seenAs.value = SeenAsLine(view.roomId, conversation.lines.lastOrNull()?.id)
+    }
+
     /** Whether this device is in a room. */
     val inRoom: Boolean get() = _view.value != null
 
@@ -260,6 +301,7 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
                 // Another room: nothing of the last one's people, chat or offer carries over.
                 if (_view.value?.roomId != event.v1.roomId) forgetRoom()
                 _view.value = event.v1
+                placeSeenAs()
                 _invited.value = null
                 _left.value = null
                 _noSource.value = null
@@ -270,9 +312,16 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
                 joining = false
             }
             is Event.RoomNoSource -> _noSource.value = event.episode
-            is Event.RoomState -> _view.value = event.v1
+            is Event.RoomState -> {
+                _view.value = event.v1
+                placeSeenAs()
+            }
             is Event.RoomMembers -> _members.value = event.v1
-            is Event.RoomChat -> _conversation.value = event.v1
+            is Event.RoomChat -> {
+                _conversation.value = event.v1
+                placeSeenAs()
+            }
+            is Event.RoomName -> _name.value = RoomName.of(event.v1)
             is Event.RoomChatState -> _chat.value = event.v1
             is Event.RoomRecent -> _recent.value = event.v1
             is Event.RoomLookFailed -> lookFailed(event)
@@ -344,6 +393,7 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
         _conversation.value = null
         _chat.value = null
         _offer.value = null
+        _seenAs.value = null
     }
 
     /** Sets Watch together's recent rooms and failures: for tests and previews. */
@@ -366,6 +416,12 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
         _invited.value = invited
         _offer.value = offer
         _conversation.value = conversation
+        placeSeenAs()
+    }
+
+    /** Sets your name in rooms as the engine would say it: for tests and previews. */
+    fun showName(name: RoomName?) {
+        _name.value = name
     }
 
     private companion object {

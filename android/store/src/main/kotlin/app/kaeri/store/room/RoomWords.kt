@@ -208,6 +208,25 @@ class RoomCopy(private val context: Context) {
 
     val NOT_SENT get() = Strings.roomChatNotSent(x)
 
+    // Your name in rooms.
+    val NAME_TITLE get() = Strings.roomNameTitle(x)
+    val NAME_LINE get() = Strings.roomNameLine(x)
+    val NAME_CHANGE get() = Strings.roomNameChange(x)
+    val NAME_SAVE get() = Strings.roomNameSave(x)
+    val NAME_FIELD get() = Strings.roomNameField(x)
+    val NAME_OWN_HINT get() = Strings.roomNameOwnHint(x)
+    val INVITED get() = Strings.roomInvited(x)
+    val INVITED_AS_CHANGE get() = Strings.roomInvitedAsChange(x)
+    val SET_A_NAME get() = Strings.roomChatSetName(x)
+    val YOU_MARKER get() = Strings.roomYouMarker(x)
+    fun nameEmpty(device: String) = Strings.roomNameEmpty(x, device)
+    fun nameCount(count: Int, max: Int) = Strings.roomNameCount(x, count, max)
+    fun invitedAs(name: String) = Strings.roomInvitedAs(x, name)
+    fun seenAs(name: String) = Strings.roomChatSeenAs(x, name)
+
+    /** Your own face or row, read out: "Android phone, you, Watching". */
+    fun spokenYou(name: String, word: String) = spoken(spoken(name, Strings.roomYouInList(x)), word)
+
     /** "Ren laughed at 12:04", or "Ren and Mika laughed at 12:04". */
     fun reacted(reaction: Reaction, names: String, at: String) = when (reaction) {
         Reaction.LAUGH -> Strings.roomReactedLaugh(x, names, at)
@@ -234,6 +253,12 @@ enum class Ring { Water, Haze, Arc, None }
 data class FaceLook(val ring: Ring, val arc: Float = 0f, val dim: Float = 1f, val badge: Boolean = false, val error: Boolean = false)
 
 object RoomWords {
+    /** Whether [line] is a name changing: "Mac is now Ada", or "You're now Ada". */
+    fun isRename(line: RoomChatLine): Boolean {
+        val kind = (line.body as? RoomChatBody.Room)?.message?.kind ?: return false
+        return kind is app.kaeri.engine.model.RoomMessageKind.NameChanged || kind is app.kaeri.engine.model.RoomMessageKind.YouRenamed
+    }
+
     /** When a recent room was last in: the time today, the weekday this week, else "18 November". */
     fun lastIn(seconds: Long): String {
         val at = java.time.Instant.ofEpochSecond(seconds).atZone(app.kaeri.store.AppClock.zone)

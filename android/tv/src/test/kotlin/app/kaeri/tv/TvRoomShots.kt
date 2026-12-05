@@ -101,16 +101,18 @@ class TvRoomShots {
 
     private fun said(id: ULong, from: String, text: String) = RoomChatLine(id, from, false, RoomChatBody.Said(text), false)
 
-    private fun shoot(name: String, view: RoomView, members: List<RoomMember>, start: TvRoomMode = TvRoomMode.Full, focusCarry: Boolean = false, strip: Boolean = true, offer: RoomMoveOffer? = null, hideChat: Boolean = false, left: app.kaeri.engine.model.RoomLeftWhy? = null) {
+    private fun shoot(name: String, view: RoomView, members: List<RoomMember>, start: TvRoomMode = TvRoomMode.Full, focusCarry: Boolean = false, strip: Boolean = true, offer: RoomMoveOffer? = null, hideChat: Boolean = false, left: app.kaeri.engine.model.RoomLeftWhy? = null, talk: List<RoomChatLine>? = null, name: app.kaeri.store.room.RoomName? = null, ownFocus: Boolean = false) {
         val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
         compose.runOnUiThread {
             store.room.setHideChat(compose.activity, hideChat)
             store.apply(Event.RoomChatState(RoomChatState(maxLength = 150u)))
-            val talk = listOf(said(1u, "Ren", "yes, go"), said(2u, "Ada", "the relay handoff at the bridge"), said(3u, "Mika", "every week this song"))
-            store.room.show(view, members, offer = offer, conversation = RoomConversation(lines = talk, marks = emptyList(), failed = null))
+            val lines = talk ?: listOf(said(1u, "Ren", "yes, go"), said(2u, "Ada", "the relay handoff at the bridge"), said(3u, "Mika", "every week this song"))
+            store.room.showName(name)
+            store.room.show(view, members, offer = offer, conversation = RoomConversation(lines = lines, marks = emptyList(), failed = null))
         }
         val art = FixtureArt.bytes("${FixtureArt.HOST}banner/900001.jpg")!!
         val still = android.graphics.BitmapFactory.decodeByteArray(art, 0, art.size).asImageBitmap()
+        val state = app.kaeri.tv.player.room.TvRoomState(start)
         compose.setContent {
             TvTheme {
                 CompositionLocalProvider(LocalAppStore provides store, LocalRoomClock provides RoomClock({ now }, ticks = false)) {
@@ -121,6 +123,7 @@ class TvRoomShots {
                         durationS = 1420.0,
                         video = { m -> Image(still, null, m, contentScale = ContentScale.Crop) },
                         start = start,
+                        state = state,
                         focusCarry = focusCarry,
                         forceStrip = strip,
                     )
@@ -130,6 +133,12 @@ class TvRoomShots {
         }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
+        if (ownFocus) {
+            // Down on the rail, as the player passes it on: focus to your own row.
+            compose.runOnUiThread { state.down() }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+        }
         compose.onRoot().captureRoboImage("${roborazziSystemPropertyOutputDirectory()}/tv-room-$name.png")
     }
 
@@ -171,4 +180,47 @@ class TvRoomShots {
 
     @Test
     fun go_along() = shoot("go-along", view(), members(), offer = RoomMoveOffer("offer-1", "Mika", listOf("Ren"), "Natsukaze Relay", "9", now + 60_000))
+
+    // Your name in rooms (board: room-name, Android TV).
+
+    private fun named(tv: String) = members().dropLast(1) + RoomMember("tv", tv, true, MemberState.WATCHING)
+
+    /** Down on the rail: your own row focused, and the line under the rail says what OK does. */
+    @Test
+    fun name_rail_focus() = shoot(
+        "name-rail-focus",
+        view(),
+        named("Android TV"),
+        start = TvRoomMode.Rail,
+        name = app.kaeri.store.room.RoomName(null, "Android TV"),
+        ownFocus = true,
+    )
+
+    /** Ren's TV after Mac became Sora: the row in place, the chat line the same as everywhere. */
+    @Test
+    fun name_others_renamed() = shoot(
+        "name-others-renamed",
+        view(),
+        listOf(RoomMember("sora", "Sora", false, MemberState.WATCHING), RoomMember("mika", "Mika", false, MemberState.WATCHING), RoomMember("ren", "Ren", true, MemberState.WATCHING)),
+        start = TvRoomMode.Rail,
+        talk = listOf(
+            RoomChatLine(1u, "", false, RoomChatBody.Room(app.kaeri.engine.model.RoomMessage(app.kaeri.engine.model.RoomMessageKind.NameChanged("Mac", "Sora"), "Mac is now Sora")), false),
+            said(2u, "Sora", "better"),
+        ),
+        name = app.kaeri.store.room.RoomName("Ren", "Android TV"),
+    )
+
+    /** The entry over the room, Ada typed and empty. */
+    @Test
+    fun name_entry() = entry("name-entry", app.kaeri.store.room.RoomName("Ada", "Android TV"))
+
+    @Test
+    fun name_entry_empty() = entry("name-entry-empty", app.kaeri.store.room.RoomName(null, "Android TV"))
+
+    private fun entry(name: String, value: app.kaeri.store.room.RoomName) {
+        compose.setContent { TvTheme { app.kaeri.tv.ui.TvNameEntry(value, onSave = {}, onCancel = {}) } }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        com.github.takahirom.roborazzi.captureScreenRoboImage("${roborazziSystemPropertyOutputDirectory()}/tv-room-$name.png")
+    }
 }
