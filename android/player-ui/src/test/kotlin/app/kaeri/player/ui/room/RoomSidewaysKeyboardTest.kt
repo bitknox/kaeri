@@ -5,6 +5,7 @@
 package app.kaeri.player.ui.room
 
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -51,6 +52,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -209,7 +211,11 @@ class RoomSidewaysKeyboardTest {
         // keyboard) so the room works it out again. The list is laid out from the foot, newest
         // first in its tree (uiautomator lists 08, 07, 06), but it reads top to bottom (F97).
         val root = compose.onRoot().fetchSemanticsNode().root!!
-        compose.runOnUiThread { root.forceAccessibilityForTesting(true) }
+        compose.runOnUiThread {
+            // The system's side on too, or the events the room then sends are refused.
+            Shadows.shadowOf(compose.activity.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
+            root.forceAccessibilityForTesting(true)
+        }
         keyboard(330)
         compose.waitForIdle()
 
