@@ -235,10 +235,18 @@ public final class RoomModel {
     public var active: Bool { view != nil || invitation != nil }
     public var you: RoomMember? { members.first(where: \.you) }
 
-    /// The members, you first, the rest in join order; nobody who left.
+    /// The members, you first, the rest in join order. Someone who left stays for the few seconds
+    /// the engine keeps them, for their dimmed Left row.
     public var people: [RoomMember] {
         members.filter(\.you) + members.filter { !$0.you }
     }
+
+    /// How many are in the room: someone who left no longer counts, while their Left row still
+    /// shows (F95).
+    public var here: Int { members.count { $0.state != .left } }
+
+    /// The phone's header: the episode and how many are in the room.
+    public var headerLine: String { RoomCopy.inTheRoom(view?.episodeNumber ?? "", here) }
 
     // MARK: Words
 

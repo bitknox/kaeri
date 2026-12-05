@@ -270,6 +270,27 @@ struct RoomLeftTests {
         #expect(room.status(now: 2_000).detail == RoomCopy.areWaiting(["Mika"], 2))
     }
 
+    @Test func someoneWhoLeftNoLongerCountsWhileTheirRowShows() {
+        // F95: the engine keeps a Left member for a few seconds, for the dimmed row; the header's
+        // count drops at once.
+        let room = RoomModel()
+        room.apply(.roomJoined(view()))
+        room.apply(.roomMembers([
+            RoomMember(id: "m-ada", name: "Ada", you: true, state: .watching),
+            RoomMember(id: "m-mika", name: "Mika", you: false, state: .watching),
+            RoomMember(id: "m-ren", name: "Ren", you: false, state: .watching),
+        ]))
+        #expect(room.here == 3)
+        room.apply(.roomMembers([
+            RoomMember(id: "m-ada", name: "Ada", you: true, state: .watching),
+            RoomMember(id: "m-mika", name: "Mika", you: false, state: .watching),
+            RoomMember(id: "m-ren", name: "Ren", you: false, state: .left),
+        ]))
+        #expect(room.people.map(\.name) == ["Ada", "Mika", "Ren"], "the Left row still shows")
+        #expect(room.here == 2)
+        #expect(room.headerLine == RoomCopy.inTheRoom("", 2))
+    }
+
     @Test func aRelayDownIsSaidWhenNothingElseIs() {
         let room = RoomModel()
         room.apply(.roomJoined(view(relays: [
