@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import app.kaeri.i18n.Strings
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -99,14 +100,20 @@ import app.kaeri.ui.reactionLabel
 
 /**
  * The least the conversation keeps while the keyboard is up: three lines of its text, their two
- * gaps and its padding, 96 dp at the usual font size. The text follows the reader's font size,
- * so the floor does too. With the keyboard down there is none: nothing moves (F72).
+ * gaps and its padding, about 96 dp at the usual font size. A line is measured as its row draws
+ * it, not taken from the style's line height: a row can stand taller than that (the fonts' own
+ * ascent and descent), and then three line heights held two whole lines and a cut one. The text
+ * follows the reader's font size, so the floor does too. With the keyboard down there is none:
+ * nothing moves (F72).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun roomChatFloor(): Dp {
     if (!WindowInsets.isImeVisible) return 0.dp
-    val line = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+    val style = MaterialTheme.typography.bodyMedium
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer(cacheSize = 1)
+    val line = remember(style, density, measurer) { with(density) { measurer.measure("Ag", style).size.height.toDp() } }
     return line * 3 + 8.dp * 2 + 10.dp * 2
 }
 

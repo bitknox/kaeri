@@ -31,11 +31,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import app.kaeri.engine.model.MemberState
 import app.kaeri.engine.model.RoomChatBody
 import app.kaeri.engine.model.RoomChatLine
 import app.kaeri.engine.model.RoomConnection
 import app.kaeri.engine.model.RoomConversation
 import app.kaeri.engine.model.RoomEpisode
+import app.kaeri.engine.model.RoomMember
 import app.kaeri.engine.model.RoomView
 import app.kaeri.store.room.RoomModel
 import kotlin.math.roundToInt
@@ -78,8 +80,14 @@ class RoomSidewaysKeyboardTest {
     /** Eight lines, so the conversation is taller than any room over a keyboard. */
     private val lines = (1..8).map { RoomChatLine(it.toULong(), "Ada", false, RoomChatBody.Said("line 0$it"), false) }
 
+    /** Two people, so the faces row has its faces: with none it is 0 dp and any check of it passes. */
+    private val members = listOf(
+        RoomMember("me", "Ada", you = true, state = MemberState.WATCHING),
+        RoomMember("mika", "Mika", you = false, state = MemberState.WATCHING),
+    )
+
     private fun room() = RoomModel { }.also { room ->
-        compose.runOnUiThread { room.show(view, conversation = RoomConversation(lines = lines, marks = emptyList(), failed = null)) }
+        compose.runOnUiThread { room.show(view, members, conversation = RoomConversation(lines = lines, marks = emptyList(), failed = null)) }
     }
 
     private fun line(n: Int): DpRect = compose.onNodeWithText("line 0$n", substring = true).getBoundsInRoot()
