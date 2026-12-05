@@ -1,0 +1,10 @@
+room-member-kind-mac = Mac
+room-member-kind-iphone = iPhone
+room-member-kind-ipad = iPad
+room-member-kind-android-phone = Điện thoại Android
+room-member-kind-android-tablet = Máy tính bảng Android
+room-member-kind-android-tv = Android TV
+room-member-kind-linux = Máy tính Linux
+room-member-kind-windows = Máy tính Windows
+room-member-kind-terminal = Máy tính
+room-guest-name = Khách

@@ -125,8 +125,10 @@ impl Run<'_> {
 
     /// Write a history row, and queue tracker progress the first time the episode completes.
     ///
-    /// In a party only the episode being watched is written: where the room pauses or jumps to
-    /// is the room's, and is never kept as where this viewer left it.
+    /// In a room as alone (F75): your place is kept, so Continue resumes where the room was when
+    /// you left, and 85% marks the episode watched. The rows are the player's own, at its
+    /// pauses, seeks and end; the room's paused seek before play writes nothing, since a file
+    /// that never played says nothing (see the session's events).
     async fn record(&self, watch: WatchEvent, completed: bool, committed: &mut bool) {
         // Played without tracking: nothing is written, here or for a tracker.
         if self.settings.untracked {
@@ -135,9 +137,6 @@ impl Run<'_> {
         // Private: held in memory until the app quits, for the title page and the next play to
         // resume from, and never written or sent.
         if self.settings.privacy.keep(&watch) {
-            return;
-        }
-        if self.in_party && !completed {
             return;
         }
         // Local first, always. The history row is written before anything is queued for a

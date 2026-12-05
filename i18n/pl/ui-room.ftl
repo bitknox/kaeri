@@ -1,0 +1,10 @@
+room-member-kind-mac = Mac
+room-member-kind-iphone = iPhone
+room-member-kind-ipad = iPad
+room-member-kind-android-phone = Telefon z Androidem
+room-member-kind-android-tablet = Tablet z Androidem
+room-member-kind-android-tv = Android TV
+room-member-kind-linux = Komputer z Linuksem
+room-member-kind-windows = Komputer z Windows
+room-member-kind-terminal = Komputer
+room-guest-name = Gość

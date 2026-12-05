@@ -600,7 +600,7 @@ fn signed_decimals(value: f64) -> String {
 
 /// What the window does to the picture, for the Upscaling row and the TV's line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Upscale {
+pub struct Upscale<'a> {
     pub look: Look,
     /// The shaders could be written, and the viewer's own options do not set a chain.
     pub shaders: bool,
@@ -609,6 +609,9 @@ pub struct Upscale {
     pub budget: Budget,
     /// The chain was stepped down for a hook the renderer disabled.
     pub hook_failed: bool,
+    /// The shaders the renderer refused in this app's run, which the chain passes over
+    /// (`slot::RendererMemory`): the row names what runs, never one of them (F78b).
+    pub refused: &'a [&'static str],
 }
 
 /// The Upscaling row, in the engine's words: the chain running and why it is that one.
@@ -619,7 +622,12 @@ pub fn upscaling(up: &Upscale) -> String {
     if !up.shaders || up.look == Look::Off {
         return "Off".into();
     }
-    let chain = shaders::choose(up.look, &up.source, up.display, up.budget);
+    // Chosen as the chain is, refused shaders passed over (F78b: Stats named AniSD in a window
+    // that ran C4F16, AniSD refused in an earlier one).
+    let choose = |display, budget| {
+        shaders::choose_avoiding(up.look, &up.source, display, budget, up.refused)
+    };
+    let chain = choose(up.display, up.budget);
     let base = if chain.upscaler.is_some() {
         chain.label
     } else if chain.is_empty() {
@@ -634,28 +642,39 @@ pub fn upscaling(up: &Upscale) -> String {
         Some(_) => return format!("{base} for HDR"),
         None => {}
     }
-    let full = shaders::choose(up.look, &up.source, up.display, Budget::default());
+    let full = choose(up.display, Budget::default());
+    // A refused shader is what took the chain down, in this window or an earlier one.
+    let refusal = shaders::choose(up.look, &up.source, up.display, up.budget) != chain;
+    let hook = up.hook_failed || refusal;
     if full.upscaler.is_none() {
         // Nothing heavier would run with all the budget there is: the reason is the picture,
         // or what the renderer can run.
         if !up.source.planar && up.look == Look::Natural {
             return format!("{base}: zero-copy decoding");
         }
+        // mpv's older renderer runs no ArtCNN (F91): no reason here names that, so none is
+        // given rather than one that isn't so.
+        if up.look == Look::Natural && up.display.is_some_and(|d| d.older_renderer) {
+            return base.to_owned();
+        }
         let computing = up.display.map(|d| Display { compute: true, ..d });
-        let with_compute = shaders::choose(up.look, &up.source, computing, Budget::default());
+        if refusal {
+            return format!("{base}, one step down after a disabled hook");
+        }
+        let with_compute = choose(computing, Budget::default());
         if with_compute.upscaler.is_some() {
             return format!("{base}: no compute shaders on this device");
         }
         return format!("{base}: the source fills the display");
     }
-    if full == chain {
+    if full == chain && !refusal {
         return base.to_owned();
     }
     let mut why = Vec::new();
     if up.budget.on_battery {
         why.push("lighter on battery");
     }
-    if up.hook_failed {
+    if hook {
         why.push("one step down after a disabled hook");
     }
     if up.budget.eased > u8::from(up.hook_failed) {
@@ -997,7 +1016,13 @@ mod tests {
     #[test]
     fn the_upscaling_row_says_why_in_the_engine_s_words() {
         let hd = Source { width: 1280, height: 720, hdr: None, planar: true };
-        let screen = Display { width: 2560, height: 1440, compute: true, software: false };
+        let screen = Display {
+            width: 2560,
+            height: 1440,
+            compute: true,
+            software: false,
+            older_renderer: false,
+        };
         let up = Upscale {
             look: Look::Natural,
             shaders: true,
@@ -1005,6 +1030,7 @@ mod tests {
             display: Some(screen),
             budget: Budget::default(),
             hook_failed: false,
+            refused: &[],
         };
         assert_eq!(upscaling(&up), "ArtCNN C4F16");
         let sd = Source { width: 720, height: 480, ..hd };
@@ -1024,8 +1050,53 @@ mod tests {
         assert_eq!(upscaling(&hdr), "Chroma only for HDR");
         let native = Upscale { source: Source { width: 2560, height: 1440, ..hd }, ..up };
         assert_eq!(upscaling(&native), "Chroma only: the source fills the display");
+        // F91b: on mpv's older renderer (Linux) Natural runs chroma only whatever the source:
+        // no reason given rather than a wrong one.
+        let sd_on_linux = Upscale {
+            source: sd,
+            display: Some(Display { older_renderer: true, ..screen }),
+            ..up
+        };
+        assert_eq!(upscaling(&sd_on_linux), "Chroma only");
         assert_eq!(upscaling(&Upscale { look: Look::Off, ..up }), "Off");
         assert_eq!(upscaling(&Upscale { shaders: false, ..up }), "Off");
+    }
+
+    #[test]
+    fn the_upscaling_row_never_names_a_refused_shader() {
+        // F78b: AniSD refused, an SD file runs C4F16, in the window that refused it and in a
+        // later one, whose own hooks all ran.
+        let sd = Source { width: 720, height: 480, hdr: None, planar: true };
+        let screen = Display {
+            width: 2560,
+            height: 1440,
+            compute: true,
+            software: false,
+            older_renderer: false,
+        };
+        let refused = ["AniSD_ArtCNN_C4F32_i4.glsl"];
+        let later = Upscale {
+            look: Look::Natural,
+            shaders: true,
+            source: sd,
+            display: Some(screen),
+            budget: Budget::default(),
+            hook_failed: false,
+            refused: &refused,
+        };
+        let then = Upscale { hook_failed: true, ..later };
+        for up in [later, then] {
+            assert_eq!(upscaling(&up), "ArtCNN C4F16, one step down after a disabled hook");
+        }
+        // Both networks refused: chroma only, and why.
+        let both = ["AniSD_ArtCNN_C4F32_i4.glsl", "ArtCNN_C4F16.glsl"];
+        assert_eq!(
+            upscaling(&Upscale { refused: &both, ..later }),
+            "Chroma only, one step down after a disabled hook"
+        );
+        // Sharp has no ArtCNN to pass over: as before.
+        let sharp = Upscale { look: Look::Sharp, refused: &both, ..later };
+        assert!(upscaling(&sharp).starts_with("Anime4K"), "{}", upscaling(&sharp));
     }
 
     #[test]

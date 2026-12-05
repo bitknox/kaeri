@@ -194,6 +194,36 @@ room-you-marker = (you)
 # @max 12
 room-you = You
 
+## Your name in a room when you never set one (F79): the kind of device you're on, so the others
+## see "Mac" or "Android phone" rather than the app's name. Never the device's own name, which
+## often carries its owner's. These are names for a person in the people list and in chat lines
+## ("Mac paused"), not descriptions: keep them short, and keep product names as they are.
+
+# @max 24
+room-member-kind-mac = Mac
+# @max 24
+room-member-kind-iphone = iPhone
+# @max 24
+room-member-kind-ipad = iPad
+# @max 24
+room-member-kind-android-phone = Android phone
+# @max 24
+room-member-kind-android-tablet = Android tablet
+# @max 24
+room-member-kind-android-tv = Android TV
+# @max 24
+room-member-kind-linux = Linux computer
+# @max 24
+room-member-kind-windows = Windows PC
+# The terminal app, on whatever computer it runs.
+# @max 24
+room-member-kind-terminal = Computer
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it
+# runs on. A neutral word for a person; never the app's name.
+# @max 24
+room-guest-name = Guest
+
 # You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without
 # you". Lowercase where the language writes it so.
 # @max 12

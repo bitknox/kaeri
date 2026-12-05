@@ -1307,8 +1307,8 @@ struct Run<'a> {
     servers: Servers,
     /// The seat at the watch party, between files; the file playing holds it while it plays.
     seat: Option<Seat>,
-    /// Whether this playback plays with a party now: what it writes down and whether it rolls
-    /// on go by it.
+    /// Whether this playback plays with a party now: whether it rolls on, offers its own Up next
+    /// and remembers its speed go by it. What it writes down doesn't (F75).
     in_party: bool,
     /// The source of the stream that broke off, while another is failing over for it: the
     /// notice naming the stream that took over is said once that one shows a frame.

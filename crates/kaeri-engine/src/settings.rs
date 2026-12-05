@@ -282,10 +282,15 @@ pub fn remember(
     tx: impl FnOnce() -> Outbox,
 ) {
     use kaeri_core::settings::SettingValue as V;
-    // The first name given in a room is kept, so the next room doesn't ask again.
+    // The first name given in a room is kept, so the next room doesn't ask again. A name the
+    // person never chose (the device's kind or the guest word, F79) is not theirs to keep.
     if let Event::RoomJoined(view) = event {
+        #[cfg(feature = "room")]
+        if engine.room_name_unchosen {
+            return;
+        }
         let room = &mut engine.config.effective_mut().room;
-        if room.name.trim().is_empty() && !view.name.trim().is_empty() {
+        if room.chosen_name().is_none() && !view.name.trim().is_empty() {
             room.name.clone_from(&view.name);
             let name = view.name.clone();
             write_setting(&["room"], "name", V::Str(name), engine, services, &tx());

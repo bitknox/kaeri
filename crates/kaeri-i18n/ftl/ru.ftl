@@ -11133,6 +11133,28 @@ notif-chapter-hidden = Новая глава
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Читать
 
+room-member-kind-mac = Mac
+
+room-member-kind-iphone = iPhone
+
+room-member-kind-ipad = iPad
+
+room-member-kind-android-phone = Android-смартфон
+
+room-member-kind-android-tablet = Android-планшет
+
+room-member-kind-android-tv = Android TV
+
+room-member-kind-linux = Компьютер с Linux
+
+room-member-kind-windows = ПК с Windows
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = Компьютер
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = Гость
+
 # Button that shows the season before.
 seasonal-previous = Предыдущий сезон
 
