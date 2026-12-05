@@ -9,8 +9,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import app.kaeri.design.LocalRoomClock
 import app.kaeri.design.RoomClock
 import app.kaeri.engine.model.Event
@@ -116,7 +114,9 @@ class TvRoomShots {
         val art = FixtureArt.bytes("${FixtureArt.HOST}banner/900001.jpg")!!
         val still = android.graphics.BitmapFactory.decodeByteArray(art, 0, art.size).asImageBitmap()
         val state = app.kaeri.tv.player.room.TvRoomState(start)
+        var modes: androidx.compose.ui.input.InputModeManager? = null
         compose.setContent {
+            modes = androidx.compose.ui.platform.LocalInputModeManager.current
             TvTheme {
                 CompositionLocalProvider(LocalAppStore provides store, LocalRoomClock provides RoomClock({ now }, ticks = false)) {
                     TvRoom(
@@ -137,9 +137,9 @@ class TvRoomShots {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         if (ownFocus) {
-            // A key first, as a remote's, so the window leaves touch mode (clickable rows take focus
-            // only then); then Down on the rail, as the player passes it on: focus to your own row.
-            compose.onAllNodes(androidx.compose.ui.test.isRoot()).onLast().performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionUp) }
+            // Keyboard input, as a remote's (Robolectric starts in touch mode, where clickable rows
+            // take no focus); then Down on the rail, as the player passes it on: focus to your own row.
+            compose.runOnIdle { modes!!.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
             compose.waitForIdle()
             compose.runOnUiThread { check(state.down()) { "your own row took no focus" } }
             compose.mainClock.advanceTimeBy(1_000)
