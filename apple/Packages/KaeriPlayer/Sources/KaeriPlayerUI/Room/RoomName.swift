@@ -196,7 +196,8 @@ struct RoomNameDialog: View {
 }
 
 /// The one local chat line while no name is chosen: "Others in the room see you as Mac." with
-/// Set a name. Only this device shows it; it fades out once a name is set.
+/// Set a name, under it on iPhone and beside it on Mac and iPad when it fits. Only this device
+/// shows it; it fades out once a name is set.
 struct RoomNameHint: View {
     let room: RoomModel
     var size: CGFloat = 13
@@ -209,7 +210,7 @@ struct RoomNameHint: View {
         let name = room.name?.device ?? room.seenAs
         var line = AttributedString(RoomCopy.seenAs(name))
         if let range = line.range(of: name) { line[range].foregroundColor = Palette.silk }
-        return FlowLine(spacing: 10) {
+        return FlowLine(spacing: 10, stacked: touch) {
             Text(line)
                 .font(.system(size: size - 1))
                 .foregroundStyle(.haze)
@@ -221,15 +222,21 @@ struct RoomNameHint: View {
     }
 }
 
-/// The text, then its button on the same line when it fits, else under it.
+/// The text, then its button on the same line when it fits, else under it; `stacked` always
+/// under it (iPhone, the room board's iph-0).
 private struct FlowLine<Content: View>: View {
     var spacing: CGFloat = 10
+    var stacked = false
     @ViewBuilder let content: Content
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: spacing) { content }
-            VStack(alignment: .leading, spacing: 6) { content }
+        if stacked {
+            VStack(alignment: .leading, spacing: 8) { content }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: spacing) { content }
+                VStack(alignment: .leading, spacing: 6) { content }
+            }
         }
     }
 }
