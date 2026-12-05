@@ -1,0 +1,437 @@
+diff --git a/android/player-ui/src/main/kotlin/app/kaeri/player/ui/room/RoomPhone.kt b/android/player-ui/src/main/kotlin/app/kaeri/player/ui/room/RoomPhone.kt
+index 479a50d57..8fbbdc54d 100644
+--- a/android/player-ui/src/main/kotlin/app/kaeri/player/ui/room/RoomPhone.kt
++++ b/android/player-ui/src/main/kotlin/app/kaeri/player/ui/room/RoomPhone.kt
+@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
+ import androidx.compose.foundation.layout.navigationBars
+ import androidx.compose.foundation.layout.union
+ import androidx.compose.foundation.layout.ime
++import androidx.compose.foundation.layout.imeAnimationTarget
++import androidx.compose.foundation.layout.imeAnimationSource
+ import androidx.compose.foundation.layout.only
+ import androidx.compose.foundation.layout.safeDrawing
+ import androidx.compose.foundation.layout.WindowInsetsSides
+@@ -57,6 +59,13 @@ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.MenuDefaults
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.collectLatest
++import androidx.compose.animation.core.LinearOutSlowInEasing
++import androidx.compose.runtime.withFrameMillis
++import androidx.compose.runtime.snapshotFlow
++import androidx.compose.runtime.mutableFloatStateOf
++import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+@@ -91,6 +100,7 @@ import app.kaeri.design.SwapFade
+ import app.kaeri.design.rememberAnimationsRemoved
+ import app.kaeri.design.rememberRoomNow
+ import app.kaeri.design.tabular
++import kotlin.math.roundToInt
+ import app.kaeri.engine.model.MemberState
+ import app.kaeri.engine.model.RoomCommand
+ import app.kaeri.engine.model.RoomMember
+@@ -166,33 +176,151 @@ internal fun RoomSqueeze(floor: Dp, least: Dp, modifier: Modifier, header: @Comp
+  * place: the faces show whole or not at all, never cut mid-face with their names gone (F72). The
+  * header isn't among them: [RoomSqueeze] keeps it whole above (F101). Otherwise the column scrolls
+  * as it did, and its rows keep their state across the keyboard: only the modifier changes.
++ *
++ * While the keyboard moves, the rows it leaves out (or lets back in) go with it rather than in one
++ * frame, on iPhone's timing (F100). Rising, their place closes on the IME animation's fraction
++ * and they fade out in the first half of it, so they are gone before the closing edge reaches
++ * them. Falling, their place opens on the fraction with them hidden, and they fade in whole
++ * ([roomRowsBack]) once it is open, never shown sliced. A row comes back only when it fits whole
++ * where the keyboard stops. Compose holds the view's one WindowInsetsAnimationCompat callback, so
++ * the fraction is read from the motion's source and target it keeps. With Remove animations a
++ * row goes and comes in one frame, as before.
+  */
++@OptIn(ExperimentalLayoutApi::class)
+ @Composable
+ internal fun RoomTopRows(whole: Boolean, content: @Composable () -> Unit) {
+     val scroll = androidx.compose.foundation.rememberScrollState()
++    val ime = WindowInsets.ime
++    val source = WindowInsets.imeAnimationSource
++    val target = WindowInsets.imeAnimationTarget
++    val bars = WindowInsets.navigationBars
++    val still = rememberAnimationsRemoved()
++    val density = LocalDensity.current
++    // How far the rows the keyboard let back in are faded in, and the first of them.
++    var back by remember { mutableFloatStateOf(1f) }
++    val returning = remember { RoomRowsReturning() }
++    LaunchedEffect(ime, source, target, bars, still, density) {
++        if (still) {
++            back = 1f
++            return@LaunchedEffect
++        }
++        snapshotFlow {
++            val now = ime.getBottom(density)
++            val from = source.getBottom(density)
++            val to = target.getBottom(density)
++            roomKeyboardMotion(now, from, to, bars.getBottom(density)) != null && to < from
++        }.distinctUntilChanged().collectLatest { falling ->
++            if (falling) {
++                back = 0f
++            } else if (back < 1f) {
++                val start = withFrameMillis { it }
++                do {
++                    val since = withFrameMillis { it } - start
++                    back = roomRowsBack(since)
++                } while (since < RoomRowsBackMillis)
++            }
++        }
++    }
+     androidx.compose.ui.layout.Layout(
+         content = content,
+         modifier = Modifier.fillMaxWidth().clipToBounds().then(if (whole) Modifier else Modifier.verticalScroll(scroll)),
+     ) { rows, constraints ->
+         val loose = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+         val measured = rows.map { it.measure(loose) }
+-        var used = 0
+-        var shown = 0
+-        for (row in measured) {
+-            if (used + row.height > constraints.maxHeight) break
+-            used += row.height
+-            shown++
+-        }
+-        layout(constraints.maxWidth, used.coerceIn(constraints.minHeight, constraints.maxHeight)) {
++        val budget = constraints.maxHeight
++        val motion = if (whole && !still) roomKeyboardMotion(ime.getBottom(this), source.getBottom(this), target.getBottom(this), bars.getBottom(this)) else null
++        val plan = roomRowsPlan(
++            measured.map { it.height },
++            from = if (motion == null) budget else budget + motion.start,
++            to = if (motion == null) budget else budget + motion.end,
++            fraction = motion?.fraction ?: 1f,
++        )
++        // Falling, the rows coming back are the ones to fade in once the keyboard is down.
++        if (motion != null) returning.first = if (motion.end > motion.start && plan.drawn > plan.whole) plan.whole else Int.MAX_VALUE
++        layout(constraints.maxWidth, plan.height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
++            val first = returning.first
+             var y = 0
+-            for (row in measured.subList(0, shown)) {
+-                row.place(0, y)
++            for ((i, row) in measured.subList(0, plan.drawn).withIndex()) {
++                val shown = (if (i < plan.whole) 1f else plan.alpha) * (if (i >= first) back else 1f)
++                if (shown >= 1f) row.place(0, y) else row.placeWithLayer(0, y) { alpha = shown }
+                 y += row.height
+             }
+         }
+     }
+ }
+ 
++/** The first of the room's top rows the keyboard is letting back in, kept from its fall to their fade. */
++private class RoomRowsReturning {
++    var first = Int.MAX_VALUE
++}
++
++/** How long the rows the keyboard let back in take to fade in once their place is open: Motion.fadeIn's. */
++internal const val RoomRowsBackMillis = 200L
++
++/**
++ * How far the rows the keyboard let back in are faded in, [millis] after their place opened:
++ * Motion.fadeIn's 200 ms on its curve, as iPhone's faces come back after the keyboard's motion.
++ */
++internal fun roomRowsBack(millis: Long): Float = LinearOutSlowInEasing.transform((millis.toFloat() / RoomRowsBackMillis).coerceIn(0f, 1f))
++
++/**
++ * The keyboard part way through its motion, as the room's top rows see it: how much more height
++ * they have at the motion's [start] and at its [end] than now (negative: less), and how far along
++ * it is, the IME animation's interpolated [fraction].
++ */
++internal class RoomKeyboardMotion(val start: Int, val end: Int, val fraction: Float)
++
++/**
++ * The keyboard's motion from its bottom insets: [now], the motion's [source] and [target], and
++ * the navigation [bars] the field also clears. Null when it isn't moving. The field rides the
++ * larger of the keyboard and the bars (RoomChatBar), so the rows' height moves by that.
++ */
++internal fun roomKeyboardMotion(now: Int, source: Int, target: Int, bars: Int): RoomKeyboardMotion? {
++    if (source == target || now == target || now < minOf(source, target) || now > maxOf(source, target)) return null
++    fun pad(inset: Int) = maxOf(inset, bars)
++    return RoomKeyboardMotion(start = pad(now) - pad(source), end = pad(now) - pad(target), fraction = (now - source).toFloat() / (target - source))
++}
++
++/**
++ * How the room's whole top rows stand part way through the keyboard's motion: the first [drawn]
++ * rows are placed, the first [whole] of them as they are, the rest at [alpha]; the column is
++ * [height] tall, so the rows going or coming are cut at its foot as they step aside.
++ */
++internal class RoomRowsPlan(val drawn: Int, val whole: Int, val alpha: Float, val height: Int)
++
++/**
++ * The rows of [heights] that fit whole in the height [from] the motion's start and [to] its end,
++ * at [fraction] of the way. Rows in both stay. Rows in only one step aside with the fraction:
++ * going, they fade out by half way; coming back, they stay hidden while their place opens, and
++ * [roomRowsBack] fades them in once it is. With no motion (from equal to to) it is the rows that
++ * fit, all whole.
++ */
++internal fun roomRowsPlan(heights: List<Int>, from: Int, to: Int, fraction: Float): RoomRowsPlan {
++    fun fit(budget: Int): Int {
++        var used = 0
++        var count = 0
++        for (height in heights) {
++            if (height > budget - used) break
++            used += height
++            count++
++        }
++        return count
++    }
++    val before = fit(from)
++    val after = fit(to)
++    val whole = minOf(before, after)
++    val drawn = maxOf(before, after)
++    val along = fraction.coerceIn(0f, 1f)
++    val (alpha, place) = when {
++        before > after -> (1f - along * 2f).coerceAtLeast(0f) to 1f - along
++        after > before -> 0f to along
++        else -> 1f to 1f
++    }
++    val stay = heights.subList(0, whole).sum()
++    val moving = heights.subList(whole, drawn).sum()
++    return RoomRowsPlan(drawn, whole, alpha, stay + (moving * place).roundToInt())
++}
++
+ /** The video's height when the room is upright on a phone. */
+ val RoomVideoHeight = 232.dp
+ 
+diff --git a/android/player-ui/src/test/kotlin/app/kaeri/player/ui/room/RoomKeyboardFadeTest.kt b/android/player-ui/src/test/kotlin/app/kaeri/player/ui/room/RoomKeyboardFadeTest.kt
+new file mode 100644
+index 000000000..efd375318
+--- /dev/null
++++ b/android/player-ui/src/test/kotlin/app/kaeri/player/ui/room/RoomKeyboardFadeTest.kt
+@@ -0,0 +1,99 @@
++// The room's top rows on the keyboard's own motion, on iPhone's timing (F100): rising, the faces
++// and their rule fade out in the first half while their place closes with the keyboard; falling,
++// their place opens with it while they stay hidden, and they fade in whole once it is open.
++
++package app.kaeri.player.ui.room
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class RoomKeyboardFadeTest {
++    // The line, its buttons, the faces and their rule, in px.
++    private val rows = listOf(120, 60, 200, 40)
++
++    // 180 px keep the line and its buttons; 420 px keep every row.
++    private fun rising(fraction: Float) = roomRowsPlan(rows, from = 420, to = 180, fraction = fraction)
++    private fun falling(fraction: Float) = roomRowsPlan(rows, from = 180, to = 420, fraction = fraction)
++
++    @Test
++    fun theFacesFadeOutInTheFirstHalfOfTheRise() {
++        val start = rising(0f)
++        assertEquals(1f, start.alpha, 0f)
++        assertEquals(4, start.drawn)
++        assertEquals(420, start.height)
++
++        // A quarter of the way up they are half gone, and their place a quarter closed.
++        val quarter = rising(0.25f)
++        assertEquals(0.5f, quarter.alpha, 0f)
++        assertEquals(180 + 180, quarter.height)
++
++        // Half way up they are gone, before the closing edge reaches them.
++        val half = rising(0.5f)
++        assertEquals(0f, half.alpha, 0f)
++        assertEquals(2, half.whole)
++        assertEquals(4, half.drawn)
++        assertEquals(180 + 120, half.height)
++
++        val end = rising(1f)
++        assertEquals(0f, end.alpha, 0f)
++        assertEquals(180, end.height)
++    }
++
++    @Test
++    fun theirPlaceOpensWithTheFallWhileTheyStayHidden() {
++        for ((fraction, height) in listOf(0f to 180, 0.5f to 300, 1f to 420)) {
++            val plan = falling(fraction)
++            assertEquals("hidden at $fraction", 0f, plan.alpha, 0f)
++            assertEquals("the place at $fraction", height, plan.height)
++        }
++    }
++
++    @Test
++    fun theyFadeInWholeOnceTheirPlaceIsOpen() {
++        assertEquals(0f, roomRowsBack(0), 0.001f)
++        val mid = roomRowsBack(100)
++        assertTrue("part way at 100 ms: $mid", mid > 0f && mid < 1f)
++        // Motion.fadeIn's 200 ms: with the keyboard's fall before it, whole about 0.4 s after the
++        // keyboard starts down, as on iPhone.
++        assertEquals(1f, roomRowsBack(RoomRowsBackMillis), 0.001f)
++        assertEquals(1f, roomRowsBack(400), 0.001f)
++    }
++
++    @Test
++    fun aRowComesBackOnlyWhenItFitsWholeWhereTheKeyboardStops() {
++        // The keyboard falls only partway (a shorter panel): room for the faces but not their rule.
++        val plan = roomRowsPlan(rows, from = 180, to = 400, fraction = 0.5f)
++        assertEquals(0f, plan.alpha, 0f)
++        assertEquals(2, plan.whole)
++        assertEquals(3, plan.drawn)
++        assertEquals(180 + 100, plan.height)
++    }
++
++    @Test
++    fun withTheKeyboardStillTheRowsThatFitShowWhole() {
++        val plan = roomRowsPlan(rows, from = 300, to = 300, fraction = 1f)
++        assertEquals(1f, plan.alpha, 0f)
++        assertEquals(2, plan.whole)
++        assertEquals(2, plan.drawn)
++        assertEquals(180, plan.height)
++    }
++
++    @Test
++    fun theMotionFollowsTheKeyboardAndTheBarsTheFieldClears() {
++        // Rising from nothing to 800 px over 60 px of bars, a quarter of the way.
++        val motion = roomKeyboardMotion(now = 200, source = 0, target = 800, bars = 60)!!
++        assertEquals(0.25f, motion.fraction, 0f)
++        assertEquals(140, motion.start)
++        assertEquals(-600, motion.end)
++        // Falling, three quarters of the way down.
++        val down = roomKeyboardMotion(now = 200, source = 800, target = 0, bars = 60)!!
++        assertEquals(0.75f, down.fraction, 0f)
++        assertEquals(-600, down.start)
++        assertEquals(140, down.end)
++        // Settled, or insets that are no motion at all (a keyboard set without one): nothing moves.
++        assertNull(roomKeyboardMotion(now = 800, source = 0, target = 800, bars = 60))
++        assertNull(roomKeyboardMotion(now = 330, source = 0, target = 0, bars = 60))
++    }
++}
+diff --git a/crates/kaeri-room/src/fake.rs b/crates/kaeri-room/src/fake.rs
+index eca15cdfb..99418252e 100644
+--- a/crates/kaeri-room/src/fake.rs
++++ b/crates/kaeri-room/src/fake.rs
+@@ -184,8 +184,8 @@ struct BusState {
+     /// The devices' Status bodies reach the members this long after they were sent, ms: a
+     /// sender slow to put them out, its own room already moved on.
+     statuses_late_ms: u64,
+-    /// The devices' sync answers reach the others this long after they were sent, ms, and what
+-    /// a device sends after one waits behind it (F88b).
++    /// The devices' sync answers reach the others this long after they were sent, ms, each on
++    /// its own (F88b): two sent at once both come that much later, not one after the other.
+     device_answers_late_ms: u64,
+     /// The devices' Hellos reach the others this long after they were sent, ms: their join
+     /// heard that much later than it was said (F88c).
+@@ -458,22 +458,39 @@ impl Bus {
+                 while let Some(out) = rx.recv().await {
+                     match out {
+                         Out::Body(body) => {
+-                            // A slow sender's Status (F90), answer (F88b) or Hello (F88c) waits,
+-                            // and what it sends after waits behind it.
+-                            let late = {
++                            // A slow sender's answer comes late on its own (F88b): answers sent
++                            // together, as the held ones a device answers on taking its place,
++                            // each arrive that much later, not one after another (F88c: queued,
++                            // the second came 3 s late, after the next device took its own
++                            // place). A Status (F90) or Hello (F88c) comes late and what it
++                            // sends after waits behind it.
++                            let (statuses, answers, hellos) = {
+                                 let state = bus.lock();
+-                                match body.m {
+-                                    Message::Status => state.statuses_late_ms,
+-                                    Message::SyncAns { .. } => state.device_answers_late_ms,
+-                                    Message::Hello { .. } => state.device_hellos_late_ms,
+-                                    _ => 0,
+-                                }
++                                (
++                                    state.statuses_late_ms,
++                                    state.device_answers_late_ms,
++                                    state.device_hellos_late_ms,
++                                )
++                            };
++                            let late = match body.m {
++                                Message::Status => statuses,
++                                Message::Hello { .. } => hellos,
++                                _ => 0,
+                             };
+-                            if late > 0 {
+-                                tokio::time::sleep(std::time::Duration::from_millis(late))
+-                                    .await;
++                            if matches!(body.m, Message::SyncAns { .. }) && answers > 0 {
++                                let bus = Arc::clone(&bus);
++                                tokio::spawn(async move {
++                                    let late = std::time::Duration::from_millis(answers);
++                                    tokio::time::sleep(late).await;
++                                    bus.take_from_device(id, body);
++                                });
++                            } else {
++                                if late > 0 {
++                                    let late = std::time::Duration::from_millis(late);
++                                    tokio::time::sleep(late).await;
++                                }
++                                bus.take_from_device(id, body);
+                             }
+-                            bus.take_from_device(id, body);
+                         }
+                         Out::Flush(body) => {
+                             bus.take_from_device(id, body);
+@@ -1959,3 +1976,7 @@ fn base64url(bytes: &[u8]) -> String {
+ #[cfg(test)]
+ #[path = "fake/iso_tests.rs"]
+ mod iso_tests;
++
++#[cfg(test)]
++#[path = "fake/late_tests.rs"]
++mod late_tests;
+diff --git a/crates/kaeri-room/src/fake/late_tests.rs b/crates/kaeri-room/src/fake/late_tests.rs
+new file mode 100644
+index 000000000..0f9e07b2d
+--- /dev/null
++++ b/crates/kaeri-room/src/fake/late_tests.rs
+@@ -0,0 +1,53 @@
++//! The fake's delays (session F88c): answers a device sends together each come one delay late,
++//! as answers sent together over a relay do, not one after another.
++
++use std::{sync::Arc, time::Duration};
++
++use super::{FakeRoom, open};
++use crate::link::{Heard, Out};
++use crate::room::Room;
++use crate::wire::{Body, Message, Status, VERSION};
++
++/// Two answers sent back to back with `device_answers_late` at 1.5 s both arrive 1.5 s after
++/// they went: queued in the sender's one send task, the second came 3 s late, after the next
++/// device in turn had taken its own place (engine-all-14: two places of their own).
++#[test]
++fn answers_sent_together_each_come_one_delay_late() {
++    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
++    runtime.block_on(async {
++        let fake = FakeRoom::start(Arc::new(|| 0));
++        fake.device_answers_late(1_500);
++        let sender = open(fake.secret(), &fake.relays()).unwrap().unwrap();
++        let mut hearer = open(fake.secret(), &fake.relays()).unwrap().unwrap();
++        let room = Room::new("a", "Ada", "pa", 0);
++        let answer = |ctr: u64, nonce: &str| Body {
++            v: VERSION,
++            from: "pa".into(),
++            mid: "a".into(),
++            ctr,
++            t: 0,
++            st: Status::default(),
++            m: room.sync_answer(nonce, 0),
++        };
++        let sent = tokio::time::Instant::now();
++        sender.out.send(Out::Body(answer(1, "n1"))).unwrap();
++        sender.out.send(Out::Body(answer(2, "n2"))).unwrap();
++        let mut came = Vec::new();
++        while came.len() < 2 {
++            match tokio::time::timeout(Duration::from_secs(10), hearer.heard.recv()).await {
++                Ok(Some(Heard::Body(body))) if matches!(body.m, Message::SyncAns { .. }) => {
++                    came.push(sent.elapsed());
++                }
++                Ok(Some(_)) => {}
++                _ => panic!("the answers didn't all come: {came:?}"),
++            }
++        }
++        // One after another, the second came at 3 s.
++        for at in &came {
++            assert!(
++                *at >= Duration::from_millis(1_500) && *at < Duration::from_millis(2_500),
++                "each answer should come 1.5 s late, together: {came:?}"
++            );
++        }
++    });
++}
