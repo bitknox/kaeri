@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -152,10 +154,17 @@ class RoomSidewaysKeyboardTest {
         val room = room()
         compose.setContent { RoomUpright(room, 404.0, video = {}, showVideo = true) }
         compose.waitForIdle()
-        // Nothing is squeezed: the faces sit under the line and the newest lines over the field.
+        // Nothing is squeezed: the faces sit whole under the line, and the conversation has the
+        // rest from under them, newest at the foot over the field. (Not all eight lines: what
+        // fits depends on the window, and two people's faces take about 124 dp of it.)
         val faces = compose.onNodeWithContentDescription("People in the room").getBoundsInRoot()
         assertTrue("the faces are whole: ${faces.top}..${faces.bottom}", faces.bottom - faces.top >= 90.dp)
-        newestShow(8)
+        newestShow(3)
+        val drawn = compose.onAllNodes(hasText("line 0", substring = true)).fetchSemanticsNodes()
+        for (node in drawn) {
+            val top = with(compose.density) { node.boundsInRoot.top.toDp() }
+            assertTrue("a line starts at $top, under the faces that end at ${faces.bottom}", top >= faces.bottom)
+        }
     }
 
     @Test
