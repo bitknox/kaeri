@@ -590,7 +590,11 @@ pub async fn play(
         if player.is_none() {
             tracing::info!("starting the player");
             match opener.open(&request).await {
-                Ok((link, events)) => player = Some(Player::new(link, events)),
+                Ok((link, events)) => {
+                    let mut fresh = Player::new(link, events);
+                    fresh.picture.renderer = slot.renderer();
+                    player = Some(fresh);
+                }
                 Err(e) if last => {
                     let notice = opener.open_failure_notice().unwrap_or_else(|| {
                         Msg::NoticePlayerFailedToStart { reason: e.to_string() }
