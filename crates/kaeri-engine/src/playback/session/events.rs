@@ -734,12 +734,20 @@ impl Run<'_> {
                     }
                     continue;
                 }
-                PlaybackEvent::Display { width, height, compute, software, .. } => {
+                PlaybackEvent::Display {
+                    width,
+                    height,
+                    compute,
+                    software,
+                    older_renderer,
+                    ..
+                } => {
                     player.picture.display = Some(shaders::Display {
                         width: *width,
                         height: *height,
                         compute: *compute,
                         software: *software,
+                        older_renderer: *older_renderer,
                     });
                     self.apply_picture(
                         &mut player.picture,

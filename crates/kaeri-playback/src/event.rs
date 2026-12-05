@@ -56,6 +56,8 @@ pub enum PlaybackEvent {
         edr_headroom: Option<f64>,
         /// The renderer draws in software (WARP, the Basic Render Driver): no upscaling shaders.
         software: bool,
+        /// The renderer is mpv's older one, not libplacebo (libmpv's render API): no ArtCNN.
+        older_renderer: bool,
     },
     /// A property Stats for nerds reads, raw, as the player reported or was asked for it.
     Sampled {
