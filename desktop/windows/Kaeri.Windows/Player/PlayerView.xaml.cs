@@ -409,7 +409,7 @@ public sealed partial class PlayerView : UserControl
         stateWaiting = state;
         if (queued)
             return;
-        if (!DispatcherQueue.TryEnqueue(DrawWaitingState))
+        if (!DispatcherQueue.TryEnqueue(() => UiGuard.Run("the player's state", DrawWaitingState)))
             DrawWaitingState();
     }
 
@@ -986,11 +986,11 @@ public sealed partial class PlayerView : UserControl
             alertFront = front = back;
             Motion.Ease(AlertCard, from, to, width => AlertCard.Width = width);
             // The old words go once faded, so they no longer hold the card's height.
-            _ = Task.Delay(Motion.Standard + TimeSpan.FromMilliseconds(30)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() =>
+            _ = Task.Delay(Motion.Standard + TimeSpan.FromMilliseconds(30)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => UiGuard.Run("the alert", () =>
             {
                 if (alertFront != leaving)
                     leaving.Text = "";
-            }));
+            })));
         }
         Announce(front);
         await Task.Delay(TimeSpan.FromSeconds(4 * NoticeTime.Scale(DeviceWatch.ScreenReaderRunning())));
@@ -2432,7 +2432,7 @@ public sealed partial class PlayerView : UserControl
                 Motion.Hide(pane);
                 if (scrim is not null)
                     Motion.Hide(scrim);
-                _ = Task.Delay(Motion.FadeOutTime + TimeSpan.FromMilliseconds(30)).ContinueWith(_ => DispatcherQueue.TryEnqueue(Gone));
+                _ = Task.Delay(Motion.FadeOutTime + TimeSpan.FromMilliseconds(30)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => UiGuard.Run("the discussion", Gone)));
             }
         };
         Root.Children.Add(pane);
@@ -3070,7 +3070,7 @@ public sealed partial class PlayerView : UserControl
         {
             miniTipShown = true;
             MiniTip.IsOpen = true;
-            _ = Task.Delay(TimeSpan.FromSeconds(6)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => MiniTip.IsOpen = false));
+            _ = Task.Delay(TimeSpan.FromSeconds(6)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => UiGuard.Run("the mini tip", () => MiniTip.IsOpen = false)));
         }
         ShowControls();
     }
@@ -3107,7 +3107,7 @@ public sealed partial class PlayerView : UserControl
             this.playback = playback;
         // A new file opening: Stats for nerds, if up, asks the engine's new player again.
         if (ops.Any(op => op is PlayerOp.Open))
-            DispatcherQueue.TryEnqueue(StatsReopen);
+            DispatcherQueue.TryEnqueue(() => UiGuard.Run("the stats", StatsReopen));
         foreach (var op in ops)
         {
             if (op is PlayerOp.Load load)
@@ -3118,7 +3118,7 @@ public sealed partial class PlayerView : UserControl
             else if (op is PlayerOp.Seek seek)
             {
                 // Before mpv has it, so the countdown never sees the landing as time played.
-                DispatcherQueue.TryEnqueue(() => Sought(seek.Absolute ? seek.Seconds : position + seek.Seconds));
+                DispatcherQueue.TryEnqueue(() => UiGuard.Run("the seek", () => Sought(seek.Absolute ? seek.Seconds : position + seek.Seconds)));
             }
         }
     }

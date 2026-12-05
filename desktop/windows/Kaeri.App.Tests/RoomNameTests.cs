@@ -71,6 +71,34 @@ public class RoomNameTests
     }
 
     [Fact]
+    public void AnInviteWithNoNameGoesThroughEveryViewCall()
+    {
+        // As the engine hands a link with no by=: empty or missing, members missing or there.
+        var ep = new RoomEpisodeInfo(1, "9", "Natsukaze Relay");
+        var people = new[] { new RoomMember("m", "Mika", false, MemberState.Watching), new RoomMember("r", "Ren", false, MemberState.Watching) };
+        foreach (var glimpse in new[]
+        {
+            new RoomGlimpse(null, "", people, ep, true, false),
+            new RoomGlimpse(null, null, people, ep, true, false),
+            new RoomGlimpse(null, null, null!, ep, true, false),
+            new RoomGlimpse(null, "", null!, null, false, true),
+        })
+        {
+            foreach (var name in new RoomNameView?[] { Unset, null })
+            {
+                var scene = Rooms.Invited(glimpse, 0, name);
+                var line = Rooms.Line(scene);
+                Assert.Equal("You're invited", line.Title);
+                Assert.NotNull(line.Detail);
+                _ = Rooms.PanelFor(scene);
+                _ = scene.Start;
+                Assert.Null(RoomNaming.Hint(scene.View, ""));
+                Assert.NotNull(RoomNaming.InvitedAs(scene.Name));
+            }
+        }
+    }
+
+    [Fact]
     public void AFaceTakesTheNewInitial()
     {
         Assert.Equal("A", Rooms.Initial("ada"));

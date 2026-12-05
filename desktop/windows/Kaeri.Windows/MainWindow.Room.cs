@@ -332,6 +332,19 @@ public sealed partial class MainWindow
         // Your name in rooms: this device joins with no name of its own, as a first room does.
         if (state.StartsWith("room-name", StringComparison.Ordinal))
             fake.Unnamed(true);
+        // room-name-invited-noname-real: a link made with no name, opened as a real one is
+        // (OpenRoomInvite: the look into that same link, and the name), the room watching.
+        if (state == "room-name-invited-noname-real")
+        {
+            await Task.Run(() =>
+            {
+                fake.AddMember("Mika");
+                fake.AddMember("Ren");
+                fake.MemberStarts("Mika", "9", true);
+            });
+            OpenRoomInvite(fake.Invite(""));
+            return;
+        }
         if (scene is FfiRoomScene.Invited or FfiRoomScene.InvitedFull)
         {
             RoomInvite = fake.Invite(state == "room-name-invited-noname" ? "" : "Mika");

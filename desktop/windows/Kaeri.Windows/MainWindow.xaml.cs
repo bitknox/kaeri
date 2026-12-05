@@ -109,7 +109,7 @@ public sealed partial class MainWindow : Window
         fixtureInvite = options.Scene == "store-invited" ? engine.TestingStoreInvite() : null;
 #endif
         Size();
-        session = new EngineSession(engine, act => ui.TryEnqueue(() => act()));
+        session = new EngineSession(engine, act => ui.TryEnqueue(() => UiGuard.Run("the engine's batch", act)));
         var art = new Art(session.Send);
         var updater = new Updater(ui, staged: options.Fixture && options.UpdateFrom is null) { Quit = CloseNow };
         // Read before the engine starts: its first answer can set a download going in the folder
@@ -518,14 +518,19 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>The player's events, from mpv's threads to the UI's.</summary>
+    /// <summary>
+    /// The player's events, from mpv's threads to the UI's. None once the window has closed (F103):
+    /// Shutdown stops the player, mpv then says its host closed, and that event, run after Closed
+    /// while the player still showed, hid it into a closed window (SetTitleBar threw
+    /// 0x800710DD out of a dispatcher callback, which ends the process).
+    /// </summary>
     sealed class Sink(MainWindow window) : FfiPlayerSink
     {
-        public void Event(FfiPlayerEvent e) => window.ui.TryEnqueue(() =>
+        public void Event(FfiPlayerEvent e) => window.ui.TryEnqueue(() => UiGuard.Run("the player's event", () =>
         {
             window.Player.Heard(e);
             window.media?.Heard(e);
-        });
+        }));
     }
 
     // The first page, and what the command line asks for once the engine has a list to show.
@@ -1581,6 +1586,9 @@ public sealed partial class MainWindow : Window
 
     void PlayerShowing(bool showing)
     {
+        // A closed window has no title bar to hand over (F103).
+        if (closing)
+            return;
         // The player's top bar is the title bar while it is up: its title drags the window, and
         // the caption buttons follow its controls.
         if (showing)
@@ -2101,6 +2109,11 @@ public sealed partial class MainWindow : Window
     void Shutdown()
     {
         closing = true;
+        UiGuard.Closed();
+        App.FixtureLog("the window closed: shutting down", null);
+#if KAERI_TESTING
+        F103Probe.Control(DispatcherQueue);
+#endif
         Player.Quiet();
         keepGoing?.Stop();
         newEpisodes?.Stop();
@@ -2117,6 +2130,9 @@ public sealed partial class MainWindow : Window
         var engineMs = clock.ElapsedMilliseconds;
         player?.Shutdown();
         player?.Dispose();
+#if KAERI_TESTING
+        F103Probe.AtClose(this, Player);
+#endif
         // A slow close, with where the time went, beside the crash log: the engine's log has
         // closed by now.
         if (clock.ElapsedMilliseconds > 500)
