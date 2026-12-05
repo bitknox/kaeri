@@ -107,19 +107,21 @@ pub(super) fn render_together(buf: &mut Buffer, app: &App, area: Rect) {
     if detail.is_none() && app.room.is_some() {
         let saying = app.nav.overlay() == Some(&Overlay::Say);
         if saying && y + 3 < main.bottom() {
-            render_chat(buf, app, Rect { y, height: main.bottom() - y, ..main }, true);
+            render_chat(buf, app, Rect { y, height: main.bottom() - y, ..main });
             return;
         }
-        if y + 8 < main.bottom() {
-            let room = Rect { y, height: (main.bottom() - y).saturating_sub(6).min(8), ..main };
-            y += render_chat(buf, app, room, true) + 1;
-        } else if app.room.as_ref().is_some_and(|room| !room.name_chosen)
-            && y + 7 <= main.bottom()
-        {
-            // Too short for the whole conversation, but the local line is owed: its first
-            // lines, the local line and Set a name, without the privacy line, above Join.
-            let room = Rect { y, height: (main.bottom() - y - 2).min(6), ..main };
-            y += render_chat(buf, app, room, false) + 1;
+        // Up to eight rows, leaving six for Join and the rooms. While the local line is owed,
+        // at least six when there are seven, leaving Join's row: the first line, the local
+        // line, Set a name and the next line fit, and the privacy line waits for room.
+        let rest = main.bottom().saturating_sub(y);
+        let owed = app.room.as_ref().is_some_and(|room| !room.name_chosen);
+        let height = if owed {
+            rest.saturating_sub(6).max(rest.saturating_sub(2).min(6)).min(11)
+        } else {
+            rest.saturating_sub(6).min(8)
+        };
+        if rest > 8 || (owed && rest >= 7) {
+            y += render_chat(buf, app, Rect { y, height, ..main }) + 1;
         }
     }
 
@@ -539,7 +541,7 @@ fn render_detail(buf: &mut Buffer, app: &App, area: Rect) {
         }
         if y + 3 < area.bottom() {
             let room = Rect { y, height: area.bottom() - y, ..area };
-            render_chat(buf, app, room, true);
+            render_chat(buf, app, room);
         }
     } else if let Some(room) = app.selected_room() {
         put(buf, &mut y, &room.title, text.add_modifier(Modifier::BOLD));
@@ -588,9 +590,9 @@ enum ChatRow {
 /// The conversation: the newest lines that fit, each name in a column and its words wrapped
 /// under the words, a reaction or the room's own word as a dim line, a muted member's line as
 /// "Ren is muted", "Couldn't send" after a line no relay echoed, and the privacy line when there
-/// is room and `privacy` asks for it. With Hide chat on, it says that instead. Returns the rows
-/// used.
-fn render_chat(buf: &mut Buffer, app: &App, area: Rect, privacy: bool) -> u16 {
+/// is room (while the local line is owed, only once every row fits above it). With Hide chat
+/// on, it says that instead. Returns the rows used.
+fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
     let dim = app.palette.style(Role::TextDim);
     let text = app.palette.style(Role::Text);
     let width = area.width as usize;
@@ -614,11 +616,7 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect, privacy: bool) -> u16 {
         quiet(buf, &mut y, &t::tui_together_chat_hidden_line(), dim);
         return y - area.top();
     }
-    // Rows for the lines: what is left after the failure and the privacy line.
     let failed = app.room_chat.failed.is_some();
-    let privacy = privacy && area.height >= 6;
-    let reserve = u16::from(failed) + if privacy { 3 } else { 0 };
-    let budget = area.bottom().saturating_sub(y).saturating_sub(reserve) as usize;
 
     let lines: Vec<(String, &RoomChatLine)> = app
         .room_chat
@@ -638,6 +636,7 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect, privacy: bool) -> u16 {
     // Under the room's first line, while no name is set: never sent to the others.
     let seen_as =
         app.room.as_ref().filter(|room| !room.name_chosen).map(|room| room.name.clone());
+    let owed = seen_as.is_some();
     for (i, (who, line)) in lines.iter().enumerate() {
         if i == 1
             && let Some(name) = &seen_as
@@ -670,6 +669,11 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect, privacy: bool) -> u16 {
         rows.push(ChatRow::SeenAs(name));
         rows.push(ChatRow::SetName);
     }
+    // Rows for the lines: what is left after the failure and the privacy line. While the
+    // local line is owed the privacy line waits until every row fits with it.
+    let room_for = area.bottom().saturating_sub(y).saturating_sub(u16::from(failed)) as usize;
+    let privacy = area.height >= 6 && (!owed || room_for >= rows.len() + 3);
+    let budget = room_for.saturating_sub(if privacy { 3 } else { 0 });
     if rows.is_empty() && budget > 0 {
         buf.set_string(area.left(), y, truncate(&t::room_chat_field(), width), dim);
         y += 1;
