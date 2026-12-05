@@ -86,7 +86,7 @@ public class RoomNameTests
         {
             foreach (var name in new RoomNameView?[] { Unset, null })
             {
-                var scene = Rooms.Invited(glimpse, 0, name);
+                var scene = Rooms.Invited(glimpse, 0, name: name);
                 var line = Rooms.Line(scene);
                 Assert.Equal("You're invited", line.Title);
                 Assert.NotNull(line.Detail);
