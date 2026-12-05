@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -166,6 +167,36 @@ class RoomSidewaysKeyboardTest {
         }
     }
 
+    /** The faces' height with the keyboard down: their row whole, names and words included. */
+    private fun facesHeight(): Dp = compose.onNodeWithContentDescription("People in the room").getBoundsInRoot().let { it.bottom - it.top }
+
+    /** The faces show whole or not at all: never cut mid-face with their names gone. */
+    private fun facesWholeOrGone(whole: Dp) {
+        val faces = compose.onAllNodes(hasContentDescription("People in the room")).fetchSemanticsNodes()
+        for (node in faces.filter { it.layoutInfo.isPlaced }) {
+            val shown = with(compose.density) { node.boundsInRoot.height.toDp() }
+            assertTrue("the faces show $shown of their $whole", shown <= 0.5.dp || shown >= whole - 0.5.dp)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-port")
+    fun theFacesShowWholeOrNotAtAllOverAnOpenKeyboard() {
+        val room = room()
+        compose.setContent { RoomUpright(room, 404.0, video = {}, showVideo = true) }
+        compose.waitForIdle()
+        val whole = facesHeight()
+        keyboard(330)
+        compose.waitForIdle()
+
+        // The emulator's shot had them cut mid-face, "You · Watching" gone: the row that doesn't
+        // fit whole is left out, and the conversation takes its place.
+        facesWholeOrGone(whole)
+        newestShow(3)
+        val more = compose.onNodeWithContentDescription("More").getBoundsInRoot()
+        assertTrue("More is shown: ${more.top}..${more.bottom}", more.bottom - more.top >= 40.dp)
+    }
+
     @Test
     @Config(qualifiers = "w411dp-h914dp-port")
     fun theThreeLinesFollowTheReadersFontSize() {
@@ -178,10 +209,12 @@ class RoomSidewaysKeyboardTest {
             }
         }
         compose.waitForIdle()
+        val whole = facesHeight()
         keyboard(330)
         compose.waitForIdle()
 
         newestShow(3)
+        facesWholeOrGone(whole)
     }
 
     @Test

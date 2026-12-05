@@ -137,6 +137,40 @@ internal fun RoomSqueeze(floor: Dp, modifier: Modifier, top: @Composable () -> U
     }
 }
 
+/**
+ * The room's top rows (the header, the line and its buttons, the faces and their rule) in a
+ * column. With [whole] set, while the keyboard is up and the conversation keeps its floor, a row
+ * that doesn't fit whole is left out with every row under it, and the conversation takes its
+ * place: the faces show whole or not at all, never cut mid-face with their names gone (F72). The
+ * first row, the header, always stays. Otherwise the column scrolls as it did, and its rows keep
+ * their state across the keyboard: only the modifier changes.
+ */
+@Composable
+internal fun RoomTopRows(whole: Boolean, content: @Composable () -> Unit) {
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    androidx.compose.ui.layout.Layout(
+        content = content,
+        modifier = Modifier.fillMaxWidth().clipToBounds().then(if (whole) Modifier else Modifier.verticalScroll(scroll)),
+    ) { rows, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+        val measured = rows.map { it.measure(loose) }
+        var used = 0
+        var shown = 0
+        for (row in measured) {
+            if (shown > 0 && used + row.height > constraints.maxHeight) break
+            used += row.height
+            shown++
+        }
+        layout(constraints.maxWidth, used.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            var y = 0
+            for (row in measured.subList(0, shown)) {
+                row.place(0, y)
+                y += row.height
+            }
+        }
+    }
+}
+
 /** The video's height when the room is upright on a phone. */
 val RoomVideoHeight = 232.dp
 
@@ -304,10 +338,11 @@ fun RoomUpright(
                     Text(c.CHAT_OPENS, Modifier.navigationBarsPadding(), style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = ObiSilk.Haze))
                 }
             } else {
+                val floor = roomChatFloor()
                 RoomSqueeze(
-                    floor = roomChatFloor(),
+                    floor = floor,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    top = { Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState())) { top() } },
+                    top = { RoomTopRows(whole = floor > 0.dp) { top() } },
                     chat = {
                         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.BottomStart) {
                             RoomChatList(room, Modifier.fillMaxWidth().then(if (hideChat) Modifier.navigationBarsPadding() else Modifier), roomOnly = hideChat, held = live == null)
