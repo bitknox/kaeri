@@ -572,8 +572,10 @@ fn reaction_line(line: &RoomChatLine, who: &str) -> Option<String> {
 enum ChatRow {
     Said { who: String, you: bool, words: String },
     Quiet(String),
-    /// Only this device's: the name the others see while none is set, and Set a name.
+    /// Only this device's: the name the others see while none is set.
     SeenAs(String),
+    /// Only this device's: Set a name, on its own row under SeenAs, never beside it.
+    SetName,
 }
 
 /// The conversation: the newest lines that fit, each name in a column and its words wrapped
@@ -631,6 +633,7 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
             && let Some(name) = &seen_as
         {
             rows.push(ChatRow::SeenAs(name.clone()));
+            rows.push(ChatRow::SetName);
         }
         if line.muted {
             rows.push(ChatRow::Quiet(t::tui_room_muted_line(&line.from)));
@@ -655,6 +658,7 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
         && let Some(name) = seen_as
     {
         rows.push(ChatRow::SeenAs(name));
+        rows.push(ChatRow::SetName);
     }
     if rows.is_empty() && budget > 0 {
         buf.set_string(area.left(), y, truncate(&t::room_chat_field(), width), dim);
@@ -673,17 +677,16 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
             }
             ChatRow::SeenAs(name) => {
                 let line = truncate(&t::room_chat_seen_as(&name), width);
-                buf.set_string(area.left(), y, &line, dim);
-                // Set a name, with Enter's key while the cursor is on your row, where it works.
+                buf.set_string(area.left(), y, line, dim);
+            }
+            ChatRow::SetName => {
+                // With Enter's key while the cursor is on your row, where it works.
                 let set = if app.on_own_row() {
                     format!("{} {}", app.key_for(Action::Open), t::room_chat_set_name()) // i18n-skip: a key and its label
                 } else {
                     t::room_chat_set_name()
                 };
-                let x = area.left() + line.cells() as u16 + 2;
-                if x + (set.cells() as u16) <= area.right() {
-                    buf.set_string(x, y, &set, text);
-                }
+                buf.set_string(area.left(), y, truncate(&set, width), text);
             }
         }
         y += 1;
@@ -876,6 +879,41 @@ mod tests {
             Some("Paused for Ren · 4\u{a0}s"),
             "no-break space"
         );
+    }
+
+    /// The local line sits under the room's first line and Set a name under it, never beside
+    /// it, small and large; a long conversation scrolls both away with that first line.
+    #[test]
+    fn the_local_line_sits_under_the_first_line_and_set_a_name_under_it() {
+        let said = |id: u64, from: &str| RoomChatLine {
+            id,
+            from: from.into(),
+            you: false,
+            body: RoomChatBody::Said { text: format!("line {id}") },
+            muted: false,
+            clock: None,
+        };
+        for (width, height) in [(80, 24), (120, 34)] {
+            let mut app = full();
+            let text = text_of(&render_to_buffer(&mut app, width, height));
+            let rows: Vec<&str> = text.lines().collect();
+            let seen = rows
+                .iter()
+                .position(|row| row.contains(&t::room_chat_seen_as("Ada")))
+                .unwrap_or_else(|| panic!("no local line at {width}x{height}:\n{text}"));
+            assert!(!rows[seen].contains(&t::room_chat_set_name()), "beside it:\n{text}");
+            assert!(rows[seen - 1].contains("ok starting"), "not under the first line:\n{text}");
+            assert!(rows[seen + 1].contains(&t::room_chat_set_name()), "not under it:\n{text}");
+
+            app.apply(Event::RoomChat(RoomConversation {
+                lines: (1..=40).map(|id| said(id, "Mika")).collect(),
+                marks: Vec::new(),
+                failed: None,
+            }));
+            let text = text_of(&render_to_buffer(&mut app, width, height));
+            assert!(text.contains("line 40"), "{text}");
+            assert!(!text.contains(&t::room_chat_seen_as("Ada")), "did not scroll away:\n{text}");
+        }
     }
 
     /// A state to draw, by name.
