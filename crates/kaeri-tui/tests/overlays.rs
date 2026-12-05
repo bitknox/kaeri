@@ -210,10 +210,7 @@ fn arrows_in_a_text_prompt_do_not_move_the_list_behind_it() {
     let mut a = at_settings();
     // Subtitles is a text setting: Enter opens its editor.
     a.set_cursor(
-        kaeri_model::settings::SettingKey::ROWS
-            .iter()
-            .position(|s| *s == kaeri_model::settings::SettingKey::Subtitles)
-            .unwrap(),
+        a.setting_position(kaeri_model::settings::SettingKey::Subtitles),
     );
     let row = a.cursor();
     press(&mut a, &["enter"]);

@@ -711,6 +711,11 @@ impl App {
                 self.content = ContentList::Empty;
                 return Some(Command::Room(kaeri_model::room::RoomCommand::LoadRecent));
             }
+            // The rows are the engine's settings view; only the room name is asked for here.
+            Section::Settings => {
+                self.content = ContentList::Empty;
+                return Some(Command::Room(kaeri_model::room::RoomCommand::LoadName));
+            }
             // Sections with nothing to fetch yet render their own placeholder.
             _ => {
                 self.content = ContentList::Empty;

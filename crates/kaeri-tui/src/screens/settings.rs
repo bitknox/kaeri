@@ -148,7 +148,9 @@ pub(super) fn render_settings(buf: &mut Buffer, app: &App, area: Rect) {
 
                 // A read-only row is dimmed rather than shown in the text role: the value is
                 // still legible, but it no longer looks like something an arrow will change.
-                let value_style = match (row.editable && !row.dimmed, selected) {
+                // The room name's row: the word others see while no name is set, dim.
+                let unset = row.key.is_none() && !app.room_name_chosen();
+                let value_style = match (row.editable && !row.dimmed && !unset, selected) {
                     (false, _) => app.palette.style(Role::TextDim),
                     (true, true) => app.palette.style(Role::Text).add_modifier(Modifier::BOLD),
                     (true, false) => app.palette.style(Role::Text),
@@ -227,10 +229,7 @@ mod tests {
         let mut app = app_with(ContentList::Empty);
         app.go_to_section(Section::Settings);
         app.nav.focus_stage();
-        let night = kaeri_model::settings::SettingKey::ROWS
-            .iter()
-            .position(|id| *id == kaeri_model::settings::SettingKey::NightMode)
-            .unwrap();
+        let night = app.setting_position(kaeri_model::settings::SettingKey::NightMode);
         app.set_cursor(night);
         let text = text_of(&render_to_buffer(&mut app, 120, 34));
         assert!(text.contains("Evens out quiet dialogue"), "{text}");

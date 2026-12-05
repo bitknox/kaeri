@@ -268,7 +268,7 @@ impl App {
             Rows::Downloads => self.downloads.len(),
             // The private mode switch, then the trackers, then Show people you follow.
             Rows::Accounts => self.sync.len() + 1 + usize::from(self.following_row()),
-            Rows::Settings => SettingKey::ROWS.len(),
+            Rows::Settings => self.settings_count(),
             Rows::Together => self.together_rows(),
             Rows::Providers => self.providers.len(),
             Rows::Episodes => self.episodes.len(),
@@ -472,7 +472,7 @@ mod tests {
         let mut a = home_list(5);
         a.handle(Action::JumpSection(9), 5);
         a.handle(Action::Bottom, 5);
-        assert_eq!(a.cursor(), SettingKey::ROWS.len() - 1);
+        assert_eq!(a.cursor(), SettingKey::ROWS.len(), "the room name's row is one more");
         a.handle(Action::Top, 5);
         a.handle(Action::PageDown, 5);
         assert_eq!(a.cursor(), 5);

@@ -246,14 +246,14 @@ fn waited_names(list: &[&str]) -> String {
     }
 }
 
-/// The members, this device's first: a mark for how they are, the name, and their word. The
-/// others are rows the cursor walks, so `M` can mute one. Returns the next row.
+/// The members, this device's first: a mark for how they are, the name, and their word. They
+/// are rows the cursor walks: your own opens the name editor, and `M` mutes one of the others.
+/// Returns the next row.
 fn render_members(buf: &mut Buffer, app: &App, area: Rect, mut y: u16, focused: bool) -> u16 {
     let dim = app.palette.style(Role::TextDim);
     let text = app.palette.style(Role::Text);
     let width = area.width as usize;
     let state_x = area.left() + (width.saturating_sub(16).max(16)) as u16;
-    let mut row = 0;
     let members = app
         .room_members
         .iter()
@@ -263,10 +263,11 @@ fn render_members(buf: &mut Buffer, app: &App, area: Rect, mut y: u16, focused: 
         if y >= area.bottom().saturating_sub(5) {
             break;
         }
-        let selected = !member.you && app.cursors.together.selected == row;
-        if !member.you {
-            row += 1;
-        }
+        let selected = if member.you {
+            app.on_own_row()
+        } else {
+            app.selected_member().is_some_and(|m| m.id == member.id)
+        };
         if selected {
             mark_selected(buf, app, area.left(), y, focused);
         }
@@ -571,6 +572,8 @@ fn reaction_line(line: &RoomChatLine, who: &str) -> Option<String> {
 enum ChatRow {
     Said { who: String, you: bool, words: String },
     Quiet(String),
+    /// Only this device's: the name the others see while none is set, and Set a name.
+    SeenAs(String),
 }
 
 /// The conversation: the newest lines that fit, each name in a column and its words wrapped
@@ -621,7 +624,14 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
         .min(NAME_COLUMN);
     let words_width = width.saturating_sub(column + 2).max(8);
     let mut rows: Vec<ChatRow> = Vec::new();
-    for (who, line) in &lines {
+    // Under the room's first line, while no name is set: never sent to the others.
+    let seen_as = app.room.as_ref().filter(|room| !room.name_chosen).map(|room| room.name.clone());
+    for (i, (who, line)) in lines.iter().enumerate() {
+        if i == 1
+            && let Some(name) = &seen_as
+        {
+            rows.push(ChatRow::SeenAs(name.clone()));
+        }
         if line.muted {
             rows.push(ChatRow::Quiet(t::tui_room_muted_line(&line.from)));
             continue;
@@ -641,6 +651,11 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
             RoomChatBody::Room { message } => rows.push(ChatRow::Quiet(message.text.clone())),
         }
     }
+    if lines.len() < 2
+        && let Some(name) = seen_as
+    {
+        rows.push(ChatRow::SeenAs(name));
+    }
     if rows.is_empty() && budget > 0 {
         buf.set_string(area.left(), y, truncate(&t::room_chat_field(), width), dim);
         y += 1;
@@ -655,6 +670,20 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
             }
             ChatRow::Quiet(line) => {
                 buf.set_string(area.left(), y, truncate(&line, width), dim);
+            }
+            ChatRow::SeenAs(name) => {
+                let line = truncate(&t::room_chat_seen_as(&name), width);
+                buf.set_string(area.left(), y, &line, dim);
+                // Set a name, with Enter's key while the cursor is on your row, where it works.
+                let set = if app.on_own_row() {
+                    format!("{} {}", app.key_for(Action::Open), t::room_chat_set_name()) // i18n-skip: a key and its label
+                } else {
+                    t::room_chat_set_name()
+                };
+                let x = area.left() + line.cells() as u16 + 2;
+                if x + (set.cells() as u16) <= area.right() {
+                    buf.set_string(x, y, &set, text);
+                }
             }
         }
         y += 1;

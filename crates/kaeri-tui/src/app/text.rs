@@ -52,10 +52,12 @@ pub enum Field {
     ProfileName,
     /// This device's name in the group.
     DeviceName,
+    /// The name rooms know this device by.
+    RoomName,
 }
 
 impl Field {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Search,
         Self::Palette,
         Self::ManualQuery,
@@ -77,6 +79,7 @@ impl Field {
         Self::PairAddress,
         Self::ProfileName,
         Self::DeviceName,
+        Self::RoomName,
     ];
 
     /// Whether `ch` goes into this field as it stands: a field that takes only some of what
@@ -190,6 +193,7 @@ impl App {
             Some(Overlay::JoinStore) => Field::JoinLink,
             Some(Overlay::JoinRoom) => Field::RoomLink,
             Some(Overlay::Say) => Field::Say,
+            Some(Overlay::RoomName) => Field::RoomName,
             Some(Overlay::InviteName) => Field::InviteName,
             Some(Overlay::StoreConfirm) if self.naming_device() => Field::DeviceLabel,
             Some(Overlay::SyncAddress) => Field::SyncAddress,
@@ -210,6 +214,11 @@ impl App {
         let Some(field) = self.focused_field() else { return };
         if field.takes(self.field(field), ch) {
             self.field_mut(field).insert(ch);
+        }
+        // Cleaned and clamped as it is typed or pasted, so what shows is what the room sees.
+        if field == Field::RoomName {
+            let clean = super::room_name::clean(self.text(field));
+            self.field_mut(field).set(clean);
         }
         if field == Field::Palette {
             // Filtering reorders the matches, so the old index would point at an unrelated
@@ -246,6 +255,7 @@ impl App {
         self.field_mut(Field::JoinLink).clear();
         self.field_mut(Field::RoomLink).clear();
         self.field_mut(Field::Say).clear();
+        self.field_mut(Field::RoomName).clear();
         self.field_mut(Field::InviteName).clear();
         self.field_mut(Field::DeviceLabel).clear();
         // A sync form left half filled keeps nothing: a password and a recovery key least.
