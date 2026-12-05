@@ -498,6 +498,30 @@ class RoomShots {
     @Test
     fun name_first_time() = shoot("name-first-time", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, yourName = unnamed)
 
+    /** First room on a tablet, the room beside the picture: the same local line and Set a name. */
+    @Test
+    @Config(qualifiers = TABLET)
+    fun tablet_name_first_time() = shoot(
+        "tablet-name-first-time",
+        view(nameChosen = false),
+        listOf(me(), mika(), ren()),
+        chat = firstTalk + said(3u, "Mika", "the bridge scene again"),
+        yourName = unnamed,
+        around = true,
+        controls = false,
+        roomOpen = true,
+    )
+
+    /** First room with more said since: where the local line sits once the chat has moved on. */
+    @Test
+    fun name_first_time_later() = shoot(
+        "name-first-time-later",
+        view(nameChosen = false),
+        listOf(me(), mika(), ren()),
+        chat = firstTalk + said(3u, "Mika", "the bridge scene again") + said(4u, "Ren", "every week"),
+        yourName = unnamed,
+    )
+
     /** ⋮: Change your name… after Copy invite link. */
     @Test
     fun name_menu() = shoot("name-menu", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, yourName = unnamed, opened = RoomOpen.Menu, screen = true)
