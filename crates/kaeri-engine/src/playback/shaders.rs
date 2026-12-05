@@ -198,6 +198,10 @@ pub struct Display {
     /// The renderer draws in software (Direct3D's WARP or the Basic Render Driver, a VM or a
     /// remote session with no GPU): no shader chain keeps up there, whatever the setting.
     pub software: bool,
+    /// The renderer is mpv's older one, not libplacebo: libmpv's render API, Linux's (F91).
+    /// ArtCNN's networks fail there on any GPU, C4F16 to compile and AniSD to link, and mpv
+    /// aborts when a hook fails; Anime4K, KrigBilateral and SSimDownscaler run.
+    pub older_renderer: bool,
 }
 
 /// What the machine can spend.
@@ -262,8 +266,13 @@ fn tier(source: &Source) -> Tier {
 /// Assumed when mpv cannot say. 1080p is the commonest panel and the conservative guess:
 /// it never runs a network on a 1080p source that may already be native, while SD and
 /// 720p sources need upscaling on any display that size or larger.
-const FALLBACK_DISPLAY: Display =
-    Display { width: 1920, height: 1080, compute: true, software: false };
+const FALLBACK_DISPLAY: Display = Display {
+    width: 1920,
+    height: 1080,
+    compute: true,
+    software: false,
+    older_renderer: false,
+};
 
 /// Below this scale factor nothing CNN-sized runs. It is ArtCNN's own `//!WHEN` threshold,
 /// so the chooser and the shaders agree on what "needs upscaling" means.
@@ -395,6 +404,8 @@ pub fn choose_avoiding(
         Look::Off => Chain::off(),
         // Every Natural network hooks LUMA.
         Look::Natural if !source.planar => chroma(),
+        // ArtCNN fails on mpv's older renderer, and mpv aborts the app when it does (F91).
+        Look::Natural if display.older_renderer => chroma(),
         Look::Natural => {
             let rungs: &[(&str, &str)] = match (tier, display.compute) {
                 (Tier::Sd, true) => &[(ANISD, "ArtCNN AniSD"), (ARTCNN_LIGHT, "ArtCNN C4F16")],
@@ -659,9 +670,27 @@ mod tests {
     const FHD: Source = Source { width: 1920, height: 1080, hdr: None, planar: true };
     const HD: Source = Source { width: 1280, height: 720, hdr: None, planar: true };
     const SD: Source = Source { width: 854, height: 480, hdr: None, planar: true };
-    const MAC: Display = Display { width: 3024, height: 1964, compute: true, software: false };
-    const UHD: Display = Display { width: 3840, height: 2160, compute: true, software: false };
-    const QHD: Display = Display { width: 2560, height: 1440, compute: true, software: false };
+    const MAC: Display = Display {
+        width: 3024,
+        height: 1964,
+        compute: true,
+        software: false,
+        older_renderer: false,
+    };
+    const UHD: Display = Display {
+        width: 3840,
+        height: 2160,
+        compute: true,
+        software: false,
+        older_renderer: false,
+    };
+    const QHD: Display = Display {
+        width: 2560,
+        height: 1440,
+        compute: true,
+        software: false,
+        older_renderer: false,
+    };
     const FULL: Budget = Budget { on_battery: false, eased: 0 };
 
     fn vendored(name: &str) -> bool {
@@ -804,7 +833,13 @@ mod tests {
     fn an_unknown_display_is_treated_as_1080p() {
         assert_eq!(choose(Look::Natural, &FHD, None, FULL).files, [KRIG]);
         assert_eq!(choose(Look::Natural, &HD, None, FULL).files[0], ARTCNN_LIGHT);
-        let zero = Some(Display { width: 0, height: 0, compute: true, software: false });
+        let zero = Some(Display {
+            width: 0,
+            height: 0,
+            compute: true,
+            software: false,
+            older_renderer: false,
+        });
         assert_eq!(
             choose(Look::Natural, &HD, zero, FULL),
             choose(Look::Natural, &HD, None, FULL)
@@ -856,7 +891,13 @@ mod tests {
     fn a_software_renderer_runs_no_shaders_whatever_the_look() {
         // A VM's Basic Render Driver at 1080p: Natural would run ArtCNN on SD and HD, Sharp
         // Anime4K, HDR KrigBilateral; WARP keeps up with none of them.
-        let warp = Display { width: 1920, height: 1080, compute: true, software: true };
+        let warp = Display {
+            width: 1920,
+            height: 1080,
+            compute: true,
+            software: true,
+            older_renderer: false,
+        };
         let hdr = Source { hdr: Some(HdrKind::Hdr10), ..HD };
         for look in [Look::Natural, Look::Sharp] {
             for source in [&SD, &HD, &FHD, &hdr] {
@@ -893,13 +934,25 @@ mod tests {
     #[test]
     fn without_compute_natural_steps_to_chroma_only_and_never_to_anime4k() {
         // A phone's GLES renderer, on its 2400 × 1080 panel.
-        let gles = Display { width: 2400, height: 1080, compute: false, software: false };
+        let gles = Display {
+            width: 2400,
+            height: 1080,
+            compute: false,
+            software: false,
+            older_renderer: false,
+        };
         let at = |source: &Source, eased| {
             choose(Look::Natural, source, Some(gles), Budget { on_battery: false, eased })
         };
         // HD and 1080p had ArtCNN C4F16 alone: chroma only now, said so, and no badge. 1080p
         // on a 4K tablet, where it would have doubled.
-        let tablet = Display { width: 3840, height: 2160, compute: false, software: false };
+        let tablet = Display {
+            width: 3840,
+            height: 2160,
+            compute: false,
+            software: false,
+            older_renderer: false,
+        };
         for chain in [at(&HD, 0), choose(Look::Natural, &FHD, Some(tablet), FULL)] {
             assert_eq!((chain.files.as_slice(), chain.label), (&[KRIG][..], "Chroma only"));
             assert_eq!(chain.upscaler, None);

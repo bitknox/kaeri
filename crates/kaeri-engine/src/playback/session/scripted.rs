@@ -69,6 +69,7 @@ fn opening(chapters: &[(&str, f64)]) -> Vec<PlaybackEvent> {
             refresh_hz: None,
             edr_headroom: None,
             software: false,
+            older_renderer: false,
         },
     ]
 }
@@ -598,7 +599,13 @@ async fn a_player_that_will_not_open_fails_the_playback_in_words() {
 /// The chain the session should settle on for a 720p source on a 1080p display.
 fn chain_for(on_battery: bool, dir: &std::path::Path) -> Vec<String> {
     let source = Source { width: 1280, height: 720, hdr: None, planar: true };
-    let display = Display { width: 1920, height: 1080, compute: true, software: false };
+    let display = Display {
+        width: 1920,
+        height: 1080,
+        compute: true,
+        software: false,
+        older_renderer: false,
+    };
     let chain =
         shaders::choose(Look::Natural, &source, Some(display), Budget { on_battery, eased: 0 });
     shaders::paths(&chain, dir)
@@ -695,7 +702,8 @@ fn chosen(
     dir: &std::path::Path,
 ) -> Vec<String> {
     let source = Source { width: size.0, height: size.1, hdr: None, planar };
-    let display = Display { width: 1920, height: 1080, compute, software: false };
+    let display =
+        Display { width: 1920, height: 1080, compute, software: false, older_renderer: false };
     let budget = Budget { on_battery: false, eased };
     shaders::paths(&shaders::choose(Look::Natural, &source, Some(display), budget), dir)
 }
@@ -709,6 +717,7 @@ fn display(compute: bool) -> PlaybackEvent {
         refresh_hz: None,
         edr_headroom: None,
         software: false,
+        older_renderer: false,
     }
 }
 
@@ -733,6 +742,7 @@ async fn a_software_renderer_gets_no_shaders_at_all() {
                 refresh_hz,
                 edr_headroom,
                 software: true,
+                older_renderer: false,
             }
         }
         _ => unreachable!(),
@@ -772,6 +782,45 @@ async fn a_hook_the_renderer_disabled_steps_the_chain_down_once() {
     let events = vec![params(P480, "yuv420p"), unknown(), unknown()];
     let settled = chain_after(display(true), events, dir.path()).await;
     assert_eq!(settled, Some(chosen(P480, true, true, 1, dir.path())));
+}
+
+#[tokio::test]
+async fn the_older_renderer_never_gets_artcnn_and_the_picture_claims_none() {
+    // F91: Linux's render API draws with mpv's older renderer, where ArtCNN's networks fail and
+    // mpv aborts the app. Natural runs chroma only there, and names no upscaler.
+    let dir = tempfile::tempdir().unwrap();
+    let older = PlaybackEvent::Display {
+        width: 1920,
+        height: 1080,
+        compute: true,
+        refresh_hz: None,
+        edr_headroom: None,
+        software: false,
+        older_renderer: true,
+    };
+    let mut file = opening(&[]);
+    *file.last_mut().expect("the opening ends on the display") = older;
+    file.extend([params(P480, "yuv420p"), PlaybackEvent::Ended { complete: true }]);
+    let rig = Rig::new(vec![file]);
+    let settings = PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings).await;
+
+    let calls = rig.opener.calls();
+    let names = |paths: &[String]| -> Vec<String> {
+        paths.iter().filter_map(|p| p.rsplit(['/', '\\']).next().map(str::to_owned)).collect()
+    };
+    for call in &calls {
+        if let Call::Shaders(paths) = call {
+            assert!(!names(paths).iter().any(|n| n.contains("ArtCNN")), "{paths:?}");
+        }
+    }
+    let settled = last_shaders(&calls).expect("a chain");
+    assert_eq!(names(&settled), ["KrigBilateral.glsl"]);
+    let media = calls.iter().rev().find_map(|c| match c {
+        Call::Overlay(Overlay::Media(media)) => Some(media.clone()),
+        _ => None,
+    });
+    assert_eq!(media.expect("the picture is described").upscaler, None);
 }
 
 #[tokio::test]

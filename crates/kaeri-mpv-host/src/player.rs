@@ -230,6 +230,8 @@ impl Shared {
 /// The hosted player.
 pub struct Player {
     shared: Arc<Shared>,
+    /// Where the picture goes, which says which renderer draws it.
+    video: VideoOutput,
     work: Option<mpsc::Sender<Work>>,
     threads: Vec<JoinHandle<()>>,
 }
@@ -250,6 +252,7 @@ impl Player {
         // Audio for finding skip times, where this libmpv can tap it; the engine turns the tap
         // on per file through the load's options.
         mpv.set_audio_tap();
+        let video = options.video;
         let shared = Arc::new(Shared {
             mpv,
             sink,
@@ -275,7 +278,7 @@ impl Player {
                 .spawn(move || read_events(&shared))
                 .expect("a thread for mpv's events")
         };
-        Ok(Self { shared, work: Some(tx), threads: vec![worker, events] })
+        Ok(Self { shared, video, work: Some(tx), threads: vec![worker, events] })
     }
 
     /// The core, for a renderer to attach to.
@@ -364,15 +367,14 @@ impl Player {
                 value: hz.into(),
             }));
         }
-        self.shared.report(PlayerReport::Display {
-            width,
-            height,
+        self.shared.report(display_report(
+            self.video,
+            (width, height),
             scale,
             refresh_hz,
-            edr_headroom: None,
             compute,
             software,
-        });
+        ));
     }
 
     /// What the machine runs on.
@@ -589,6 +591,28 @@ fn update(
     (*state != before).then(|| state.clone())
 }
 
+/// The display report for a player drawing through `video`.
+fn display_report(
+    video: VideoOutput,
+    (width, height): (u32, u32),
+    scale: f64,
+    refresh_hz: Option<f64>,
+    compute: bool,
+    software: bool,
+) -> PlayerReport {
+    PlayerReport::Display {
+        width,
+        height,
+        scale,
+        refresh_hz,
+        edr_headroom: None,
+        compute,
+        software,
+        // libmpv's render API draws with mpv's older renderer; composition is gpu-next's.
+        older_renderer: matches!(video, VideoOutput::RenderApi),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -619,6 +643,18 @@ mod tests {
         assert_eq!(option(&options, "target-colorspace-hint"), Some("no"));
         // The rest is every host's.
         assert_eq!(option(&options, "idle"), Some("yes"));
+    }
+
+    #[test]
+    fn the_render_api_says_its_renderer_is_the_older_one() {
+        // F91: libmpv's render API draws with mpv's older renderer, where ArtCNN fails and mpv
+        // aborts; composition draws with libplacebo.
+        let older = |video| match display_report(video, (1920, 1080), 1.0, None, true, false) {
+            PlayerReport::Display { older_renderer, .. } => older_renderer,
+            other => panic!("not a display report: {other:?}"),
+        };
+        assert!(older(VideoOutput::RenderApi));
+        assert!(!older(VideoOutput::D3d11Composition { width: 1280, height: 720 }));
     }
 
     #[test]
