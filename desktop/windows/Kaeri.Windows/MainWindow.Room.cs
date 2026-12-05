@@ -281,7 +281,8 @@ public sealed partial class MainWindow
         "room-upnext" => FfiRoomScene.UpNext,
         "room-upnext-waiting" => FfiRoomScene.UpNextWaiting,
         "room-skip" => FfiRoomScene.SkippedOpening,
-        "room-chat" or "room-chat-hidden" or "room-chat-tail" => FfiRoomScene.Chat,
+        // room-name-chat: a first room with chat in it, the local line under its first line.
+        "room-chat" or "room-chat-hidden" or "room-chat-tail" or "room-name-chat" => FfiRoomScene.Chat,
         "room-invite-new" or "room-look-fail" => FfiRoomScene.Watching,
         "room-move-offer" => FfiRoomScene.MoveOffer,
         "room-move-after" => FfiRoomScene.MovedAway,
@@ -332,7 +333,11 @@ public sealed partial class MainWindow
         if (state.StartsWith("room-name", StringComparison.Ordinal))
             fake.Unnamed(true);
         if (scene is FfiRoomScene.Invited or FfiRoomScene.InvitedFull)
+        {
             RoomInvite = fake.Invite(state == "room-name-invited-noname" ? "" : "Mika");
+            // As OpenRoomInvite does: the invite's line needs the name.
+            ctx.Send(RoomNaming.Load());
+        }
         // The fake blocks while it stages: off the window's thread.
         var staged = await Task.Run(() => fake.Stage(state == "room-wait-story" ? FfiRoomScene.Watching : scene));
         if (!staged)
