@@ -18,6 +18,8 @@ struct RoomColumn: View {
     @State private var keyboardUp = false
     /// The room's line and the people at their full height.
     @State private var topHeight: CGFloat = 0
+    /// The conversation's visible height.
+    @State private var talkHeight: CGFloat = 0
 
     static let width: CGFloat = 336
 
@@ -41,10 +43,11 @@ struct RoomColumn: View {
                     // Scrolls once it is longer than the room left for it, the newest line at
                     // the bottom; the header and the field stay where they are.
                     ScrollView {
-                        RoomConversation(room: room, size: 13, lineHeight: 18, gap: 7)
+                        RoomConversation(room: room, size: 13, lineHeight: 18, gap: 7, minHeight: max(0, talkHeight - 22))
                             .padding(.top, 12)
                             .padding(.bottom, 10)
                     }
+                    .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, height in talkHeight = height }
                     .defaultScrollAnchor(.bottom)
                     .scrollIndicators(.never)
                     .frame(maxHeight: .infinity, alignment: .bottom)
@@ -179,6 +182,8 @@ struct RoomColumn: View {
         }
         .scrollDisabled(!many)
         .scrollIndicators(.never)
+        // Your own row's highlight reaches 8 pt past the column's text, as the board draws it.
+        .scrollClipDisabled()
         .frame(height: many ? CGFloat(limit) * 48 + 10 : CGFloat(people.count) * 48 + 10)
         .mask {
             if many {
@@ -243,18 +248,51 @@ struct RoomColumn: View {
     }
 }
 
-/// One person: face, name, their word.
+/// One person: face, name, their word. Your own row is a button that opens the name editor, a
+/// popover on the video side; its menu has Change your name… (the room name board).
 struct RoomRow: View {
     let room: RoomModel
     let member: RoomMember
     let now: Int64
+    @State private var hovered = false
 
     var body: some View {
+        if member.you {
+            Button { room.editName() } label: { content.contentShape(.rect) }
+                .buttonStyle(.plain)
+                .background {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(Palette.silk.opacity(hovered || room.naming ? 0.08 : 0))
+                        .padding(.horizontal, -8)
+                }
+                .onHover { hovered = $0 }
+                .animation(.quick, value: hovered || room.naming)
+                .roomNamePopover(room, shown: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(RoomCopy.ownLabel(member.name, room.word(member, now: now)))
+                .accessibilityHint(RoomCopy.ownHint)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { room.editName() }
+                .contextMenu {
+                    Button(RoomCopy.changeName) { room.editName() }
+                }
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(member.name), \(room.word(member, now: now))")
+                .contextMenu {
+                    Button(member.muted ? L.roomUnmute(name: member.name) : L.roomMute(name: member.name)) { room.mute(member, !member.muted) }
+                }
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: 12) {
             RoomFace(name: member.name, look: room.look(member, now: now), disc: 30)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
-                    Text(member.name).fontWeight(.semibold)
+                    // A rename crossfades the name in place.
+                    Crossfade(member.name) { Text(member.name).fontWeight(.semibold) }
                     if member.you { Text(RoomCopy.youMark).foregroundStyle(.haze) }
                 }
                 .font(.system(size: 13))
@@ -276,13 +314,6 @@ struct RoomRow: View {
         }
         .frame(height: 46)
         .opacity(member.state == .left ? 0.8 : 1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(member.name)\(member.you ? " \(RoomCopy.youMark)" : ""), \(room.word(member, now: now))")
-        .contextMenu {
-            if !member.you {
-                Button(member.muted ? L.roomUnmute(name: member.name) : L.roomMute(name: member.name)) { room.mute(member, !member.muted) }
-            }
-        }
     }
 }
 
@@ -305,11 +336,15 @@ struct RoomLineActions: View {
                 Button(RoomCopy.startWithout(who)) { room.carryOn() }
                     .buttonStyle(RoomButtonStyle(kind: .primary, height: height, size: size, padding: padding))
             case .join(let over):
-                HStack(spacing: 8) {
-                    Button(over ? RoomCopy.joinAnyway : RoomCopy.joinTheRoom) { room.accept() }
-                        .buttonStyle(RoomButtonStyle(kind: .primary, height: height, size: size, padding: padding))
-                    Button(RoomCopy.notNow) { room.notNow() }
-                        .buttonStyle(RoomButtonStyle(kind: .secondary, height: height, size: size, padding: padding))
+                VStack(alignment: .leading, spacing: mac ? 12 : 14) {
+                    HStack(spacing: 8) {
+                        Button(over ? RoomCopy.joinAnyway : RoomCopy.joinTheRoom) { room.accept() }
+                            .buttonStyle(RoomButtonStyle(kind: .primary, height: height, size: size, padding: padding))
+                        Button(RoomCopy.notNow) { room.notNow() }
+                            .buttonStyle(RoomButtonStyle(kind: .secondary, height: height, size: size, padding: padding))
+                    }
+                    // What others will see, with Change; nobody waits on it.
+                    RoomInvitedAs(room: room, size: mac ? 13 : 15, popover: mac, dot: mac)
                 }
             case .goAlong:
                 HStack(spacing: 8) {
@@ -331,6 +366,33 @@ struct RoomLineActions: View {
     }
 }
 
+/// What the room's conversation shows, in order: the room's first line, then the one local line
+/// while no name is chosen (first while the room has said nothing), then the rest. The local
+/// line is one slot with one identity wherever it sits, so a line arriving above it moves it
+/// down rather than a second copy fading in under the first.
+enum ConversationSlot: Identifiable, Equatable {
+    case line(RoomLine)
+    case nameHint
+
+    enum ID: Hashable {
+        case line(UInt64)
+        case nameHint
+    }
+
+    var id: ID {
+        switch self {
+        case .line(let line): .line(line.id)
+        case .nameHint: .nameHint
+        }
+    }
+
+    static func of(_ lines: [RoomLine], nameHint: Bool) -> [ConversationSlot] {
+        var slots = lines.map(ConversationSlot.line)
+        if nameHint { slots.insert(.nameHint, at: min(1, slots.count)) }
+        return slots
+    }
+}
+
 /// The room's conversation: what the room says in haze, chat lines with the speaker's name, and
 /// at the end "Couldn't send · Try again" for your line no relay echoed.
 struct RoomConversation: View {
@@ -338,20 +400,71 @@ struct RoomConversation: View {
     var size: CGFloat = 13
     var lineHeight: CGFloat = 18
     var gap: CGFloat = 7
+    /// Touch sizes for Set a name (iPhone).
+    var touch = false
+    /// The height it has to fill while shorter, its lines at the bottom: the lines move inside
+    /// its own frame, so a line arriving moves them in one pass instead of the scroll view
+    /// lifting them all at once while they still settle.
+    var minHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Held while the local line shows and for its fade-out after a name is chosen: it fades out
+    /// in its own slot, keeping its room, so the line that says so fades in above it rather than
+    /// over it; the slot goes after. Already held when the name comes, so no pass drops it.
+    @State private var hintHeld = false
 
     var body: some View {
+        let shown = room.showsNameHint
+        let slots = ConversationSlot.of(room.shownLines, nameHint: shown || hintHeld)
         VStack(alignment: .leading, spacing: gap) {
-            ForEach(room.shownLines) { line in
-                lineView(line)
-                    .transition(.opacity)
+            ForEach(slots) { slot in
+                Group {
+                    switch slot {
+                    case .line(let line): lineView(line)
+                    case .nameHint:
+                        RoomNameHint(room: room, size: size, lineHeight: lineHeight, touch: touch)
+                            .opacity(shown ? 1 : 0)
+                            .animation(.fadeOut, value: shown)
+                            .accessibilityHidden(!shown)
+                    }
+                }
+                .transition(arrival(rising: slots.count > 1 && slot.id == slots.last?.id))
             }
             if room.shownUnsent != nil {
                 unsentRow.transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.fadeIn, value: room.shownLines.map(\.id))
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .bottomLeading)
+        // The lines already there move on the standard spring as one arrives or leaves, at once
+        // under Reduce Motion.
+        .animation(motionReduced ? nil : .standard, value: slots.map(\.id))
         .animation(.fadeIn, value: room.shownUnsent)
+        .onChange(of: shown, initial: true) { _, now in
+            if now {
+                hintHeld = true
+                return
+            }
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                if !room.showsNameHint { hintHeld = false }
+            }
+        }
+    }
+
+    /// Reduce Motion, or a screenshot run that asks for it.
+    private var motionReduced: Bool {
+        #if FIXTURES
+        if ProcessInfo.processInfo.environment["KAERI_REDUCE_MOTION"] == "1" { return true }
+        #endif
+        return reduceMotion
+    }
+
+    /// A line arriving at the bottom rises into place with the lines above it, on their spring,
+    /// so it never fades in over one still on its way up; any other fades in where it lands (the
+    /// first line, over the local one, and every line under Reduce Motion). One leaving fades out.
+    private func arrival(rising: Bool) -> AnyTransition {
+        let leaving = AnyTransition.opacity.animation(.fadeOut)
+        guard rising, !motionReduced else { return .asymmetric(insertion: .opacity.animation(.fadeIn), removal: leaving) }
+        return .asymmetric(insertion: .opacity.combined(with: .offset(y: lineHeight + gap)), removal: leaving)
     }
 
     /// "Couldn't send · Try again": the line goes again as it was.

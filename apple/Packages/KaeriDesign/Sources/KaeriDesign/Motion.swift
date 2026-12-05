@@ -22,3 +22,27 @@ extension Animation {
     /// Player controls hiding.
     public static let fadeOut = Animation.easeIn(duration: 0.3)
 }
+
+/// A crossfade: when `key` changes, the new content fades in (fadeIn, 200 ms) over the old one
+/// fading out (fadeOut, 300 ms), both in place. Opacity only, so it stays under Reduce Motion. A
+/// room member's name and their face's initial change this way after a rename.
+public struct Crossfade<Key: Hashable, Content: View>: View {
+    let key: Key
+    let alignment: Alignment
+    let content: Content
+
+    public init(_ key: Key, alignment: Alignment = .leading, @ViewBuilder content: () -> Content) {
+        self.key = key
+        self.alignment = alignment
+        self.content = content()
+    }
+
+    public var body: some View {
+        ZStack(alignment: alignment) {
+            content
+                .id(key)
+                .transition(.asymmetric(insertion: .opacity.animation(.fadeIn), removal: .opacity.animation(.fadeOut)))
+        }
+        .animation(.fadeOut, value: key)
+    }
+}

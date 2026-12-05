@@ -1020,6 +1020,15 @@ room-chat-up-next-cancelled = { $name } cancelled { -up-next }
 # @arg name: text
 room-chat-renamed = You're { $name } in this room
 
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+# @arg old: text
+# @arg name: text
+room-chat-name-changed = { $old } is now { $name }
+
+# Chat line on your own device after you changed your name.
+# @arg name: text
+room-chat-you-name-changed = You're now { $name }
+
 ## Added for the apps' room UI.
 
 # Button that shows the room's column again after Hide room.
@@ -1172,3 +1181,61 @@ room-sources-found-line = { $count ->
     [one] One { -source } has it. It plays for everyone in the room.
    *[other] { $count } { -source-pl } have it. Your pick plays for everyone in the room.
 }
+
+## Your name in rooms: Settings, the editor, the invite screen and the room's first line.
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+# @max 32
+room-name-title = Your name in rooms
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+# @max 90
+room-name-line = Everyone in the room sees this name, and your invite links carry it.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+# @arg device: text
+# @max 60
+room-name-empty = Left empty, others see { $device }.
+
+# Character counter under the field: "20 / 24".
+# @arg count: plain
+# @arg max: plain
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+# @max 32
+room-name-change = Change your name…
+
+# Button that keeps the new name.
+# @max 16
+room-name-save = Save
+
+# Label of the name field.
+# @max 24
+room-name-field = Name
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+# @max 40
+room-name-own-hint = Change your name
+
+# Invite screen, under Join the room: the name you'll join under.
+# @arg name: text
+# @max 48
+room-invited-as = Others see you as { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+# @max 16
+room-invited-as-change = Change
+
+# First line of the room when an invite with no sender's name opened it.
+# @max 40
+room-invited = You're invited
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+# @arg name: text
+# @max 80
+room-chat-seen-as = Others in the room see you as { $name }.
+
+# Button after "Others in the room see you as Mac."
+# @max 24
+room-chat-set-name = Set a name

@@ -12049,6 +12049,16 @@ public enum L {
         Self.format("room-chat-renamed", fallback: "You're %1$@ in this room", name)
     }
 
+    /// Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+    public static func roomChatNameChanged(old: String, name: String) -> String {
+        Self.format("room-chat-name-changed", fallback: "%1$@ is now %2$@", old, name)
+    }
+
+    /// Chat line on your own device after you changed your name.
+    public static func roomChatYouNameChanged(name: String) -> String {
+        Self.format("room-chat-you-name-changed", fallback: "You're now %1$@", name)
+    }
+
     /// Button that shows the room's column again after Hide room.
     public static var roomShow: String { string("room-show", fallback: "Show room") }
 
@@ -12185,6 +12195,53 @@ public enum L {
     public static func roomSourcesFoundLine(count: Int) -> String {
         Self.format("room-sources-found-line", fallback: "%1$lld sources have it. Your pick plays for everyone in the room.", count)
     }
+
+    /// Settings row and the editor's title: the name others see in watch-together rooms.
+    public static var roomNameTitle: String { string("room-name-title", fallback: "Your name in rooms") }
+
+    /// Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+    public static var roomNameLine: String { string("room-name-line", fallback: "Everyone in the room sees this name, and your invite links carry it.") }
+
+    /// Under the field while it is empty: what others see instead, this device's kind ("Mac").
+    public static func roomNameEmpty(device: String) -> String {
+        Self.format("room-name-empty", fallback: "Left empty, others see %1$@.", device)
+    }
+
+    /// Character counter under the field: "20 / 24".
+    public static func roomNameCount(count: Int, max: Int) -> String {
+        Self.format("room-name-count", fallback: "%1$@ / %2$@", String(count), String(max))
+    }
+
+    /// Menu item on your own row or face in a room, and in the room's More menu on phones.
+    public static var roomNameChange: String { string("room-name-change", fallback: "Change your name…") }
+
+    /// Button that keeps the new name.
+    public static var roomNameSave: String { string("room-name-save", fallback: "Save") }
+
+    /// Label of the name field.
+    public static var roomNameField: String { string("room-name-field", fallback: "Name") }
+
+    /// Accessibility hint on your own row or face in a room: activating it opens the editor.
+    public static var roomNameOwnHint: String { string("room-name-own-hint", fallback: "Change your name") }
+
+    /// Invite screen, under Join the room: the name you'll join under.
+    public static func roomInvitedAs(name: String) -> String {
+        Self.format("room-invited-as", fallback: "Others see you as %1$@", name)
+    }
+
+    /// Link after "Others see you as Mac" on the invite screen.
+    public static var roomInvitedAsChange: String { string("room-invited-as-change", fallback: "Change") }
+
+    /// First line of the room when an invite with no sender's name opened it.
+    public static var roomInvited: String { string("room-invited", fallback: "You're invited") }
+
+    /// Your own device only, under the room's first line, while you have no name set. Never sent.
+    public static func roomChatSeenAs(name: String) -> String {
+        Self.format("room-chat-seen-as", fallback: "Others in the room see you as %1$@.", name)
+    }
+
+    /// Button after "Others in the room see you as Mac."
+    public static var roomChatSetName: String { string("room-chat-set-name", fallback: "Set a name") }
 
     /// Button that shows the season before.
     public static var seasonalPrevious: String { string("seasonal-previous", fallback: "Previous season") }

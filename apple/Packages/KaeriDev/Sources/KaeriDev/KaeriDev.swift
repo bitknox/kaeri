@@ -154,6 +154,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             for _ in 0..<50 where store.titles[920_001] == nil { try? await Task.sleep(for: .milliseconds(100)) }
         }
         store.applyShowcase()
+        await RoomNameStage.apply(store)
         if let scene = SyncScene.named() { _ = await store.sync.stage(scene, store: store) }
         if let scene = PrivateScene.named() { await store.stage(scene) }
         if let scene = PrelaunchScene.named() {

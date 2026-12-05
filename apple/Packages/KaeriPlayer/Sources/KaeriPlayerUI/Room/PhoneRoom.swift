@@ -24,6 +24,8 @@ struct PhoneRoomUpright: View {
     let tracks: () -> Void
     let episodes: () -> Void
     @State private var everyone = false
+    /// The conversation's visible height.
+    @State private var talkHeight: CGFloat = 0
     @FocusState private var fieldFocus: Bool
     /// The keyboard is up: the room under the video is shorter by it.
     @State private var keyboardUp = false
@@ -46,9 +48,10 @@ struct PhoneRoomUpright: View {
                     Spacer(minLength: 0)
                 } else {
                     ScrollView {
-                        RoomConversation(room: room, size: 15, lineHeight: 20, gap: 8)
+                        RoomConversation(room: room, size: 15, lineHeight: 20, gap: 8, touch: true, minHeight: max(0, talkHeight - 20))
                             .padding(.vertical, 10)
                     }
+                    .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, height in talkHeight = height }
                     .defaultScrollAnchor(.bottom)
                     .scrollIndicators(.never)
                     // A swipe down the chat puts the keyboard away, as Messages does.
@@ -142,6 +145,7 @@ struct PhoneRoomUpright: View {
                     Divider()
                     Button(RoomCopy.details, systemImage: "info.circle") { room.popover = .details }
                     Button(RoomCopy.copyInviteLink, systemImage: "doc.on.doc") { RoomPasteboard.copy(room.view?.link ?? "") }
+                    Button(RoomCopy.changeName, systemImage: "pencil") { room.editName() }
                     Button(RoomCopy.moveToNewDots, systemImage: "person.2") { room.startMove() }
                     Button(L.playerSubtitlesAndAudio, systemImage: "captions.bubble") { tracks() }
                     Button(L.playerEpisodes, systemImage: "list.bullet") { episodes() }
@@ -174,12 +178,15 @@ struct PhoneRoomUpright: View {
         let (shown, rest) = RoomFaces.capped(room.people)
         return HStack(alignment: .top, spacing: 4) {
             ForEach(shown) { member in
-                VStack(spacing: 0) {
+                let face = VStack(spacing: 0) {
                     RoomFace(name: member.name, look: room.look(member, now: now), disc: 48)
-                    Text(member.you ? RoomCopy.you : member.name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                        .padding(.top, 4)
+                    // A rename crossfades the name in place; your own face reads You.
+                    Crossfade(member.you ? RoomCopy.you : member.name, alignment: .center) {
+                        Text(member.you ? RoomCopy.you : member.name)
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .padding(.top, 4)
                     Text(room.word(member, now: now))
                         .font(.system(size: 12))
                         .foregroundStyle(.haze)
@@ -188,8 +195,34 @@ struct PhoneRoomUpright: View {
                         .lineLimit(2)
                 }
                 .frame(width: 86)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(member.you ? RoomCopy.you : member.name), \(room.word(member, now: now))")
+                if member.you {
+                    // A tap opens the editor; a long press lifts the face over the blurred room,
+                    // with your whole name over Change your name…. The preview is drawn, so the
+                    // lifted face is the face and the menu hangs under it.
+                    Button { room.editName() } label: { face.contentShape(.rect) }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Section(member.name) {
+                                Button(RoomCopy.changeName, systemImage: "pencil") { room.editName() }
+                            }
+                        } preview: {
+                            face
+                                .foregroundStyle(.silk)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 12)
+                                .background(Color(rgb: 0x2A2F45))
+                                .environment(\.colorScheme, .dark)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(RoomCopy.ownLabel(member.name, room.word(member, now: now)))
+                        .accessibilityHint(RoomCopy.ownHint)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { room.editName() }
+                } else {
+                    face
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(member.name), \(room.word(member, now: now))")
+                }
             }
             if !rest.isEmpty {
                 Button { everyone = true } label: {

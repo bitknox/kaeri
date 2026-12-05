@@ -40,7 +40,9 @@ struct RoomFace: View {
         case .waiting(let part): .waiting(part)
         case .none: .none
         }
-        PersonFace(name: name, ring: ring, dim: look.dim, pauseBadge: look.pauseBadge, error: look.error, disc: disc)
+        PersonFace(
+            name: name, initial: RoomModel.initial(name), ring: ring, dim: look.dim, pauseBadge: look.pauseBadge, error: look.error,
+            disc: disc)
     }
 }
 
