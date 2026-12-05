@@ -869,10 +869,22 @@ impl Column {
         self.hint_on.get()
     }
 
-    /// What the invite says others see you as, for tests.
+    /// What the invite says others see you as, for tests: the line and every parent up to the
+    /// column marked visible (the test window is never shown, so `is_visible` can't say).
     #[cfg(test)]
     pub fn seen_as(&self) -> Option<String> {
-        self.seen_as.widget.is_visible().then(|| self.seen_as.text())
+        let top = self.widget.clone().upcast::<gtk::Widget>();
+        let mut at = Some(self.seen_as.widget.clone().upcast::<gtk::Widget>());
+        while let Some(w) = at {
+            if !w.get_visible() {
+                return None;
+            }
+            if w == top {
+                return Some(self.seen_as.text());
+            }
+            at = w.parent();
+        }
+        None
     }
 
     /// Your own row's menu, for shots to draw.
