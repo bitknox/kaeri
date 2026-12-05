@@ -1976,3 +1976,7 @@ fn base64url(bytes: &[u8]) -> String {
 #[cfg(test)]
 #[path = "fake/iso_tests.rs"]
 mod iso_tests;
+
+#[cfg(test)]
+#[path = "fake/late_tests.rs"]
+mod late_tests;
