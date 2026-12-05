@@ -59,6 +59,8 @@ sealed class RoomNameBox : Grid
         // The end holds the count, so the template's clear button stays out.
         Box.Loaded += (_, _) =>
         {
+            // Text given before the field was in the window: its count too.
+            ShowCount();
             if (Kaeri.Windows.Pages.ChatField.Find(Box, "DeleteButton") is Button clear)
             {
                 clear.Width = 0;

@@ -56,6 +56,19 @@ static class RoomNameUi
         at.Inlines.Add(link);
     }
 
+    /// <summary>The room's local line, "Others in the room see you as Windows PC.", with the name in silk.</summary>
+    public static void FillSeenAs(TextBlock at, string me)
+    {
+        at.Inlines.Clear();
+        var sentence = RoomWords.SeenAs("\u0001");
+        var cut = sentence.IndexOf('\u0001');
+        if (cut > 0)
+            at.Inlines.Add(new Run { Text = sentence[..cut] });
+        at.Inlines.Add(new Run { Text = me, Foreground = (Brush)Application.Current.Resources["SilkBrush"] });
+        if (cut >= 0 && cut + 1 < sentence.Length)
+            at.Inlines.Add(new Run { Text = sentence[(cut + 1)..] });
+    }
+
     /// <summary>Saves the name for every room: the engine cleans and trims it; empty clears it.</summary>
     public static void Save(Ctx ctx, string text)
     {

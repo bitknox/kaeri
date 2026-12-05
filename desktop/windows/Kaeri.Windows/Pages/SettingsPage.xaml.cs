@@ -1240,6 +1240,13 @@ public sealed partial class SettingsPage : Page
                 if (ctx.Known.RoomRelays is { } relays && XamlRoot is { } root)
                     _ = Kaeri.Windows.Player.RoomPopups.EditDefaultRelays(root, relays);
             }
+            if (ctx.Options.Show is not ("room-settings" or "room-settings-name" or "room-settings-name-empty"))
+                return;
+            // The pane can rebuild its cards as the engine's settings and the name come in: once
+            // they settle, scroll again to the cards as they are then.
+            await Task.Delay(2500);
+            if (watchTogetherCard is { } settled)
+                settled.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.4, AnimationDesired = false });
             // room-settings-name(-empty): the name field focused, holding Ada or nothing.
             if (ctx.Options.Show is "room-settings-name" or "room-settings-name-empty" && roomNameBox is { } name)
             {

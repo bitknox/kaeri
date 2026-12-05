@@ -590,8 +590,12 @@ sealed class RoomColumn : Grid
             if (IsLoaded)
                 Motion.FadeTo(hint, 1, Motion.FadeInTime);
         }
-        if (hint.Children[0] is TextBlock said && said.Text != words)
-            said.Text = words;
+        // The name in silk, as the board draws it.
+        if (hint.Children[0] is TextBlock said && said.Tag as string != words)
+        {
+            RoomNameUi.FillSeenAs(said, me);
+            said.Tag = words;
+        }
         // Under the room's first line; a new room's chat starts over without it.
         var at = chat.Children.IndexOf(hint);
         var want = Math.Min(1, chat.Children.Count - (at >= 0 ? 1 : 0));
