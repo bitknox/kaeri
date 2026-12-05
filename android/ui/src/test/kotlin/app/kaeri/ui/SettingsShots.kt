@@ -138,8 +138,36 @@ class SettingsShots {
         store.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = null, device = "Android phone", max = 24u)))) // i18n-skip
     }
 
-    // The row opens the room's dialog; RoomShots shoots it alone (over a page the test clock never
-    // goes idle once it opens), and the emulator's Fixtures app shows it over Settings.
+    /** The row tapped: the same dialog as in the room, Ada in the field, over the page. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun phone_settings_room_name_editing() = shoot(
+        "phone-settings-room-name-editing",
+        settingsRoute(SettingsPane.Playback),
+        scrollTo = "Relays", // i18n-skip
+        dialog = app.kaeri.store.room.RoomName("Ada", "Android phone"), // i18n-skip
+    ) { store ->
+        store.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = null, device = "Android phone", max = 24u)))) // i18n-skip
+    }
+
+    /**
+     * Opens the name dialog, lets its window show, takes the screen, and closes it so the test can
+     * end. On a phone-sized window Robolectric's Compose clock never goes idle while an Android
+     * dialog with the platform's width is open (the emulator's 420 dpi phone settles at once).
+     */
+    private fun dialogShot(open: androidx.compose.runtime.MutableState<Boolean>, path: String) {
+        compose.runOnUiThread { open.value = true }
+        repeat(10) {
+            compose.mainClock.advanceTimeByFrame()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        captureScreenRoboImage(path)
+        compose.runOnUiThread { open.value = false }
+        compose.mainClock.advanceTimeBy(1_000)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
 
     /** A name set: the row shows it in the row's own colour. */
     @Test
@@ -632,6 +660,8 @@ class SettingsShots {
         check: () -> Unit = {},
         /** A row below the fold to scroll to before an untapped capture. */
         scrollTo: String? = null,
+        /** The name dialog opened over the page, last: the screen is taken without waiting for idle. */
+        dialog: app.kaeri.store.room.RoomName? = null,
         then: (AppStore) -> Unit = {},
     ) {
         val recorded = Scene.named(scene)
@@ -641,8 +671,12 @@ class SettingsShots {
         store.apply(events)
 
         compose.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        val dialogOpen = androidx.compose.runtime.mutableStateOf(false)
         compose.setContent {
-            KaeriTheme { AppRoot(store, Destination.Home, startPage = page) }
+            KaeriTheme {
+                AppRoot(store, Destination.Home, startPage = page)
+                if (dialogOpen.value && dialog != null) RoomNameDialog(dialog, onSave = {}, onDismiss = {})
+            }
         }
         compose.waitForIdle()
         compose.runOnUiThread { systemBars(compose.activity) }
@@ -659,6 +693,7 @@ class SettingsShots {
                 compose.onAllNodesWithText(it)[0].performScrollTo()
                 compose.waitForIdle()
             }
+            if (dialog != null) return dialogShot(dialogOpen, file)
             if (screen) captureScreenRoboImage(file) else compose.onRoot().captureRoboImage(file)
             return
         }
