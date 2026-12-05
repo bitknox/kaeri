@@ -53,6 +53,8 @@ kaeri-track = { path = "../../crates/kaeri-track", default-features = false, opt
 # Room names cleaned as the engine cleans them; with `testing`, a room with scripted members on
 # fake relays, for the room's scenes.
 kaeri-room = { path = "../../crates/kaeri-room" }
+# The name field counts characters as the engine clamps them: grapheme clusters.
+unicode-segmentation = "1.13"
 # TVs on loopback with a scripted player, for Play on TV's scenes.
 kaeri-remote = { path = "../../crates/kaeri-remote", optional = true }
 # TVs with Chromecast built in on loopback, for the casting scenes.

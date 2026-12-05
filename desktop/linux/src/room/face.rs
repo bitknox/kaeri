@@ -117,7 +117,8 @@ impl FaceView {
                 }
             }
         });
-        let animation = crate::motion::timed(&self.widget, 0.0, FADE_MS, FADE_MS as u32, target);
+        let animation =
+            crate::motion::timed(&self.widget, 0.0, FADE_MS, FADE_MS as u32, target);
         animation.set_easing(adw::Easing::Linear);
         animation.set_follow_enable_animations_setting(false);
         animation.connect_done({

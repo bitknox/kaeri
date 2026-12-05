@@ -24,7 +24,7 @@ const TITLE: u32 = 900_001;
 const PLAYING: (u32, &str) = (900_002, "4");
 
 /// Every shot by name, in the order a run takes them.
-pub const ALL: [&str; 125] = [
+pub const ALL: [&str; 127] = [
     "home",
     "welcome",
     "offline",
@@ -1209,7 +1209,7 @@ fn stage(shell: &Rc<Shell>, shot: &str) -> f64 {
                 {
                     // Scrolled to the group, with nothing focused in it.
                     relays.grab_focus();
-                    window.set_focus(None::<&gtk::Widget>);
+                    gtk::prelude::GtkWindowExt::set_focus(&window, None::<&gtk::Widget>);
                 }
             });
             2.0

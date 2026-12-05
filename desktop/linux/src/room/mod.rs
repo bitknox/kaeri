@@ -516,7 +516,12 @@ impl Room {
             // Once the look came back, even an empty room shows, with Join the room.
             (Some((_, g)), _) if self.glimpse_heard.get() => {
                 let mut view = RoomView::from_glimpse(g);
-                view.name = self.name.borrow().as_ref().map(|n| naming::shown(n).to_owned()).unwrap_or_default();
+                view.name = self
+                    .name
+                    .borrow()
+                    .as_ref()
+                    .map(|n| naming::shown(n).to_owned())
+                    .unwrap_or_default();
                 view
             }
             (_, Some(v)) => RoomView::from_engine(v, &self.members.borrow()),
@@ -793,7 +798,7 @@ impl Room {
             "rename" | "rename-empty" | "rename-long" => {
                 let dialog = self.change_name();
                 let typed = match which {
-                    "rename" => "Ada",                    // i18n-skip
+                    "rename" => "Ada",                           // i18n-skip
                     "rename-long" => "Ada from the third floor", // i18n-skip
                     _ => "",
                 };

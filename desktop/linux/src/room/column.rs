@@ -385,7 +385,8 @@ impl Column {
 
     fn is_own(&self, row: &gtk::ListBoxRow) -> bool {
         let you = self.you_id.borrow();
-        you.as_ref().and_then(|id| self.rows.borrow().get(id).map(|r| &r.row == row)) == Some(true)
+        you.as_ref().and_then(|id| self.rows.borrow().get(id).map(|r| &r.row == row))
+            == Some(true)
     }
 
     /// Your own row's menu, at the point in the list it was asked for.
@@ -397,7 +398,8 @@ impl Column {
             self.own_menu.set_parent(&self.list);
         }
         let _ = row;
-        self.own_menu.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        self.own_menu
+            .set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
         self.own_menu.popup();
     }
 
@@ -638,8 +640,8 @@ impl Column {
         }
         // Lines added at the end fade in; a conversation shown afresh just shows.
         let before = self.conv_shown.borrow().len();
-        let added_from = (before > 0 && lines.starts_with(&self.conv_shown.borrow()))
-            .then_some(before);
+        let added_from =
+            (before > 0 && lines.starts_with(&self.conv_shown.borrow())).then_some(before);
         while let Some(child) = self.conv.first_child() {
             self.conv.remove(&child);
         }
@@ -710,7 +712,11 @@ impl Column {
         if let Some(row) = row
             && let Some(at) = row.compute_bounds(&self.list)
         {
-            self.open_own_menu(&row, f64::from(at.x() + 60.0), f64::from(at.y() + at.height() / 2.0));
+            self.open_own_menu(
+                &row,
+                f64::from(at.x() + 60.0),
+                f64::from(at.y() + at.height() / 2.0),
+            );
         }
     }
 

@@ -12,8 +12,8 @@ use std::{cell::Cell, rc::Rc};
 use adw::prelude::*;
 use gtk::glib;
 use kaeri_i18n::t;
-use kaeri_model::{command::Command, room::RoomCommand};
 pub use kaeri_model::room::RoomNameView;
+use kaeri_model::{command::Command, room::RoomCommand};
 
 use crate::widgets;
 
@@ -37,14 +37,10 @@ pub fn initial(name: &str) -> String {
 }
 
 /// How many characters `text` has as people see them: grapheme clusters, the way the engine
-/// clamps and the cursor moves.
+/// clamps.
 pub fn count(text: &str) -> usize {
-    if text.is_empty() {
-        return 0;
-    }
-    let attrs = gtk::pango::log_attrs(text, -1, &gtk::pango::Language::default());
-    // One attribute per character and one after the last; a cursor stop starts each cluster.
-    attrs.iter().take(attrs.len().saturating_sub(1)).filter(|a| a.is_cursor_position()).count()
+    use unicode_segmentation::UnicodeSegmentation;
+    text.graphemes(true).count()
 }
 
 /// `text` with `name` in it as markup: everything else escaped, the name in Silk and bold.
@@ -156,10 +152,8 @@ fn clamp(text: &gtk::Text, max: usize, counter: &gtk::Label, changed: impl Fn(&s
 /// the device's kind as its placeholder, the counter from 20 and the apply button, which
 /// renames this device for every room. The engine's word is read again each time it shows.
 pub fn settings_row(ctx: &Rc<crate::window::Ctx>) -> adw::EntryRow {
-    let row = adw::EntryRow::builder()
-        .title(t::room_name_title())
-        .show_apply_button(true)
-        .build();
+    let row =
+        adw::EntryRow::builder().title(t::room_name_title()).show_apply_button(true).build();
     let text = row.delegate().and_downcast::<gtk::Text>();
     let counter = gtk::Label::new(None);
     counter.add_css_class("caption");
@@ -238,8 +232,7 @@ pub fn editor(
     view: &RoomNameView,
     save: impl Fn(String) + 'static,
 ) -> adw::AlertDialog {
-    let dialog =
-        adw::AlertDialog::new(Some(&t::room_name_title()), Some(&t::room_name_line()));
+    let dialog = adw::AlertDialog::new(Some(&t::room_name_title()), Some(&t::room_name_line()));
     let field = Field::new(view);
     field.set(view.chosen.as_deref().unwrap_or(""));
     let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -251,7 +244,7 @@ pub fn editor(
     dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("save"));
     dialog.set_close_response("cancel");
-    dialog.set_focus_widget(Some(&field.text));
+    dialog.set_focus(Some(&field.text));
     dialog.connect_response(None, {
         let field = Rc::clone(&field);
         move |_, response| {

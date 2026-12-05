@@ -355,6 +355,7 @@ impl SwapLabel {
     }
 
     /// The words showing, for tests.
+    #[cfg(test)]
     pub fn text(&self) -> String {
         self.labels[self.front.get()].text().to_string()
     }

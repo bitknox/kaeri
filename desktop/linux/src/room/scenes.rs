@@ -84,7 +84,10 @@ pub enum Scene {
 impl Scene {
     /// The name scenes: this device starts with no name chosen and joins as its kind.
     pub fn unnamed(self) -> bool {
-        matches!(self, Self::NameFirst | Self::NameInvited | Self::NameInvitedAnon | Self::NameOthers)
+        matches!(
+            self,
+            Self::NameFirst | Self::NameInvited | Self::NameInvitedAnon | Self::NameOthers
+        )
     }
 }
 
