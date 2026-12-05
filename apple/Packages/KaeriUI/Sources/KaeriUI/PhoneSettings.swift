@@ -93,10 +93,10 @@ struct PhoneList<Content: View>: View {
                 .environment(\.defaultMinListRowHeight, 48)
                 .task {
                     // A launch scroll brings the find row into view, for the Fixtures shots;
-                    // `-KaeriScroll 2` the Picture in Picture row.
+                    // `-KaeriScroll 2` the Picture in Picture row, 3 Your name in rooms.
                     guard let scroll = navigator.launchScroll else { return }
                     try? await Task.sleep(for: .milliseconds(800))
-                    proxy.scrollTo(scroll == 2 ? "pictureInPictureOnLeave" : "findSkips", anchor: .center)
+                    proxy.scrollTo(scroll == 3 ? "roomName" : scroll == 2 ? "pictureInPictureOnLeave" : "findSkips", anchor: .center)
                 }
         }
     }
@@ -457,6 +457,7 @@ struct PhonePlaybackPage: View {
                     RoomNameSettingField(phone: true)
                 }
                 .listRowBackground(Palette.raised)
+                .id("roomName")
             } header: {
                 PhoneSectionHeader(L.roomSettingsGroup)
             } footer: {

@@ -40,6 +40,7 @@ struct RoomNameSettingField: View {
         .onChange(of: focused) { _, on in if !on { save() } }
         .accessibilityLabel(RoomCopy.nameField)
         .accessibilityHint(RoomCopy.nameLine)
+        .accessibilityIdentifier("room-name-setting")
         .modifier(Box(phone: phone, width: width, focused: focused))
         .onAppear {
             room.loadName()

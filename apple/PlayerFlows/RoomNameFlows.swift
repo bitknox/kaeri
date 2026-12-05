@@ -1,5 +1,5 @@
 // The room name board's frames that only a touch reaches: your own face's (iPhone) or row's
-// (iPad) long press, and the room's More with Change your name….
+// (iPad) long press, the room's More with Change your name…, and Settings' field typed in.
 // The room is staged as shots.sh stages it (playing:room=namefirst), with no name chosen.
 
 import XCTest
@@ -46,6 +46,26 @@ final class RoomNameFlows: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         keep("\(Self.form)-room-name-more")
         XCTAssertTrue(opened, "More showed no Change your name…")
+    }
+
+    /// Settings ▸ Playback ▸ Watch together: Ada typed into the field. `-KaeriScroll 3` brings
+    /// its row into view, since the list makes rows only as they scroll in.
+    func testSettingsFieldTypedIn() throws {
+        let app = launch(["-KaeriScene", "watching", "-KaeriSection", "settings", "-KaeriPane", "playback",
+                          "-KaeriScroll", "3"], home: "settings-name")
+        defer { app.terminate() }
+        // On iPhone the field carries the identifier; iPad's Settings row takes it over, the
+        // field inside it.
+        let marked = app.descendants(matching: .any)["room-name-setting"].firstMatch
+        XCTAssertTrue(marked.waitForExistence(timeout: 60), "Settings has no name field in view")
+        let field = marked.elementType == .textField ? marked : marked.textFields.firstMatch
+        Thread.sleep(forTimeInterval: 1.5)
+        keep("\(Self.form)-settings-name-empty")
+        field.tap()
+        field.typeText("Ada") // i18n-skip
+        Thread.sleep(forTimeInterval: 1)
+        keep("\(Self.form)-settings-name-typing")
+        XCTAssertEqual(field.value as? String, "Ada") // i18n-skip
     }
 
     private func changeItem(_ app: XCUIApplication) -> XCUIElement {

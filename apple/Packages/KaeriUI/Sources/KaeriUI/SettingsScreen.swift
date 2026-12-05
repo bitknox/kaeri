@@ -122,10 +122,10 @@ struct SettingsScreen: View {
                 .scrollIndicators(.never)
                 .task {
                     // A launch scroll brings the find row into view, for the Fixtures shots;
-                    // `-KaeriScroll 2` the Picture in Picture row.
+                    // `-KaeriScroll 2` the Picture in Picture row, 3 Your name in rooms.
                     guard let scroll = navigator.launchScroll else { return }
                     try? await Task.sleep(for: .milliseconds(800))
-                    proxy.scrollTo(scroll == 2 ? "pictureInPictureOnLeave" : "findSkips", anchor: .center)
+                    proxy.scrollTo(scroll == 3 ? "roomName" : scroll == 2 ? "pictureInPictureOnLeave" : "findSkips", anchor: .center)
                 }
             }
         }
@@ -591,6 +591,7 @@ struct PlaybackPane: View {
             // The group's first row: the privacy line is its note, since an invite link carries
             // the name as plain text.
             SettingsRow(title: RoomCopy.nameTitle, note: RoomCopy.nameLine) { RoomNameSettingField() }
+                .id("roomName")
             SettingsRow(title: L.roomSettingsHideChat, note: L.roomSettingsHideChatLine) { HideChatSwitch() }
             RelaysRow()
         }

@@ -141,14 +141,22 @@ struct PhoneRoomUpright: View {
                 }
                 .frame(width: 86)
                 if member.you {
-                    // A tap opens the editor; a long press shows your whole name over Change
-                    // your name….
+                    // A tap opens the editor; a long press lifts the face over the blurred room,
+                    // with your whole name over Change your name…. The preview is drawn, so the
+                    // lifted face is the face and the menu hangs under it.
                     Button { room.editName() } label: { face.contentShape(.rect) }
                         .buttonStyle(.plain)
                         .contextMenu {
                             Section(member.name) {
                                 Button(RoomCopy.changeName, systemImage: "pencil") { room.editName() }
                             }
+                        } preview: {
+                            face
+                                .foregroundStyle(.silk)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 12)
+                                .background(Color(rgb: 0x2A2F45))
+                                .environment(\.colorScheme, .dark)
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(RoomCopy.ownLabel(member.name, room.word(member, now: now)))
