@@ -915,7 +915,7 @@ mod tests {
     fn the_preload_note_names_torrents_while_torrent_playback_is_on() {
         let note = |config: &Config| {
             let rows = app_on(config).setting_rows();
-            let row = rows.into_iter().find(|row| row.key == SettingKey::PreloadMetered);
+            let row = rows.into_iter().find(|row| row.key == Some(SettingKey::PreloadMetered));
             row.and_then(|row| row.note).expect("the Preload row's note")
         };
         let off = note(&Config::default());
