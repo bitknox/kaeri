@@ -6,6 +6,15 @@ import KaeriDesign
 import KaeriStore
 import SwiftUI
 
+/// Watch together's first row on Mac and iPad. The privacy line is its note, since an invite
+/// link carries the name as plain text; the field keeps its own label, Name, and that line as
+/// its hint.
+struct RoomNameSettingRow: View {
+    var body: some View {
+        SettingsRow(title: RoomCopy.nameTitle, note: RoomCopy.nameLine, contains: true) { RoomNameSettingField() }
+    }
+}
+
 struct RoomNameSettingField: View {
     @Environment(AppStore.self) private var store
     /// iPhone's inline row: plain text on the row's trailing side, no box.

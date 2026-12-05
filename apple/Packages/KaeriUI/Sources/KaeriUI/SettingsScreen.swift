@@ -590,7 +590,7 @@ struct PlaybackPane: View {
         SettingsGroup(title: L.roomSettingsGroup, footnote: L.roomSettingsGroupLine) {
             // The group's first row: the privacy line is its note, since an invite link carries
             // the name as plain text.
-            SettingsRow(title: RoomCopy.nameTitle, note: RoomCopy.nameLine) { RoomNameSettingField() }
+            RoomNameSettingRow()
                 .id("roomName")
             SettingsRow(title: L.roomSettingsHideChat, note: L.roomSettingsHideChatLine) { HideChatSwitch() }
             RelaysRow()
