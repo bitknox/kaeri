@@ -29,14 +29,59 @@ public partial class App : Application
             }
             // Kept on the device only while Save crash reports is on; the engine redacts it.
             CrashGuard.Caught(e.Exception);
+            FixtureLog($"xaml {(e.Handled ? "went on" : "stopped")} (0x{e.Exception.HResult:X8}, {e.Message})", e.Exception);
         };
     }
+
+    /// <summary>
+    /// Fixtures build: every unhandled exception with its whole stack, to the file KAERI_CRASH_LOG
+    /// names, for a shot job to fetch. Nothing in a release build.
+    /// </summary>
+    internal static void FixtureLog(string what, Exception? e)
+    {
+#if KAERI_TESTING
+        if (Environment.GetEnvironmentVariable("KAERI_CRASH_LOG") is not { Length: > 0 } path)
+            return;
+        try
+        {
+            File.AppendAllText(path, $"{DateTimeOffset.Now:HH:mm:ss.fff} {what}\n{e}\nstowed or inner: {e?.InnerException}\nrunning: {Environment.StackTrace}\n\n");
+        }
+        catch (Exception)
+        {
+        }
+#endif
+    }
+
+#if KAERI_TESTING
+    [ThreadStatic]
+    static bool inFirstChance;
+#endif
 
     static App()
     {
         // A task nobody waited on that failed: logged, never the end of the app.
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => FixtureLog($"appdomain (terminating {e.IsTerminating})", e.ExceptionObject as Exception);
+#if KAERI_TESTING
+        // F103 (diagnostic): every exception thrown once the window has closed, caught or not,
+        // with where it was thrown: one that leaves a dispatcher callback is seen by no handler.
+        AppDomain.CurrentDomain.FirstChanceException += (_, e) =>
+        {
+            if (!UiGuard.IsClosed || inFirstChance)
+                return;
+            inFirstChance = true;
+            try
+            {
+                FixtureLog("thrown after the close", e.Exception);
+            }
+            finally
+            {
+                inFirstChance = false;
+            }
+        };
+#endif
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
+            FixtureLog("unobserved task", e.Exception);
             e.SetObserved();
             try
             {

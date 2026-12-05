@@ -298,6 +298,7 @@ public sealed partial class PlayerView
         tick.Stop();
         idle.Stop();
         panelPace?.Stop();
+        roomTick?.Stop();
         ClosePreview();
         player = null;
     }
