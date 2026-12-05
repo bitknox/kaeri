@@ -43,6 +43,8 @@ sealed class RoomNameBox : Grid
         Width = width;
         AutomationProperties.SetName(Box, RoomWords.NameField);
         AutomationProperties.SetFullDescription(Box, RoomWords.NameLine);
+        // Narrator reads the help text after the label; the description alone it may skip.
+        AutomationProperties.SetHelpText(Box, RoomWords.NameLine);
         Typography.SetNumeralAlignment(count, FontNumeralAlignment.Tabular);
         count.Foreground = (Brush)Application.Current.Resources["HazeBrush"];
         Children.Add(Box);
