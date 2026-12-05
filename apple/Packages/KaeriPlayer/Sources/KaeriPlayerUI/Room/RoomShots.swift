@@ -119,6 +119,9 @@ public enum RoomScene: String, CaseIterable, Sendable {
     case unsent
     /// The same line's echo come 8 s late: the row gone and the line in the conversation once.
     case unsentechoed
+    /// The row up, then Mika's lines 4 s and 7 s after the scene is up: each fades in above the
+    /// row once the lines above have opened its place (recorded, not shot).
+    case unsentarrives
 
     // Your name in rooms (the room name board). These start with no name chosen: this device
     // goes by its word (Mac, iPhone, iPad) and the room shows the local line with Set a name.
@@ -264,7 +267,7 @@ enum RoomStage {
         case .placeinvite: .invited
         case .watching, .invite, .details, .editrelays, .leave, .cmdw, .quit, .skip, .movestart, .movepick, .full, .hidden,
              .menu, .menuseek, .menusay, .invitesheet, .sidewayswrite, .morph, .fullloop, .place, .placeroom, .placerecentfail, .chatoff, .ticks,
-             .unsent, .unsentechoed, .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .namedby, .namedbysays:
+             .unsent, .unsentechoed, .unsentarrives, .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .namedby, .namedbysays:
             .watching
         }
     }
@@ -392,7 +395,7 @@ extension PlayerModel {
             hold("room-shot", true)
             hover(at: 8.2)
             try? await Task.sleep(for: .milliseconds(600))
-        case .unsent, .unsentechoed:
+        case .unsent, .unsentechoed, .unsentarrives:
             // Mika's line, then yours, echoed late: past 5 s the engine gives it up, and the late
             // echo puts it in the conversation after all (F59, F60). The row's shot has its echo a
             // minute off, so the row is still up when the shot is taken.
@@ -405,6 +408,14 @@ extension PlayerModel {
             guard await roomWaited(10, { room.unsent != nil }) else { return false }
             if scene == .unsentechoed {
                 guard await roomWaited(10, { room.unsent == nil && room.lines.count == 2 }) else { return false }
+            }
+            if scene == .unsentarrives {
+                Task.detached {
+                    try? await Task.sleep(for: .seconds(4))
+                    fake.memberSays(name: "Mika", message: "is the window seat still free") // i18n-skip
+                    try? await Task.sleep(for: .seconds(3))
+                    fake.memberSays(name: "Mika", message: "never mind, found one") // i18n-skip
+                }
             }
             try? await Task.sleep(for: .milliseconds(600))
         case .youchoosing:
