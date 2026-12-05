@@ -164,8 +164,8 @@ struct BusState {
     /// The members' sync answers don't reach the devices (a joiner's relays dropped just as
     /// they answered it).
     answers_unheard: bool,
-    /// The devices' sync answers reach the others this long after they were sent, ms, and what
-    /// a device sends after one waits behind it (F88b).
+    /// The devices' sync answers reach the others this long after they were sent, ms, each on
+    /// its own (F88b): two sent at once both come that much later, not one after the other.
     device_answers_late_ms: u64,
     /// The devices' Hellos reach the others this long after they were sent, ms: their join
     /// heard that much later than it was said (F88c).
@@ -418,21 +418,32 @@ impl Bus {
                 while let Some(out) = rx.recv().await {
                     match out {
                         Out::Body(body) => {
-                            // A slow sender's answer (F88b) or Hello (F88c) waits, and what it
-                            // sends after waits behind it.
-                            let late = {
+                            // A slow sender's answer comes late on its own (F88b): answers sent
+                            // together, as the held ones a device answers on taking its place,
+                            // each arrive that much later, not one after another (F88c: queued,
+                            // the second came 3 s late, after the next device took its own
+                            // place). A Hello comes late and what it sends after waits behind
+                            // it (F88c).
+                            let (answers, hellos) = {
                                 let state = bus.lock();
-                                match body.m {
-                                    Message::SyncAns { .. } => state.device_answers_late_ms,
-                                    Message::Hello { .. } => state.device_hellos_late_ms,
-                                    _ => 0,
-                                }
+                                (state.device_answers_late_ms, state.device_hellos_late_ms)
                             };
-                            if late > 0 {
-                                tokio::time::sleep(std::time::Duration::from_millis(late))
-                                    .await;
+                            match body.m {
+                                Message::SyncAns { .. } if answers > 0 => {
+                                    let bus = Arc::clone(&bus);
+                                    tokio::spawn(async move {
+                                        let late = std::time::Duration::from_millis(answers);
+                                        tokio::time::sleep(late).await;
+                                        bus.take_from_device(id, body);
+                                    });
+                                }
+                                Message::Hello { .. } if hellos > 0 => {
+                                    let late = std::time::Duration::from_millis(hellos);
+                                    tokio::time::sleep(late).await;
+                                    bus.take_from_device(id, body);
+                                }
+                                _ => bus.take_from_device(id, body),
                             }
-                            bus.take_from_device(id, body);
                         }
                         Out::Flush(body) => {
                             bus.take_from_device(id, body);
