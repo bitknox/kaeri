@@ -295,6 +295,10 @@ mod tests {
         assert_eq!(chat.len(), 1024);
         let back: Body = serde_json::from_slice(&small).unwrap();
         assert_eq!(back.m, Message::Heartbeat);
+        // A joiner's heartbeat says so and still fits its bucket (session F88c).
+        let mut joining = body(&s, "m", 1, Message::Heartbeat);
+        joining.st.jn = true;
+        assert_eq!(pad(&joining).len(), 512);
     }
 
     #[test]

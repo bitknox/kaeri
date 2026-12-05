@@ -187,6 +187,9 @@ struct BusState {
     /// The devices' sync answers reach the others this long after they were sent, ms, and what
     /// a device sends after one waits behind it (F88b).
     device_answers_late_ms: u64,
+    /// The devices' Hellos reach the others this long after they were sent, ms: their join
+    /// heard that much later than it was said (F88c).
+    device_hellos_late_ms: u64,
     /// What the relays replay to a device as it comes, written before it came.
     replays: Vec<StaleReplay>,
     /// A room's last seconds as the relays replay them to a device as it comes, in the order
@@ -455,13 +458,14 @@ impl Bus {
                 while let Some(out) = rx.recv().await {
                     match out {
                         Out::Body(body) => {
-                            // A slow sender's Status (F90), or answer (F88b), waits, and what it
-                            // sends after waits behind it.
+                            // A slow sender's Status (F90), answer (F88b) or Hello (F88c) waits,
+                            // and what it sends after waits behind it.
                             let late = {
                                 let state = bus.lock();
                                 match body.m {
                                     Message::Status => state.statuses_late_ms,
                                     Message::SyncAns { .. } => state.device_answers_late_ms,
+                                    Message::Hello { .. } => state.device_hellos_late_ms,
                                     _ => 0,
                                 }
                             };
@@ -1738,6 +1742,11 @@ impl FakeRoom {
     /// The devices' sync answers reach the others `ms` after they were sent (0: at once).
     pub fn device_answers_late(&self, ms: u64) {
         self.bus.lock().device_answers_late_ms = ms;
+    }
+
+    /// The devices' Hellos reach the others `ms` after they were sent (0: at once).
+    pub fn device_hellos_late(&self, ms: u64) {
+        self.bus.lock().device_hellos_late_ms = ms;
     }
 
     pub fn answers_unheard(&self, on: bool) {

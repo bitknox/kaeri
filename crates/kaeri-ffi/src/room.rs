@@ -398,6 +398,11 @@ mod fake {
             self.run(|f| f.device_answers_late(ms));
         }
 
+        /// This device's Hellos reach the others `ms` after it sent them (0: at once).
+        pub fn device_hellos_late(&self, ms: u64) {
+            self.run(|f| f.device_hellos_late(ms));
+        }
+
         /// `name` answers no sync request from now on, and is still there (F92).
         pub fn member_answers_none(&self, name: String) {
             self.run(|f| f.member_answers_none(&name));

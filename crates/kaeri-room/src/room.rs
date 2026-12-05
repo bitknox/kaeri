@@ -1188,6 +1188,13 @@ impl Room {
             Message::Hello { name, idpk, idsig, .. } if !late => {
                 let name = crate::name::clean(name);
                 let back = self.members.get(&body.mid).is_some_and(|m| m.left_at.is_some());
+                // A new session is a relaunch, with or without a Leave before it: a new join, as
+                // the device counts it itself (session F88c: killed and back within 180 s, it
+                // counted itself a joiner and the others didn't, and both took a place).
+                let relaunched = self
+                    .members
+                    .get(&body.mid)
+                    .is_some_and(|m| !m.session.is_empty() && m.session != body.from);
                 let member = self.members.entry(body.mid.clone()).or_insert_with(|| Member {
                     mid: body.mid.clone(),
                     name: name.clone(),
@@ -1205,9 +1212,9 @@ impl Room {
                 member.session.clone_from(&body.from);
                 member.idpk.clone_from(idpk);
                 member.idsig.clone_from(idsig);
-                // Back after leaving, they have joined anew: in the turns, a rejoiner is new
-                // (session F88b).
-                if back {
+                // Back after leaving, or relaunched, they have joined anew: in the turns, a
+                // rejoiner is new (sessions F88b, F88c).
+                if back || relaunched {
                     member.joined_at = now;
                 }
                 member.left_at = None;
