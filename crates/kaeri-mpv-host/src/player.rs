@@ -203,6 +203,9 @@ struct Shared {
     sink: Sink,
     book: Mutex<Book>,
     stopping: AtomicBool,
+    /// The last display the app reported, said again to each playback that opens the player:
+    /// one reported before any playback had it went nowhere (F91-order).
+    display: Mutex<Option<PlayerReport>>,
 }
 
 impl Shared {
@@ -269,6 +272,7 @@ impl Player {
             sink,
             book: Mutex::new(Book::default()),
             stopping: AtomicBool::new(false),
+            display: Mutex::new(None),
         });
         let (tx, rx) = mpsc::channel::<Work>();
         let worker = {
@@ -289,12 +293,6 @@ impl Player {
                 .spawn(move || read_events(&shared))
                 .expect("a thread for mpv's events")
         };
-        // The older renderer is said at once, before any file: the display's size comes later,
-        // when the app knows its monitor, and a file loaded before then must not reach a shader
-        // that aborts mpv there (F91-order).
-        if let Some(report) = renderer_report(older_renderer) {
-            shared.report(report);
-        }
         Ok(Self { shared, older_renderer, work: Some(tx), threads: vec![worker, events] })
     }
 
@@ -334,6 +332,15 @@ impl Player {
                     let mut book = shared.book();
                     book.opened = Some(playback);
                     book.closed_by_viewer = false;
+                }
+                // The playback hears the display before its file: the last one the app reported,
+                // else, on mpv's older renderer, that renderer with no size yet. Said as the
+                // player was made, or before any playback had it, it went nowhere, and a first
+                // file chosen ArtCNN aborts mpv there (F91-order).
+                let known =
+                    shared.display.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                if let Some(report) = known.or_else(|| renderer_report(self.older_renderer)) {
+                    shared.report(report);
                 }
                 if let Some(speed) = speed {
                     self.enqueue(Work::Call(MpvCall::Set {
@@ -384,14 +391,17 @@ impl Player {
                 value: hz.into(),
             }));
         }
-        self.shared.report(display_report(
+        let report = display_report(
             self.older_renderer,
             (width, height),
             scale,
             refresh_hz,
             compute,
             software,
-        ));
+        );
+        *self.shared.display.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(report.clone());
+        self.shared.report(report);
     }
 
     /// What the machine runs on.
@@ -608,8 +618,9 @@ fn update(
     (*state != before).then(|| state.clone())
 }
 
-/// What a player says of its renderer as it is made: a display with no size yet, for mpv's
-/// older renderer only. libplacebo's players have nothing to say before their display.
+/// What a player says of its renderer when a playback opens it before any display is known: a
+/// display with no size yet, for mpv's older renderer only. libplacebo's players have nothing to
+/// say before their display.
 fn renderer_report(older_renderer: bool) -> Option<PlayerReport> {
     older_renderer.then(|| display_report(true, (0, 0), 1.0, None, false, false))
 }
