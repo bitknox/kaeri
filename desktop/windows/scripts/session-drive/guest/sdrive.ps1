@@ -305,6 +305,52 @@ public static class SdWin {
       Reply "OK log $(Now) $(@($files | ForEach-Object { $_.Name -replace '[^A-Za-z0-9._-]', '_' }) -join ',')"
     }
     'clock' { Reply "OK clock $(Now)" }
+    # tick-shot <secs> <name>: hover the reaction tick near <secs> and shoot the window in the same
+    # job, while the controls and the label are up (separate tick and shot verbs are ~8 s apart and
+    # the controls hide meanwhile). The app's hover hook can throw "Collection was modified" while
+    # the ticks redraw (F93): tried three times, then the real pointer hovers the tick instead
+    # (its x as on the seek line), and the label is read from the shot.
+    'tick-shot' {
+      $secs = 0.0
+      $name = if ($Rest.Count -gt 1 -and $Rest[1] -match '^[A-Za-z0-9._-]+$') { $Rest[1] } else { '' }
+      if ($Rest.Count -lt 1 -or -not [double]::TryParse($Rest[0], [Globalization.NumberStyles]::Float, $Inv, [ref]$secs) -or -not $name) { Reply 'FAIL tick-shot needs seconds and a name: tick-shot 1189.5 r2-2-tick-hover'; break }
+      $p = Kaeri-Procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+      if (-not $p) { Reply 'FAIL tick-shot the app has no window'; break }
+      Use-Pointer
+      $label = $null; $tries = @()
+      for ($t = 1; $t -le 3 -and -not $label; $t++) {
+        $a = Ask ('tick ' + $secs.ToString($Inv))
+        if ($a -like 'OK tick *') { $label = ($a -split ' ', 4)[3] } else { $tries += "try$t=$(($a -replace '^FAIL tick ', '') -replace '\s+', '_')"; Start-Sleep -Milliseconds 300 }
+      }
+      $how = 'hook'
+      if (-not $label) {
+        # The real pointer: over the video so the controls show, then onto the tick on the line.
+        $a = Ask 'pos'
+        if ($a -notmatch 'dur=([0-9.]+)') { Reply "FAIL tick-shot the hook failed ($($tries -join ' ')) and the player gave no length: $a"; break }
+        $dur = [double]::Parse($Matches[1], $Inv)
+        $r = New-Object SdScrub+RECT
+        [SdScrub]::DwmGetWindowAttribute($p.MainWindowHandle, 9, [ref]$r, 16) | Out-Null
+        $dpi = [double][SdScrub]::GetDpiForWindow($p.MainWindowHandle); if ($dpi -le 0) { $dpi = 96.0 }
+        $x, $y = Scrub-Point @($r.Left, $r.Top, $r.Right, $r.Bottom) $dpi $dur $secs
+        $null = [SdScrub]::SetForegroundWindow($p.MainWindowHandle)
+        $null = [SdScrub]::SetCursorPos($x, $y - [int](120 * $dpi / 96)); Start-Sleep -Milliseconds 400
+        $null = [SdScrub]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 700
+        $how = "pointer($x,$y)"
+      }
+      # The shot, at once: the screen where the window is (the video included).
+      Add-Type -AssemblyName System.Drawing
+      $r = New-Object SdScrub+RECT
+      [SdScrub]::DwmGetWindowAttribute($p.MainWindowHandle, 9, [ref]$r, 16) | Out-Null
+      $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+      if ($w -le 0 -or $h -le 0) { Reply 'FAIL tick-shot the window is minimised'; break }
+      $at = Now
+      $bmp = New-Object Drawing.Bitmap $w, $h
+      $g = [Drawing.Graphics]::FromImage($bmp)
+      $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object Drawing.Size $w, $h))
+      $g.Dispose()
+      $bmp.Save((Join-Path $Out "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+      Reply "OK tick-shot $at $name.png via=$how label=$(if ($label) { $label -replace ' ', '_' } else { '(read-the-shot)' }) $($tries -join ' ')"
+    }
     # scrub-hold <secs>: the real pointer onto the seek line at <secs>, the button pressed and
     # kept down, so the preview shows and nothing is let go (F44: a hold mustn't move the room).
     # scrub-release lets go where it is, which seeks there as a person's release would.
