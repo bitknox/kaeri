@@ -91,8 +91,9 @@ pub struct Status {
     #[serde(default = "default_hb")]
     pub hb: u8,
     /// Joining: not yet placed by an answer or by itself. Everyone takes a member's turn order
-    /// from this, as the member does (session F88c). Absent from older builds: not joining.
-    #[serde(default)]
+    /// from this, as the member does (session F88c). Written only when true, so a heartbeat
+    /// keeps its 512-byte bucket; absent, from an older build or not joining, it reads false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub jn: bool,
 }
 
@@ -369,6 +370,10 @@ mod tests {
         assert_eq!(st.pos, Some(12.5));
         let new = serde_json::to_string(&Status { jn: true, ..Status::default() }).unwrap();
         assert!(serde_json::from_str::<Status>(&new).unwrap().jn);
+        // Not joining, it isn't written at all (F88c review: "jn":false took a heartbeat past
+        // its 512-byte bucket).
+        let not = serde_json::to_string(&Status::default()).unwrap();
+        assert!(!not.contains("\"jn\""), "{not}");
     }
 
     #[test]
