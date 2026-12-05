@@ -1804,3 +1804,7 @@ fn base64url(bytes: &[u8]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "fake/late_tests.rs"]
+mod late_tests;
