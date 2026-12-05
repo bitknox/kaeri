@@ -2965,6 +2965,8 @@ fn together_lobby(s: &mut Screen) {
         room_member("Mika", MemberState::Ready, false, false),
         room_member("Ren", MemberState::Loading, false, false),
     ]));
+    // Your own row is the first now: the cursor on Mika, as before it, where M mutes.
+    s.press(&["j"]);
 }
 
 /// In a room with a conversation going: a reaction, the room's own word, a muted member, the
@@ -3044,8 +3046,8 @@ fn together_chat(s: &mut Screen) {
         react_wait_seconds: 0,
         hidden: false,
     }));
-    // Past your own row and Mika's to Sol's.
-    s.press(&["j", "j", "j"]);
+    // From Mika's row, where the lobby left the cursor, to Sol's.
+    s.press(&["j", "j"]);
     s.press(&["m"]);
     s.type_text("the soundtrack is great");
 }

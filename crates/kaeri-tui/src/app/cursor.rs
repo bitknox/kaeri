@@ -3,7 +3,7 @@
 //! One answer for every movement key on every screen: [`App::rows_here`] says which rows the
 //! screen on top has, and [`App::move_cursor`] walks them, stopping at either end.
 
-use kaeri_model::{command::Command, settings::SettingKey};
+use kaeri_model::command::Command;
 
 use super::App;
 use crate::{
@@ -472,7 +472,11 @@ mod tests {
         let mut a = home_list(5);
         a.handle(Action::JumpSection(9), 5);
         a.handle(Action::Bottom, 5);
-        assert_eq!(a.cursor(), SettingKey::ROWS.len(), "the room name's row is one more");
+        assert_eq!(
+            a.cursor(),
+            kaeri_model::settings::SettingKey::ROWS.len(),
+            "the room name's row is one more"
+        );
         a.handle(Action::Top, 5);
         a.handle(Action::PageDown, 5);
         assert_eq!(a.cursor(), 5);

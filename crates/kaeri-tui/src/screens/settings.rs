@@ -187,6 +187,7 @@ pub(super) fn render_settings(buf: &mut Buffer, app: &App, area: Rect) {
 #[cfg(test)]
 mod tests {
 
+    use kaeri_i18n::t;
     use kaeri_model::catalog::ContentList;
 
     use crate::{
@@ -219,9 +220,18 @@ mod tests {
         // scroll into view rather than living below the fold.
         let mut app = app_with(ContentList::Empty);
         app.go_to_section(Section::Settings);
-        app.set_cursor(app.settings.rows.len() - 1);
+        app.set_cursor(app.setting_rows().len() - 1);
         let text = text_of(&render_to_buffer(&mut app, 120, 12));
         assert!(text.contains("Ask after a crash"), "the last row must be visible:\n{text}");
+
+        // The room name's row, under its own Watch together heading, with its note.
+        let at = app.setting_rows().iter().position(|row| row.key.is_none()).unwrap();
+        app.set_cursor(at);
+        let text = text_of(&render_to_buffer(&mut app, 120, 12));
+        assert!(text.contains(&t::room_name_title()), "the room name's row:\n{text}");
+        assert!(text.contains(&t::room_settings_group()), "its heading:\n{text}");
+        let note: String = t::room_name_line().chars().take(24).collect();
+        assert!(text.contains(&note), "its note:\n{text}");
     }
 
     #[test]

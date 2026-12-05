@@ -1683,8 +1683,12 @@ mod tests {
         assert_eq!(a.go_to_section(Section::Calendar), Some(Command::LoadCalendar));
         // Search with no query has nothing to fetch yet.
         assert_eq!(a.go_to_section(Section::Search), None);
-        // Sections with no remote data render a placeholder rather than spinning.
-        assert_eq!(a.go_to_section(Section::Settings), None);
+        // Settings' rows are the engine's view; its room name row is drawn as soon as the
+        // screen is, so the name is asked for on the way in.
+        assert_eq!(
+            a.go_to_section(Section::Settings),
+            Some(Command::Room(kaeri_model::room::RoomCommand::LoadName))
+        );
     }
 
     #[test]

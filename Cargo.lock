@@ -3901,6 +3901,7 @@ dependencies = [
  "kaeri-core",
  "kaeri-i18n",
  "kaeri-model",
+ "kaeri-room",
  "ratatui",
  "ratatui-image",
  "rustix 1.1.6",
