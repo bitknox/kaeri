@@ -286,7 +286,7 @@ public sealed partial class SettingsPage : Page
         if (batch.Any(e => e is Event.Settings || e is Event.Profiles && pane.Name == "profiles"
             || pane.Name == "devices" && (e is Event.SyncStatus || e is Event.Cards cards && cards.V1.Any(c => notesWaiting.Remove(c.Id)))))
             Show();
-        else if (batch.Any(e => e is Event.RoomRelays))
+        else if (batch.Any(e => e is Event.RoomRelays or Event.RoomName))
             Refresh();
         else if (batch.Any(e => e is Event.TorrentProxy))
             ShowProxyCheck();
@@ -875,6 +875,45 @@ public sealed partial class SettingsPage : Page
 
 
     /// <summary>
+    /// Your name in rooms: a text box on the card, the device's kind as its placeholder. It saves
+    /// on Enter and when focus leaves; while it is focused and empty, the card says what others
+    /// see instead. The engine's word on the name fills it again unless someone is typing.
+    /// </summary>
+    Kaeri.Windows.Player.RoomNameBox? roomNameBox;
+
+    SettingsCard RoomNameCard()
+    {
+        var box = roomNameBox = new Kaeri.Windows.Player.RoomNameBox(240);
+        var card = CardFrame(RoomWords.NameTitle, RoomWords.NameLine, box);
+        var focused = false;
+        void Describe() => card.Description = focused && RoomNaming.EmptyLine(box.Text, ctx.Known.RoomName) is { } empty
+            ? $"{RoomWords.NameLine} {empty}" : RoomWords.NameLine;
+        void Save()
+        {
+            if (ctx.Known.RoomName is not null)
+                RoomNameUi.Save(ctx, box.Text);
+        }
+        box.Show(ctx.Known.RoomName);
+        box.Changed += Describe;
+        box.Box.GotFocus += (_, _) =>
+        {
+            focused = true;
+            Describe();
+        };
+        box.Box.LostFocus += (_, _) =>
+        {
+            focused = false;
+            Describe();
+            Save();
+            box.Show(ctx.Known.RoomName);
+        };
+        box.Entered += Save;
+        refresh.Add(() => box.Show(ctx.Known.RoomName, keepTyping: focused));
+        ctx.Send(RoomNaming.Load());
+        return card;
+    }
+
+    /// <summary>
     /// Playback › Watch together: Hide chat in rooms, and the relays new rooms start on, with
     /// Edit. The relays are the engine's; this device keeps Hide chat itself.
     /// </summary>
@@ -884,6 +923,7 @@ public sealed partial class SettingsPage : Page
         watchTogetherCard = heading;
         Cards.Children.Add(heading);
         Cards.Children.Add(Note(T.RoomSettingsGroupLine));
+        Cards.Children.Add(RoomNameCard());
         Cards.Children.Add(HideChatCard());
         var count = new TextBlock { TextWrapping = TextWrapping.WrapWholeWords };
         void Count()
@@ -1199,6 +1239,20 @@ public sealed partial class SettingsPage : Page
                     await Task.Delay(100);
                 if (ctx.Known.RoomRelays is { } relays && XamlRoot is { } root)
                     _ = Kaeri.Windows.Player.RoomPopups.EditDefaultRelays(root, relays);
+            }
+            if (ctx.Options.Show is not ("room-settings" or "room-settings-name" or "room-settings-name-empty"))
+                return;
+            // The pane can rebuild its cards as the engine's settings and the name come in: once
+            // they settle, scroll again to the cards as they are then.
+            await Task.Delay(2500);
+            if (watchTogetherCard is { } settled)
+                settled.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.4, AnimationDesired = false });
+            // room-settings-name(-empty): the name field focused, holding Ada or nothing.
+            if (ctx.Options.Show is "room-settings-name" or "room-settings-name-empty" && roomNameBox is { } name)
+            {
+                name.Box.Focus(FocusState.Programmatic);
+                name.Box.Text = ctx.Options.Show == "room-settings-name" ? "Ada" : "";
+                name.Box.SelectionStart = name.Text.Length;
             }
             return;
         }

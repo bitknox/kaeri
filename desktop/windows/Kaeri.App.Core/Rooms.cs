@@ -14,14 +14,16 @@ public abstract record RoomStart
 
 /// <summary>
 /// Everything the room's views read at one moment: the engine's room and members, the clock,
-/// and what is still open to answer (an invite looked into, a move offer).
+/// and what is still open to answer (an invite looked into, a move offer), and
+/// this device's name in rooms.
 /// </summary>
 public record RoomScene(
     RoomView View,
     RoomMember[] Members,
     long NowMs,
     RoomGlimpse? Invited = null,
-    RoomMoveOffer? Offer = null)
+    RoomMoveOffer? Offer = null,
+    RoomNameView? Name = null)
 {
     /// <summary>Before play, the count to it once everyone is ready, or started.</summary>
     public RoomStart Start => !View.BeforePlay ? new RoomStart.Started()
@@ -122,12 +124,12 @@ public static class Rooms
     /// A room where nobody answered has no episode in its glimpse: the invite link's own title and
     /// episode stand in (<paramref name="link"/>), so the card is never blank.
     /// </remarks>
-    public static RoomScene Invited(RoomGlimpse glimpse, long nowMs, RoomTarget? link = null)
+    public static RoomScene Invited(RoomGlimpse glimpse, long nowMs, RoomTarget? link = null, RoomNameView? name = null)
     {
         if (glimpse.RoomEpisode is null && link is { Title: { Length: > 0 } title, Episode: { Length: > 0 } episode })
             glimpse = glimpse with { RoomEpisode = new RoomEpisodeInfo(0, episode, title) };
         return new(new RoomView(glimpse.RoomId ?? "", "", new RoomConnection.Joining(), RoomEpisode: glimpse.RoomEpisode, Playing: glimpse.Playing),
-            glimpse.Members ?? [], nowMs, Invited: glimpse);
+            glimpse.Members ?? [], nowMs, Invited: glimpse, Name: name);
     }
 
     static RoomMember? Me(RoomScene s) => s.Members.FirstOrDefault(m => m.You);
@@ -170,9 +172,9 @@ public static class Rooms
         if (s.Invited is { } inv)
         {
             var people = (inv.Members ?? []).Length;
-            var by = inv.By ?? inv.Members?.FirstOrDefault()?.Name ?? "";
+            // A link made with no name chosen carries none: "You're invited".
             var detail = inv.RoomEpisode is { } e ? RoomWords.InvitedTo(e.Title, e.Episode) : "";
-            return new RoomLine(RoomWords.Invited(by), inv.Full ? RoomWords.Over(people) : detail,
+            return new RoomLine(inv.By is { Length: > 0 } by ? RoomWords.Invited(by) : RoomWords.InvitedNoName, inv.Full ? RoomWords.Over(people) : detail,
                 inv.Full ? RoomAsk.JoinAnyway : RoomAsk.Join, inv.Full ? RoomWords.JoinAnyway : RoomWords.JoinRoom, RoomWords.NotNow) { Kind = "invited" };
         }
         if (v.Connection is RoomConnection.Reconnecting)
@@ -350,11 +352,7 @@ public static class Rooms
     public static string MoveButton(int othersTicked) => RoomWords.MoveWith(othersTicked);
 
     /// <summary>A face's initial: the name's first character as a person reads it, upper case.</summary>
-    public static string Initial(string name)
-    {
-        var trimmed = name.Trim();
-        return trimmed.Length == 0 ? "?" : System.Globalization.StringInfo.GetNextTextElement(trimmed).ToUpperInvariant();
-    }
+    public static string Initial(string name) => RoomNaming.Initial(name) is { Length: > 0 } initial ? initial : "?";
 
     /// <summary>What the video area shows for this device, from its own row and the room.</summary>
     public static RoomPanelKind PanelFor(RoomScene s)

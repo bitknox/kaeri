@@ -202,6 +202,11 @@ public sealed partial class PlayerView
         };
         column.Said += text => SendRoom(new RoomCommand.Say(text));
         column.MuteAsked += (id, on) => SendRoom(new RoomCommand.Mute(id, on));
+        column.RenameClicked += async () =>
+        {
+            if (ctx is { } c && XamlRoot is { } root)
+                await RoomNameUi.Ask(c, root, column.LightOwnRow);
+        };
         Grid.SetColumn(column, 1);
         column.HorizontalAlignment = HorizontalAlignment.Left;
         Root.Children.Add(column);
@@ -894,6 +899,16 @@ public sealed partial class PlayerView
     internal void ShotRoomClose() => CloseOrAsk();
 
     internal void ShotRoomChatType(string text) => roomColumn?.ShotType(text);
+
+    /// <summary>The name dialog from your own row, the field holding <paramref name="typed"/>.</summary>
+    internal async void ShotRoomRename(string typed)
+    {
+        if (ctx is { } c && XamlRoot is { } root && roomColumn is { } column)
+            await RoomNameUi.Ask(c, root, column.LightOwnRow, typed);
+    }
+
+    /// <summary>Your own row's context menu.</summary>
+    internal void ShotRoomOwnMenu() => roomColumn?.ShotOwnMenu();
 
     internal void ShotRoomMove() => _ = AskRoomMove();
 }
