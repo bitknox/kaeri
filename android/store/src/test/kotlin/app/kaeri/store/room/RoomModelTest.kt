@@ -254,7 +254,6 @@ class RoomModelTest {
     fun theSeenAsLineSitsUnderTheRoomsFirstLine() {
         val room = RoomModel()
         room.apply(Event.RoomJoined(view("room-a")))
-        assertNull(room.seenAs.value)
         val ren = RoomChatLine(2u, "Ren", false, RoomChatBody.Said("yes, go"), false)
         // A room that has said more already: still under its first line, at the room's start.
         room.apply(chat(said, ren))
@@ -267,7 +266,9 @@ class RoomModelTest {
     @Test
     fun theSeenAsLineInARoomThatHasSaidNothingGoesUnderItsFirstLineLater() {
         val room = RoomModel()
+        // Joined, and the room has sent no chat yet: the line shows at once, first.
         room.apply(Event.RoomJoined(view("room-a")))
+        assertEquals(SeenAsLine("room-a", null), room.seenAs.value)
         room.apply(chat())
         assertEquals(SeenAsLine("room-a", null), room.seenAs.value)
         room.apply(chat(said))

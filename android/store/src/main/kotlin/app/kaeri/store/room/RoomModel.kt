@@ -286,8 +286,8 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
             }
             return
         }
+        // A room sends its chat only once someone has said something: the line doesn't wait for it.
         if (view.nameChosen || view.roomId in seenAsRooms) return
-        _conversation.value ?: return
         seenAsRooms += view.roomId
         // Under the room's first line, at the room's start: it scrolls away with the chat.
         _seenAs.value = SeenAsLine(view.roomId, first)

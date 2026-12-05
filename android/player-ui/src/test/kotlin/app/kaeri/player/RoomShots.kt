@@ -169,11 +169,8 @@ class RoomShots {
         then: () -> Unit = {},
         /** Your name in rooms as the engine said it; none said leaves the name's line and Change out. */
         yourName: app.kaeri.store.room.RoomName? = null,
-        /**
-         * Whether the test clock is held: a focused field's cursor blinks for as long as a dialog's
-         * window has focus, so the clock never goes idle on its own.
-         */
-        held: Boolean = false,
+        /** The name dialog opened over the room, last: the screen is taken without waiting for idle. */
+        dialog: app.kaeri.store.room.RoomName? = null,
     ) {
         val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
         compose.runOnUiThread {
@@ -184,9 +181,10 @@ class RoomShots {
         }
         val art = FixtureArt.bytes("${FixtureArt.HOST}banner/900001.jpg")!!
         val still = android.graphics.BitmapFactory.decodeByteArray(art, 0, art.size).asImageBitmap()
-        if (held) compose.mainClock.autoAdvance = false
+        val dialogOpen = androidx.compose.runtime.mutableStateOf(false)
         compose.setContent {
             KaeriTheme {
+                if (dialogOpen.value && dialog != null) app.kaeri.ui.RoomNameDialog(dialog, onSave = {}, onDismiss = {})
                 CompositionLocalProvider(LocalAppStore provides store, LocalRoomClock provides RoomClock({ now }, ticks = false)) {
                     if (around) {
                         app.kaeri.player.ui.room.RoomAround(
@@ -215,9 +213,9 @@ class RoomShots {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         then()
-        if (held) compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         val path = "${roborazziSystemPropertyOutputDirectory()}/room-$name.png"
+        if (dialog != null) return dialogShot(dialogOpen, path)
         if (screen) captureScreenRoboImage(path) else compose.onRoot().captureRoboImage(path)
     }
 
@@ -489,9 +487,20 @@ class RoomShots {
         RoomChatLine(id, "", false, RoomChatBody.Room(app.kaeri.engine.model.RoomMessage(kind, text)), false)
     /** Your own face, as TalkBack finds it: "Android phone, you, Watching". */
     private fun ownFace() = compose.onNodeWithContentDescription("Android phone, ", substring = true)
-    private fun typeName(text: String) {
-        // The dialog's field, not the chat's.
-        compose.onNode(androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performTextReplacement(text)
+
+    /** Opens the dialog, lets its window show, takes the screen, and closes it so the test can end. */
+    private fun dialogShot(open: androidx.compose.runtime.MutableState<Boolean>, path: String) {
+        compose.runOnUiThread { open.value = true }
+        repeat(10) {
+            compose.mainClock.advanceTimeByFrame()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        captureScreenRoboImage(path)
+        compose.runOnUiThread { open.value = false }
+        compose.mainClock.advanceTimeBy(1_000)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
     }
 
     /** First room: your face reads You; the local line names Android phone, with Set a name. */
@@ -538,27 +547,18 @@ class RoomShots {
         then = { ownFace().performTouchInput { longClick() } },
     )
 
-    /** A tap on your own face opens the dialog: Ada typed. */
-    @Test
-    fun name_editing() = shoot(
-        "name-editing",
-        view(nameChosen = false),
-        listOf(me(), mika(), ren()),
-        held = true,
-        chat = firstTalk,
-        yourName = unnamed,
-        screen = true,
-        then = {
-            ownFace().performClick()
-            compose.mainClock.advanceTimeBy(1_000)
-            typeName("Ada")
-            compose.mainClock.advanceTimeBy(1_000)
-        },
-    )
+    // The dialog's three frames, over the room. On a phone-sized window Robolectric's Compose clock
+    // never goes idle once an Android dialog with the platform's width is open (focused or not; the
+    // emulator's 420 dpi phone settles at once), so the dialog opens last and the screen is taken
+    // without waiting for idle. Each opens with what the board shows typed.
 
-    /** Empty: the supporting text says what empty means. */
+    /** A tap on your own face opens the dialog: Ada in the field, 3 / 24. */
     @Test
-    fun name_editing_empty() = shoot("name-editing-empty", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, yourName = unnamed, opened = RoomOpen.Name, screen = true, held = true)
+    fun name_editing() = shoot("name-editing", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, yourName = unnamed, dialog = app.kaeri.store.room.RoomName("Ada", "Android phone"))
+
+    /** Empty: the kind of device as the placeholder, and the line saying what empty means. */
+    @Test
+    fun name_editing_empty() = shoot("name-editing-empty", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, yourName = unnamed, dialog = unnamed)
 
     /** At the limit: the engine's cut leaves 24 of a longer paste; the counter reads 24 / 24. */
     @Test
@@ -566,16 +566,11 @@ class RoomShots {
         "name-editing-24",
         view(nameChosen = false),
         listOf(me(), mika(), ren()),
-        held = true,
         chat = firstTalk,
         yourName = unnamed,
-        opened = RoomOpen.Name,
-        screen = true,
-        then = {
-            typeName("Ada from the third floor, flat 3")
-            compose.mainClock.advanceTimeBy(1_000)
-        },
+        dialog = app.kaeri.store.room.RoomName(app.kaeri.store.room.RoomNames.clean("Ada from the third floor, flat 3"), "Android phone"),
     )
+
 
     /** After Save: the local line has gone; "You're now Ada" in the chat; the others see Ada. */
     @Test
