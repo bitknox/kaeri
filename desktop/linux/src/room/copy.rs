@@ -107,11 +107,11 @@ pub fn line_starting_in(secs: u32) -> String {
 pub fn line_everyone_ready() -> String {
     t::room_line_everyone_ready()
 }
+pub fn invitation() -> String {
+    t::room_invitation()
+}
 pub fn line_invited(by: &str) -> String {
     if by.is_empty() { t::room_invited() } else { t::room_invited_by(by) }
-}
-pub fn line_invited_detail(title: &str, episode: &str) -> String {
-    t::room_invited_detail(title, episode)
 }
 pub fn line_over_cap(count: usize) -> String {
     t::room_invited_over(n(count))
@@ -194,6 +194,9 @@ pub fn state_behind(secs: i64) -> String {
 }
 pub fn state_loading(secs: i64) -> String {
     t::room_state_loading(secs)
+}
+pub fn state_seeking(secs: i64) -> String {
+    t::room_state_seeking(secs)
 }
 pub fn state_buffering(secs: i64) -> String {
     t::room_state_buffering(secs)
@@ -373,6 +376,9 @@ pub fn search_titles() -> String {
 }
 
 // The room's Up next card.
+pub fn play_next_now() -> String {
+    t::room_play_next_now()
+}
 pub fn up_next_for_room() -> String {
     t::room_up_next()
 }
@@ -414,6 +420,10 @@ pub fn paste() -> String {
 pub fn join() -> String {
     t::action_join()
 }
+/// A line of yours no relay echoed.
+pub fn not_sent() -> String {
+    t::room_chat_not_sent()
+}
 pub fn try_again() -> String {
     t::action_try_again()
 }
@@ -440,13 +450,22 @@ pub fn nobody_answered_note() -> String {
 }
 
 /// "Ren laughed at 7:48".
-pub fn reacted(reaction: Reaction, name: &str, at: f64) -> String {
-    let at = super::words::mmss(at);
+/// Someone's reaction at `at`, the moment as the engine says it.
+pub fn reacted(reaction: Reaction, name: &str, at: &str) -> String {
     match reaction {
-        Reaction::Laugh => t::room_reacted_laugh(name, &at),
-        Reaction::Gasp => t::room_reacted_gasp(name, &at),
-        Reaction::Clap => t::room_reacted_clap(name, &at),
-        Reaction::Cry => t::room_reacted_cry(name, &at),
+        Reaction::Laugh => t::room_reacted_laugh(name, at),
+        Reaction::Gasp => t::room_reacted_gasp(name, at),
+        Reaction::Clap => t::room_reacted_clap(name, at),
+        Reaction::Cry => t::room_reacted_cry(name, at),
+    }
+}
+/// Your own reaction, once a relay has it.
+pub fn reacted_you(reaction: Reaction, at: &str) -> String {
+    match reaction {
+        Reaction::Laugh => t::room_reacted_you_laugh(at),
+        Reaction::Gasp => t::room_reacted_you_gasp(at),
+        Reaction::Clap => t::room_reacted_you_clap(at),
+        Reaction::Cry => t::room_reacted_you_cry(at),
     }
 }
 pub fn more() -> String {

@@ -175910,7 +175910,7 @@
       }
     },
     "player-enter-full-screen" : {
-      "comment" : "Button in the player's controls and VoiceOver label: enters full screen.",
+      "comment" : "Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -176078,7 +176078,7 @@
       }
     },
     "player-exit-full-screen" : {
-      "comment" : "Button in the player's controls and VoiceOver label: leaves full screen.",
+      "comment" : "Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -258159,6 +258159,18 @@
         }
       }
     },
+    "room-error-no-answer-title" : {
+      "comment" : "Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No one answered"
+          }
+        }
+      }
+    },
     "room-error-nobody-answered" : {
       "comment" : "Title of the alert when a recent room has nobody answering, such as after a new invite.",
       "extractionState" : "manual",
@@ -258203,6 +258215,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This invite is from an older version of Kaeri. Ask for a new one."
+          }
+        }
+      }
+    },
+    "room-error-replaced-line" : {
+      "comment" : "Line under room-error-replaced-title: what to do.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask whoever sent it for a new invite."
+          }
+        }
+      }
+    },
+    "room-error-replaced-title" : {
+      "comment" : "Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This invite was replaced"
           }
         }
       }
@@ -258395,6 +258431,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hide room"
+          }
+        }
+      }
+    },
+    "room-invitation" : {
+      "comment" : "Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invitation"
           }
         }
       }
@@ -258791,6 +258839,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "They join at the room's place"
+          }
+        }
+      }
+    },
+    "room-joining" : {
+      "comment" : "Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joining…"
           }
         }
       }

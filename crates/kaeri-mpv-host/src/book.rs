@@ -22,6 +22,9 @@ pub struct PlayerState {
     pub frame_drops: i64,
     /// mpv's `volume`, 0 to its `volume-max`, including the level a session started at.
     pub volume: Option<f64>,
+    /// mpv's `speed` as observed: read here, never asked of mpv on the app's own thread, where
+    /// a synchronous call can wait on a core that waits for that thread to draw.
+    pub speed: Option<f64>,
     /// The file's audio and subtitle tracks, from `track-list`.
     pub tracks: Vec<ops::PlayerTrack>,
     /// The picture's place in the frame, from `osd-dimensions`, and where the subtitle track's
@@ -48,6 +51,9 @@ pub(crate) struct Book {
     /// The playbacks told `Closed` already, so it is said once.
     pub closed_said: HashSet<PlaybackId>,
     pub state: PlayerState,
+    /// The last value of every observed property, as mpv's events said it: what an app reads
+    /// on the thread that draws, where it must never ask mpv itself (see [`crate::Player::observed`]).
+    pub observed: std::collections::HashMap<String, serde_json::Value>,
 }
 
 /// A load on its way to mpv, and the playlist entry mpv made for it once it answers.

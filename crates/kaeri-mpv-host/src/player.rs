@@ -189,6 +189,16 @@ pub type Sink = Arc<dyn Fn(HostEvent) + Send + Sync>;
 
 enum Work {
     Call(MpvCall),
+    /// A command whose answer goes back to the app, on this thread rather than the app's.
+    Answered {
+        args: Vec<String>,
+        done: Box<dyn FnOnce(Result<(), MpvError>) + Send>,
+    },
+    /// A property read for the app, on this thread rather than the app's.
+    Read {
+        name: String,
+        done: Box<dyn FnOnce(Option<Value>) + Send>,
+    },
     /// A file for `playback`: mpv's answer names the playlist entry its `start-file` will.
     Load {
         playback: PlaybackId,
@@ -304,6 +314,43 @@ impl Player {
     /// The controls' state as it stands.
     pub fn state(&self) -> PlayerState {
         self.shared.book().state.clone()
+    }
+
+    /// An observed property's last value, as mpv's events said it: for the thread that draws
+    /// mpv's frames, which must never ask mpv synchronously. With the render API, mpv's core can
+    /// be waiting for that thread to draw (a video output starting or changing), and a
+    /// synchronous `mpv_get_property` there waits for the core in turn: the app freezes (F38).
+    pub fn observed(&self, name: &str) -> Option<Value> {
+        self.shared.book().observed.get(name).cloned()
+    }
+
+    /// `args` as an mpv command, run on the host's own thread after the ops before it: for the
+    /// thread that draws, which must not wait on mpv (see [`Self::observed`]).
+    pub fn command_later(&self, args: &[&str]) {
+        self.enqueue(Work::Call(MpvCall::Command(
+            args.iter().map(|a| (*a).to_owned()).collect(),
+        )));
+    }
+
+    /// [`Self::command_later`], with mpv's answer given to `done` on the host's thread.
+    pub fn command_answered(
+        &self,
+        args: &[&str],
+        done: impl FnOnce(Result<(), MpvError>) + Send + 'static,
+    ) {
+        let args = args.iter().map(|a| (*a).to_owned()).collect();
+        self.enqueue(Work::Answered { args, done: Box::new(done) });
+    }
+
+    /// `name` read on the host's own thread, its value given to `done` there: for a property
+    /// that isn't observed (see [`Self::observed`]).
+    pub fn get_answered(&self, name: &str, done: impl FnOnce(Option<Value>) + Send + 'static) {
+        self.enqueue(Work::Read { name: name.into(), done: Box::new(done) });
+    }
+
+    /// `property` set to `value` on the host's own thread (see [`Self::command_later`]).
+    pub fn set_later(&self, property: &str, value: Value) {
+        self.enqueue(Work::Call(MpvCall::Set { property: property.into(), value }));
     }
 
     /// Carry out one of the engine's ops for `playback`, after the ones before it.
@@ -489,9 +536,22 @@ fn hdr_properties(peak: Option<f64>) -> [(&'static str, Value); 2] {
 /// One op's call on mpv, on the worker thread.
 fn run(shared: &Shared, work: Work) {
     let mpv = &shared.mpv;
+    // Every call to mpv, at debug under `mpv_calls`: a playback replayed in plain mpv (F29).
+    if let Work::Call(call) = &work {
+        tracing::debug!(target: "mpv_calls", ?call);
+    }
     let result = match work {
         Work::Stop => mpv.command(&["stop"]),
+        Work::Answered { args, done } => {
+            done(mpv.command(&args.iter().map(String::as_str).collect::<Vec<_>>()));
+            Ok(())
+        }
+        Work::Read { name, done } => {
+            done(mpv.get(&name));
+            Ok(())
+        }
         Work::Load { playback, call } => {
+            tracing::debug!(target: "mpv_calls", load = ?call.command_node());
             let answer = mpv.command_node_answered(&call.command_node().expect("a command"));
             let entry =
                 answer.as_ref().ok().and_then(|answer| answer["playlist_entry_id"].as_i64());
@@ -600,6 +660,7 @@ fn update(
     header: Option<&str>,
 ) -> Option<PlayerState> {
     let mut book = shared.book();
+    book.observed.insert(name.to_owned(), value.clone());
     let state = &mut book.state;
     let before = state.clone();
     match name {
@@ -610,6 +671,7 @@ fn update(
         "seeking" => state.seeking = value.as_bool().unwrap_or(false),
         "frame-drop-count" => state.frame_drops = value.as_i64().unwrap_or(0),
         "volume" => state.volume = value.as_f64(),
+        "speed" => state.speed = value.as_f64(),
         "track-list" => state.tracks = ops::tracks(value),
         "osd-dimensions" => state.subtitle_frame = ops::subtitle_frame(value),
         "current-tracks/sub" => state.subtitle_placement = ops::subtitle_track(value, header),

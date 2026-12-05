@@ -9244,6 +9244,12 @@ player-subs-more = Plus dans les paramètres…
 # Player, the episode list in the Episodes panel or sheet: shown under placeholder rows before the list arrives.
 player-sheet-episodes-loading = La liste des épisodes arrive.
 
+# Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.
+player-enter-full-screen = Passer en plein écran
+
+# Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.
+player-exit-full-screen = Quitter le plein écran
+
 # The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.
 private-mode = Mode privé
 

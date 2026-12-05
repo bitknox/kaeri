@@ -5153,6 +5153,10 @@
         <item quantity="one">One source has it. Choose it to play.</item>
         <item quantity="other">%1$,d sources have it. Choose the one to play.</item>
     </plurals>
+    <!-- Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room. -->
+    <string name="player_enter_full_screen">Enter full screen</string>
+    <!-- Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright. -->
+    <string name="player_exit_full_screen">Exit full screen</string>
     <!-- The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu. -->
     <string name="private_mode">Private mode</string>
     <!-- The switch's description: the footer on Apple, supporting text on Android and the TV, the SettingsCard description on Windows, the AdwSwitchRow subtitle on Linux. -->
@@ -6765,6 +6769,8 @@
     <string name="room_waiting_first_frames">Waiting for everyone\'s first frame</string>
     <!-- Line under the play button after Play was pressed, on a phone. -->
     <string name="room_waiting_first_frames_short">Waiting for first frames</string>
+    <!-- Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together. -->
+    <string name="room_invitation">Invitation</string>
     <!-- First line of the room when an invite link opened it. -->
     <string name="room_invited_by">%1$s invited you</string>
     <!-- Second line when an invite link opened the room: the show and the episode. -->
@@ -7049,6 +7055,8 @@
     <string name="room_recent_row_alone">Episode %1$s · %2$s</string>
     <!-- Button on a recent room that joins it again. -->
     <string name="room_rejoin">Rejoin</string>
+    <!-- Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button. -->
+    <string name="room_joining">Joining…</string>
     <!-- Title of the alert when none of an invite's relays answers, and the bold start of the line in the place. -->
     <string name="room_error_unreachable_title">Couldn\'t reach this room\'s relays</string>
     <!-- Line under it, and the next sentence in the place. -->
@@ -7061,6 +7069,12 @@
     <string name="room_error_nobody_answered">Nobody answered in this room</string>
     <!-- Line under it. -->
     <string name="room_error_nobody_answered_line">If someone made a new invite, the old one stopped working. Ask them for the new link.</string>
+    <!-- Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it. -->
+    <string name="room_error_replaced_title">This invite was replaced</string>
+    <!-- Line under room-error-replaced-title: what to do. -->
+    <string name="room_error_replaced_line">Ask whoever sent it for a new invite.</string>
+    <!-- Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title. -->
+    <string name="room_error_no_answer_title">No one answered</string>
     <!-- Notice when the room already has 10 people and you can't join. -->
     <string name="room_error_full">This room is full</string>
     <!-- Notice when an invite link or code is from an older version. -->

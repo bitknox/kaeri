@@ -23,7 +23,7 @@ use gtk::glib;
 use kaeri_model::{
     command::Command,
     event::Event,
-    room::{RoomCommand, RoomGlimpse, RoomLeftWhy, RoomMember, RoomMoveOffer},
+    room::{RoomChatRefusal, RoomCommand, RoomGlimpse, RoomLeftWhy, RoomMember, RoomMoveOffer},
 };
 
 pub mod banner;
@@ -153,7 +153,10 @@ impl Room {
             move |a| f(a)
         });
         stage.add_overlay(&banner.widget);
-        let up_next = upnext::UpNext::new();
+        let up_next = upnext::UpNext::new({
+            let f = Rc::clone(&forward);
+            move |a| f(a)
+        });
         stage.add_overlay(&up_next.widget);
         stage.add_overlay(&strip.widget);
         column.on_act({
@@ -286,7 +289,11 @@ impl Room {
             Act::Join => {
                 let glimpse = self.glimpse.borrow().clone();
                 if let Some((invite, glimpse)) = glimpse {
+                    if self.joining.get() {
+                        return;
+                    }
                     self.joining.set(true);
+                    self.column.set_joining(true);
                     self.send(RoomCommand::Lobby {
                         invite: Some(invite),
                         name: None,
@@ -312,6 +319,8 @@ impl Room {
                 }
                 self.redraw();
             }
+            Act::CancelUpNext => self.send(RoomCommand::CancelUpNext),
+            Act::PlayNextNow => self.send(RoomCommand::PlayNextNow),
             Act::ChangeName => {
                 self.change_name();
                 return;
@@ -339,6 +348,7 @@ impl Room {
                     // Your name, for the dialog your own row opens.
                     self.send(RoomCommand::LoadName);
                     self.joining.set(false);
+                    self.column.set_joining(false);
                     self.glimpse.replace(None);
                     self.members.replace(Vec::new());
                 }
@@ -351,6 +361,14 @@ impl Room {
             }
             Event::RoomChat(conversation) => {
                 self.show_conversation(&model::ConvLine::from_engine(conversation));
+                self.column.show_failed(conversation.failed.as_deref());
+            }
+            Event::RoomChatRefused(RoomChatRefusal::Wait { seconds }) => {
+                self.column.chat_refused(*seconds);
+            }
+            Event::RoomChatState(state) => {
+                self.column.chat_max_length(state.max_length);
+                self.column.chat_wait(state.wait_seconds);
             }
             Event::RoomGlimpse(glimpse) => {
                 let mut held = self.glimpse.borrow_mut();
@@ -385,8 +403,12 @@ impl Room {
                 }
                 // The look found nothing: the invite goes, and the room you are in stays.
                 self.glimpse.replace(None);
-                if matches!(why, None | Some(RoomLeftWhy::Unreachable)) {
+                let failure = dialogs::join_failure(reason);
+                if matches!(why, None | Some(RoomLeftWhy::Unreachable)) && failure.is_none() {
                     self.ask_again(invite.clone());
+                } else if let Some(said) = failure {
+                    dialogs::join_failed(&self.widget, said);
+                    self.after_invite();
                 } else {
                     self.pass(Act::Notice(crate::say::msg(reason)));
                     self.after_invite();
@@ -395,6 +417,7 @@ impl Room {
             Event::RoomLeft { why } => {
                 // Joining the invite shown here failed (no room was joined yet): its relays
                 // didn't answer, or the player says why.
+                self.column.set_joining(false);
                 if self.engine_view.borrow().is_none() && self.joining.take() {
                     let invite = self.glimpse.take().map(|(invite, _)| invite);
                     self.glimpse_heard.set(false);
@@ -422,6 +445,7 @@ impl Room {
     pub fn peek(&self, invite: &str) {
         self.glimpse_heard.set(false);
         self.joining.set(false);
+        self.column.set_joining(false);
         self.glimpse.replace(Some((
             invite.to_owned(),
             RoomGlimpse {
@@ -478,6 +502,7 @@ impl Room {
     fn after_invite(self: &Rc<Self>) {
         self.glimpse_heard.set(false);
         self.joining.set(false);
+        self.column.set_joining(false);
         if self.engine_view.borrow().is_none() {
             self.clear();
             self.pass(Act::InviteGone);
@@ -491,6 +516,7 @@ impl Room {
         if self.glimpse.borrow_mut().take().is_some() {
             self.glimpse_heard.set(false);
             self.joining.set(false);
+            self.column.set_joining(false);
             if self.engine_view.borrow().is_none() {
                 self.clear();
             } else {
@@ -502,6 +528,12 @@ impl Room {
     /// Whether an invite opened here is showing, or being looked at, over whatever else.
     pub fn looking(&self) -> bool {
         self.glimpse.borrow().is_some()
+    }
+
+    /// The room's invite link, for the session driver.
+    #[cfg(feature = "fixtures")]
+    pub fn link(&self) -> Option<String> {
+        self.engine_view.borrow().as_ref().and_then(|v| v.link.clone())
     }
 
     /// Whether this device is in a room the engine joined, rather than looking at an invite.
@@ -614,6 +646,7 @@ impl Room {
         self.banner.show(&RoomView::default(), None);
         self.up_next.show(None, 0);
         self.column.show_conversation(&[]);
+        self.column.show_failed(None);
         self.split.set_show_sidebar(false);
         self.toggle.set_visible(false);
         self.toggle.set_active(false);

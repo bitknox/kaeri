@@ -2558,6 +2558,8 @@
     <string name="player_subs_bg_box">Boîte</string>
     <string name="player_subs_more">Plus dans les paramètres…</string>
     <string name="player_sheet_episodes_loading">La liste des épisodes arrive.</string>
+    <string name="player_enter_full_screen">Passer en plein écran</string>
+    <string name="player_exit_full_screen">Quitter le plein écran</string>
     <string name="private_mode">Mode privé</string>
     <string name="private_mode_detail">Rien de ce que vous regardez ou lisez n’est enregistré ni synchronisé tant que vous ne le désactivez pas ou ne quittez pas Kaeri.</string>
     <string name="private_mode_limits">Vos sources et vos visionnages en groupe voient toujours ce que vous ouvrez.</string>
