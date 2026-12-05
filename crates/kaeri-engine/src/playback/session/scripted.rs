@@ -775,6 +775,44 @@ async fn a_hook_the_renderer_disabled_steps_the_chain_down_once() {
 }
 
 #[tokio::test]
+async fn a_shader_the_render_api_could_not_compile_leaves_the_chain_and_says_so() {
+    // F78-linux: the render API (`vo=libmpv`, Linux) draws with mpv's older renderer, which
+    // names no hook when the GL compiler refuses a shader. mpv 0.41's words, with AniSD broken
+    // on purpose: the chain leaves AniSD for the light ArtCNN, and the player says so.
+    let dir = tempfile::tempdir().unwrap();
+    let mut file = opening(&[]);
+    *file.last_mut().expect("the opening ends on the display") = display(true);
+    file.extend([
+        params(P480, "yuv420p"),
+        PlaybackEvent::HookDisabled("fragment shader compile log (status=0):".into()),
+        PlaybackEvent::Ended { complete: true },
+    ]);
+    let rig = Rig::new(vec![file]);
+    let settings = PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings).await;
+
+    let calls = rig.opener.calls();
+    let full = chosen(P480, true, true, 0, dir.path());
+    assert!(full.iter().any(|p| p.ends_with("AniSD_ArtCNN_C4F32_i4.glsl")), "{full:?}");
+    let settled = last_shaders(&calls).expect("a chain");
+    assert_eq!(settled, chosen(P480, true, true, 1, dir.path()));
+    assert!(!settled.iter().any(|p| p.ends_with("AniSD_ArtCNN_C4F32_i4.glsl")), "{settled:?}");
+    let told: Vec<_> = calls
+        .iter()
+        .filter_map(|c| match c {
+            Call::Overlay(Overlay::Toast { text, .. })
+                if text.starts_with("Upscaling eased") =>
+            {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(!told[0].contains("AniSD"), "the toast names the chain that runs: {told:?}");
+}
+
+#[tokio::test]
 async fn a_new_window_starts_on_the_chain_the_renderer_left_in_an_earlier_one() {
     // F78: AniSD fails on this GPU in the first window, which eases. The episode ends with no
     // Up next, so the window closes, and the next playback opens a new one: it starts on the
