@@ -47,7 +47,7 @@ import app.kaeri.engine.model.PlayerOp
 import app.kaeri.player.ui.INVITE_TURN_MS
 import app.kaeri.player.ui.PlayerFrame
 import app.kaeri.player.ui.PlayerScreen
-import app.kaeri.store.room.RoomTarget
+import app.kaeri.engine.model.RoomTarget
 import app.kaeri.store.AppStore
 import app.kaeri.testkit.FixtureArt
 import app.kaeri.ui.LocalAppStore
