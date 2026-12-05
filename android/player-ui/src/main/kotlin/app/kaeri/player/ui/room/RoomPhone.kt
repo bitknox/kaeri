@@ -124,21 +124,26 @@ internal fun roomChatFloor(): Dp {
 }
 
 /**
- * [top] at its own height and [chat] in what is left, until the keyboard leaves too little for
- * both: then [chat] keeps [floor] (or all there is) and [top] gets the rest, scrolling itself.
- * A plain Column gives its one weighted child the remainder, which was nothing (F72, F66).
+ * [header], then [top] at its own height and [chat] in what is left, until the keyboard leaves
+ * too little for all three: then [chat] keeps [floor] (or what the header leaves) and [top] gets
+ * the rest, scrolling itself. The header is never cut: its height wins over the floor, in a window
+ * too short for both (a split screen, a freeform window, a keyboard with a banner) (F101). A plain
+ * Column gives its one weighted child the remainder, which was nothing (F72, F66).
  */
 @Composable
-internal fun RoomSqueeze(floor: Dp, modifier: Modifier, top: @Composable () -> Unit, chat: @Composable () -> Unit) {
-    androidx.compose.ui.layout.Layout(contents = listOf(top, chat), modifier = modifier) { (tops, chats), constraints ->
+internal fun RoomSqueeze(floor: Dp, modifier: Modifier, header: @Composable () -> Unit, top: @Composable () -> Unit, chat: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(header, top, chat), modifier = modifier) { (heads, tops, chats), constraints ->
         val height = constraints.maxHeight
-        val keep = floor.roundToPx().coerceAtMost(height)
-        val above = tops.firstOrNull()?.measure(constraints.copy(minHeight = 0, maxHeight = height - keep))
-        val rest = height - (above?.height ?: 0)
+        val head = heads.firstOrNull()?.measure(constraints.copy(minHeight = 0, maxHeight = height))
+        val under = height - (head?.height ?: 0).coerceAtMost(height)
+        val keep = floor.roundToPx().coerceAtMost(under)
+        val above = tops.firstOrNull()?.measure(constraints.copy(minHeight = 0, maxHeight = under - keep))
+        val rest = under - (above?.height ?: 0)
         val below = chats.firstOrNull()?.measure(constraints.copy(minHeight = rest, maxHeight = rest))
         layout(constraints.maxWidth, height) {
-            above?.place(0, 0)
-            below?.place(0, above?.height ?: 0)
+            head?.place(0, 0)
+            above?.place(0, head?.height ?: 0)
+            below?.place(0, height - rest)
         }
     }
 }
@@ -148,8 +153,8 @@ internal fun RoomSqueeze(floor: Dp, modifier: Modifier, top: @Composable () -> U
  * column. With [whole] set, while the keyboard is up and the conversation keeps its floor, a row
  * that doesn't fit whole is left out with every row under it, and the conversation takes its
  * place: the faces show whole or not at all, never cut mid-face with their names gone (F72). The
- * first row, the header, always stays. Otherwise the column scrolls as it did, and its rows keep
- * their state across the keyboard: only the modifier changes.
+ * header isn't among them: [RoomSqueeze] keeps it whole above (F101). Otherwise the column scrolls
+ * as it did, and its rows keep their state across the keyboard: only the modifier changes.
  */
 @Composable
 internal fun RoomTopRows(whole: Boolean, content: @Composable () -> Unit) {
@@ -163,7 +168,7 @@ internal fun RoomTopRows(whole: Boolean, content: @Composable () -> Unit) {
         var used = 0
         var shown = 0
         for (row in measured) {
-            if (shown > 0 && used + row.height > constraints.maxHeight) break
+            if (used + row.height > constraints.maxHeight) break
             used += row.height
             shown++
         }
@@ -282,7 +287,7 @@ fun RoomUpright(
             } else {
                 Spacer(Modifier.statusBarsPadding().height(8.dp))
             }
-            val top: @Composable () -> Unit = {
+            val header: @Composable () -> Unit = {
                 RoomHeader(
                     view = shown,
                     count = members.count { it.state != MemberState.LEFT },
@@ -306,6 +311,8 @@ fun RoomUpright(
                         )
                     },
                 )
+            }
+            val top: @Composable () -> Unit = {
                 // The line, and what it brings forward: Carry on at 20 s, Join / Not now, Go along / Stay here.
                 val line: RoomLine
                 var buttons: (@Composable () -> Unit)? = null
@@ -352,6 +359,7 @@ fun RoomUpright(
                 HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), color = ObiSilk.FaintRule)
             }
             if (joinScreen) {
+                header()
                 top()
                 // No composer below it on the Join screen, so it clears the gesture bar itself.
                 Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -362,6 +370,7 @@ fun RoomUpright(
                 RoomSqueeze(
                     floor = floor,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
+                    header = header,
                     top = { RoomTopRows(whole = floor > 0.dp) { top() } },
                     chat = {
                         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.BottomStart) {

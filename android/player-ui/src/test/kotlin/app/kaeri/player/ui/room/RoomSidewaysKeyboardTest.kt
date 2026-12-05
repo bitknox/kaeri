@@ -147,7 +147,7 @@ class RoomSidewaysKeyboardTest {
         compose.waitForIdle()
 
         newestShow(3)
-        // The header gives way from its foot and keeps its top: Back, Invite and More stay.
+        // The header stays: Back, Invite and More.
         val more = compose.onNodeWithContentDescription("More").getBoundsInRoot()
         assertTrue("More is shown: ${more.top}..${more.bottom}", more.bottom > more.top)
     }
@@ -259,6 +259,46 @@ class RoomSidewaysKeyboardTest {
 
         newestShow(3)
         facesWholeOrGone(whole)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-port")
+    fun theHeaderStaysWholeInAWindowTooShortForItAndTheFloor() {
+        val room = room()
+        var height by mutableStateOf(Dp.Unspecified)
+        // Text 1.3 times the usual size, the keyboard up: the floor is about 108 dp.
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.3f)) {
+                Box(if (height == Dp.Unspecified) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(height)) {
+                    RoomUpright(room, 404.0, video = {}, showVideo = true)
+                }
+            }
+        }
+        compose.waitForIdle()
+        keyboard(330)
+        compose.waitForIdle()
+        fun subtitle() = compose.onNodeWithText("2 in the room", substring = true).getBoundsInRoot()
+        val whole = subtitle().let { it.bottom - it.top }
+        val more = compose.onNodeWithContentDescription("More").getBoundsInRoot()
+        // The header is 64 dp, its buttons centred in it.
+        val headerTop = (more.top + more.bottom) / 2 - 32.dp
+        // The chat bar's top: 8 dp over the tallest of React and the field.
+        val barTop = minOf(compose.onNodeWithContentDescription("React").getBoundsInRoot().top, compose.onNode(hasSetTextAction()).getBoundsInRoot().top) - 8.dp
+        val line = line(8).let { it.bottom - it.top }
+        val floor = line * 3 + 8.dp * 2 + 10.dp * 2
+        // A window 40 dp too short for the header and the floor together: a split screen, a
+        // freeform window, or the keyboard's one-off banner on the emulator, which cut the
+        // header's "Episode 9 · 3 in the room" through its descenders.
+        val window = compose.onRoot().getBoundsInRoot().let { it.bottom - it.top }
+        val space = barTop - headerTop
+        compose.runOnUiThread { height = window - (space - (64.dp + floor - 40.dp)) }
+        compose.waitForIdle()
+
+        val after = subtitle()
+        assertTrue("the header's line is whole: ${after.top}..${after.bottom}, of $whole", after.bottom - after.top >= whole - 0.5.dp)
+        val moreAfter = compose.onNodeWithContentDescription("More").getBoundsInRoot()
+        assertTrue("More is whole: ${moreAfter.top}..${moreAfter.bottom}", moreAfter.bottom - moreAfter.top >= more.bottom - more.top - 0.5.dp)
     }
 
     @Test
