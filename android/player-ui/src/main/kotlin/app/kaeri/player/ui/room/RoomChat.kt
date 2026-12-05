@@ -40,6 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -93,7 +96,21 @@ fun RoomChatList(
     // Laid out from the foot, newest first: when the keyboard shrinks the list it keeps its
     // newest lines, as a chat does (F72), and a short conversation sits at the bottom. So the
     // local line comes after the line it sits before.
-    LazyColumn(modifier, state = state, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
+    // Where older lines scroll on under its top edge, a short fade into the room's ground there, so
+    // a line cut by the edge fades out rather than reading sliced (F72). Static: no motion of its own.
+    val fade = RoomChatFade
+    LazyColumn(
+        modifier.drawWithContent {
+            drawContent()
+            if (state.canScrollForward) {
+                val tall = fade.toPx().coerceAtMost(size.height)
+                drawRect(Brush.verticalGradient(0f to ObiSilk.Ground, 1f to Color.Transparent, endY = tall), size = Size(size.width, tall))
+            }
+        },
+        state = state,
+        reverseLayout = true,
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+    ) {
         if (failed != null) item(key = "failed") { // i18n-skip: a key
             NotSentRow(room, failed, held, style)
         }
@@ -115,6 +132,9 @@ fun RoomChatList(
         }
     }
 }
+
+/** How tall the fade at the conversation's top edge is: under one line's height (F72). */
+internal val RoomChatFade = 16.dp
 
 /** "Couldn't send" and Try again, at the conversation's foot. */
 @Composable
