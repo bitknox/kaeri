@@ -19,7 +19,7 @@ use crate::{
         copy, dialogs,
         model::RoomView,
         place::{self, Place, PlaceAct, Recent},
-        words::{self, Moves},
+        words,
     },
     widgets,
     window::Ctx,
@@ -42,6 +42,8 @@ struct Page {
     here: RefCell<std::collections::HashMap<String, String>>,
     /// What the place last drew, so a tick of the room's clock doesn't rebuild it.
     shown: RefCell<Option<String>>,
+    /// Your room's card as drawn: its words and faces follow the room's clock in place.
+    card: RefCell<Option<place::RoomCard>>,
 }
 
 pub fn build(ctx: &Rc<Ctx>) -> adw::NavigationPage {
@@ -57,6 +59,7 @@ pub fn build(ctx: &Rc<Ctx>) -> adw::NavigationPage {
         rejoin_failed: RefCell::default(),
         here: RefCell::default(),
         shown: RefCell::default(),
+        card: RefCell::default(),
     });
     page.refresh();
     // The failed invite's hint carries the haze in markup: drawn again when High Contrast
@@ -151,6 +154,15 @@ pub fn build(ctx: &Rc<Ctx>) -> adw::NavigationPage {
         }
         page.refresh();
     });
+    // The page lives as long as its widget (session F58). Everything above holds it weakly, so
+    // it went at the end of `build`: the page heard nothing after its first drawing, and Recent
+    // rooms stayed empty while the engine listed the room. Let go of when the widget goes.
+    holder.connect_destroy({
+        let page = RefCell::new(Some(Rc::clone(&page)));
+        move |_| {
+            page.borrow_mut().take();
+        }
+    });
     ctx.hub.send(Command::Room(RoomCommand::LoadRecent));
     let header = adw::HeaderBar::new();
     widgets::content_page(&t::together_title(), &header, &holder)
@@ -169,6 +181,7 @@ impl Page {
         };
         let now = Self::now_ms();
         let failed = self.rejoin_failed.borrow().clone();
+        let rejoining = self.rejoining.borrow().clone();
         let recent = self
             .recent
             .borrow()
@@ -179,11 +192,18 @@ impl Page {
                 cover: r.cover_url.clone(),
                 here: self.here.borrow().get(&r.room_id).cloned(),
                 failed: failed.as_deref() == Some(r.room_id.as_str()),
+                rejoining: rejoining.as_deref() == Some(r.room_id.as_str()),
             })
             .collect();
         let place = Place { room, join_failed: self.failed.borrow().clone(), recent };
         let key = shown_key(&place, now);
         if self.shown.borrow().as_ref() == Some(&key) {
+            // Only the clock moved: the card's words follow it, and the field, focus and menus
+            // stay as they are.
+            if let (Some(card), Some(view)) = (self.card.borrow().as_ref(), place.room.as_ref())
+            {
+                card.show(view, now);
+            }
             return;
         }
         self.shown.replace(Some(key));
@@ -191,11 +211,12 @@ impl Page {
             self.holder.remove(&child);
         }
         let weak = Rc::downgrade(self);
-        let content = place::build(&self.ctx.hub, &place, now, move |act| {
+        let (content, card) = place::build_live(&self.ctx.hub, &place, now, move |act| {
             if let Some(page) = weak.upgrade() {
                 page.act(act);
             }
         });
+        self.card.replace(card);
         content.set_vexpand(true);
         self.holder.append(&content);
     }
@@ -236,10 +257,9 @@ impl Page {
                     return;
                 };
                 self.rejoining.replace(Some(room_id.clone()));
-                if self.rejoin_failed.take().is_some() {
-                    self.shown.replace(None);
-                    self.refresh();
-                }
+                self.rejoin_failed.take();
+                // The row's Rejoin says Joining… until the room answers.
+                self.refresh();
                 self.ctx.hub.send(Command::Room(RoomCommand::Rejoin { room_id }));
             }
             PlaceAct::LookIn(i) => {
@@ -266,15 +286,14 @@ fn looks_into(link: &str) -> Option<String> {
     kaeri_model::room::RoomTarget::parse(link).filter(|t| t.old.is_none()).map(|t| t.link)
 }
 
-/// What the place says: the room's line, its people and the failed invite.
-fn shown_key(place: &Place, now_ms: i64) -> String {
+/// What the place is built of: your room and who is in it, the failed invite and the recent
+/// rooms. The room's line and each person's word move with its clock and are drawn in place,
+/// so a playing room doesn't build the page again each second.
+fn shown_key(place: &Place, _now_ms: i64) -> String {
     let room = place.room.as_ref().map(|view| {
-        let line = words::line(view, &Moves::default(), now_ms);
-        let people: Vec<String> = words::ordered(view)
-            .into_iter()
-            .map(|m| format!("{}={}", m.name, words::face(view, m, now_ms).word)) // i18n-skip
-            .collect();
-        format!("{}|{}|{}|{}", view.title, line.title, line.sub, people.join(",")) // i18n-skip
+        let people: Vec<&str> =
+            words::ordered(view).into_iter().map(|m| m.name.as_str()).collect();
+        format!("{}|{}", view.title, people.join(",")) // i18n-skip
     });
     format!("{room:?}|{:?}|{:?}", place.join_failed, place.recent) // i18n-skip
 }
@@ -313,7 +332,99 @@ fn when(at_s: i64, now_s: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::looks_into;
+    use adw::prelude::*;
+    use kaeri_core::ids::AnilistId;
+    use kaeri_model::{event::Event, room::RoomRecent};
+
+    use super::{Place, RoomView, looks_into, shown_key};
+    use crate::{gtk_test::run, room::copy, window::Ctx};
+
+    /// Every label's text under `widget`, buttons' included.
+    fn texts(widget: &gtk::Widget) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            out.push(label.text().to_string());
+        }
+        let mut child = widget.first_child();
+        while let Some(at) = child {
+            out.extend(texts(&at));
+            child = at.next_sibling();
+        }
+        out
+    }
+
+    fn recent(room_id: &str, title: &str) -> RoomRecent {
+        RoomRecent {
+            room_id: room_id.into(),
+            id: AnilistId::new(900_001),
+            title: title.into(),
+            episode: "3".into(),
+            names: vec!["Mika".into()],
+            last_at: 1_796_000_000,
+            cover_url: None,
+        }
+    }
+
+    /// Session F58: Recent rooms read empty on Linux while the store held the room. The page went
+    /// at the end of its build, its listener holding it weakly, and the engine's list was never
+    /// drawn. The rooms the engine lists are drawn, after the page is built.
+    #[test]
+    fn the_recent_rooms_the_engine_lists_are_drawn() {
+        run(|| {
+            let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+            let dir = tempfile::tempdir().expect("a scratch directory");
+            let ctx = Ctx::for_tests(runtime.handle(), dir.path());
+            let page = super::build(&ctx);
+            assert!(!texts(page.upcast_ref()).iter().any(|t| t == "Made-up Show"));
+            ctx.hub.take(vec![Event::RoomRecent(vec![recent("a1", "Made-up Show")])]);
+            let shown = texts(page.upcast_ref());
+            assert!(
+                shown.iter().any(|t| t == "Made-up Show"),
+                "no recent room's row: {shown:?}"
+            );
+        });
+    }
+
+    /// F58: the page's other answers from the hub land too. A recent room nobody answered (a
+    /// look-in, or a Rejoin that got no answer) offers Try again on its row.
+    #[test]
+    fn a_recent_room_nobody_answered_offers_try_again() {
+        run(|| {
+            let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+            let dir = tempfile::tempdir().expect("a scratch directory");
+            let ctx = Ctx::for_tests(runtime.handle(), dir.path());
+            let page = super::build(&ctx);
+            ctx.hub.take(vec![Event::RoomRecent(vec![recent("a1", "Made-up Show")])]);
+            assert!(!texts(page.upcast_ref()).contains(&copy::try_again()));
+            ctx.hub.take(vec![Event::RoomLookFailed {
+                room_id: "a1".into(),
+                reason: kaeri_model::Msg::RoomLookUnreachable,
+                invite: None,
+                why: None,
+            }]);
+            let shown = texts(page.upcast_ref());
+            assert!(shown.contains(&copy::try_again()), "no Try again on the row: {shown:?}");
+        });
+    }
+
+    /// A room playing on, as the engine's tick sends it each second.
+    #[test]
+    fn a_playing_room_s_clock_does_not_rebuild_the_place() {
+        let view = RoomView {
+            title: "Made-up Show".into(),
+            episode: "3".into(),
+            playing: true,
+            position: 100.0,
+            position_at_ms: 1_000_000,
+            ..RoomView::default()
+        };
+        let place = Place { room: Some(view), ..Place::default() };
+        assert_eq!(
+            shown_key(&place, 1_000_000),
+            shown_key(&place, 1_001_000),
+            "the field, focus and menus would go every second"
+        );
+    }
 
     #[test]
     fn only_a_room_invite_waits_for_an_answer() {

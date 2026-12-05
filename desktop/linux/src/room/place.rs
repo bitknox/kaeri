@@ -25,6 +25,8 @@ pub struct Recent {
     pub here: Option<String>,
     /// Nobody answered the last Rejoin.
     pub failed: bool,
+    /// Its Rejoin is under way.
+    pub rejoining: bool,
 }
 
 /// What the place shows.
@@ -49,13 +51,54 @@ pub enum PlaceAct {
     Forget(usize),
 }
 
+/// Your room's card, whose words and faces move with the room's clock in place.
+pub struct RoomCard {
+    line: gtk::Label,
+    sub: gtk::Label,
+    people: Vec<(FaceView, gtk::Label)>,
+}
+
+impl RoomCard {
+    /// The card's line and people as `view` stands at `now_ms`; the people are the ones it was
+    /// built with, as the place draws again when who is in the room changes.
+    pub fn show(&self, view: &RoomView, now_ms: i64) {
+        let line = words::line(view, &Moves::default(), now_ms);
+        if self.line.label() != line.title {
+            self.line.set_label(&line.title);
+        }
+        if self.sub.label() != line.sub {
+            self.sub.set_label(&line.sub);
+        }
+        for ((face, word), m) in self.people.iter().zip(words::ordered(view)) {
+            let look = words::face(view, m, now_ms);
+            face.show(&m.name, &look);
+            if word.label() != look.word {
+                word.set_label(&look.word);
+            }
+        }
+    }
+}
+
+/// The place as a shot draws it.
+#[cfg(feature = "fixtures")]
 pub fn build(
     hub: &crate::hub::Hub,
     place: &Place,
     now_ms: i64,
     act: impl Fn(PlaceAct) + 'static,
 ) -> gtk::ScrolledWindow {
+    build_live(hub, place, now_ms, act).0
+}
+
+/// The place, with your room's card to keep up to date with the room's clock.
+pub fn build_live(
+    hub: &crate::hub::Hub,
+    place: &Place,
+    now_ms: i64,
+    act: impl Fn(PlaceAct) + 'static,
+) -> (gtk::ScrolledWindow, Option<RoomCard>) {
     let act = Rc::new(act);
+    let mut live = None;
     let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
     column.append(&crate::widgets::haze(&c::place_intro(), ""));
 
@@ -81,6 +124,7 @@ pub fn build(
         texts.append(&sub);
         let people = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         people.set_margin_top(10);
+        let mut faces = Vec::new();
         for m in words::ordered(view) {
             let look = words::face(view, m, now_ms);
             let face = FaceView::new(22);
@@ -90,9 +134,12 @@ pub fn build(
             let name = gtk::Label::new(Some(&if m.you { c::you() } else { m.name.clone() }));
             name.add_css_class("caption");
             who.append(&name);
-            who.append(&crate::widgets::haze(&look.word, "caption"));
+            let word = crate::widgets::haze(&look.word, "caption");
+            who.append(&word);
             people.append(&who);
+            faces.push((face, word));
         }
+        live = Some(RoomCard { line: l.clone(), sub: sub.clone(), people: faces });
         texts.append(&people);
         card.append(&texts);
         let buttons = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -225,8 +272,16 @@ pub fn build(
         }
         let b = gtk::Button::with_label(&if r.failed { c::try_again() } else { c::rejoin() });
         b.set_valign(gtk::Align::Center);
+        if r.rejoining {
+            crate::widgets::joining(&b, &c::rejoin(), true);
+        }
         let a = Rc::clone(&act);
-        b.connect_clicked(move |_| a(PlaceAct::Rejoin(i)));
+        let rejoining = r.rejoining;
+        b.connect_clicked(move |_| {
+            if !rejoining {
+                a(PlaceAct::Rejoin(i));
+            }
+        });
         row.add_suffix(&b);
         // More: Remove from recent rooms.
         let menu = gtk::gio::Menu::new();
@@ -249,5 +304,5 @@ pub fn build(
         list.append(&row);
     }
     column.append(&list);
-    crate::widgets::column_page(&column, 820)
+    (crate::widgets::column_page(&column, 820), live)
 }

@@ -8674,6 +8674,14 @@
     <value>[{count} šöüŕçéš ĥàṽé îţ. Çĥööšé ţĥé öñé ţö þļàý.~~~~~~~~~~~~~~]</value>
     <comment>Line above the list of sources that have the episode, in the Choose a source dialog outside a room (the player, casting).</comment>
   </data>
+  <data name="PlayerEnterFullScreen" xml:space="preserve">
+    <value>[Éñţéŕ ƒüļļ šçŕééñ~~~~~~]</value>
+    <comment>Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.</comment>
+  </data>
+  <data name="PlayerExitFullScreen" xml:space="preserve">
+    <value>[Éẋîţ ƒüļļ šçŕééñ~~~~~]</value>
+    <comment>Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.</comment>
+  </data>
   <data name="PrivateMode" xml:space="preserve">
     <value>[Þŕîṽàţé ɱöðé~~~~]</value>
     <comment>The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.</comment>
@@ -11780,6 +11788,10 @@
     <value>[Ŵàîţîñĝ ƒöŕ ƒîŕšţ ƒŕàɱéš~~~~~~~~]</value>
     <comment>Line under the play button after Play was pressed, on a phone.</comment>
   </data>
+  <data name="RoomInvitation" xml:space="preserve">
+    <value>[Îñṽîţàţîöñ~~~]</value>
+    <comment>Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together.</comment>
+  </data>
   <data name="RoomInvitedBy" xml:space="preserve">
     <value>[{name} îñṽîţéð ýöü~~~~~]</value>
     <comment>First line of the room when an invite link opened it.</comment>
@@ -12340,6 +12352,10 @@
     <value>[Ŕéĵöîñ~~]</value>
     <comment>Button on a recent room that joins it again.</comment>
   </data>
+  <data name="RoomJoining" xml:space="preserve">
+    <value>[Ĵöîñîñĝ…~~~]</value>
+    <comment>Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button.</comment>
+  </data>
   <data name="RoomErrorUnreachableTitle" xml:space="preserve">
     <value>[Çöüļðñ'ţ ŕéàçĥ ţĥîš ŕööɱ'š ŕéļàýš~~~~~~~~~~]</value>
     <comment>Title of the alert when none of an invite's relays answers, and the bold start of the line in the place.</comment>
@@ -12363,6 +12379,18 @@
   <data name="RoomErrorNobodyAnsweredLine" xml:space="preserve">
     <value>[Îƒ šöɱéöñé ɱàðé à ñéŵ îñṽîţé, ţĥé öļð öñé šţöþþéð ŵöŕķîñĝ. Åšķ ţĥéɱ ƒöŕ ţĥé ñéŵ ļîñķ.~~~~~~~~~~~~~~~~~~~~~~~~~~]</value>
     <comment>Line under it.</comment>
+  </data>
+  <data name="RoomErrorReplacedTitle" xml:space="preserve">
+    <value>[Ţĥîš îñṽîţé ŵàš ŕéþļàçéð~~~~~~~~]</value>
+    <comment>Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it.</comment>
+  </data>
+  <data name="RoomErrorReplacedLine" xml:space="preserve">
+    <value>[Åšķ ŵĥöéṽéŕ šéñţ îţ ƒöŕ à ñéŵ îñṽîţé.~~~~~~~~~~~~]</value>
+    <comment>Line under room-error-replaced-title: what to do.</comment>
+  </data>
+  <data name="RoomErrorNoAnswerTitle" xml:space="preserve">
+    <value>[Ñö öñé àñšŵéŕéð~~~~~]</value>
+    <comment>Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title.</comment>
   </data>
   <data name="RoomErrorFull" xml:space="preserve">
     <value>[Ţĥîš ŕööɱ îš ƒüļļ~~~~~~]</value>

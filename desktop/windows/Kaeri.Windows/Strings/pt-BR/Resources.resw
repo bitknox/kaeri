@@ -6380,6 +6380,12 @@
   <data name="PlayerSheetEpisodesLoading" xml:space="preserve">
     <value>A lista de episódios está a caminho.</value>
   </data>
+  <data name="PlayerEnterFullScreen" xml:space="preserve">
+    <value>Entrar em tela cheia</value>
+  </data>
+  <data name="PlayerExitFullScreen" xml:space="preserve">
+    <value>Sair da tela cheia</value>
+  </data>
   <data name="PrivateMode" xml:space="preserve">
     <value>Modo privado</value>
   </data>

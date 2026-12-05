@@ -949,7 +949,12 @@ impl Shell {
             Some(glib::VariantTy::new("(us)").expect("a type")),
             Box::new(move |s, a| {
                 if let Some((id, episode)) = play_of(a) {
-                    s.ctx.hub.send(Command::Play { id, episode, from_start: true });
+                    s.ctx.hub.send(Command::Play {
+                        id,
+                        episode,
+                        from_start: true,
+                        translation: None,
+                    });
                 }
             }),
         );

@@ -292,3 +292,71 @@ pub fn turn(veil: &gtk::Overlay, of: &impl IsA<gtk::Widget>, change: impl FnOnce
     });
     fade.play();
 }
+
+/// A word changing in place, as a name does after a rename: the new one fades in over 200 ms
+/// ease-out over the old fading out over 300 ms ease-in. The same under Reduce Animation, where a
+/// crossfade is what reduced motion keeps.
+pub fn swap(old: &impl IsA<gtk::Widget>, new: &impl IsA<gtk::Widget>) {
+    let out = timed(old, old.opacity(), 0.0, 300, opacity(old));
+    out.set_easing(adw::Easing::EaseInCubic);
+    out.set_follow_enable_animations_setting(false);
+    new.set_opacity(0.0);
+    let came = timed(new, 0.0, 1.0, 200, opacity(new));
+    came.set_easing(adw::Easing::EaseOutCubic);
+    came.set_follow_enable_animations_setting(false);
+    out.play();
+    came.play();
+}
+
+/// A label whose words crossfade when they change ([`swap`]): two labels on top of each other,
+/// the one in front showing. Sized for whichever is longer while both show.
+pub struct SwapLabel {
+    pub widget: gtk::Overlay,
+    labels: [gtk::Label; 2],
+    front: std::cell::Cell<usize>,
+    shown: std::cell::RefCell<Option<String>>,
+}
+
+impl SwapLabel {
+    pub fn new(setup: impl Fn(&gtk::Label)) -> Self {
+        let labels = [gtk::Label::new(None), gtk::Label::new(None)];
+        for label in &labels {
+            setup(label);
+        }
+        labels[1].set_opacity(0.0);
+        let widget = gtk::Overlay::new();
+        widget.set_child(Some(&labels[0]));
+        widget.add_overlay(&labels[1]);
+        widget.set_measure_overlay(&labels[1], true);
+        Self { widget, labels, front: std::cell::Cell::new(0), shown: Default::default() }
+    }
+
+    /// Show `markup`: at once the first time or when the label isn't on screen, else
+    /// crossfading from what it said.
+    pub fn set_markup(&self, markup: &str) {
+        let mut shown = self.shown.borrow_mut();
+        if shown.as_deref() == Some(markup) {
+            return;
+        }
+        let first = shown.is_none();
+        *shown = Some(markup.to_owned());
+        let front = self.front.get();
+        if first || !self.widget.is_mapped() {
+            self.labels[front].set_markup(markup);
+            self.labels[front].set_opacity(1.0);
+            self.labels[1 - front].set_opacity(0.0);
+            self.labels[1 - front].set_label("");
+            return;
+        }
+        let back = 1 - front;
+        self.labels[back].set_markup(markup);
+        swap(&self.labels[front], &self.labels[back]);
+        self.front.set(back);
+    }
+
+    /// The words showing, for tests.
+    #[cfg(test)]
+    pub fn text(&self) -> String {
+        self.labels[self.front.get()].text().to_string()
+    }
+}

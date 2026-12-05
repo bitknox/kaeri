@@ -191,9 +191,22 @@ pub struct SidePanel {
     /// first of them once they are in.
     parked: RefCell<Option<gtk::Widget>>,
     act: RefCell<Option<ActFn>>,
+    /// A test's own clock, standing still between its steps: the rows' 600 ms and 3 s go by it,
+    /// not by the time a busy test thread happened to take.
+    #[cfg(test)]
+    clock: Cell<Option<Instant>>,
 }
 
 impl SidePanel {
+    /// The time the rows go by: now, or a test's clock.
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(at) = self.clock.get() {
+            return at;
+        }
+        Instant::now()
+    }
+
     pub fn new(hub: &Rc<Hub>) -> Rc<Self> {
         let tabs = adw::ToggleGroup::new();
         tabs.add(adw::Toggle::builder().name("episodes").label(t::player_episodes()).build());
@@ -306,6 +319,8 @@ impl SidePanel {
             quiet: Cell::new(false),
             parked: RefCell::new(None),
             act: RefCell::default(),
+            #[cfg(test)]
+            clock: Cell::default(),
         });
         view.wire();
         view
@@ -564,7 +579,7 @@ impl SidePanel {
     /// The tab asked for the episode's releases: every source's row comes with the engine's
     /// first progress, silent for 600 ms.
     pub fn listing_asked(&self) {
-        self.listing.replace(Some(Listing::asked(Instant::now())));
+        self.listing.replace(Some(Listing::asked(self.now())));
         self.data.borrow_mut().releases = None;
         self.fill_sources();
     }
@@ -583,7 +598,7 @@ impl SidePanel {
         {
             let mut listing = self.listing.borrow_mut();
             let Some(listing) = listing.as_mut() else { return };
-            listing.took(rows, Instant::now());
+            listing.took(rows, self.now());
         }
         if self.refresh_listing() {
             self.show_switch();
@@ -696,7 +711,7 @@ impl SidePanel {
 
     /// A switch was asked for from the panel.
     pub fn asked(&self, target: SwitchTarget, candidate: Option<SourceCandidate>) {
-        self.switch.replace(Some(PanelSwitch::asked(target, candidate, Instant::now())));
+        self.switch.replace(Some(PanelSwitch::asked(target, candidate, self.now())));
         self.show_switch();
     }
 
@@ -715,7 +730,7 @@ impl SidePanel {
             }
         }
         let known = self.switch.take();
-        self.switch.replace(Some(PanelSwitch::track(known, target, phase, Instant::now())));
+        self.switch.replace(Some(PanelSwitch::track(known, target, phase, self.now())));
         self.show_switch();
     }
 
@@ -742,7 +757,7 @@ impl SidePanel {
         if self.version.borrow().as_ref().is_some_and(|v| v.failed().is_none()) {
             return false;
         }
-        self.version.replace(Some(VersionSwitch::asked(to, Instant::now())));
+        self.version.replace(Some(VersionSwitch::asked(to, self.now())));
         self.show_switch();
         true
     }
@@ -750,7 +765,7 @@ impl SidePanel {
     /// The engine says how the switch to the other version goes.
     pub fn versioning(&self, to: Translation, phase: Phase) {
         let known = self.version.take();
-        self.version.replace(Some(VersionSwitch::track(known, to, phase, Instant::now())));
+        self.version.replace(Some(VersionSwitch::track(known, to, phase, self.now())));
         self.show_switch();
     }
 
@@ -793,7 +808,7 @@ impl SidePanel {
     }
 
     fn show_switch(&self) {
-        let now = Instant::now();
+        let now = self.now();
         let switch = self.switch.borrow().clone();
         for choice in self.choices.borrow().values() {
             let picked = switch.as_ref().filter(|s| s.on(&choice.target));
@@ -2689,7 +2704,7 @@ fn airs_words(at: i64, now: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gtk_test::run;
+    use crate::gtk_test::{pump_until, run};
 
     fn pump(ms: u64) {
         let until = Instant::now() + Duration::from_millis(ms);
@@ -2923,12 +2938,27 @@ mod tests {
         panel.show_switch();
     }
 
+    /// The panel's time stands still from here: only [`later`] moves it.
+    fn stop_the_clock(panel: &SidePanel) {
+        panel.clock.set(Some(Instant::now()));
+    }
+
+    /// The panel's time moves on by `by`, and its rows are drawn as of then.
+    fn later(panel: &SidePanel, by: Duration) {
+        let at = panel.clock.get().expect("the test's clock") + by;
+        panel.clock.set(Some(at));
+        panel.show_switch();
+    }
+
     #[test]
     fn each_source_answers_in_its_own_row_which_never_moves() {
         use kaeri_model::starting::ListingMiss;
         run(|| {
             let (panel, window, acts) = panel_in_window();
             panel.open(PanelTab::Sources);
+            // The panel's time is the test's: a stall of this thread (one second, under two
+            // other builds) put its rows past the silent 600 ms before they were looked at (t1d).
+            stop_the_clock(&panel);
             panel.listing_asked();
             let asking = || ListingState::Asking;
             panel.set_progress(said(asking(), asking(), asking()));
@@ -2949,11 +2979,13 @@ mod tests {
             assert!(heights.iter().all(|h| *h > 0), "{heights:?}");
 
             // From 600 ms a spinner and Asking, in rows of the same height.
-            age(&panel, Duration::from_millis(700));
-            pump(400);
+            later(&panel, Duration::from_millis(700));
+            // The spinner's fade is waited on, not timed: a stall of this thread can let a
+            // fixed pump go by without the frames that finish it.
+            let spinning = || loading_rows(&panel)[0].2;
+            assert!(pump_until(5000, spinning), "the spinner shows");
             let now = loading_rows(&panel);
             assert_eq!(now[0].1, "Asking");
-            assert!(now[0].2, "the spinner shows");
             assert!(!now[3].2, "never one for a source switched off");
             assert_eq!(now.iter().map(|r| r.4).collect::<Vec<_>>(), heights);
             let home = panel.listing_rows.borrow()[0].row.clone();
@@ -2968,10 +3000,10 @@ mod tests {
                 ListingState::Listed { releases: index },
                 asking(),
             ));
-            pump(400);
+            let still = || !loading_rows(&panel)[0].2;
+            assert!(pump_until(5000, still), "the spinner went as the answer came");
             let now = loading_rows(&panel);
             assert_eq!(now[0].1, "1080p · 1.4 GiB", "the one release's own detail");
-            assert!(!now[0].2, "the spinner went as the answer came");
             assert_eq!(now.iter().map(|r| r.4).collect::<Vec<_>>(), heights, "no row moved");
             assert!(home.is_activatable() && home.is_focusable());
             {
@@ -2993,7 +3025,7 @@ mod tests {
             assert_eq!(acts.borrow().last(), Some(&Act::Release(release("h1", "home"))));
 
             // From 3 s the one still asked counts its seconds, then it fails.
-            age(&panel, Duration::from_millis(2500));
+            later(&panel, Duration::from_millis(2500));
             pump(300);
             let counting = loading_rows(&panel)[2].1.clone();
             assert!(
@@ -3011,10 +3043,11 @@ mod tests {
                 },
                 ListingState::Missed { miss: ListingMiss::Failed },
             ));
-            pump(400);
+            let gone = || !loading_rows(&panel)[2].2;
+            assert!(pump_until(5000, gone), "no spinner once it failed");
             let now = loading_rows(&panel);
             assert_eq!(now[2].1, "Didn't answer");
-            assert!(!now[2].2 && now[2].3, "no spinner, its name in haze");
+            assert!(now[2].3, "its name in haze");
             assert_eq!(now.iter().map(|r| r.4).collect::<Vec<_>>(), heights);
             assert!(!panel.pending(), "nothing is asked now");
 
@@ -3052,6 +3085,11 @@ mod tests {
             let asking = || ListingState::Asking;
             panel.set_progress(said(asking(), asking(), asking()));
             pump(300);
+            // Rows have a height from the first frame, and a spinner is gone once its fade ends
+            // on a later frame. Both are waited on, not timed: a stall of this thread can let a
+            // fixed pump go by without that frame.
+            let drawn = || loading_rows(&panel).iter().all(|r| r.4 > 0);
+            assert!(pump_until(5000, drawn), "the rows are drawn");
             let heights: Vec<i32> = loading_rows(&panel).iter().map(|r| r.4).collect();
             age(&panel, Duration::from_millis(3500));
             pump(300);
@@ -3059,7 +3097,9 @@ mod tests {
 
             let why = "Episode 7 hasn't aired yet";
             panel.sources_failed(why.to_owned());
-            pump(400);
+            let still =
+                || panel.listing_rows.borrow().iter().all(|r| !r.parts.spinner.is_visible());
+            assert!(pump_until(5000, still), "the spinners fade out");
             let now = loading_rows(&panel);
             assert_eq!(now.iter().map(|r| r.4).collect::<Vec<_>>(), heights, "no row moved");
             for row in &now[..3] {

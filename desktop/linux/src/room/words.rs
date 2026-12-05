@@ -89,11 +89,10 @@ pub fn line(view: &RoomView, moves: &Moves, now_ms: i64) -> Line {
         return plain(c::line_moved_away(by), c::line_went_along(&join_names(&went)));
     }
     if let Some(by) = &view.invited_by {
-        let sub = if view.over_cap {
-            c::line_over_cap(view.members.len())
-        } else {
-            c::line_invited_detail(&view.title, &view.episode)
-        };
+        // The show and its episode are the card's, once: under the invite only a full room's
+        // warning.
+        let sub =
+            if view.over_cap { c::line_over_cap(view.members.len()) } else { String::new() };
         return Line {
             title: c::line_invited(by),
             sub,
@@ -263,6 +262,16 @@ pub fn face(view: &RoomView, member: &RoomMember, now_ms: i64) -> Face {
         MemberState::Behind => {
             (c::state_behind(member.behind_s.unwrap_or(0.0).round() as i64), Ring::Water, 1.0)
         }
+        // Loading the room's new place after someone sought: the room says why it waits, and so
+        // does the row (F70; Apple's row does the same).
+        MemberState::Loading
+            if view
+                .waiting
+                .iter()
+                .any(|w| w.id == member.id && w.reason == WaitReason::Seeking) =>
+        {
+            (c::state_seeking(secs.unwrap_or(0)), progress(secs), 1.0)
+        }
         MemberState::Loading => (c::state_loading(secs.unwrap_or(0)), progress(secs), 1.0),
         MemberState::Buffering => (c::state_buffering(secs.unwrap_or(0)), progress(secs), 1.0),
         MemberState::OtherEpisode => {
@@ -327,6 +336,15 @@ mod tests {
     use crate::room::fixture;
 
     #[test]
+    fn an_invite_with_no_name_says_you_are_invited() {
+        let mut v = fixture::view("watching");
+        v.invited_by = Some(String::new());
+        assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "You're invited");
+        v.invited_by = Some("Mika".into());
+        assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "Mika invited you");
+    }
+
+    #[test]
     fn watching_says_where() {
         let v = fixture::view("watching");
         let l = line(&v, &Moves::default(), fixture::NOW);
@@ -377,6 +395,23 @@ mod tests {
         assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "Ren is still seeking");
         v.waiting[0].reason = WaitReason::Buffering;
         assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "Ren is still buffering");
+    }
+
+    /// F70: a seat the room waits for after a seek says Seeking on its row, as the heading does;
+    /// the engine sends the row as Loading, which has no word of its own for a seek.
+    #[test]
+    fn a_row_the_room_waits_for_after_a_seek_says_seeking() {
+        let mut v = fixture::view("wait");
+        let ren = v.members.iter().find(|m| m.name == "Ren").unwrap().clone();
+        assert_eq!(ren.state, MemberState::Loading);
+        assert_eq!(face(&v, &ren, fixture::NOW).word, "Loading · 6\u{a0}s");
+        v.waiting[0].reason = WaitReason::Seeking;
+        assert_eq!(line(&v, &Moves::default(), fixture::NOW).sub, "Seeking · 6\u{a0}s");
+        assert_eq!(
+            face(&v, &ren, fixture::NOW).word,
+            "Seeking · 6\u{a0}s",
+            "the row as the heading"
+        );
     }
 
     #[test]

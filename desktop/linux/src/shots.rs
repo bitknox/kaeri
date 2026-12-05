@@ -24,7 +24,7 @@ const TITLE: u32 = 900_001;
 const PLAYING: (u32, &str) = (900_002, "4");
 
 /// Every shot by name, in the order a run takes them.
-pub const ALL: [&str; 125] = [
+pub const ALL: [&str; 127] = [
     "home",
     "welcome",
     "offline",
@@ -100,6 +100,8 @@ pub const ALL: [&str; 125] = [
     "settings-upscaling",
     "settings-watch-together",
     "settings-relays",
+    "settings-room-name",
+    "settings-room-name-edit",
     "settings-accounts",
     "accounts-kitsu",
     "accounts-code",
@@ -1181,6 +1183,33 @@ fn stage(shell: &Rc<Shell>, shot: &str) -> f64 {
                     find_titled(window.upcast_ref(), &kaeri_i18n::t::room_relays())
                 {
                     row.grab_focus();
+                }
+            });
+            2.0
+        }
+        // Settings ▸ Playback's Watch together with Your name in rooms: not set, and set to Ada
+        // while editing (the apply button showing).
+        "settings-room-name" | "settings-room-name-edit" => {
+            close_dialogs(&shell.ctx.window);
+            shell.ctx.hub.send(Command::Room(kaeri_model::room::RoomCommand::Rename {
+                name: String::new(),
+            }));
+            shell.settings_pane("playback");
+            let window = shell.ctx.window.clone();
+            let edit = shot == "settings-room-name-edit";
+            glib::timeout_add_local_once(Duration::from_millis(700), move || {
+                let title = kaeri_i18n::t::room_name_title();
+                let Some(row) = find_titled(window.upcast_ref(), &title) else { return };
+                if edit && let Some(row) = row.downcast_ref::<adw::EntryRow>() {
+                    row.grab_focus();
+                    row.set_text("Ada"); // i18n-skip
+                    row.set_position(-1);
+                } else if let Some(relays) =
+                    find_titled(window.upcast_ref(), &kaeri_i18n::t::room_relays())
+                {
+                    // Scrolled to the group, with nothing focused in it.
+                    relays.grab_focus();
+                    gtk::prelude::GtkWindowExt::set_focus(&window, None::<&gtk::Widget>);
                 }
             });
             2.0

@@ -208,3 +208,5 @@ player-subs-bg-shadow = Gölge
 player-subs-bg-box = Kutu
 player-subs-more = Ayarlar'da daha fazlası…
 player-sheet-episodes-loading = Bölüm listesi geliyor.
+player-enter-full-screen = Tam ekrana geç
+player-exit-full-screen = Tam ekrandan çık

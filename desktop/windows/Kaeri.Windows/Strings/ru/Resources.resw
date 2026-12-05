@@ -6596,6 +6596,12 @@
   <data name="PlayerSheetEpisodesLoading" xml:space="preserve">
     <value>Список эпизодов скоро появится.</value>
   </data>
+  <data name="PlayerEnterFullScreen" xml:space="preserve">
+    <value>Перейти в полноэкранный режим</value>
+  </data>
+  <data name="PlayerExitFullScreen" xml:space="preserve">
+    <value>Выйти из полноэкранного режима</value>
+  </data>
   <data name="PrivateMode" xml:space="preserve">
     <value>Приватный режим</value>
   </data>

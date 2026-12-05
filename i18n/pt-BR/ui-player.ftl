@@ -210,3 +210,5 @@ player-subs-bg-shadow = Sombra
 player-subs-bg-box = Caixa
 player-subs-more = Mais em Configurações…
 player-sheet-episodes-loading = A lista de episódios está a caminho.
+player-enter-full-screen = Entrar em tela cheia
+player-exit-full-screen = Sair da tela cheia

@@ -38,6 +38,9 @@ pub struct RoomView {
     pub minutes: Option<u32>,
     /// This device's name in the room.
     pub name: String,
+    /// The name is one chosen, not the device's kind: while it isn't, the conversation offers
+    /// Set a name.
+    pub name_chosen: bool,
     pub connection: RoomConnection,
     pub relays: Vec<RelayHealth>,
     pub members: Vec<RoomMember>,
@@ -61,7 +64,7 @@ pub struct RoomView {
     pub before_play: bool,
     /// Everyone is ready: play starts for everyone at this time.
     pub starts_at_ms: Option<i64>,
-    /// Opened from an invite, not joined yet: who invited.
+    /// Opened from an invite, not joined yet: who invited, empty when the invite names nobody.
     pub invited_by: Option<String>,
     /// The room an invite opens has its ten already.
     pub over_cap: bool,
@@ -81,6 +84,7 @@ impl RoomView {
             episode_title: room.and_then(|r| r.name.clone()),
             minutes: None,
             name: view.name.clone(),
+            name_chosen: view.name_chosen,
             connection: view.connection,
             relays: view.relays.clone(),
             members: members.to_vec(),
@@ -111,15 +115,22 @@ impl RoomView {
     /// The room an invite opens, before joining it: who invited, and who is in it.
     pub fn from_glimpse(glimpse: &RoomGlimpse) -> Self {
         let room = glimpse.room_episode.as_ref();
+        // A room nobody answered for has no episode in the look: the card says the invite's
+        // own title and episode, as the link carries them.
+        let link = glimpse.invite.as_deref().and_then(kaeri_model::room::RoomTarget::parse);
+        let link_title = link.as_ref().and_then(|l| l.title.clone());
+        let link_episode = link.as_ref().and_then(|l| l.episode.clone());
+        let link_by = link.and_then(|l| l.by);
         Self {
             room_id: glimpse.room_id.clone().unwrap_or_default(),
-            title: room.map(|r| r.title.clone()).unwrap_or_default(),
-            episode: room.map(|r| r.episode.clone()).unwrap_or_default(),
+            title: room.map(|r| r.title.clone()).or(link_title).unwrap_or_default(),
+            episode: room.map(|r| r.episode.clone()).or(link_episode).unwrap_or_default(),
             episode_title: room.and_then(|r| r.name.clone()),
             members: glimpse.members.iter().filter(|m| !m.you).cloned().collect(),
             playing: glimpse.playing,
             connection: RoomConnection::Connected,
-            invited_by: Some(glimpse.by.clone().unwrap_or_default()),
+            // An invite made with no name chosen carries none: "You're invited".
+            invited_by: Some(glimpse.by.clone().or(link_by).unwrap_or_default()),
             over_cap: glimpse.full,
             ..Self::default()
         }
@@ -178,6 +189,11 @@ pub enum ConvLine {
     },
 }
 
+/// A reaction line's moment as the engine says it, or by the engine's own rule.
+fn clock(line: &kaeri_model::room::RoomChatLine, at: f64) -> String {
+    line.clock.clone().unwrap_or_else(|| kaeri_model::room::clock(at))
+}
+
 impl ConvLine {
     /// The engine's conversation as lines, muted people's left out.
     pub fn from_engine(conversation: &RoomConversation) -> Vec<Self> {
@@ -189,11 +205,98 @@ impl ConvLine {
                 RoomChatBody::Said { text } => {
                     Self::Said { who: l.from.clone(), text: text.clone(), you: l.you }
                 }
-                RoomChatBody::Reacted { reaction, at, .. } => {
-                    Self::System(super::copy::reacted(*reaction, &l.from, *at))
+                // Your own reaction is a line of its own: "You laughed at 12:04".
+                RoomChatBody::Reacted { reaction, at, .. } if l.you => {
+                    Self::System(super::copy::reacted_you(*reaction, &clock(l, *at)))
+                }
+                // Others reacting together: "Ren and Mika laughed at 12:04".
+                RoomChatBody::Reacted { reaction, at, with } => {
+                    let mut names = vec![l.from.as_str()];
+                    names.extend(with.iter().map(String::as_str));
+                    let who = super::words::join_names(&names);
+                    Self::System(super::copy::reacted(*reaction, &who, &clock(l, *at)))
                 }
                 RoomChatBody::Room { message } => Self::System(message.text.clone()),
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod reaction_tests {
+    use kaeri_model::room::{Reaction, RoomChatBody, RoomChatLine, RoomConversation};
+
+    use super::ConvLine;
+
+    fn reacted(from: &str, you: bool, with: &[&str]) -> RoomChatLine {
+        RoomChatLine {
+            id: 1,
+            from: from.into(),
+            you,
+            body: RoomChatBody::Reacted {
+                reaction: Reaction::Laugh,
+                at: 724.0,
+                with: with.iter().map(|w| (*w).to_owned()).collect(),
+            },
+            muted: false,
+            clock: Some(kaeri_model::room::clock(724.0)),
+        }
+    }
+
+    fn lines(lines: Vec<RoomChatLine>) -> Vec<ConvLine> {
+        ConvLine::from_engine(&RoomConversation { lines, marks: Vec::new(), failed: None })
+    }
+
+    #[test]
+    fn your_own_reaction_is_yours_and_others_are_joined() {
+        assert_eq!(
+            lines(vec![reacted("Ada", true, &[])]),
+            [ConvLine::System(kaeri_i18n::t::room_reacted_you_laugh("12:04"))]
+        );
+        assert_eq!(
+            lines(vec![reacted("Ren", false, &["Mika"])]),
+            [ConvLine::System(kaeri_i18n::t::room_reacted_laugh(
+                &super::super::words::join_names(&["Ren", "Mika"]),
+                "12:04"
+            ))]
+        );
+    }
+
+    #[test]
+    fn a_reaction_s_moment_is_the_engine_s_past_an_hour_too() {
+        let mut line = reacted("Ren", false, &[]);
+        line.clock = Some(kaeri_model::room::clock(3727.9));
+        assert_eq!(
+            lines(vec![line]),
+            [ConvLine::System(kaeri_i18n::t::room_reacted_laugh("Ren", "1:02:07"))]
+        );
+    }
+}
+
+#[cfg(test)]
+mod glimpse_tests {
+    use kaeri_model::room::RoomGlimpse;
+
+    use super::RoomView;
+
+    const LINK: &str =
+        "https://kaeri.app/room#v=3&k=FrCoj4tZCTY5FHxkHY08Fg&by=Mika&n=Made-up%20Show&e=7";
+
+    #[test]
+    fn a_silent_room_s_card_says_the_invite_s_own_title_and_episode() {
+        let glimpse = RoomGlimpse {
+            room_id: None,
+            by: None,
+            members: Vec::new(),
+            room_episode: None,
+            playing: false,
+            full: false,
+            invite: Some(LINK.into()),
+        };
+        let view = RoomView::from_glimpse(&glimpse);
+        assert_eq!(view.title, "Made-up Show");
+        assert_eq!(view.episode, "7");
+        assert_eq!(view.invited_by.as_deref(), Some("Mika"));
+        assert!(view.members.is_empty(), "no one counted");
     }
 }

@@ -2781,12 +2781,6 @@ public enum L {
     /// Button in the player's controls and VoiceOver label: turns the sound back on.
     public static var playerUnmute: String { string("player-unmute", fallback: "Unmute") }
 
-    /// Button in the player's controls and VoiceOver label: enters full screen.
-    public static var playerEnterFullScreen: String { string("player-enter-full-screen", fallback: "Enter full screen") }
-
-    /// Button in the player's controls and VoiceOver label: leaves full screen.
-    public static var playerExitFullScreen: String { string("player-exit-full-screen", fallback: "Exit full screen") }
-
     /// Button of the Mac open panel that picks a subtitle or audio file for the player.
     public static var playerLoadPrompt: String { string("player-load-prompt", fallback: "Load") }
 
@@ -8797,6 +8791,12 @@ public enum L {
         Self.format("player-sources-found-line", fallback: "%1$lld sources have it. Choose the one to play.", count)
     }
 
+    /// Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.
+    public static var playerEnterFullScreen: String { string("player-enter-full-screen", fallback: "Enter full screen") }
+
+    /// Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.
+    public static var playerExitFullScreen: String { string("player-exit-full-screen", fallback: "Exit full screen") }
+
     /// The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.
     public static var privateMode: String { string("private-mode", fallback: "Private mode") }
 
@@ -11452,6 +11452,9 @@ public enum L {
     /// Line under the play button after Play was pressed, on a phone.
     public static var roomWaitingFirstFramesShort: String { string("room-waiting-first-frames-short", fallback: "Waiting for first frames") }
 
+    /// Heading of the room while an invite link has opened it and you haven't joined yet: on a phone in place of the show and the count, on a desktop or tablet in place of Watch together.
+    public static var roomInvitation: String { string("room-invitation", fallback: "Invitation") }
+
     /// First line of the room when an invite link opened it.
     public static func roomInvitedBy(name: String) -> String {
         Self.format("room-invited-by", fallback: "%1$@ invited you", name)
@@ -11960,6 +11963,9 @@ public enum L {
     /// Button on a recent room that joins it again.
     public static var roomRejoin: String { string("room-rejoin", fallback: "Rejoin") }
 
+    /// Label of the Join or Rejoin button while the join it asked for is under way, beside a small spinner, until the room answers. It replaces Join (or Rejoin) in the same button.
+    public static var roomJoining: String { string("room-joining", fallback: "Joining…") }
+
     /// Title of the alert when none of an invite's relays answers, and the bold start of the line in the place.
     public static var roomErrorUnreachableTitle: String { string("room-error-unreachable-title", fallback: "Couldn't reach this room's relays") }
 
@@ -11979,6 +11985,15 @@ public enum L {
 
     /// Line under it.
     public static var roomErrorNobodyAnsweredLine: String { string("room-error-nobody-answered-line", fallback: "If someone made a new invite, the old one stopped working. Ask them for the new link.") }
+
+    /// Title of a join's failure when the invite used was replaced by a new one: in the alert, and bold in the place, with room-error-replaced-line under it.
+    public static var roomErrorReplacedTitle: String { string("room-error-replaced-title", fallback: "This invite was replaced") }
+
+    /// Line under room-error-replaced-title: what to do.
+    public static var roomErrorReplacedLine: String { string("room-error-replaced-line", fallback: "Ask whoever sent it for a new invite.") }
+
+    /// Title of a join's failure when no one in the room answered (the relays did): in the alert, and bold in the place, with room-error-nobody-answered-line under it. Not a network failure: that one is room-error-unreachable-title.
+    public static var roomErrorNoAnswerTitle: String { string("room-error-no-answer-title", fallback: "No one answered") }
 
     /// Notice when the room already has 10 people and you can't join.
     public static var roomErrorFull: String { string("room-error-full", fallback: "This room is full") }

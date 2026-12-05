@@ -216,6 +216,8 @@ pub struct Scene {
     /// A first launch: the demo is the only source, on, and nothing is watched. It reaches a
     /// server of the scene's that never answers, not Commons.
     pub demo: bool,
+    /// The name rooms show for this device: the cross-device session's platform name.
+    pub room_name: Option<String>,
 }
 
 /// Whether the environment asks for Home's world.
@@ -243,7 +245,7 @@ pub async fn start(root: &Path, scene: &Scene, host: Arc<dyn Host>) -> Result<St
     let paths = paths_under(root);
     let signed_in = scene.home.signed_in();
     if signed_in {
-        write_config(&paths.config_file, scene.demo, scene.home)?;
+        write_config(&paths.config_file, scene.demo, scene.home, scene.room_name.as_deref())?;
     }
     let (config, store, _) = open(&paths)?;
     let clock = Clock::default();
@@ -367,6 +369,8 @@ pub async fn start(root: &Path, scene: &Scene, host: Arc<dyn Host>) -> Result<St
     options.saved = Some(config);
     options.hosted_player = true;
     options.reading = true;
+    // The room calls this device what the app does: "Linux computer" until a name is set.
+    options.room_kind = Some(kaeri_engine::options::RoomKind::Linux);
     options.background = Background::none();
     let provided = world.as_ref().map(HomeWorld::provided).unwrap_or_default();
     let chain = match scene.home {
@@ -650,7 +654,12 @@ fn unsure_source(art: &str, clip: &Stream) -> MockProvider {
 }
 
 /// AniList on, as a signed-in user has it, tokens in files, and skips offered rather than taken.
-fn write_config(file: &Path, demo: bool, home: HomeScene) -> Result<(), String> {
+fn write_config(
+    file: &Path,
+    demo: bool,
+    home: HomeScene,
+    room_name: Option<&str>,
+) -> Result<(), String> {
     if file.exists() {
         return Ok(());
     }
@@ -662,7 +671,7 @@ fn write_config(file: &Path, demo: bool, home: HomeScene) -> Result<(), String> 
                 format!(
                     "[trackers]\nenabled = [\"anilist\"]\ntoken_storage = \"file\"\n\n\
                  [trackers.anilist]\nclient_id = \"fixture\"\nclient_secret = \"fixture\"\n\n\
-                 [playback]\nskip_opening = false\nupscaling = \"off\"\n{}{}",
+                 [playback]\nskip_opening = false\nupscaling = \"off\"\n{}{}{}",
                     if demo { "\n[sources]\ndemo = true\n" } else { "" },
                     match home {
                         HomeScene::Reading | HomeScene::ReadingLong =>
@@ -678,11 +687,34 @@ fn write_config(file: &Path, demo: bool, home: HomeScene) -> Result<(), String> 
                              [providers]\ndisabled = [\"fixture-old-example\"]\n"
                         }
                         _ => "",
-                    }
+                    },
+                    // The cross-device session's: its name in rooms, and the first launch's
+                    // question answered (watching), so nothing covers the player.
+                    room_name.map_or_else(String::new, |name| format!(
+                        "\n[room]\nname = {}\n{}",
+                        toml_string(name),
+                        if !matches!(
+                            home,
+                            HomeScene::Reading
+                                | HomeScene::ReadingLong
+                                | HomeScene::ReadingDownloads
+                                | HomeScene::MissingEpisode
+                                | HomeScene::SourcesLoading
+                        ) {
+                            "\n[reading]\nkaeri_is_for = \"watch\"\n"
+                        } else {
+                            ""
+                        }
+                    )),
                 ),
             )
         })
         .map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// `text` as a TOML basic string.
+fn toml_string(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// The history `scene` describes, the newest watch an hour before `now`.

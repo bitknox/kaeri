@@ -108,8 +108,20 @@ struct Args {
     size: Option<(i32, i32)>,
     hwdec: Option<String>,
     audio_output: Option<String>,
+    /// The player starts muted (mpv `mute=yes`) with its audio output running: the cross-device
+    /// session's apps, heard by nobody, their audio clock and device path still in the test.
+    muted: bool,
+    /// Extra mpv options, `key=value`, for trying the player's settings (`--mpv`).
+    mpv: Vec<(String, String)>,
     /// `kaeri://` links to open: a tracker's sign-in coming back from the browser.
     links: Vec<String>,
+    /// The cross-device room session: the Fixtures scene's rooms on the public relays a release
+    /// uses, with each sync step in the log, and no fake room. Fixtures builds only.
+    room_live: bool,
+    /// The name this device joins rooms under: written to a fresh Fixtures home's config.
+    room_name: Option<String>,
+    /// The session driver's socket: see `player::drive`. Fixtures builds only.
+    drive: Option<PathBuf>,
 }
 
 fn args() -> Args {
@@ -135,8 +147,17 @@ fn args() -> Args {
                     Some((w.parse().ok()?, h.parse().ok()?))
                 });
             }
+            "--room-live" => args.room_live = true,
+            "--room-name" => args.room_name = it.next(),
+            "--drive" => args.drive = it.next().map(PathBuf::from),
             "--hwdec" => args.hwdec = it.next(),
             "--ao" => args.audio_output = it.next(),
+            "--muted" => args.muted = true,
+            "--mpv" => {
+                if let Some((k, v)) = it.next().as_deref().and_then(|o| o.split_once('=')) {
+                    args.mpv.push((k.to_owned(), v.to_owned()));
+                }
+            }
             link if link.starts_with("kaeri:") => args.links.push(link.to_owned()),
             other => tracing::warn!(arg = other, "an argument this app does not take"),
         }
@@ -240,6 +261,12 @@ fn main() -> glib::ExitCode {
         // mpv's lines at info, for the player log in Report a bug: the layer keeps them while a
         // playback runs, and stderr still shows only mpv's warnings.
         log_level: "info".into(),
+        extra: {
+            let mut extra =
+                if args.muted { vec![("mute".into(), "yes".into())] } else { Vec::new() };
+            extra.extend(args.mpv.iter().cloned());
+            extra
+        },
         ..PlayerOptions::default()
     };
     crash_signal::set_dir(paths.data_dir.clone());
@@ -271,6 +298,10 @@ fn main() -> glib::ExitCode {
             let (events, requests) = pending.borrow_mut().take()?;
             let shell = build(app, engine.clone(), &args, &files, &player, events, requests);
             shell_slot.replace(Some(Rc::clone(&shell)));
+            #[cfg(feature = "fixtures")]
+            if let Some(path) = args.drive.clone() {
+                player::drive::listen(path, Rc::downgrade(&shell));
+            }
             Some(shell)
         }
     });
@@ -403,7 +434,16 @@ fn start_fixtures(
         home,
         demo: args.demo,
         unsure: args.unsure,
+        room_name: args.room_name.clone(),
     };
+    if args.room_live {
+        if args.shot.is_some() || args.shots.is_some() {
+            return Err("--room-live is for the cross-device session, never for shots".into()); // i18n-skip
+        }
+        // Before the engine starts: its rooms then use the release relays from the first one.
+        kaeri_engine::room::testing_public_relays();
+        tracing::info!("the room session on the public relays");
+    }
     let paths = engine::paths_under(&root);
     fixtures::keep_runtime(runtime.handle().clone());
     let started = runtime.block_on(fixtures::start(&root, &scene, host))?;
