@@ -584,6 +584,13 @@ mod fake {
             self.run(|f| f.device_answers() as u32)
         }
 
+        /// How many sync answers the devices have sent in the room `link` invites to (one a
+        /// device started, too).
+        pub fn device_answers_on(&self, link: String) -> u32 {
+            let Ok(Some(share)) = RoomShare::parse(&link) else { return 0 };
+            FakeRoom::device_answers_in(share.secret) as u32
+        }
+
         /// The relays replay a Hello `name` wrote `secs` ago, before the device came.
         pub fn replay_old_hello(&self, name: String, secs: f64) {
             self.run(|f| f.replay_old_hello(&name, secs));

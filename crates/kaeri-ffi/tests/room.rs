@@ -3186,9 +3186,9 @@ fn join_by_link(engine: &Arc<FfiEngine>, invite: &str, name: &str) {
 }
 
 /// Session F88b: wait up to `secs` until a device has answered someone's request (one placed,
-/// and the rest placed by it) and each engine sees `names` in the room.
+/// and the rest placed by it, never each placing itself) and each engine sees Ada and Ben.
 fn placed_together(
-    room: &kaeri_ffi::FfiFakeRoom,
+    answers: impl Fn() -> u32,
     answered_before: u32,
     engines: &[&Arc<FfiEngine>],
     secs: u64,
@@ -3201,7 +3201,7 @@ fn placed_together(
         });
         rows.push(members.into_iter().find(|m| m.you).map(|m| (m.name, m.state)));
     }
-    while room.device_answers() == answered_before {
+    while answers() == answered_before {
         assert!(
             started.elapsed() < Duration::from_secs(secs),
             "nobody answered anyone in {secs} s: no device is placed (own rows: {rows:?})"
@@ -3223,7 +3223,7 @@ fn two_devices_joining_an_empty_room_together_find_a_place() {
     let invite = room.invite("Mika".into());
     join_by_link(&ada, &invite, "Ada");
     join_by_link(&ben, &invite, "Ben");
-    placed_together(&room, 0, &[&ada, &ben], 12);
+    placed_together(|| room.device_answers(), 0, &[&ada, &ben], 12);
     std::mem::forget(room);
     ada.shutdown();
     ben.shutdown();
@@ -3257,9 +3257,9 @@ fn a_member_back_from_the_background_and_a_joiner_find_a_place() {
     join_by_link(&ben, &invite, "Ben");
     until(&ben, |_, m, _| m.iter().any(|m| m.you));
     thread::sleep(Duration::from_millis(1_000));
-    let answered = room.device_answers();
+    let answered = room.device_answers_on(invite.clone());
     ada.send(Command::AppPhase { phase: kaeri_model::command::AppState::Foreground });
-    placed_together(&room, answered, &[&ada, &ben], 12);
+    placed_together(|| room.device_answers_on(invite.clone()), answered, &[&ada, &ben], 12);
     std::mem::forget(room);
     ada.shutdown();
     ben.shutdown();

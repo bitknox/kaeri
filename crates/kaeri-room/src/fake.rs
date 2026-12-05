@@ -1592,6 +1592,12 @@ impl FakeRoom {
         self.bus.lock().device_answers
     }
 
+    /// How many sync answers the devices have sent in the room with `secret`, one a device
+    /// started on these relays as much as this fake's own.
+    pub fn device_answers_in(secret: [u8; 16]) -> usize {
+        net(|net| net.buses.get(&secret).cloned()).map_or(0, |bus| bus.lock().device_answers)
+    }
+
     /// A device coming from now on hears the room's last seconds replayed as on the R2 joins
     /// (session F81): first `answerer`'s answer to someone else's sync request, a second old,
     /// then `hello`'s Hello written `hello_secs` before it came and `answerer`'s older answer,
