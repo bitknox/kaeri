@@ -111,6 +111,11 @@ pub enum Happening {
     Left {
         mid: Mid,
     },
+    /// A member present already said Hello again under another name: `from` is the one before.
+    Renamed {
+        mid: Mid,
+        from: String,
+    },
     Playhead {
         old: Option<Box<Playhead>>,
         new: Box<Playhead>,
@@ -434,6 +439,7 @@ impl Room {
         }
     }
 
+    /// This device's name in the room, as its members are listed.
     pub fn rename_me(&mut self, name: &str) {
         if let Some(me) = self.members.get_mut(&self.me) {
             me.name = name.to_owned();
@@ -1128,6 +1134,7 @@ impl Room {
         }
         match &body.m {
             Message::Hello { name, idpk, idsig, .. } if !late => {
+                let name = crate::name::clean(name);
                 let back = self.members.get(&body.mid).is_some_and(|m| m.left_at.is_some());
                 let member = self.members.entry(body.mid.clone()).or_insert_with(|| Member {
                     mid: body.mid.clone(),
@@ -1142,7 +1149,7 @@ impl Room {
                     idsig: String::new(),
                     said: (String::new(), 0),
                 });
-                member.name.clone_from(name);
+                let from = std::mem::replace(&mut member.name, name);
                 member.session.clone_from(&body.from);
                 member.idpk.clone_from(idpk);
                 member.idsig.clone_from(idsig);
@@ -1154,6 +1161,8 @@ impl Room {
                 member.left_at = None;
                 if !known || back {
                     out.push(Happening::Joined { mid: body.mid.clone() });
+                } else if from != member.name {
+                    out.push(Happening::Renamed { mid: body.mid.clone(), from });
                 }
             }
             _ if !known => {
@@ -1262,7 +1271,7 @@ impl Room {
         let known = self.members.contains_key(&entry.mid);
         let member = self.members.entry(entry.mid.clone()).or_insert_with(|| Member {
             mid: entry.mid.clone(),
-            name: entry.name.clone(),
+            name: crate::name::clean(&entry.name),
             session: entry.pk.clone(),
             status: entry.st.clone(),
             status_at: now,

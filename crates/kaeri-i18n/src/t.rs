@@ -19922,6 +19922,16 @@ pub fn room_chat_renamed(name: &str) -> String {
     text("room-chat-renamed", &[("name", Arg::Text(name))])
 }
 
+/// Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+pub fn room_chat_name_changed(old: &str, name: &str) -> String {
+    text("room-chat-name-changed", &[("old", Arg::Text(old)), ("name", Arg::Text(name))])
+}
+
+/// Chat line on your own device after you changed your name.
+pub fn room_chat_you_name_changed(name: &str) -> String {
+    text("room-chat-you-name-changed", &[("name", Arg::Text(name))])
+}
+
 /// Button that shows the room's column again after Hide room.
 pub fn room_show() -> String {
     text("room-show", &[])
@@ -20075,6 +20085,71 @@ pub fn room_tv_join_from_phone() -> String {
 /// Line above the list of sources that have the room's episode, in the Choose a source dialog in a room.
 pub fn room_sources_found_line(count: i64) -> String {
     text("room-sources-found-line", &[("count", Arg::Int(count))])
+}
+
+/// Settings row and the editor's title: the name others see in watch-together rooms.
+pub fn room_name_title() -> String {
+    text("room-name-title", &[])
+}
+
+/// Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+pub fn room_name_line() -> String {
+    text("room-name-line", &[])
+}
+
+/// Under the field while it is empty: what others see instead, this device's kind ("Mac").
+pub fn room_name_empty(device: &str) -> String {
+    text("room-name-empty", &[("device", Arg::Text(device))])
+}
+
+/// Character counter under the field: "20 / 24".
+pub fn room_name_count(count: i64, max: i64) -> String {
+    text("room-name-count", &[("count", Arg::Plain(count)), ("max", Arg::Plain(max))])
+}
+
+/// Menu item on your own row or face in a room, and in the room's More menu on phones.
+pub fn room_name_change() -> String {
+    text("room-name-change", &[])
+}
+
+/// Button that keeps the new name.
+pub fn room_name_save() -> String {
+    text("room-name-save", &[])
+}
+
+/// Label of the name field.
+pub fn room_name_field() -> String {
+    text("room-name-field", &[])
+}
+
+/// Accessibility hint on your own row or face in a room: activating it opens the editor.
+pub fn room_name_own_hint() -> String {
+    text("room-name-own-hint", &[])
+}
+
+/// Invite screen, under Join the room: the name you'll join under.
+pub fn room_invited_as(name: &str) -> String {
+    text("room-invited-as", &[("name", Arg::Text(name))])
+}
+
+/// Link after "Others see you as Mac" on the invite screen.
+pub fn room_invited_as_change() -> String {
+    text("room-invited-as-change", &[])
+}
+
+/// First line of the room when an invite with no sender's name opened it.
+pub fn room_invited() -> String {
+    text("room-invited", &[])
+}
+
+/// Your own device only, under the room's first line, while you have no name set. Never sent.
+pub fn room_chat_seen_as(name: &str) -> String {
+    text("room-chat-seen-as", &[("name", Arg::Text(name))])
+}
+
+/// Button after "Others in the room see you as Mac."
+pub fn room_chat_set_name() -> String {
+    text("room-chat-set-name", &[])
 }
 
 /// Button that shows the season before.
