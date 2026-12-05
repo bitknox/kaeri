@@ -678,6 +678,10 @@ impl Room {
 
     /// Taking what the relays replayed from before this device came, while `on`: their delays
     /// judge no member's lateness ([`Room::heard_delay`]).
+    pub fn replaying(&self) -> bool {
+        self.replaying
+    }
+
     pub fn set_replaying(&mut self, on: bool) {
         self.replaying = on;
     }
@@ -1152,7 +1156,11 @@ impl Room {
             && alone_waited(self.waited(now));
         let wait_began = self.effect_at;
         let Some(member) = self.members.get_mut(&body.mid) else { return out };
-        member.heard_at = now;
+        // A relay's replay of what the member said before is heard as of its writing: a member
+        // gone since stays present no longer than its last word allows (F74 review: stored
+        // heartbeats of a member who left kept it present 40 to 75 s, and stalled the turns).
+        member.heard_at =
+            if self.replaying { member.heard_at.max(body.t.min(now)) } else { now };
         if !late {
             member.said = (body.from.clone(), body.ctr);
             // A Ready for the current wait, heard late: when it was said (session F90), never
@@ -1304,6 +1312,13 @@ impl Room {
     /// A sync request heard: this device answers it after `rank × 400 ms`, unless someone
     /// earlier in the order answers first. A member who can't answer leaves it to the next.
     pub fn will_answer(&mut self, nonce: &str, now: i64) {
+        self.will_answer_from(None, nonce, now);
+    }
+
+    /// [`Room::will_answer`], for a request from `from`, who doesn't make this device less
+    /// alone for answering it (F74 review: a newcomer's own request stopped a returning device
+    /// that was alone in its room from answering it).
+    pub fn will_answer_from(&mut self, from: Option<&str>, nonce: &str, now: i64) {
         // In the background, this device leaves answering to the others; so does one that
         // doesn't know where the room is (session F51: a phone back from 120 s offline answered
         // with its old view, and reopened a wait the room had cleared). Alone, it is the room:
@@ -1312,7 +1327,8 @@ impl Room {
         // A joiner that knows no one yet is not alone, only new (session F88: seated by the
         // relays' replay before any answer of its own, Linux answered another joiner at once
         // with no place, and the members who knew the room held their answers back).
-        let alone = self.present(now).len() <= 1;
+        let alone =
+            self.present(now).iter().all(|m| m.mid == self.me || Some(m.mid.as_str()) == from);
         if self.my_status().bg || (!self.placed && (self.joining || !alone)) {
             return;
         }

@@ -182,6 +182,16 @@ struct BusState {
     /// While the devices are offline, their playhead writes are lost: no member hears them and
     /// no relay echoes them (session F77: Android in Doze, its relays down).
     offline_writes_lost: bool,
+    /// The nonce of the look replayed to a device ([`BusState::looked`]), and how many times a
+    /// device answered it.
+    look_nonce: Option<String>,
+    look_answered: usize,
+    /// How many sync answers the devices have sent, to anyone.
+    device_answers: usize,
+    /// A device coming next looked into the room by link just before (session F74): its link
+    /// hears the room's answer to that look, the look's own request, and this member's
+    /// heartbeats from the seconds before, as a relay coming up hands them over.
+    looked_before: Option<String>,
 }
 
 /// A member's old answer to someone else's sync request, which the relays replay to a device as
@@ -289,6 +299,54 @@ impl BusState {
         }
         out
     }
+
+    /// What a device that looked into the room just before hears as it comes (session F74):
+    /// the answer to its look, written 0.5 s ago by a member since gone (with `name`'s view of
+    /// the room); the look's own request, 0.6 s ago, from the look's throwaway member; then
+    /// every member's heartbeats from 12, 8 and 5 s ago, all they have said before. Counted 0,
+    /// so every live word after them is newer.
+    fn looked(&mut self, now: i64) -> Vec<Body> {
+        let Some(name) = self.looked_before.take() else { return Vec::new() };
+        let Some(m) = self.members.get(&name) else { return Vec::new() };
+        let offset = self.members_clock_ms;
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let nonce = format!("{:016x}", crate::mix("a look", &n.to_string()));
+        let answer = m.room.sync_answer(&nonce, now - 500);
+        let mut out = vec![Body {
+            v: VERSION,
+            from: format!("{:016x}", crate::mix("gone's session", &n.to_string())),
+            mid: format!("{:016x}", crate::mix("gone", &n.to_string()))[..16].to_owned(),
+            ctr: 0,
+            t: now - 500 + offset,
+            st: m.status.clone(),
+            m: answer,
+        }];
+        self.look_nonce = Some(nonce.clone());
+        out.push(Body {
+            v: VERSION,
+            from: format!("{:016x}", crate::mix("a look's session", &n.to_string())),
+            mid: format!("{:016x}", crate::mix("a look's member", &n.to_string()))[..16]
+                .to_owned(),
+            ctr: 1,
+            t: now - 600 + offset,
+            st: Status::default(),
+            m: Message::SyncReq { nonce, peek: true },
+        });
+        for m in self.members.values() {
+            for ago in [12_000, 8_000, 5_000] {
+                out.push(Body {
+                    v: VERSION,
+                    from: m.session.clone(),
+                    mid: m.mid.clone(),
+                    ctr: 0,
+                    t: now - ago + offset,
+                    st: m.status.clone(),
+                    m: Message::Heartbeat,
+                });
+            }
+        }
+        out
+    }
 }
 
 struct Bus {
@@ -344,6 +402,10 @@ impl Bus {
                 backlog.insert(at + i, body);
             }
             for body in backlog.into_iter().chain(state.replayed(now)) {
+                let _ = tx.send(Heard::Body(Box::new(body)));
+            }
+            let now = self.now();
+            for body in state.looked(now) {
                 let _ = tx.send(Heard::Body(Box::new(body)));
             }
             state.devices.insert(id, Device { tx, mid: None, session: None });
@@ -410,6 +472,14 @@ impl Bus {
                 && matches!(body.m, Message::Playhead(_))
             {
                 return;
+            }
+            if matches!(body.m, Message::SyncAns { .. }) {
+                state.device_answers += 1;
+            }
+            if let Message::SyncAns { nonce, .. } = &body.m
+                && state.look_nonce.as_ref() == Some(nonce)
+            {
+                state.look_answered += 1;
             }
             if state.replaced {
                 if matches!(body.m, Message::SyncReq { .. })
@@ -1598,6 +1668,21 @@ impl FakeRoom {
     }
 
     /// How many sync requests the devices have sent.
+    /// The device that comes next looked into the room by link just before (session F74).
+    pub fn replay_a_look_before_join(&self, name: &str) {
+        self.bus.lock().looked_before = Some(name.to_owned());
+    }
+
+    /// How many times a device answered the look replayed to it ([`Self::replay_a_look_before_join`]).
+    pub fn look_answered(&self) -> usize {
+        self.bus.lock().look_answered
+    }
+
+    /// How many sync answers the devices have sent, to anyone.
+    pub fn device_answers(&self) -> usize {
+        self.bus.lock().device_answers
+    }
+
     pub fn sync_asks(&self) -> usize {
         self.bus.lock().sync_asks
     }
