@@ -477,6 +477,11 @@ mod fake {
             self.run(|f| f.answers_unheard(on));
         }
 
+        /// This device's Status bodies reach the members `ms` after it sent them (0: at once).
+        pub fn statuses_late(&self, ms: u64) {
+            self.run(|f| f.statuses_late(ms));
+        }
+
         /// A device coming from now on hears, replayed, `name`'s answer to someone else's
         /// sync request, written `secs` before it came, its playhead `behind` seconds back.
         pub fn replay_stale_answer(&self, name: String, secs: f64, behind: f64) {

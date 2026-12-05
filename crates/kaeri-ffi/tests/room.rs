@@ -2663,6 +2663,9 @@ fn a_joiner_hearing_only_someone_elses_old_answer_asks_again() {
 /// paused for a wait it would never clear, and Carry on rewound everyone 77 s. A seat placed
 /// already takes nothing from such an answer: it plays on, at the room's place, waiting for no
 /// one.
+///
+/// This device's Ready reaches the others late here, as from a loaded engine (1 run in 317 at
+/// load 25): its own room plays on before Mika's wait is over, and Ren must not rejoin into it.
 #[test]
 fn a_stale_answer_to_someone_else_moves_no_seat() {
     let root = tempfile::tempdir().expect("a temporary directory");
@@ -2670,11 +2673,18 @@ fn a_stale_answer_to_someone_else_moves_no_seat() {
     let room = Arc::clone(&engine).start_fake_room();
     assert!(room.stage(FfiRoomScene::Watching));
     let (view, members, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
-    // A seek's wait, over once everyone is ready and the room plays on.
+    // A seek's wait, over once everyone is ready and the room plays on: here and at Mika's.
+    room.statuses_late(500);
     room.member_seeks("Mika".into(), 600.0);
     let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
         v.playing && v.position.is_some_and(|p| p >= 600.0)
     });
+    room.statuses_late(0);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !room.member_room_position("Mika".into()).is_some_and(|p| p > 600.0) {
+        assert!(std::time::Instant::now() < deadline, "Mika's room never played on past 600");
+        thread::sleep(Duration::from_millis(20));
+    }
     // Ren is back, its Ready for that wait lost: the wait stays over.
     room.member_rejoins_with_lost_status("Ren".into());
     thread::sleep(Duration::from_millis(300));

@@ -162,6 +162,9 @@ struct BusState {
     /// The members' sync answers don't reach the devices (a joiner's relays dropped just as
     /// they answered it).
     answers_unheard: bool,
+    /// The devices' Status bodies reach the members this long after they were sent, ms: a
+    /// sender slow to put them out, its own room already moved on.
+    statuses_late_ms: u64,
     /// What the relays replay to a device as it comes, written before it came.
     replays: Vec<StaleReplay>,
     /// How many sync requests the devices have sent.
@@ -265,7 +268,14 @@ impl Bus {
             handle.spawn(async move {
                 while let Some(out) = rx.recv().await {
                     match out {
-                        Out::Body(body) => bus.take_from_device(id, body),
+                        Out::Body(body) => {
+                            let late = bus.lock().statuses_late_ms;
+                            if late > 0 && matches!(body.m, Message::Status) {
+                                tokio::time::sleep(std::time::Duration::from_millis(late))
+                                    .await;
+                            }
+                            bus.take_from_device(id, body);
+                        }
                         Out::Flush(body) => {
                             bus.take_from_device(id, body);
                             if let Some(device) = bus.lock().devices.get(&id) {
@@ -1399,6 +1409,12 @@ impl FakeRoom {
     /// dropped just as the room answered it.
     pub fn answers_unheard(&self, on: bool) {
         self.bus.lock().answers_unheard = on;
+    }
+
+    /// The devices' Status bodies reach the members `ms` after they were sent (0: at once),
+    /// and what a device sends after one waits behind it.
+    pub fn statuses_late(&self, ms: u64) {
+        self.bus.lock().statuses_late_ms = ms;
     }
 
     /// A device coming from now on hears, replayed by the relays, `name`'s answer to someone
