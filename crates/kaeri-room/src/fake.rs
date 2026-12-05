@@ -1290,6 +1290,25 @@ impl FakeRoom {
         self.act(name, |_, _| Some(Message::Status));
     }
 
+    /// `name` says Hello again as `to`, as after changing its name in Settings. The script
+    /// calls it `to` from now on.
+    pub fn member_renames(&self, name: &str, to: &str) {
+        self.act(name, |m, _| {
+            m.room.rename_me(to);
+            Some(Message::Hello {
+                name: to.to_owned(),
+                app: "0.6".into(),
+                caps: vec![],
+                idpk: String::new(),
+                idsig: String::new(),
+            })
+        });
+        let mut state = self.bus.lock();
+        if let Some(member) = state.members.remove(name) {
+            state.members.insert(to.to_owned(), member);
+        }
+    }
+
     pub fn member_says(&self, name: &str, text: &str) {
         let id = format!("c{}", NEXT.fetch_add(1, Ordering::Relaxed));
         self.act(name, |_, _| Some(Message::Chat { id, text: text.to_owned() }));
@@ -1832,6 +1851,11 @@ impl FakeRoom {
         let state = self.bus.lock();
         let room = &state.members.get(name)?.room;
         room.member(mid).map(|m| room.word(m, now))
+    }
+
+    /// The name `name`'s room knows member `mid` by (`None`: not a member there).
+    pub fn member_sees_name(&self, name: &str, mid: &str) -> Option<String> {
+        self.bus.lock().members.get(name)?.room.member(mid).map(|m| m.name.clone())
     }
 
     /// The members' clocks run `ms` from the devices' (see `BusState::members_clock_ms`).

@@ -11019,6 +11019,51 @@ room-member-kind-terminal = Computadora
 # Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
 room-guest-name = Invitado
 
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } ahora es { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = Ahora eres { $name }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Tu nombre en las salas
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Todos en la sala ven este nombre, y tus enlaces de invitación lo llevan.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Si lo dejas vacío, los demás ven { $device }.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Cambiar tu nombre…
+
+# Button that keeps the new name.
+room-name-save = Guardar
+
+# Label of the name field.
+room-name-field = Nombre
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Cambiar tu nombre
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Los demás te ven como { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Cambiar
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = Te invitaron
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Los demás en la sala te ven como { $name }.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Elegir un nombre
+
 # Button that shows the season before.
 seasonal-previous = Temporada anterior
 

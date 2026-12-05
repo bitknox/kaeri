@@ -1536,3 +1536,49 @@ fn an_own_write_the_room_never_had_gives_way_to_the_rooms_answer() {
     assert!(!said.iter().any(|h| matches!(h, Happening::Retaken { .. })), "{said:?}");
     assert_eq!(ada.playhead().map(|h| h.ep.clone()), Some(next));
 }
+
+fn hello_as(mid: &str, name: &str) -> Body {
+    body(
+        mid,
+        Message::Hello {
+            name: name.into(),
+            app: "0.6".into(),
+            caps: vec![],
+            idpk: String::new(),
+            idsig: String::new(),
+        },
+        Status::default(),
+    )
+}
+
+/// A member present who says Hello under a new name is renamed, said once, with the old name:
+/// never a second "joined".
+#[test]
+fn a_new_name_in_a_hello_is_a_rename_not_a_join() {
+    let mut room = room(&["b"]);
+    let heard = room.hear(hello_as("b", "Ada"), 1_000);
+    assert_eq!(heard, vec![Happening::Renamed { mid: "b".into(), from: "B".into() }]);
+    assert_eq!(room.member("b").unwrap().name, "Ada");
+    // The same name again says nothing.
+    assert!(room.hear(hello_as("b", "Ada"), 2_000).is_empty());
+}
+
+/// Names heard are cleaned as names sent are: no direction overrides, one space, 24 at most.
+#[test]
+fn a_heard_name_is_cleaned() {
+    let mut room = room(&[]);
+    room.hear(hello_as("b", "\u{202E}  Mika \n Ren"), 1_000);
+    assert_eq!(room.member("b").unwrap().name, "Mika Ren");
+    room.hear(hello_as("c", &"x".repeat(40)), 1_000);
+    assert_eq!(room.member("c").unwrap().name, "x".repeat(24));
+}
+
+/// Back after leaving, a member with a new name has joined anew: "joined", not "is now".
+#[test]
+fn a_rejoin_under_a_new_name_is_a_join() {
+    let mut room = room(&["b"]);
+    room.hear(body("b", Message::Leave, Status::default()), 1_000);
+    let heard = room.hear(hello_as("b", "Ada"), 2_000);
+    assert!(heard.iter().any(|h| matches!(h, Happening::Joined { .. })), "{heard:?}");
+    assert!(!heard.iter().any(|h| matches!(h, Happening::Renamed { .. })), "{heard:?}");
+}

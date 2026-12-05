@@ -22691,11 +22691,53 @@
     "by": "agent",
     "at": "2026-11-05"
   },
+  "room-chat-name-changed": {
+    "source": "8d4ea5331bd0",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-chat-seen-as": {
+    "source": "be25802b53ac",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-chat-set-name": {
+    "source": "f8bd21ed62fc",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-chat-you-name-changed": {
+    "source": "31031c73c19c",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
   "room-guest-name": {
     "source": "e18c9f83ecd4",
     "state": "draft",
     "by": "opus",
     "at": "2026-12-04"
+  },
+  "room-invited": {
+    "source": "e640d1c6ecf5",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-invited-as": {
+    "source": "2e640d489826",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-invited-as-change": {
+    "source": "2f64461723d3",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
   },
   "room-member-kind-android-phone": {
     "source": "2513218f549f",
@@ -22750,6 +22792,54 @@
     "state": "draft",
     "by": "opus",
     "at": "2026-12-04"
+  },
+  "room-name-change": {
+    "source": "a04c570ba77e",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-count": {
+    "source": "d077814bd52d",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-empty": {
+    "source": "a797a02f8c60",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-field": {
+    "source": "ef49aec68fd1",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-line": {
+    "source": "30d6184e468f",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-own-hint": {
+    "source": "6de6cfffb3d5",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-save": {
+    "source": "33f85f24c0f5",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-title": {
+    "source": "c38b729a9d52",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
   },
   "search-all-filters": {
     "source": "f8fe8d266f04",

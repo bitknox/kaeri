@@ -76,6 +76,12 @@ enum Control {
     Phase(kaeri_model::command::AppState),
     /// The network path changed: open the sockets again.
     Network,
+    /// This device's name changed in Settings: `name` is the one to go by now, the device's
+    /// kind when `chosen` is false.
+    Rename {
+        name: String,
+        chosen: bool,
+    },
 }
 
 /// The room's episode and the one after it, as the task last saw them.
@@ -221,6 +227,21 @@ pub fn command(
                 let _ =
                     running.control.send(Control::Command(RoomCommand::HideChat { hidden }));
             }
+        }
+        RoomCommand::Rename { name } => {
+            // One name for every room on this device, kept, and taken by the one going at once.
+            let name = kaeri_room::name::clean(&name);
+            crate::settings::save_room_name(name, engine, services, tx);
+            let view = name_view(engine);
+            if let Some(running) = going(engine) {
+                let chosen = view.chosen.is_some();
+                let name = view.chosen.clone().unwrap_or_else(|| view.device.clone());
+                let _ = running.control.send(Control::Rename { name, chosen });
+            }
+            let _ = tx.send(Event::RoomName(view));
+        }
+        RoomCommand::LoadName => {
+            let _ = tx.send(Event::RoomName(name_view(engine)));
         }
         RoomCommand::Leave => {
             if let Some(running) = going(engine) {
@@ -692,7 +713,9 @@ fn target(invite: &str) -> Result<Target, RoomLeftWhy> {
             } else {
                 share.relays
             };
-            Ok(Target { secret: share.secret, relays, by: share.by, title: share.title })
+            // The sender's name as any heard name is: cleaned, and none when nothing is left.
+            let by = share.by.map(|b| kaeri_room::name::clean(&b)).filter(|b| !b.is_empty());
+            Ok(Target { secret: share.secret, relays, by, title: share.title })
         }
         Ok(None) => Err(RoomLeftWhy::Failed { reason: Msg::RoomLookNotAnInvite }),
         Err(OldInvite::SyncplayLink | OldInvite::Code) => Err(RoomLeftWhy::OldInvite),
@@ -822,6 +845,20 @@ fn join(
     begin(target, start, name, engine, services, tx);
 }
 
+/// A member's name to show: the guest word for one that cleaned down to nothing.
+fn named(name: &str) -> String {
+    if name.is_empty() { kaeri_i18n::t::room_guest_name() } else { name.to_owned() }
+}
+
+/// The name this device goes by in rooms, for Settings, the editor and the invite screen.
+fn name_view(engine: &EngineState) -> kaeri_model::room::RoomNameView {
+    kaeri_model::room::RoomNameView {
+        chosen: engine.config.effective().room.chosen_name().map(str::to_owned),
+        device: unchosen_name(engine.room_kind),
+        max: kaeri_room::name::MAX as u32,
+    }
+}
+
 /// The name a room knows this device by when the person chose none: its kind, else the guest
 /// word, in the engine's language. Never the app's name, and never the device's own name, which
 /// is often its owner's and would go out over public relays (F79).
@@ -850,10 +887,11 @@ fn begin(
         tracing::warn!(error = %e, "room: couldn't stamp the room alive");
     }
     let chosen = name
-        .map(|n| n.trim().to_owned())
+        .map(|n| kaeri_room::name::clean(&n))
         .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(kaeri_core::APP_NAME))
-        .or_else(|| engine.config.effective().room.chosen_name().map(str::to_owned));
-    engine.room_name_unchosen = chosen.is_none();
+        .or_else(|| engine.config.effective().room.chosen_name().map(kaeri_room::name::clean))
+        .filter(|n| !n.is_empty());
+    let name_chosen = chosen.is_some();
     let name = chosen.unwrap_or_else(|| unchosen_name(engine.room_kind));
     let (control, controls) = mpsc::unbounded_channel();
     let seats = services.party.open();
@@ -864,6 +902,7 @@ fn begin(
         store: services.store.clone(),
         tx: tx.clone(),
         hidden: engine.config.effective().room.hide_chat,
+        name_chosen,
         spares: spares(engine),
         held: held.clone(),
         place: place.clone(),
@@ -896,6 +935,8 @@ struct Env {
     held: Held,
     /// The room's place, for the engine's plays.
     place: Place,
+    /// Whether the person set this device's name; else the room knows it by its kind.
+    name_chosen: bool,
 }
 
 /// Look into a room without anyone seeing: an invite's, or a recent room's (`room_id`).
@@ -1095,6 +1136,10 @@ struct Offer {
 struct Task {
     env: Env,
     name: String,
+    /// A rename's Hello still to send: it waits while renames go faster than the send limit,
+    /// and a newer rename replaces it.
+    hello_due: bool,
+    renames: kaeri_room::SendLimits,
     /// This device's identity key in this room: it gives `me`.
     identity: Identity,
     me: Mid,
@@ -1265,7 +1310,7 @@ impl Task {
     }
 
     fn name_of(&self, mid: &str) -> String {
-        self.room.member(mid).map_or_else(|| "Someone".to_owned(), |m| m.name.clone())
+        self.room.member(mid).map_or_else(|| "Someone".to_owned(), |m| named(&m.name))
     }
 
     fn who(&self, mid: &str) -> String {
@@ -1824,7 +1869,9 @@ impl Task {
             } else {
                 self.target.relays.clone()
             },
-            by: Some(self.name.clone()),
+            // An invite made with no name set carries none: "You're invited", not "Mac invited
+            // you".
+            by: self.env.name_chosen.then(|| self.name.clone()),
             title: head
                 .and_then(|h| self.infos.get(&h.ep))
                 .map(|i| i.title.clone())
@@ -1834,6 +1881,7 @@ impl Task {
         RoomView {
             room_id: RoomKeys::new(self.target.secret).room_id_hex(),
             name: self.name.clone(),
+            name_chosen: self.env.name_chosen,
             connection: self.connection,
             episode: self.status.ep.as_ref().map(episode_of),
             room_episode: head.and_then(|h| self.infos.get(&h.ep).cloned()),
@@ -2222,6 +2270,7 @@ impl Task {
 
     fn tick(&mut self) {
         self.catch_up_done();
+        self.send_due_hello();
         let now = self.now();
         self.ran(now);
         self.room.settle(now);
@@ -2628,6 +2677,12 @@ impl Task {
                 if self.joined {
                     let name = self.name_of(&mid);
                     self.message(RoomMessageKind::Joined { name });
+                }
+            }
+            Happening::Renamed { mid, from } => {
+                if self.joined {
+                    let name = self.name_of(&mid);
+                    self.message(RoomMessageKind::NameChanged { old: named(&from), name });
                 }
             }
             Happening::Left { mid } => {
@@ -3497,7 +3552,10 @@ impl Task {
             | RoomCommand::LoadRecent
             | RoomCommand::ForgetRoom { .. }
             | RoomCommand::LookIn { .. }
-            | RoomCommand::PeekInvite { .. } => {}
+            | RoomCommand::PeekInvite { .. }
+            // Taken by the engine, which tells the room as `Control::Rename`.
+            | RoomCommand::Rename { .. }
+            | RoomCommand::LoadName => {}
         }
         false
     }
@@ -3740,6 +3798,35 @@ impl Task {
         }
     }
 
+    /// This device goes by `name` from now on (its kind when not `chosen`): in its own seat and
+    /// list at once, and to the others with a Hello as soon as the send limit lets it.
+    fn rename(&mut self, name: &str, chosen: bool) {
+        self.env.name_chosen = chosen;
+        let free = self.room.free_name(name);
+        if free == self.name {
+            return;
+        }
+        self.name.clone_from(&free);
+        self.room.rename_me(&free);
+        self.message(RoomMessageKind::YouRenamed { name: free });
+        if self.joined {
+            self.hello_due = true;
+            self.send_due_hello();
+        }
+    }
+
+    /// The Hello a rename owes, when the send limit lets it go: with the name as it is then.
+    fn send_due_hello(&mut self) {
+        if !self.hello_due || self.renames.take_message(self.now() as f64 / 1000.0).is_err() {
+            return;
+        }
+        self.hello_due = false;
+        let name = self.name.clone();
+        let idpk = self.identity.pubkey();
+        let idsig = self.identity.prove(&self.session, &self.link.room_id);
+        self.send(Message::Hello { name, app: APP.into(), caps: Vec::new(), idpk, idsig });
+    }
+
     fn hello(&mut self) {
         self.joined = true;
         let now = self.now();
@@ -3880,6 +3967,8 @@ pub(crate) fn words(kind: &RoomMessageKind) -> String {
         K::MovedRoom { by } => t::room_chat_moved(by),
         K::WentAlong { name } => t::room_chat_went(name),
         K::Renamed { name } => t::room_chat_renamed(name),
+        K::NameChanged { old, name } => t::room_chat_name_changed(old, name),
+        K::YouRenamed { name } => t::room_chat_you_name_changed(name),
     }
 }
 
@@ -3918,6 +4007,8 @@ async fn run(
     let mut task = Task {
         env,
         name: name.clone(),
+        hello_due: false,
+        renames: kaeri_room::SendLimits::default(),
         identity,
         room: Room::new(&me, &name, &session, now),
         me,
@@ -4090,6 +4181,10 @@ async fn run(
                 }
                 Some(Control::Network) => {
                     let _ = task.link.out.send(Out::Refresh);
+                }
+                Some(Control::Rename { name, chosen }) => {
+                    task.rename(&name, chosen);
+                    task.refresh();
                 }
                 Some(Control::UpNextPoint(ep)) => {
                     if task.room.playhead().and_then(|h| h.next.as_ref()) == Some(&ep) {
