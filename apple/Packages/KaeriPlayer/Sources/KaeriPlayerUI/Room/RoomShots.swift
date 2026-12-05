@@ -124,6 +124,9 @@ public enum RoomScene: String, CaseIterable, Sendable {
     case unsentarrives
     /// A longer talk with the field focused, so the keyboard is up where there is one.
     case talkwrite
+    /// The talk, then the keyboard up, put away 4 s later and up again 4 s after that, on iPhone
+    /// (recorded, not shot): the faces go and come back with it.
+    case talkkeys
     /// A talk longer than the room under the video or the iPad's column holds: the conversation
     /// scrolls, its top line under the edge.
     case talklong
@@ -272,7 +275,7 @@ enum RoomStage {
         case .placeinvite: .invited
         case .watching, .invite, .details, .editrelays, .leave, .cmdw, .quit, .skip, .movestart, .movepick, .full, .hidden,
              .menu, .menuseek, .menusay, .invitesheet, .sidewayswrite, .morph, .fullloop, .place, .placeroom, .placerecentfail, .chatoff, .ticks,
-             .unsent, .unsentechoed, .unsentarrives, .talkwrite, .talklong, .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .namedby, .namedbysays:
+             .unsent, .unsentechoed, .unsentarrives, .talkwrite, .talkkeys, .talklong, .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .namedby, .namedbysays:
             .watching
         }
     }
@@ -445,7 +448,7 @@ extension PlayerModel {
                 requestMenu(.episodes)
                 try? await Task.sleep(for: .seconds(3))
             }
-        case .talkwrite, .talklong:
+        case .talkwrite, .talkkeys, .talklong:
             var talk = [
                 ("Mika", "that bridge again"), ("Ren", "every single episode"), ("Mika", "it's the good bridge though"), // i18n-skip
                 ("Ren", "the lanterns are new"), ("Mika", "wait, who lit them"), ("Ren", "no idea, keep watching"), // i18n-skip
@@ -464,11 +467,21 @@ extension PlayerModel {
                 _ = await Task.detached { fake.memberSays(name: name, message: message) }.value
             }
             guard await roomWaited(10, { room.lines.count >= talk.count }) else { return false }
-            if scene == .talkwrite {
+            if scene == .talkwrite || scene == .talkkeys {
                 // The lines settle first: the keyboard rises on its own.
                 try? await Task.sleep(for: .milliseconds(1000))
                 room.chatWanted = true
             }
+            #if os(iOS)
+            if scene == .talkkeys {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(4))
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    try? await Task.sleep(for: .seconds(4))
+                    room.chatWanted = true
+                }
+            }
+            #endif
             try? await Task.sleep(for: .milliseconds(1200))
         case .sidewayswrite:
             room.draft = "that bridge again" // i18n-skip
