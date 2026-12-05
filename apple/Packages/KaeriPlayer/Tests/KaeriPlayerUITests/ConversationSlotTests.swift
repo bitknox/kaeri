@@ -32,4 +32,27 @@ struct ConversationSlotTests {
     @Test func noLocalLineOnceANameIsChosen() {
         #expect(ConversationSlot.of([started, renamed], nameHint: false).map(\.id) == [.line(1), .line(2)])
     }
+
+    // Lines arriving at the bottom rise together, by all their rows, so none fades in over a line
+    // above still on its way up (F102).
+
+    @Test func oneLineArrivingRises() {
+        #expect(ConversationSlot.newAtEnd([.line(1), .line(2)], after: [.line(1)]) == 1)
+    }
+
+    @Test func severalLinesArrivingInOnePassRiseTogether() {
+        let before: [ConversationSlot.ID] = [.line(1), .line(2), .line(3)]
+        let after: [ConversationSlot.ID] = [.line(1), .line(2), .line(3), .line(4), .line(5), .line(6), .line(7)]
+        #expect(ConversationSlot.newAtEnd(after, after: before) == 4)
+    }
+
+    @Test func nothingRisesWhenNoLineArrivedAtTheEnd() {
+        #expect(ConversationSlot.newAtEnd([.line(2), .nameHint], after: [.nameHint]) == 0)
+        #expect(ConversationSlot.newAtEnd([.line(1), .line(2)], after: [.line(1), .line(2)]) == 0)
+    }
+
+    @Test func intoAnEmptyConversationOnlyTheLastRises() {
+        #expect(ConversationSlot.newAtEnd([.line(1)], after: []) == 0)
+        #expect(ConversationSlot.newAtEnd([.line(1), .line(2), .line(3)], after: []) == 1)
+    }
 }

@@ -414,6 +414,15 @@ enum ConversationSlot: Identifiable, Equatable {
         }
     }
 
+    /// How many slots at the end of `ids` are new since `before`: the lines that arrived at the
+    /// bottom in one pass, which rise together. When every line is new, nothing above moves, so
+    /// only the last rises, a row, and the rest fade in where they land; one alone fades.
+    static func newAtEnd(_ ids: [ID], after before: [ID]) -> Int {
+        let old = Set(before)
+        let new = ids.reversed().prefix { !old.contains($0) }.count
+        return new < ids.count ? new : min(new - 1, 1)
+    }
+
     static func of(_ lines: [RoomLine], nameHint: Bool) -> [ConversationSlot] {
         var slots = lines.map(ConversationSlot.line)
         if nameHint { slots.insert(.nameHint, at: min(1, slots.count)) }
@@ -442,10 +451,14 @@ struct RoomConversation: View {
     /// "Couldn't send" showed in the last pass: the pass a late echo clears it in, a line still
     /// fades in where it lands, as one does while the row shows.
     @State private var unsentWasShown = false
+    /// The slots the last pass showed: the lines new at the end of this one rise together.
+    @State private var shownIds: [ConversationSlot.ID] = []
 
     var body: some View {
         let shown = room.showsNameHint
         let slots = ConversationSlot.of(room.shownLines, nameHint: shown || hintHeld)
+        let ids = slots.map(\.id)
+        let rising = ConversationSlot.newAtEnd(ids, after: shownIds)
         VStack(alignment: .leading, spacing: gap) {
             ForEach(slots) { slot in
                 Group {
@@ -458,7 +471,7 @@ struct RoomConversation: View {
                             .accessibilityHidden(!shown)
                     }
                 }
-                .transition(arrival(last: slots.count > 1 && slot.id == slots.last?.id))
+                .transition(arrival(rising: ids.suffix(rising).contains(slot.id) ? rising : 0))
             }
             if room.shownUnsent != nil {
                 unsentRow.transition(.opacity)
@@ -467,7 +480,8 @@ struct RoomConversation: View {
         .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .bottomLeading)
         // The lines already there move on the standard spring as one arrives or leaves, at once
         // under Reduce Motion.
-        .animation(motionReduced ? nil : .standard, value: slots.map(\.id))
+        .animation(motionReduced ? nil : .standard, value: ids)
+        .onChange(of: ids, initial: true) { _, now in shownIds = now }
         .animation(.fadeIn, value: room.shownUnsent)
         .onChange(of: room.shownUnsent != nil, initial: true) { _, shows in unsentWasShown = shows }
         .onChange(of: shown, initial: true) { _, now in
@@ -490,21 +504,23 @@ struct RoomConversation: View {
         return reduceMotion
     }
 
-    /// A line arriving at the bottom rises into place with the lines above it, on their spring,
-    /// so it never fades in over one still on its way up. With "Couldn't send · Try again" under
-    /// it, it never rises through the row: it waits a moment while the lines above open its place,
-    /// then fades in there. The pass a late echo clears the row in, nothing moves, so its line
-    /// fades in where the row was going. Any other line fades in where it lands (the first line,
-    /// over the local one, and every line under Reduce Motion). One leaving fades out.
-    private func arrival(last: Bool) -> AnyTransition {
+    /// Lines arriving at the bottom rise into place with the lines above them, on their spring,
+    /// so none fades in over one still on its way up: several in one pass rise together by all
+    /// their rows, as one block. With "Couldn't send · Try again" under them, they never rise
+    /// through the row: they wait a moment while the lines above open their place, then fade in
+    /// there. The pass a late echo clears the row in, nothing moves, so its line fades in where
+    /// the row was going. Any other line fades in where it lands (the first lines, over the local
+    /// one, and every line under Reduce Motion). One leaving fades out.
+    /// `rising` is how many lines arrived at the end in this pass, for one of them; 0 otherwise.
+    private func arrival(rising: Int) -> AnyTransition {
         let leaving = AnyTransition.opacity.animation(.fadeOut)
         let fading = AnyTransition.asymmetric(insertion: .opacity.animation(.fadeIn), removal: leaving)
-        guard last, !motionReduced else { return fading }
+        guard rising > 0, !motionReduced else { return fading }
         if room.shownUnsent != nil {
             return .asymmetric(insertion: .opacity.animation(.fadeIn.delay(0.15)), removal: leaving)
         }
         if unsentWasShown { return fading }
-        return .asymmetric(insertion: .opacity.combined(with: .offset(y: lineHeight + gap)), removal: leaving)
+        return .asymmetric(insertion: .opacity.combined(with: .offset(y: CGFloat(rising) * (lineHeight + gap))), removal: leaving)
     }
 
     /// "Couldn't send · Try again": the line goes again as it was.

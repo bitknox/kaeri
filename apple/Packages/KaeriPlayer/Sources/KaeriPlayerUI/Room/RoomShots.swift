@@ -464,7 +464,11 @@ extension PlayerModel {
                 _ = await Task.detached { fake.memberSays(name: name, message: message) }.value
             }
             guard await roomWaited(10, { room.lines.count >= talk.count }) else { return false }
-            if scene == .talkwrite { room.chatWanted = true }
+            if scene == .talkwrite {
+                // The lines settle first: the keyboard rises on its own.
+                try? await Task.sleep(for: .milliseconds(1000))
+                room.chatWanted = true
+            }
             try? await Task.sleep(for: .milliseconds(1200))
         case .sidewayswrite:
             room.draft = "that bridge again" // i18n-skip
