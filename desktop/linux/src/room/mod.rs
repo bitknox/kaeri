@@ -336,6 +336,8 @@ impl Room {
             }
             Event::RoomJoined(view) | Event::RoomState(view) => {
                 if matches!(event, Event::RoomJoined(_)) {
+                    // Your name, for the dialog your own row opens.
+                    self.send(RoomCommand::LoadName);
                     self.joining.set(false);
                     self.glimpse.replace(None);
                     self.members.replace(Vec::new());
@@ -978,6 +980,41 @@ mod tests {
             assert!(room.looking() && room.joined());
             room.drop_invite();
             assert!(!room.looking() && room.joined() && room.in_room());
+        });
+    }
+
+    #[test]
+    fn the_one_time_line_shows_until_a_name_is_chosen() {
+        run(|| {
+            let (room, _, _window) = room();
+            let unnamed = EngineView { name: "Linux computer".into(), ..joined() };
+            room.heard(&Event::RoomJoined(unnamed.clone()));
+            assert!(room.column.hint_shown());
+            room.heard(&Event::RoomState(EngineView {
+                name: "Ada".into(),
+                name_chosen: true,
+                ..unnamed
+            }));
+            assert!(!room.column.hint_shown(), "a name was set: the line goes");
+        });
+    }
+
+    #[test]
+    fn an_invite_says_what_others_see_you_as() {
+        run(|| {
+            let (room, _, _window) = room();
+            room.heard(&Event::RoomName(super::naming::RoomNameView {
+                chosen: None,
+                device: "Linux computer".into(),
+                max: 24,
+            }));
+            room.peek(INVITE);
+            room.heard(&Event::RoomGlimpse(empty_look()));
+            assert_eq!(
+                room.column.seen_as().as_deref(),
+                Some("Others see you as Linux computer · Change")
+            );
+            assert!(!room.column.hint_shown(), "no one-time line before joining");
         });
     }
 

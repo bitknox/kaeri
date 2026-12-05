@@ -327,6 +327,15 @@ mod tests {
     use crate::room::fixture;
 
     #[test]
+    fn an_invite_with_no_name_says_you_are_invited() {
+        let mut v = fixture::view("watching");
+        v.invited_by = Some(String::new());
+        assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "You're invited");
+        v.invited_by = Some("Mika".into());
+        assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "Mika invited you");
+    }
+
+    #[test]
     fn watching_says_where() {
         let v = fixture::view("watching");
         let l = line(&v, &Moves::default(), fixture::NOW);

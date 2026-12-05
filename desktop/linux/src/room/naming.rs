@@ -25,14 +25,15 @@ pub fn shown(view: &RoomNameView) -> &str {
     view.chosen.as_deref().unwrap_or(&view.device)
 }
 
-/// The engine's cleaning, for the field to clamp as people type or paste.
+/// The engine's cleaning as people type, for the field to clamp as they type or paste: a
+/// space at the end stays for the next word. Save sends the field and the engine trims it.
 pub fn clean(text: &str) -> String {
-    kaeri_model::room::room_name_clean(text.to_owned())
+    kaeri_room::name::clean_typing(text)
 }
 
 /// The face's initial: the first grapheme, upper-cased where the script has case.
 pub fn initial(name: &str) -> String {
-    kaeri_model::room::room_name_initial(name.to_owned())
+    kaeri_room::name::initial(name)
 }
 
 /// How many characters `text` has as people see them: grapheme clusters, the way the engine
@@ -168,7 +169,7 @@ pub fn settings_row(ctx: &Rc<crate::window::Ctx>) -> adw::EntryRow {
     row.add_suffix(&counter);
     if let Some(text) = &text {
         text.update_property(&[gtk::accessible::Property::Description(&t::room_name_line())]);
-        clamp(text, 24, &counter, |_| {});
+        clamp(text, kaeri_room::name::MAX, &counter, |_| {});
     }
     // The engine's word: the name chosen in the row, the device's kind as its placeholder.
     // Never over what is being typed.

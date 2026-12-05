@@ -465,10 +465,8 @@ impl Column {
         if !self.hint_on.get() {
             return;
         }
-        if self.hint.parent().is_some() {
-            if let Some(parent) = self.hint.parent().and_downcast::<gtk::Box>() {
-                parent.remove(&self.hint);
-            }
+        if let Some(parent) = self.hint.parent().and_downcast::<gtk::Box>() {
+            parent.remove(&self.hint);
         }
         let first = self.conv.first_child();
         self.conv.insert_child_after(&self.hint, first.as_ref());
@@ -685,6 +683,18 @@ impl Column {
         self.conv_shown.replace(lines.to_vec());
         let adj = self.conv_scroll.vadjustment();
         glib::idle_add_local_once(move || adj.set_value(adj.upper()));
+    }
+
+    /// Whether the one-time line with Set a name shows, for tests.
+    #[cfg(test)]
+    pub fn hint_shown(&self) -> bool {
+        self.hint_on.get()
+    }
+
+    /// What the invite says others see you as, for tests.
+    #[cfg(test)]
+    pub fn seen_as(&self) -> Option<String> {
+        self.seen_as.widget.is_visible().then(|| self.seen_as.text())
     }
 
     /// Your own row's menu, for shots to draw.

@@ -25,7 +25,7 @@ fixtures = [
   "dep:kaeri-providers",
   "kaeri-providers/testing",
   "dep:kaeri-track",
-  "dep:kaeri-room",
+  "kaeri-room/testing",
   "dep:kaeri-remote",
   "kaeri-remote/testing",
   "kaeri-engine/testing",
@@ -50,8 +50,9 @@ kaeri-testkit = { path = "../../crates/kaeri-testkit", optional = true }
 kaeri-meta = { path = "../../crates/kaeri-meta", optional = true }
 kaeri-providers = { path = "../../crates/kaeri-providers", optional = true }
 kaeri-track = { path = "../../crates/kaeri-track", default-features = false, optional = true }
-# A room with scripted members on fake relays, for the room's scenes.
-kaeri-room = { path = "../../crates/kaeri-room", features = ["testing"], optional = true }
+# Room names cleaned as the engine cleans them; with `testing`, a room with scripted members on
+# fake relays, for the room's scenes.
+kaeri-room = { path = "../../crates/kaeri-room" }
 # TVs on loopback with a scripted player, for Play on TV's scenes.
 kaeri-remote = { path = "../../crates/kaeri-remote", optional = true }
 # TVs with Chromecast built in on loopback, for the casting scenes.
