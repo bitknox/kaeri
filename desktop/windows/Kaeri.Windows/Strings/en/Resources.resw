@@ -11838,7 +11838,7 @@
   </data>
   <data name="RoomHeaderLine" xml:space="preserve">
     <value>Episode {episode} · {count} in the room</value>
-    <comment>Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.</comment>
+    <comment>Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.</comment>
   </data>
   <data name="RoomInvite" xml:space="preserve">
     <value>Invite</value>

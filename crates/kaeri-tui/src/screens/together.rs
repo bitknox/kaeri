@@ -195,10 +195,12 @@ fn room_title(room: &RoomView) -> String {
     room.room_episode.as_ref().map_or_else(t::room_place_yours, |e| e.title.clone())
 }
 
-/// "Episode 9 · 3 in the room".
+/// "Episode 9 · 3 in the room": who is in it. A member who left keeps a dimmed row for 4 s, but
+/// is out of the count at once (session F95: Apple read "3 in the room" for 6 s after a Left).
 fn header_line(app: &App, room: &RoomView) -> Option<String> {
     let episode = room.room_episode.as_ref()?;
-    Some(t::room_header_line(number(&episode.episode), app.room_members.len() as i64))
+    let in_room = app.room_members.iter().filter(|m| m.state != MemberState::Left).count();
+    Some(t::room_header_line(number(&episode.episode), in_room as i64))
 }
 
 /// Now, in the epoch milliseconds the room's times are in.
@@ -795,6 +797,16 @@ mod tests {
         }));
         app.apply(Event::RoomRecent(vec![recent("room-2"), recent("room-3")]));
         app
+    }
+
+    /// Session F95: a member who left keeps a dimmed row a moment, but isn't counted in the room.
+    #[test]
+    fn a_member_who_left_is_out_of_the_count_at_once() {
+        let mut app = alone();
+        let left = RoomMember { state: MemberState::Left, ..member("Mika", false) };
+        app.apply(Event::RoomMembers(vec![member("Ada", true), member("Ren", false), left]));
+        let room = app.room.clone().expect("in a room");
+        assert_eq!(header_line(&app, &room), Some(t::room_header_line(number("9"), 2)));
     }
 
     /// Outside a room, with rooms from before.

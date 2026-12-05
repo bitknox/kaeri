@@ -19222,7 +19222,7 @@ pub fn room_search_titles() -> String {
     text("room-search-titles", &[])
 }
 
-/// Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+/// Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
 pub fn room_header_line(episode: &str, count: i64) -> String {
     text("room-header-line", &[("episode", Arg::Text(episode)), ("count", Arg::Int(count))])
 }

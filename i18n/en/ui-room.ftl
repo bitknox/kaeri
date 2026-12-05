@@ -428,7 +428,7 @@ room-search-titles = Search titles
 
 ## The room's header and buttons.
 
-# Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+# Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
 # @arg episode: text
 # @arg count: int
 room-header-line = Episode { $episode } · { $count } in the room

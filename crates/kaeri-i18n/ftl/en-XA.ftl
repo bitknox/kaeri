@@ -12153,7 +12153,7 @@ room-open-sources = [Öþéñ šöüŕçéš~~~~]
 # Button that searches titles in your sources.
 room-search-titles = [Šéàŕçĥ ţîţļéš~~~~]
 
-# Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+# Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
 room-header-line = [Éþîšöðé { $episode } · { $count } îñ ţĥé ŕööɱ~~~~~~~~~]
 
 # Button and accessibility label that opens the invite.
