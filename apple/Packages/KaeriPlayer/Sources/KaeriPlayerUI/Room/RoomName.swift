@@ -141,9 +141,17 @@ private struct RoomNamePopover: ViewModifier {
     @State private var start = ""
 
     func body(content: Content) -> some View {
+        // Over the video, on the row's leading side. iPadOS reads the edge from the popover's
+        // side (its arrow on that edge, so it opens after the row and runs off the screen), the
+        // Mac from the anchor's.
+        #if os(iOS)
+        let edge = Edge.trailing
+        #else
+        let edge = Edge.leading
+        #endif
         content.popover(
             isPresented: Binding(get: { shown && room.naming }, set: { if !$0 { room.cancelName() } }),
-            attachmentAnchor: .rect(.bounds), arrowEdge: .leading
+            attachmentAnchor: .rect(.bounds), arrowEdge: edge
         ) {
             #if os(iOS)
             let (touch, inset, width): (Bool, CGFloat, CGFloat) = (true, 18, 320)
