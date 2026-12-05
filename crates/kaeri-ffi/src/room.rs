@@ -579,6 +579,11 @@ mod fake {
             self.run(|f| f.stranger_answers() as u32)
         }
 
+        /// How many sync answers the devices have sent, to anyone.
+        pub fn device_answers(&self) -> u32 {
+            self.run(|f| f.device_answers() as u32)
+        }
+
         /// The relays replay a Hello `name` wrote `secs` ago, before the device came.
         pub fn replay_old_hello(&self, name: String, secs: f64) {
             self.run(|f| f.replay_old_hello(&name, secs));

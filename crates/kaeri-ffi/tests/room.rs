@@ -3175,6 +3175,96 @@ fn a_stale_answer_to_someone_else_moves_no_seat() {
     engine.shutdown();
 }
 
+/// Session F88b: a device joins by `invite` as `name`.
+fn join_by_link(engine: &Arc<FfiEngine>, invite: &str, name: &str) {
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(invite.to_owned()),
+        name: Some(name.into()),
+        pick: None,
+        anyway: true,
+    }));
+}
+
+/// Session F88b: wait up to `secs` until a device has answered someone's request (one placed,
+/// and the rest placed by it) and each engine sees `names` in the room.
+fn placed_together(
+    room: &kaeri_ffi::FfiFakeRoom,
+    answered_before: u32,
+    engines: &[&Arc<FfiEngine>],
+    secs: u64,
+) {
+    let started = std::time::Instant::now();
+    let mut rows = Vec::new();
+    for engine in engines {
+        let (_, members, _) = until(engine, |_, m, _| {
+            m.iter().any(|m| m.name == "Ada") && m.iter().any(|m| m.name == "Ben")
+        });
+        rows.push(members.into_iter().find(|m| m.you).map(|m| (m.name, m.state)));
+    }
+    while room.device_answers() == answered_before {
+        assert!(
+            started.elapsed() < Duration::from_secs(secs),
+            "nobody answered anyone in {secs} s: no device is placed (own rows: {rows:?})"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert!(started.elapsed() < Duration::from_secs(secs), "{:?}", started.elapsed());
+}
+
+/// Session F88b: two devices join a room no placed member is in, together (two people opening
+/// the link, or two devices relaunching into a recent room). Each hears the other's request, so
+/// neither is alone, and a joiner answers no one until it is placed: neither answered, and both
+/// read Reconnecting for good. The first of them in a fixed order places itself, and answers.
+#[test]
+fn two_devices_joining_an_empty_room_together_find_a_place() {
+    let (root_a, root_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (ada, ben) = (engine(&root_a), engine(&root_b));
+    let room = Arc::clone(&ada).start_fake_room();
+    let invite = room.invite("Mika".into());
+    join_by_link(&ada, &invite, "Ada");
+    join_by_link(&ben, &invite, "Ben");
+    placed_together(&room, 0, &[&ada, &ben], 12);
+    std::mem::forget(room);
+    ada.shutdown();
+    ben.shutdown();
+}
+
+/// Session F88b: Ada started the room and is in it alone, in the background, when Ben joins; back, Ada asks where
+/// the room is again. Ada, unplaced with Ben there, isn't alone, and Ben is joining: neither
+/// answered the other.
+#[test]
+fn a_member_back_from_the_background_and_a_joiner_find_a_place() {
+    let (root_a, root_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (ada, ben) = (engine(&root_a), engine(&root_b));
+    let room = Arc::clone(&ada).start_fake_room();
+    // Ada starts the room, alone: placed, the room's place her own.
+    ada.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode {
+            id: kaeri_core::ids::AnilistId::new(900_001),
+            episode: "1".into(),
+        }),
+        anyway: false,
+    }));
+    let (view, _, _) = until(&ada, |v, _, _| v.link.is_some());
+    let invite = view.link.unwrap();
+    thread::sleep(Duration::from_millis(2_000));
+    ada.send(Command::AppPhase {
+        phase: kaeri_model::command::AppState::Background { playing: false },
+    });
+    thread::sleep(Duration::from_millis(500));
+    join_by_link(&ben, &invite, "Ben");
+    until(&ben, |_, m, _| m.iter().any(|m| m.you));
+    thread::sleep(Duration::from_millis(1_000));
+    let answered = room.device_answers();
+    ada.send(Command::AppPhase { phase: kaeri_model::command::AppState::Foreground });
+    placed_together(&room, answered, &[&ada, &ben], 12);
+    std::mem::forget(room);
+    ada.shutdown();
+    ben.shutdown();
+}
+
 /// The absolute seeks the engine sent the player, in order.
 fn seeks(read: &[Event]) -> Vec<f64> {
     read.iter()

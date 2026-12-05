@@ -174,6 +174,8 @@ struct BusState {
     /// [`FakeRoom::stranger_asks`]), and those a device answered.
     stranger_nonces: Vec<String>,
     stranger_answers: usize,
+    /// How many sync answers the devices have sent, to anyone.
+    device_answers: usize,
     /// How many sync requests the devices have sent.
     sync_asks: usize,
     /// The nonce of the look replayed to a device ([`BusState::looked`]), and how many times a
@@ -448,6 +450,9 @@ impl Bus {
             }
             if matches!(body.m, Message::SyncReq { .. }) {
                 state.sync_asks += 1;
+            }
+            if matches!(body.m, Message::SyncAns { .. }) {
+                state.device_answers += 1;
             }
             if let Message::SyncAns { nonce, .. } = &body.m
                 && state.stranger_nonces.contains(nonce)
@@ -1580,6 +1585,11 @@ impl FakeRoom {
     /// device answered.
     pub fn stranger_answers(&self) -> usize {
         self.bus.lock().stranger_answers
+    }
+
+    /// How many sync answers the devices have sent, to anyone.
+    pub fn device_answers(&self) -> usize {
+        self.bus.lock().device_answers
     }
 
     /// A device coming from now on hears the room's last seconds replayed as on the R2 joins
