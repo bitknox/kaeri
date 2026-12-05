@@ -269,6 +269,17 @@ public sealed partial class TogetherPage : Page
                 Show();
             }));
             text.Children.Add(row);
+            // The name the room will see, with Change: nobody is asked before joining.
+            var seenAs = new TextBlock { FontSize = 12, LineHeight = 16, Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.WrapWholeWords, Foreground = Ui.Res<Brush>("HazeBrush") };
+            RoomNameUi.FillInvitedAs(seenAs, RoomNaming.Seen(ctx.Known.RoomName), async () =>
+            {
+                if (XamlRoot is { } root)
+                {
+                    await RoomNameUi.Ask(ctx, root);
+                    Show();
+                }
+            });
+            text.Children.Add(seenAs);
             card.Child = text;
         });
     }

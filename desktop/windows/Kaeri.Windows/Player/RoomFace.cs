@@ -24,6 +24,8 @@ sealed class RoomFace : Grid
     readonly Microsoft.UI.Xaml.Shapes.Path arc = new() { StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
     readonly Border inner;
     readonly TextBlock letter = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+    /// <summary>The initial going, under the one coming, while a rename crossfades.</summary>
+    readonly TextBlock was = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Opacity = 0 };
     readonly Border badge;
     readonly Ellipse error;
     RoomFaceLook? look;
@@ -61,8 +63,10 @@ sealed class RoomFace : Grid
             Background = (Brush)Application.Current.Resources["SelectedFillBrush"],
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Child = letter,
+            Child = new Grid { Children = { was, letter } },
         };
+        was.FontSize = letter.FontSize;
+        was.Foreground = letter.Foreground;
         Children.Add(inner);
 
         var bz = Math.Max(12, Math.Round(d * 0.42));
@@ -115,7 +119,18 @@ sealed class RoomFace : Grid
     {
         var initial = Rooms.Initial(name);
         if (letter.Text != initial)
+        {
+            // A rename: the new initial fades in over the old one fading out, with Reduce Motion too.
+            if (letter.Text.Length > 0 && IsLoaded)
+            {
+                was.Text = letter.Text;
+                was.Opacity = 1;
+                letter.Opacity = 0;
+                Motion.FadeTo(letter, 1, Motion.FadeInTime);
+                Motion.FadeTo(was, 0, Motion.FadeOutTime);
+            }
             letter.Text = initial;
+        }
         if (look == now)
             return;
         var dimChanged = look is null || look.Dim != now.Dim;

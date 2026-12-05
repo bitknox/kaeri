@@ -71,6 +71,9 @@ sealed class RoomColumn : Grid
     public event Action<string>? Said;
     public event Action<string, bool>? MuteAsked;
 
+    /// <summary>Your own row, its menu, Set a name in the chat or Change on an invite: the name dialog.</summary>
+    public event Action? RenameClicked;
+
     /// <summary>Where Invite and Details hang their flyouts.</summary>
     public FrameworkElement InviteAnchor => inviteButton;
     public FrameworkElement DetailsAnchor => detailsButton;
@@ -135,6 +138,10 @@ sealed class RoomColumn : Grid
         asks.Children.Add(askButton);
         asks.Children.Add(secondButton);
         lineBlock.Children.Add(asks);
+        // On an invite, under Join the room and Not now: the name the room will see, with Change.
+        invitedAs.Children.Add(invitedAsA);
+        invitedAs.Children.Add(invitedAsB);
+        lineBlock.Children.Add(invitedAs);
         AutomationProperties.SetLiveSetting(announcer, AutomationLiveSetting.Polite);
         lineBlock.Children.Add(announcer);
         Grid.SetRow(lineBlock, 1);
@@ -244,6 +251,13 @@ sealed class RoomColumn : Grid
         entry.Text = text;
         entry.SelectionStart = text.Length;
     }
+
+    /// <summary>For the shots: your own row's context menu, open.</summary>
+    internal void ShotOwnMenu()
+    {
+        foreach (var row in rows.Values)
+            row.ShotMenu();
+    }
 #endif
 
     public void Show(RoomScene scene, RoomConversation? conversation, RoomChatState? state, bool chatHidden)
@@ -251,6 +265,8 @@ sealed class RoomColumn : Grid
         ShowLine(Rooms.Line(scene));
         ShowPeople(scene);
         ShowChat(conversation);
+        ShowInvitedAs(scene);
+        ShowHint(scene);
         // Before joining, the chat waits for the room.
         joined = scene.Invited is null;
         inviteButton.IsEnabled = detailsButton.IsEnabled = joined;
@@ -496,50 +512,219 @@ sealed class RoomColumn : Grid
         return text;
     }
 
+    readonly Grid invitedAs = new() { Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed };
+    readonly TextBlock invitedAsA = InvitedAsBlock(), invitedAsB = InvitedAsBlock();
+    TextBlock? invitedAsShown;
+    string invitedAsName = "";
+
+    static TextBlock InvitedAsBlock()
+    {
+        var block = new TextBlock { FontSize = 12, LineHeight = 16, TextWrapping = TextWrapping.WrapWholeWords, Foreground = Haze, Opacity = 0 };
+        return block;
+    }
+
+    /// <summary>"Others see you as Windows PC · Change": the name crossfades after Save.</summary>
+    void ShowInvitedAs(RoomScene scene)
+    {
+        if (scene.Invited is null || scene.Name is null)
+        {
+            invitedAs.Visibility = Visibility.Collapsed;
+            invitedAsName = "";
+            return;
+        }
+        var seen = RoomNaming.Seen(scene.Name);
+        if (seen == invitedAsName && invitedAs.Visibility == Visibility.Visible)
+            return;
+        invitedAsShown ??= invitedAsA;
+        var first = invitedAs.Visibility != Visibility.Visible;
+        var target = first ? invitedAsShown : invitedAsShown == invitedAsA ? invitedAsB : invitedAsA;
+        RoomNameUi.FillInvitedAs(target, seen, () => RenameClicked?.Invoke());
+        invitedAs.Visibility = Visibility.Visible;
+        if (first)
+            target.Opacity = 1;
+        else
+        {
+            Motion.FadeTo(target, 1, Motion.FadeInTime);
+            Motion.FadeTo(invitedAsShown, 0, Motion.FadeOutTime);
+        }
+        foreach (var b in new[] { invitedAsA, invitedAsB })
+        {
+            AutomationProperties.SetAccessibilityView(b, b == target ? AccessibilityView.Content : AccessibilityView.Raw);
+            b.IsHitTestVisible = b == target;
+        }
+        invitedAsShown = target;
+        invitedAsName = seen;
+    }
+
+    /// <summary>
+    /// The local line under the room's first chat line while no name is chosen: "Others in the
+    /// room see you as Windows PC." with Set a name. It never reaches the others, and fades out
+    /// once a name is set.
+    /// </summary>
+    void ShowHint(RoomScene scene)
+    {
+        var me = scene.Members.FirstOrDefault(m => m.You)?.Name ?? "";
+        var words = scene.Invited is null ? RoomNaming.Hint(scene.View, scene.Name, me) : null;
+        if (words is null)
+        {
+            if (hint is { } going && !hintGoing)
+            {
+                hintGoing = true;
+                Motion.FadeOutThen(going, () =>
+                {
+                    chat.Children.Remove(going);
+                    if (hint == going)
+                        hint = null;
+                    hintGoing = false;
+                });
+            }
+            return;
+        }
+        if (hint is null || hintGoing)
+        {
+            hintGoing = false;
+            if (hint is { } old)
+                chat.Children.Remove(old);
+            hint = HintLine();
+            hint.Opacity = IsLoaded ? 0 : 1;
+            if (IsLoaded)
+                Motion.FadeTo(hint, 1, Motion.FadeInTime);
+        }
+        if (hint.Children[0] is TextBlock said && said.Text != words)
+            said.Text = words;
+        // Under the room's first line; a new room's chat starts over without it.
+        var at = chat.Children.IndexOf(hint);
+        var want = Math.Min(1, chat.Children.Count - (at >= 0 ? 1 : 0));
+        if (at != want)
+        {
+            if (at >= 0)
+                chat.Children.RemoveAt(at);
+            chat.Children.Insert(want, hint);
+        }
+    }
+
+    StackPanel? hint;
+    bool hintGoing;
+
+    StackPanel HintLine()
+    {
+        var line = new StackPanel { Spacing = 6 };
+        line.Children.Add(new TextBlock { FontSize = 13, LineHeight = 20, Foreground = Haze, TextWrapping = TextWrapping.WrapWholeWords });
+        var set = new Button
+        {
+            Content = RoomWords.SetName,
+            Height = 28,
+            Padding = new Thickness(14, 0, 14, 0),
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            CornerRadius = new CornerRadius(4),
+        };
+        set.Click += (_, _) => RenameClicked?.Invoke();
+        line.Children.Add(set);
+        return line;
+    }
+
+    /// <summary>Your own row lit while the name dialog is open.</summary>
+    public void LightOwnRow(bool on)
+    {
+        foreach (var row in rows.Values)
+            row.Lit(on);
+    }
+
     /// <summary>Moves keyboard focus to the line's button, if it asks anything.</summary>
     public bool FocusAsk() => asks.Visibility == Visibility.Visible && askButton.Focus(FocusState.Keyboard);
 
     internal void Mute(string name, bool on) => MuteAsked?.Invoke(name, on);
 
-    /// <summary>A person's row: the face, the name with "(you)", the word. Mute from its context menu.</summary>
+    /// <summary>
+    /// A person's row: the face, the name with "(you)", the word. Mute from its context menu.
+    /// Your own row is a button that opens the name dialog, with Change your name… in its menu.
+    /// A rename crossfades the name and the face's initial in place.
+    /// </summary>
     sealed class PersonRow
     {
         readonly RoomColumn column;
         public Grid Element { get; }
         readonly RoomFace face = new(28);
-        readonly TextBlock name = new() { FontSize = 14, LineHeight = 18, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
-        readonly Run you = new();
+        readonly TextBlock name = NameBlock(), was = NameBlock();
         readonly TextBlock word = new() { FontSize = 12, LineHeight = 16, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+        readonly Button? own;
         bool? muted;
+        string? menuFor;
         public bool Leaving { get; private set; }
+
+        static TextBlock NameBlock() => new() { FontSize = 14, LineHeight = 18, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
 
         public PersonRow(RoomColumn column, RoomRow r)
         {
             this.column = column;
-            Element = new Grid { Height = 44, ColumnSpacing = 12, Tag = r.Id, RenderTransform = new TranslateTransform() };
-            Element.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Element.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Element = new Grid { Height = 44, Tag = r.Id, RenderTransform = new TranslateTransform() };
+            var content = new Grid { ColumnSpacing = 12 };
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             face.VerticalAlignment = VerticalAlignment.Center;
-            Element.Children.Add(face);
+            content.Children.Add(face);
             var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             Typography.SetNumeralAlignment(word, FontNumeralAlignment.Tabular);
-            names.Children.Add(name);
+            was.Opacity = 0;
+            names.Children.Add(new Grid { Children = { was, name } });
             names.Children.Add(word);
             Grid.SetColumn(names, 1);
-            Element.Children.Add(names);
+            content.Children.Add(names);
             if (r.You)
             {
-                name.Inlines.Add(new Run { Text = r.Name });
-                you.Foreground = Haze;
-                you.FontWeight = FontWeights.Normal;
-                you.Text = " " + RoomWords.YouMark;
-                name.Inlines.Add(you);
+                // Your own row: a button the width of the column, lit while its dialog is open.
+                own = new Button
+                {
+                    Content = content,
+                    Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    Padding = new Thickness(6, 0, 6, 0),
+                    Margin = new Thickness(-6, 0, -6, 0),
+                    CornerRadius = new CornerRadius(4),
+                };
+                own.Click += (_, _) => column.RenameClicked?.Invoke();
+                var change = new MenuFlyoutItem { Text = RoomWords.ChangeName };
+                change.Click += (_, _) => column.RenameClicked?.Invoke();
+                own.ContextFlyout = new MenuFlyout { Items = { change } };
+                AutomationProperties.SetHelpText(own, RoomWords.OwnHint);
+                Element.Children.Add(own);
             }
             else
-                name.Text = r.Name;
+                Element.Children.Add(content);
+            SetName(name, r);
+        }
+
+        void SetName(TextBlock at, RoomRow r)
+        {
+            at.Inlines.Clear();
+            at.Inlines.Add(new Run { Text = r.Name });
+            if (r.You)
+                at.Inlines.Add(new Run { Text = " " + RoomWords.YouMark, Foreground = Haze, FontWeight = FontWeights.Normal });
         }
 
         string shownName = "";
+
+#if KAERI_TESTING
+        public void ShotMenu()
+        {
+            if (own?.ContextFlyout is { } menu)
+                menu.ShowAt(own);
+        }
+#endif
+
+        /// <summary>Your own row lit while the name dialog is open from it.</summary>
+        public void Lit(bool on)
+        {
+            if (own is null)
+                return;
+            if (on)
+                own.Background = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
+            else
+                own.ClearValue(Control.BackgroundProperty);
+        }
 
         public void ShowLeft()
         {
@@ -550,16 +735,27 @@ sealed class RoomColumn : Grid
 
         public void Show(RoomRow r)
         {
+            if (shownName.Length > 0 && shownName != r.Name)
+            {
+                // Renamed: the new name fades in over the old one fading out (also with Reduce Motion).
+                SetName(was, new RoomRow(r.Id, shownName, "", r.Face, r.You, false, false, false, ""));
+                was.Opacity = 1;
+                SetName(name, r);
+                name.Opacity = 0;
+                Motion.FadeTo(name, 1, Motion.FadeInTime);
+                Motion.FadeTo(was, 0, Motion.FadeOutTime);
+            }
             shownName = r.Name;
             face.Show(r.Name, r.Face);
             if (word.Text != r.Word)
                 word.Text = r.Word;
             word.Foreground = r.Watching ? Haze : (Brush)Application.Current.Resources["SilkBrush"];
-            AutomationProperties.SetName(Element, r.Spoken);
+            AutomationProperties.SetName(own ?? (UIElement)Element, r.Spoken);
             var isMuted = r.Muted;
-            if (!r.You && muted != isMuted)
+            if (!r.You && (muted != isMuted || menuFor != r.Name))
             {
                 muted = isMuted;
+                menuFor = r.Name;
                 var item = new MenuFlyoutItem { Text = isMuted ? T.RoomUnmute(r.Name) : T.RoomMute(r.Name) };
                 var who = r.Id;
                 item.Click += (_, _) => column.Mute(who, !isMuted);

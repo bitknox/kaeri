@@ -161,6 +161,21 @@ public static class RoomWords
     public static string RelaysInSettings => T.RoomEditRelaysSettings;
     public static string Done => T.ActionDone;
 
+    // Your name in rooms (stand-in English until the engine's catalogue: T.RoomName*)
+    public static string NameTitle => RoomNameStand.Title;
+    public static string NameLine => RoomNameStand.Line;
+    public static string NameEmpty(string device) => RoomNameStand.Empty(device);
+    public static string NameCount(long count, long max) => RoomNameStand.Count(count, max);
+    public static string ChangeName => RoomNameStand.ChangeEllipsis;
+    public static string Save => RoomNameStand.Save;
+    public static string NameField => RoomNameStand.Field;
+    public static string OwnHint => RoomNameStand.OwnHint;
+    public static string InvitedAs(string name) => RoomNameStand.InvitedAs(name);
+    public static string InvitedAsChange => RoomNameStand.InvitedAsChange;
+    public static string InvitedNoName => RoomNameStand.Invited;
+    public static string SeenAs(string name) => RoomNameStand.SeenAs(name);
+    public static string SetName => RoomNameStand.SetName;
+
     // Leave
     public static string LeaveTitle => T.RoomLeaveTitle;
     public static string LeaveBody => T.RoomLeaveLine;

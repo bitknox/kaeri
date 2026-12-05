@@ -128,6 +128,9 @@ public sealed partial class MainWindow
         }
         RoomInvite = target.Link;
         ctx.Send(new Command.Room(new RoomCommand.PeekInvite(target.Link)));
+        // The invite says the name the room will see.
+        if (RoomNaming.Load() is { } loadName)
+            ctx.Send(loadName);
         if (!Player.Showing)
             Go("together");
     }
@@ -199,8 +202,8 @@ public sealed partial class MainWindow
 #endif
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var known = ctx.Known;
-        RoomScene? scene = known.Room is { } view ? new RoomScene(view, known.RoomMembers, now, Offer: known.RoomMoveOffer)
-            : known.RoomGlimpse is { } glimpse && RoomInvite is not null ? Rooms.Invited(glimpse, now)
+        RoomScene? scene = known.Room is { } view ? new RoomScene(view, known.RoomMembers, now, Offer: known.RoomMoveOffer, Name: known.RoomName)
+            : known.RoomGlimpse is { } glimpse && RoomInvite is not null ? Rooms.Invited(glimpse, now, known.RoomName)
             : null;
         if (scene is null || !Player.Showing)
         {
@@ -251,7 +254,7 @@ public sealed partial class MainWindow
         "room-before-wait" => FfiRoomScene.BeforePlayWait,
         "room-before-cap" => FfiRoomScene.BeforePlayCap,
         "room-before-count" => FfiRoomScene.Starting,
-        "room-invited" => FfiRoomScene.Invited,
+        "room-invited" or "room-name-invited" or "room-name-invited-edit" or "room-name-invited-noname" => FfiRoomScene.Invited,
         "room-invited-over" => FfiRoomScene.InvitedFull,
         "room-paused" => FfiRoomScene.Paused,
         "room-wait" or "room-full-wait" => FfiRoomScene.WaitLoading,
@@ -324,7 +327,7 @@ public sealed partial class MainWindow
         var scene = SceneFor(state);
         var fake = fakeRoom = ctx.Session.Engine.StartFakeRoom();
         if (scene is FfiRoomScene.Invited or FfiRoomScene.InvitedFull)
-            RoomInvite = fake.Invite("Mika");
+            RoomInvite = fake.Invite(state == "room-name-invited-noname" ? "" : "Mika");
         // The fake blocks while it stages: off the window's thread.
         var staged = await Task.Run(() => fake.Stage(state == "room-wait-story" ? FfiRoomScene.Watching : scene));
         if (!staged)
@@ -352,6 +355,24 @@ public sealed partial class MainWindow
                 break;
             case "room-invite":
                 Player.ShotRoomInvite(false);
+                break;
+            // Your name in rooms: the dialog from your own row (filled, empty, 24 characters), its menu,
+            // after Save, and Change on an invite.
+            case "room-name-dialog" or "room-name-invited-edit":
+                Player.ShotRoomRename("Ada");
+                break;
+            case "room-name-empty":
+                Player.ShotRoomRename("");
+                break;
+            case "room-name-long":
+                Player.ShotRoomRename("Ada of the Long Leg Club");
+                break;
+            case "room-name-menu":
+                Player.ShotRoomOwnMenu();
+                break;
+            case "room-name-saved":
+                await Task.Delay(2000);
+                RoomNameUi.Save(ctx, "Ada");
                 break;
             case "room-invite-new":
                 // The flyout open, then New invite at 95 s: the 90 s frame has the old link, 105 s the new.
