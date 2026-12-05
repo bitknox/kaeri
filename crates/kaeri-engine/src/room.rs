@@ -2193,9 +2193,9 @@ impl Task {
                 // A heartbeat a heartbeat late says nothing a later one won't: a socket's own
                 // retries after a network gap delivered them tens of seconds late, all at once.
                 // Judged by the member's own delays (`Room::lateness`), whatever the clocks.
-                let late = self.room.lateness(&body.mid, now - body.t);
+                let late = self.room.lateness(&body.mid, &body.from, now - body.t);
                 if matches!(body.m, Message::Heartbeat) && late > HEARTBEAT_MS {
-                    self.room.heard_delay(&body.mid, now - body.t);
+                    self.room.heard_delay(&body.mid, &body.from, now - body.t);
                     if session_log() {
                         tracing::info!(
                             target: kaeri_room::SESSION,
@@ -2223,7 +2223,10 @@ impl Task {
                 // room resumed at 10:05.
                 // Heard late, from where the room was when it was written, not on hearing.
                 if matches!(body.m, Message::Playhead(_)) {
-                    let late = self.room.lateness(&body.mid, now - body.t).clamp(0, 60_000);
+                    let late = self
+                        .room
+                        .lateness(&body.mid, &body.from, now - body.t)
+                        .clamp(0, 60_000);
                     self.seek_from = self.room.position(now - late);
                 }
                 for happening in self.room.receive(*body, now) {
