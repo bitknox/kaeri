@@ -145,9 +145,14 @@ class SettingsShots {
         "phone-settings-room-name-editing",
         settingsRoute(SettingsPane.Playback),
         tap = "Your name in rooms", // i18n-skip
-        fill = { compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Ada") }, // i18n-skip
+        fill = {
+            compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Ada") // i18n-skip
+            compose.mainClock.advanceTimeBy(1_000)
+        },
     ) { store ->
         store.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = null, device = "Android phone", max = 24u)))) // i18n-skip
+        // The dialog's focused field blinks its cursor while its window has focus: the clock is held.
+        compose.mainClock.autoAdvance = false
     }
 
     /** A name set: the row shows it in the row's own colour. */

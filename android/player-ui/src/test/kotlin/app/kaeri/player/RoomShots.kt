@@ -169,6 +169,11 @@ class RoomShots {
         then: () -> Unit = {},
         /** Your name in rooms as the engine said it; none said leaves the name's line and Change out. */
         name: app.kaeri.store.room.RoomName? = null,
+        /**
+         * Whether the test clock is held: a focused field's cursor blinks for as long as a dialog's
+         * window has focus, so the clock never goes idle on its own.
+         */
+        held: Boolean = false,
     ) {
         val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
         compose.runOnUiThread {
@@ -179,6 +184,7 @@ class RoomShots {
         }
         val art = FixtureArt.bytes("${FixtureArt.HOST}banner/900001.jpg")!!
         val still = android.graphics.BitmapFactory.decodeByteArray(art, 0, art.size).asImageBitmap()
+        if (held) compose.mainClock.autoAdvance = false
         compose.setContent {
             KaeriTheme {
                 CompositionLocalProvider(LocalAppStore provides store, LocalRoomClock provides RoomClock({ now }, ticks = false)) {
@@ -209,6 +215,7 @@ class RoomShots {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         then()
+        if (held) compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         val path = "${roborazziSystemPropertyOutputDirectory()}/room-$name.png"
         if (screen) captureScreenRoboImage(path) else compose.onRoot().captureRoboImage(path)
@@ -510,6 +517,7 @@ class RoomShots {
     @Test
     fun name_editing() = shoot(
         "name-editing",
+        held = true,
         view(nameChosen = false),
         listOf(me(), mika(), ren()),
         chat = firstTalk,
@@ -517,26 +525,31 @@ class RoomShots {
         screen = true,
         then = {
             ownFace().performClick()
-            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(1_000)
             typeName("Ada")
+            compose.mainClock.advanceTimeBy(1_000)
         },
     )
 
     /** Empty: the supporting text says what empty means. */
     @Test
-    fun name_editing_empty() = shoot("name-editing-empty", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, name = unnamed, opened = RoomOpen.Name, screen = true)
+    fun name_editing_empty() = shoot("name-editing-empty", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, name = unnamed, opened = RoomOpen.Name, screen = true, held = true)
 
     /** At the limit: the engine's cut leaves 24 of a longer paste; the counter reads 24 / 24. */
     @Test
     fun name_editing_24() = shoot(
         "name-editing-24",
+        held = true,
         view(nameChosen = false),
         listOf(me(), mika(), ren()),
         chat = firstTalk,
         name = unnamed,
         opened = RoomOpen.Name,
         screen = true,
-        then = { typeName("Ada from the third floor, flat 3") },
+        then = {
+            typeName("Ada from the third floor, flat 3")
+            compose.mainClock.advanceTimeBy(1_000)
+        },
     )
 
     /** After Save: the local line has gone; "You're now Ada" in the chat; the others see Ada. */

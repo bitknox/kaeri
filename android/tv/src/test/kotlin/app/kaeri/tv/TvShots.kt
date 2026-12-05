@@ -850,6 +850,8 @@ class TvShots {
         press(Key.DirectionRight)
         var presses = 0
         while (!focusedText().startsWith("Your name in rooms") && presses++ < 30) press(Key.DirectionDown) // i18n-skip
+        // The entry's focused field blinks its cursor while its window has focus: the clock is held.
+        compose.mainClock.autoAdvance = false
         press(Key.DirectionCenter)
         settle()
         // The entry is a window of its own over Settings.

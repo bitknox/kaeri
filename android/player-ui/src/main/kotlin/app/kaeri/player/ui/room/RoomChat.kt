@@ -83,7 +83,7 @@ fun RoomChatList(
     val failed = conversation?.failed?.takeUnless { roomOnly }
     val hint = room.seenAs.collectAsStateWithLifecycle().value?.takeIf { seenAs != null }
     // The line sits after the line it was placed under, or first; a line hidden since goes by the last before it.
-    val hintAt = hint?.let { h -> if (h.after == null) 0 else lines.indexOfLast { it.id <= h.after } + 1 }
+    val hintAt = hint?.let { h -> h.after?.let { after -> lines.indexOfLast { it.id <= after } + 1 } ?: 0 }
     val state = rememberLazyListState()
     val count = lines.size + (if (failed != null) 1 else 0) + (if (hint != null) 1 else 0)
     LaunchedEffect(count) { if (count > 0) state.scrollToItem(count - 1) }
