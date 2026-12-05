@@ -3372,6 +3372,51 @@ fn a_returning_device_goes_before_joiners_in_the_turns() {
     host.shutdown();
 }
 
+/// Session F88b (t1c's review): the turns counted from each device's own doubt. Ada and Ben
+/// joined an empty room together, and Ren came just after, answering no one: both unsure of
+/// their place for 12 s with Ren there and not asking, so no turns. The moment Ren left, each
+/// was past its turn, and both took a place of their own at once. The turns count from when the room became all
+/// unsure: one takes its own place, and the other takes it from its answer.
+#[test]
+fn devices_long_unsure_take_their_turns_from_when_the_room_became_all_unsure() {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    let invite = room.invite("Mika".into());
+    room.member_leaves("Mika".into());
+    let (ada_root, ben_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (ada, ben) = (engine(&ada_root), engine(&ben_root));
+    join_by_link(&ada, &invite, "Ada");
+    join_by_link(&ben, &invite, "Ben");
+    let mut ids = Vec::new();
+    for device in [&ada, &ben] {
+        let (_, members, _) = until(device, |_, m, _| {
+            m.iter().any(|m| m.name == "Ada") && m.iter().any(|m| m.name == "Ben")
+        });
+        ids.extend(members.into_iter().find(|m| m.you).map(|m| m.id));
+    }
+    // Ren comes, before any turn, and answers no one.
+    room.add_member("Ren".into());
+    room.member_answers_none("Ren".into());
+    thread::sleep(Duration::from_secs(12));
+    let own = || -> usize {
+        ids.iter().map(|id| kaeri_engine::room::testing_self_placings(id)).sum()
+    };
+    assert_eq!(own(), 0, "a place of their own while Ren was there");
+    // Answers between the devices take 1.5 s: two taking their turns at once can't place each
+    // other before their own 3 s are up.
+    room.device_answers_late(1_500);
+    // Ren goes: everyone here is unsure, from now.
+    room.member_leaves("Ren".into());
+    thread::sleep(Duration::from_secs(20));
+    assert_eq!(own(), 1, "{} devices took a place of their own", own());
+    std::mem::forget(room);
+    ben.shutdown();
+    ada.shutdown();
+    host.shutdown();
+}
+
 /// The absolute seeks the engine sent the player, in order.
 fn seeks(read: &[Event]) -> Vec<f64> {
     read.iter()

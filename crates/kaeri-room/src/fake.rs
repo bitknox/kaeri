@@ -114,6 +114,8 @@ struct Scripted {
     auto_ready: bool,
     /// Dropped: sends nothing.
     silent: bool,
+    /// Answers no sync request (its answer lost, or a seat that can't): still here (F92).
+    no_answers: bool,
 }
 
 struct Device {
@@ -162,6 +164,9 @@ struct BusState {
     /// The members' sync answers don't reach the devices (a joiner's relays dropped just as
     /// they answered it).
     answers_unheard: bool,
+    /// The devices' sync answers reach the others this long after they were sent, ms, and what
+    /// a device sends after one waits behind it (F88b).
+    device_answers_late_ms: u64,
     /// What the relays replay to a device as it comes, written before it came.
     replays: Vec<StaleReplay>,
     /// A room's last seconds as the relays replay them to a device as it comes, in the order
@@ -409,7 +414,14 @@ impl Bus {
             handle.spawn(async move {
                 while let Some(out) = rx.recv().await {
                     match out {
-                        Out::Body(body) => bus.take_from_device(id, body),
+                        Out::Body(body) => {
+                            let late = bus.lock().device_answers_late_ms;
+                            if late > 0 && matches!(body.m, Message::SyncAns { .. }) {
+                                tokio::time::sleep(std::time::Duration::from_millis(late))
+                                    .await;
+                            }
+                            bus.take_from_device(id, body);
+                        }
                         Out::Flush(body) => {
                             bus.take_from_device(id, body);
                             if let Some(device) = bus.lock().devices.get(&id) {
@@ -589,7 +601,9 @@ impl Bus {
                 let happened = member.room.receive(body.clone(), now);
                 for happening in happened {
                     match happening {
-                        crate::Happening::SyncRequested { nonce, .. } if !answered_sync => {
+                        crate::Happening::SyncRequested { nonce, .. }
+                            if !answered_sync && !member.no_answers =>
+                        {
                             answered_sync = true;
                             let answer = member.room.sync_answer(&nonce, now);
                             queue.push(member.body(answer, now));
@@ -776,6 +790,7 @@ impl FakeRoom {
             ctr: 0,
             auto_ready: true,
             silent: false,
+            no_answers: false,
         };
         member.watch(now);
         let hello = member.body(
@@ -1129,6 +1144,13 @@ impl FakeRoom {
 
     /// `name`'s device stops answering. Devices read Reconnecting at once (the fake moves their
     /// last word 41 s back), and Left after 3 minutes.
+    /// `name` answers no sync request from now on, and is still there (F92).
+    pub fn member_answers_none(&self, name: &str) {
+        if let Some(m) = self.bus.lock().members.get_mut(name) {
+            m.no_answers = true;
+        }
+    }
+
     pub fn member_drops(&self, name: &str) {
         let mut state = self.bus.lock();
         let Some(m) = state.members.get_mut(name) else { return };
@@ -1554,6 +1576,11 @@ impl FakeRoom {
 
     /// The members' sync answers don't reach the devices while `on`: a joiner's relays
     /// dropped just as the room answered it.
+    /// The devices' sync answers reach the others `ms` after they were sent (0: at once).
+    pub fn device_answers_late(&self, ms: u64) {
+        self.bus.lock().device_answers_late_ms = ms;
+    }
+
     pub fn answers_unheard(&self, on: bool) {
         self.bus.lock().answers_unheard = on;
     }

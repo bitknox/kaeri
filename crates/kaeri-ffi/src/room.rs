@@ -352,6 +352,16 @@ mod fake {
         }
 
         /// `name`'s device goes silent: Reconnecting at once, Left after 3 minutes.
+        /// This device's sync answers reach the others `ms` after it sent them (0: at once).
+        pub fn device_answers_late(&self, ms: u64) {
+            self.run(|f| f.device_answers_late(ms));
+        }
+
+        /// `name` answers no sync request from now on, and is still there (F92).
+        pub fn member_answers_none(&self, name: String) {
+            self.run(|f| f.member_answers_none(&name));
+        }
+
         pub fn member_drops(&self, name: String) {
             self.run(|f| f.member_drops(&name));
         }
