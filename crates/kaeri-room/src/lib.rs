@@ -5,6 +5,7 @@
 //!   the caller.
 //! - [`link`]: what the engine sends and hears, whichever transport carries it.
 //! - [`limits`]: how much one member says.
+//! - [`name`]: the name a member goes by, cleaned the same way wherever it comes from.
 //! - `fake` (feature `testing`): an in-process room with scripted members.
 //!
 //! See `docs/room-protocol.md`.
@@ -19,6 +20,7 @@ pub mod fake_relay;
 pub mod keys;
 pub mod limits;
 pub mod link;
+pub mod name;
 pub mod pool;
 pub mod relay;
 pub mod room;

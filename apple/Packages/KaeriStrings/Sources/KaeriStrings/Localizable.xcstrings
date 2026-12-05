@@ -257369,6 +257369,18 @@
         }
       }
     },
+    "room-chat-name-changed" : {
+      "comment" : "Chat line: someone in the room changed their name. Their earlier lines keep the old one. Argument 1: old (Text). Argument 2: name (Text).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is now %2$@"
+          }
+        }
+      }
+    },
     "room-chat-new-invite" : {
       "comment" : "Chat line: someone made a new invite; the old link stopped working. Argument 1: name (Text).",
       "extractionState" : "manual",
@@ -257489,6 +257501,18 @@
         }
       }
     },
+    "room-chat-seen-as" : {
+      "comment" : "Your own device only, under the room's first line, while you have no name set. Never sent. Argument 1: name (Text).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Others in the room see you as %1$@."
+          }
+        }
+      }
+    },
     "room-chat-send" : {
       "comment" : "Button and accessibility label that sends a chat line.",
       "extractionState" : "manual",
@@ -257497,6 +257521,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Send"
+          }
+        }
+      }
+    },
+    "room-chat-set-name" : {
+      "comment" : "Button after \"Others in the room see you as Mac.\"",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set a name"
           }
         }
       }
@@ -257603,6 +257639,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ went to the new room"
+          }
+        }
+      }
+    },
+    "room-chat-you-name-changed" : {
+      "comment" : "Chat line on your own device after you changed your name. Argument 1: name (Text).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're now %1$@"
           }
         }
       }
@@ -258131,6 +258179,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Someone beside you can scan this with their camera."
+          }
+        }
+      }
+    },
+    "room-invited" : {
+      "comment" : "First line of the room when an invite with no sender's name opened it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're invited"
+          }
+        }
+      }
+    },
+    "room-invited-as" : {
+      "comment" : "Invite screen, under Join the room: the name you'll join under. Argument 1: name (Text).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Others see you as %1$@"
+          }
+        }
+      }
+    },
+    "room-invited-as-change" : {
+      "comment" : "Link after \"Others see you as Mac\" on the invite screen.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change"
           }
         }
       }
@@ -259949,6 +260033,102 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mute %1$@"
+          }
+        }
+      }
+    },
+    "room-name-change" : {
+      "comment" : "Menu item on your own row or face in a room, and in the room's More menu on phones.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change your name…"
+          }
+        }
+      }
+    },
+    "room-name-count" : {
+      "comment" : "Character counter under the field: \"20 / 24\". Argument 1: count (Plain). Argument 2: max (Plain).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ / %2$@"
+          }
+        }
+      }
+    },
+    "room-name-empty" : {
+      "comment" : "Under the field while it is empty: what others see instead, this device's kind (\"Mac\"). Argument 1: device (Text).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left empty, others see %1$@."
+          }
+        }
+      }
+    },
+    "room-name-field" : {
+      "comment" : "Label of the name field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        }
+      }
+    },
+    "room-name-line" : {
+      "comment" : "Under the name field in Settings and the editor. Plain privacy note, no warning tone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everyone in the room sees this name, and your invite links carry it."
+          }
+        }
+      }
+    },
+    "room-name-own-hint" : {
+      "comment" : "Accessibility hint on your own row or face in a room: activating it opens the editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change your name"
+          }
+        }
+      }
+    },
+    "room-name-save" : {
+      "comment" : "Button that keeps the new name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
+          }
+        }
+      }
+    },
+    "room-name-title" : {
+      "comment" : "Settings row and the editor's title: the name others see in watch-together rooms.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your name in rooms"
           }
         }
       }

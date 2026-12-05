@@ -12585,6 +12585,12 @@ room-chat-up-next-cancelled = { $name } cancelled up next
 # Chat line on your own device: your name was taken, so the room knows you by this one.
 room-chat-renamed = You're { $name } in this room
 
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } is now { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = You're now { $name }
+
 # Button that shows the room's column again after Hide room.
 room-show = Show room
 
@@ -12689,6 +12695,45 @@ room-sources-found-line =
         [one] One source has it. It plays for everyone in the room.
        *[other] { $count } sources have it. Your pick plays for everyone in the room.
     }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Your name in rooms
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Everyone in the room sees this name, and your invite links carry it.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Left empty, others see { $device }.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Change your name…
+
+# Button that keeps the new name.
+room-name-save = Save
+
+# Label of the name field.
+room-name-field = Name
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Change your name
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Others see you as { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Change
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = You're invited
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Others in the room see you as { $name }.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Set a name
 
 # Button that shows the season before.
 seasonal-previous = Previous season

@@ -3767,6 +3767,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tracing",
+ "unicode-segmentation",
  "webpki-roots",
 ]
 

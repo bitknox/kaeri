@@ -8874,6 +8874,12 @@ public static partial class T
     /// <summary>Chat line on your own device: your name was taken, so the room knows you by this one.</summary>
     public static string RoomChatRenamed(string name) => Fill(Get("RoomChatRenamed"), ("name", name));
 
+    /// <summary>Chat line: someone in the room changed their name. Their earlier lines keep the old one.</summary>
+    public static string RoomChatNameChanged(string old, string name) => Fill(Get("RoomChatNameChanged"), ("old", old), ("name", name));
+
+    /// <summary>Chat line on your own device after you changed your name.</summary>
+    public static string RoomChatYouNameChanged(string name) => Fill(Get("RoomChatYouNameChanged"), ("name", name));
+
     /// <summary>Button that shows the room's column again after Hide room.</summary>
     public static string RoomShow => Get("RoomShow");
 
@@ -8966,6 +8972,45 @@ public static partial class T
 
     /// <summary>Line above the list of sources that have the room's episode, in the Choose a source dialog in a room.</summary>
     public static string RoomSourcesFoundLine(long count) => Fill(GetPlural("RoomSourcesFoundLine", count), ("count", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
+
+    /// <summary>Settings row and the editor's title: the name others see in watch-together rooms.</summary>
+    public static string RoomNameTitle => Get("RoomNameTitle");
+
+    /// <summary>Under the name field in Settings and the editor. Plain privacy note, no warning tone.</summary>
+    public static string RoomNameLine => Get("RoomNameLine");
+
+    /// <summary>Under the field while it is empty: what others see instead, this device's kind ("Mac").</summary>
+    public static string RoomNameEmpty(string device) => Fill(Get("RoomNameEmpty"), ("device", device));
+
+    /// <summary>Character counter under the field: "20 / 24".</summary>
+    public static string RoomNameCount(long count, long max) => Fill(Get("RoomNameCount"), ("count", count.ToString(System.Globalization.CultureInfo.CurrentCulture)), ("max", max.ToString(System.Globalization.CultureInfo.CurrentCulture)));
+
+    /// <summary>Menu item on your own row or face in a room, and in the room's More menu on phones.</summary>
+    public static string RoomNameChange => Get("RoomNameChange");
+
+    /// <summary>Button that keeps the new name.</summary>
+    public static string RoomNameSave => Get("RoomNameSave");
+
+    /// <summary>Label of the name field.</summary>
+    public static string RoomNameField => Get("RoomNameField");
+
+    /// <summary>Accessibility hint on your own row or face in a room: activating it opens the editor.</summary>
+    public static string RoomNameOwnHint => Get("RoomNameOwnHint");
+
+    /// <summary>Invite screen, under Join the room: the name you'll join under.</summary>
+    public static string RoomInvitedAs(string name) => Fill(Get("RoomInvitedAs"), ("name", name));
+
+    /// <summary>Link after "Others see you as Mac" on the invite screen.</summary>
+    public static string RoomInvitedAsChange => Get("RoomInvitedAsChange");
+
+    /// <summary>First line of the room when an invite with no sender's name opened it.</summary>
+    public static string RoomInvited => Get("RoomInvited");
+
+    /// <summary>Your own device only, under the room's first line, while you have no name set. Never sent.</summary>
+    public static string RoomChatSeenAs(string name) => Fill(Get("RoomChatSeenAs"), ("name", name));
+
+    /// <summary>Button after "Others in the room see you as Mac."</summary>
+    public static string RoomChatSetName => Get("RoomChatSetName");
 
     /// <summary>Button that shows the season before.</summary>
     public static string SeasonalPrevious => Get("SeasonalPrevious");
@@ -16492,6 +16537,8 @@ public static partial class T
         ["RoomChatNewInvite"] = "{name} made a new invite",
         ["RoomChatUpNextCancelled"] = "{name} cancelled up next",
         ["RoomChatRenamed"] = "You're {name} in this room",
+        ["RoomChatNameChanged"] = "{old} is now {name}",
+        ["RoomChatYouNameChanged"] = "You're now {name}",
         ["RoomShow"] = "Show room",
         ["RoomSkipOpening"] = "Skip opening",
         ["RoomLinkCopied"] = "Invite link copied",
@@ -16526,6 +16573,19 @@ public static partial class T
         ["RoomTvJoinFromPhone"] = "To join someone's room, open their invite on a paired phone and choose this TV.",
         ["RoomSourcesFoundLine_one"] = "One source has it. It plays for everyone in the room.",
         ["RoomSourcesFoundLine_other"] = "{count} sources have it. Your pick plays for everyone in the room.",
+        ["RoomNameTitle"] = "Your name in rooms",
+        ["RoomNameLine"] = "Everyone in the room sees this name, and your invite links carry it.",
+        ["RoomNameEmpty"] = "Left empty, others see {device}.",
+        ["RoomNameCount"] = "{count} / {max}",
+        ["RoomNameChange"] = "Change your name…",
+        ["RoomNameSave"] = "Save",
+        ["RoomNameField"] = "Name",
+        ["RoomNameOwnHint"] = "Change your name",
+        ["RoomInvitedAs"] = "Others see you as {name}",
+        ["RoomInvitedAsChange"] = "Change",
+        ["RoomInvited"] = "You're invited",
+        ["RoomChatSeenAs"] = "Others in the room see you as {name}.",
+        ["RoomChatSetName"] = "Set a name",
         ["SeasonalPrevious"] = "Previous season",
         ["SeasonalNext"] = "Next season",
         ["SeasonalLoading"] = "Loading this season",
