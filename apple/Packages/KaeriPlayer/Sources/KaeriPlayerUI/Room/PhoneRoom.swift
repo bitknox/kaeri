@@ -24,6 +24,8 @@ struct PhoneRoomUpright: View {
     let tracks: () -> Void
     let episodes: () -> Void
     @State private var everyone = false
+    /// The conversation's visible height.
+    @State private var talkHeight: CGFloat = 0
     @FocusState private var fieldFocus: Bool
 
     var body: some View {
@@ -50,9 +52,10 @@ struct PhoneRoomUpright: View {
                     .padding(.top, 14)
                 Rectangle().fill(Palette.faintRule).frame(height: 1).padding(.top, 14)
                 ScrollView {
-                    RoomConversation(room: room, size: 15, lineHeight: 20, gap: 8, touch: true)
+                    RoomConversation(room: room, size: 15, lineHeight: 20, gap: 8, touch: true, minHeight: max(0, talkHeight - 20))
                         .padding(.vertical, 10)
                 }
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, height in talkHeight = height }
                 .defaultScrollAnchor(.bottom)
                 .scrollIndicators(.never)
                 .frame(maxHeight: .infinity)

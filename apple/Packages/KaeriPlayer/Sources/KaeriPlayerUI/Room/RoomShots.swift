@@ -133,6 +133,9 @@ public enum RoomScene: String, CaseIterable, Sendable {
     case invitednoname
     /// Mika renamed in the room: "Mika is now Ada" on rows, faces and in the chat.
     case namedby
+    /// As namedby, then a line from Mika 1.2 s later: the local line keeps its place under the
+    /// first line, the new one arrives below it and the lines above move up (a recording's scene).
+    case namedbysays
 
     public static let argument = "-KaeriRoom"
     /// `-KaeriRoomName Ada`: the name chosen before anything is staged (Settings' set state).
@@ -169,7 +172,7 @@ public enum RoomScene: String, CaseIterable, Sendable {
     /// Staged with no name chosen (the fake joins unnamed); the other scenes keep Ada.
     var unnamed: Bool {
         switch self {
-        case .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .invitedname, .invitednoname, .namedby: true
+        case .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .invitedname, .invitednoname, .namedby, .namedbysays: true
         default: false
         }
     }
@@ -256,7 +259,7 @@ enum RoomStage {
         case .placeinvite: .invited
         case .watching, .invite, .details, .editrelays, .leave, .cmdw, .quit, .skip, .movestart, .movepick, .full, .hidden,
              .menu, .menuseek, .menusay, .invitesheet, .sidewayswrite, .morph, .fullloop, .place, .placeroom, .placerecentfail, .chatoff, .ticks,
-             .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .namedby:
+             .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .namedby, .namedbysays:
             .watching
         }
     }
@@ -352,9 +355,13 @@ extension PlayerModel {
             guard await roomWaited(10, { room.you?.name == "Ada" && room.view?.nameChosen == true }) else { return false } // i18n-skip
             // The crossfade and the chat line's fade-in settle first.
             try? await Task.sleep(for: .milliseconds(600))
-        case .namedby:
+        case .namedby, .namedbysays:
             _ = await Task.detached { fake.memberRenames(name: "Mika", to: "Ada") }.value // i18n-skip
             guard await roomWaited(10, { room.members.contains { $0.name == "Ada" } }) else { return false } // i18n-skip
+            if scene == .namedbysays {
+                try? await Task.sleep(for: .milliseconds(1200))
+                _ = await Task.detached { fake.memberSays(name: "Ada", message: "that bridge again") }.value // i18n-skip
+            }
             try? await Task.sleep(for: .milliseconds(600))
         case .folded:
             // Paused for Ren, folded into the bar over the tabs with the chevron.

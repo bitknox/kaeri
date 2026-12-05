@@ -14,6 +14,8 @@ struct RoomColumn: View {
     var height: CGFloat = 720
     @FocusState private var fieldFocus: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The conversation's visible height.
+    @State private var talkHeight: CGFloat = 0
 
     static let width: CGFloat = 336
 
@@ -27,10 +29,11 @@ struct RoomColumn: View {
                 // Scrolls once it is longer than the room left for it, the newest line at the
                 // bottom; the header and the field stay where they are.
                 ScrollView {
-                    RoomConversation(room: room, size: 13, lineHeight: 18, gap: 7)
+                    RoomConversation(room: room, size: 13, lineHeight: 18, gap: 7, minHeight: max(0, talkHeight - 22))
                         .padding(.top, 12)
                         .padding(.bottom, 10)
                 }
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, height in talkHeight = height }
                 .defaultScrollAnchor(.bottom)
                 .scrollIndicators(.never)
                 .frame(maxHeight: .infinity, alignment: .bottom)
@@ -314,6 +317,33 @@ struct RoomLineActions: View {
     }
 }
 
+/// What the room's conversation shows, in order: the room's first line, then the one local line
+/// while no name is chosen (first while the room has said nothing), then the rest. The local
+/// line is one slot with one identity wherever it sits, so a line arriving above it moves it
+/// down rather than a second copy fading in under the first.
+enum ConversationSlot: Identifiable, Equatable {
+    case line(RoomLine)
+    case nameHint
+
+    enum ID: Hashable {
+        case line(UInt64)
+        case nameHint
+    }
+
+    var id: ID {
+        switch self {
+        case .line(let line): .line(line.id)
+        case .nameHint: .nameHint
+        }
+    }
+
+    static func of(_ lines: [RoomLine], nameHint: Bool) -> [ConversationSlot] {
+        var slots = lines.map(ConversationSlot.line)
+        if nameHint { slots.insert(.nameHint, at: min(1, slots.count)) }
+        return slots
+    }
+}
+
 /// The room's conversation: what the room says in haze, chat lines with the speaker's name.
 struct RoomConversation: View {
     let room: RoomModel
@@ -322,26 +352,65 @@ struct RoomConversation: View {
     var gap: CGFloat = 7
     /// Touch sizes for Set a name (iPhone).
     var touch = false
+    /// The height it has to fill while shorter, its lines at the bottom: the lines move inside
+    /// its own frame, so a line arriving moves them in one pass instead of the scroll view
+    /// lifting them all at once while they still settle.
+    var minHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Held while the local line shows and for its fade-out after a name is chosen: it fades out
+    /// in its own slot, keeping its room, so the line that says so fades in above it rather than
+    /// over it; the slot goes after. Already held when the name comes, so no pass drops it.
+    @State private var hintHeld = false
 
     var body: some View {
-        let lines = room.shownLines
+        let shown = room.showsNameHint
+        let slots = ConversationSlot.of(room.shownLines, nameHint: shown || hintHeld)
         VStack(alignment: .leading, spacing: gap) {
-            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                lineView(line)
-                    .transition(.opacity)
-                // The one local line, under the room's first line, while no name is chosen.
-                if index == 0, room.showsNameHint { hint }
+            ForEach(slots) { slot in
+                Group {
+                    switch slot {
+                    case .line(let line): lineView(line)
+                    case .nameHint:
+                        RoomNameHint(room: room, size: size, lineHeight: lineHeight, touch: touch)
+                            .opacity(shown ? 1 : 0)
+                            .animation(.fadeOut, value: shown)
+                            .accessibilityHidden(!shown)
+                    }
+                }
+                .transition(arrival(rising: slots.count > 1 && slot.id == slots.last?.id))
             }
-            if lines.isEmpty, room.showsNameHint { hint }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.fadeIn, value: lines.map(\.id))
-        .animation(.fadeOut, value: room.showsNameHint)
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .bottomLeading)
+        // The lines already there move on the standard spring as one arrives or leaves, at once
+        // under Reduce Motion.
+        .animation(motionReduced ? nil : .standard, value: slots.map(\.id))
+        .onChange(of: shown, initial: true) { _, now in
+            if now {
+                hintHeld = true
+                return
+            }
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                if !room.showsNameHint { hintHeld = false }
+            }
+        }
     }
 
-    private var hint: some View {
-        RoomNameHint(room: room, size: size, lineHeight: lineHeight, touch: touch)
-            .transition(.opacity)
+    /// Reduce Motion, or a screenshot run that asks for it.
+    private var motionReduced: Bool {
+        #if FIXTURES
+        if ProcessInfo.processInfo.environment["KAERI_REDUCE_MOTION"] == "1" { return true }
+        #endif
+        return reduceMotion
+    }
+
+    /// A line arriving at the bottom rises into place with the lines above it, on their spring,
+    /// so it never fades in over one still on its way up; any other fades in where it lands (the
+    /// first line, over the local one, and every line under Reduce Motion). One leaving fades out.
+    private func arrival(rising: Bool) -> AnyTransition {
+        let leaving = AnyTransition.opacity.animation(.fadeOut)
+        guard rising, !motionReduced else { return .asymmetric(insertion: .opacity.animation(.fadeIn), removal: leaving) }
+        return .asymmetric(insertion: .opacity.combined(with: .offset(y: lineHeight + gap)), removal: leaving)
     }
 
     @ViewBuilder

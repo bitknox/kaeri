@@ -204,7 +204,9 @@ struct RoomNameHint: View {
     var touch = false
 
     var body: some View {
-        let name = room.seenAs
+        // The device's word: the line is there only while no name is chosen, and a new name
+        // reaches the room's rows before the room says one is chosen, as the line fades out.
+        let name = room.name?.device ?? room.seenAs
         var line = AttributedString(RoomCopy.seenAs(name))
         if let range = line.range(of: name) { line[range].foregroundColor = Palette.silk }
         return FlowLine(spacing: 10) {
