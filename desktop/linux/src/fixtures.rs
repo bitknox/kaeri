@@ -369,6 +369,8 @@ pub async fn start(root: &Path, scene: &Scene, host: Arc<dyn Host>) -> Result<St
     options.saved = Some(config);
     options.hosted_player = true;
     options.reading = true;
+    // The room calls this device what the app does: "Linux computer" until a name is set.
+    options.room_kind = Some(kaeri_engine::options::RoomKind::Linux);
     options.background = Background::none();
     let provided = world.as_ref().map(HomeWorld::provided).unwrap_or_default();
     let chain = match scene.home {
