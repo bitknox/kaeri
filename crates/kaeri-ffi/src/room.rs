@@ -267,6 +267,8 @@ mod fake {
         /// This device's playback of `episode` takes its seat `ms` late when a room opens: a slow
         /// device, its player busy a moment as the room starts.
         pub fn seat_late(&self, episode: String, ms: u64) {
+            // On this engine's runtime: its playbacks alone take it.
+            let _entered = self.handle.enter();
             kaeri_engine::playback::seat::testing_seat_late(TITLE, &episode, ms);
         }
 
