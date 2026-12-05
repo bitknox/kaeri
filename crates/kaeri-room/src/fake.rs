@@ -169,6 +169,12 @@ struct BusState {
     /// While the devices are offline, their playhead writes are lost: no member hears them and
     /// no relay echoes them (session F77: Android in Doze, its relays down).
     offline_writes_lost: bool,
+    /// While the devices are offline, their playhead writes wait, as the pool keeps them for a
+    /// relay, and go out this long after the devices are back, ms (F77b: relays reached in
+    /// another order, so the members answer before they have them). `None`: heard at once.
+    offline_writes_kept: Option<u64>,
+    /// The writes kept so.
+    kept: Vec<Body>,
 }
 
 /// A member's old answer to someone else's sync request, which the relays replay to a device as
@@ -312,6 +318,13 @@ impl Bus {
                 && state.offline.is_some()
                 && matches!(body.m, Message::Playhead(_))
             {
+                return;
+            }
+            if state.offline_writes_kept.is_some()
+                && state.offline.is_some()
+                && matches!(body.m, Message::Playhead(_))
+            {
+                state.kept.push(body);
                 return;
             }
             if state.replaced {
@@ -1255,6 +1268,20 @@ impl FakeRoom {
             return;
         }
         self.all_relays_down(false);
+        // What the devices wrote meanwhile goes out now, or a while after (`offline_writes_kept`).
+        let (kept, after) = {
+            let mut state = self.bus.lock();
+            (std::mem::take(&mut state.kept), state.offline_writes_kept.unwrap_or(0))
+        };
+        if !kept.is_empty() {
+            let bus = Arc::clone(&self.bus);
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(after));
+                for body in kept {
+                    bus.deliver(body);
+                }
+            });
+        }
         let mut backlog = self.bus.lock().offline.take().unwrap_or_default();
         backlog.sort_by_key(|b| std::cmp::Reverse(b.t));
         let devices: Vec<_> = self.bus.lock().devices.values().map(|d| d.tx.clone()).collect();
@@ -1352,6 +1379,13 @@ impl FakeRoom {
     /// them and no relay echoes them.
     pub fn offline_writes_lost(&self, lost: bool) {
         self.bus.lock().offline_writes_lost = lost;
+    }
+
+    /// While the devices are offline their playhead writes wait for a relay, and go out
+    /// `after_ms` after they are back (`Some`), as the pool keeps and then sends them: `None`,
+    /// heard at once.
+    pub fn offline_writes_kept(&self, after_ms: Option<u64>) {
+        self.bus.lock().offline_writes_kept = after_ms;
     }
 
     /// The relays replay to the devices a Hello `name` wrote `secs` ago, before they came: one

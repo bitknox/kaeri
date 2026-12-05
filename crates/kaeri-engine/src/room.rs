@@ -1079,6 +1079,12 @@ struct Task {
     restarted: Option<u64>,
     /// The player's episode and the room's, last logged as apart: said once a pair.
     apart_logged: Option<(Option<Ep>, Ep)>,
+    /// Back in the foreground: a player still on another episode than the room's is told the
+    /// room's at once, whatever was said while the app couldn't act (F77b).
+    tell_now: bool,
+    /// Since when no relay has been up: what this device wrote meanwhile waits in the pool and
+    /// leaves when one is back ([`kaeri_room::Room::writes_left`]).
+    down_since: Option<i64>,
     /// What this device's player says it is doing.
     status: Status,
     status_at: i64,
@@ -2275,6 +2281,13 @@ impl Task {
                 let was_down = self.ever_up
                     && matches!(self.connection, RoomConnection::Reconnecting { .. });
                 self.ever_up |= relays_up > 0;
+                let now = self.now();
+                if relays_up == 0 {
+                    self.down_since.get_or_insert(now);
+                } else if let Some(since) = self.down_since.take() {
+                    // What was kept for a relay leaves now: its echo is due from now (F77b).
+                    self.room.writes_left(now, since);
+                }
                 if was_down && relays_up > 0 && self.joined {
                     // What was said meanwhile comes now, newest first: held, and taken in the
                     // order it was written (see `catch_up_done`).
@@ -2717,6 +2730,9 @@ impl Task {
                     self.send(Message::Status);
                     self.ask_place(now);
                 }
+                // A RoomStarted said while the app couldn't act on it is said again, as soon as
+                // the player reports still being on another episode (F77b).
+                self.tell_now = true;
                 self.pause.forget();
                 self.drift.reset();
                 self.cue_play();
@@ -2741,11 +2757,10 @@ impl Task {
             }
             self.apart_logged = Some(pair);
         }
-        if self.catch_up.is_none()
-            && self.room.placed()
-            && now - self.ep_since >= RESTART_AFTER_MS
-            && self.restarted != Some(wseq)
-        {
+        let due = self.tell_now
+            || (now - self.ep_since >= RESTART_AFTER_MS && self.restarted != Some(wseq));
+        if self.catch_up.is_none() && self.room.placed() && due {
+            self.tell_now = false;
             self.restarted = Some(wseq);
             if session_log() {
                 tracing::info!(target: kaeri_room::SESSION, "restart room_ep={ep:?} wseq={wseq}");
@@ -2782,6 +2797,7 @@ impl Task {
             return;
         }
         self.apart_logged = None;
+        self.tell_now = false;
         // Back from an outage, what was said meanwhile is held a moment (`catch_up`): the place
         // here is from before it. Drift takes the sample but no room to correct toward, or the
         // player would be moved to the stale place and moved again once the writes apply.
@@ -3626,6 +3642,8 @@ async fn run(
         ep_since: now,
         restarted: None,
         apart_logged: None,
+        tell_now: false,
+        down_since: None,
         status: Status::default(),
         status_at: now,
         infos: HashMap::new(),
@@ -3726,6 +3744,8 @@ async fn run(
                 }
                 None => {
                     task.connection = RoomConnection::Reconnecting { relays_up: 0 };
+                    let now = task.now();
+                    task.down_since.get_or_insert(now);
                     task.refresh();
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
