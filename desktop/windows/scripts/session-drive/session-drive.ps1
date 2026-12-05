@@ -13,6 +13,7 @@
 #   session-drive.cmd chat <text> | react <reaction> | look <invite> | next | new-invite | leave | pos | state
 #   session-drive.cmd tick <secs> | preview <secs> | speed       a tick's label, the seek preview, the chosen speed
 #   session-drive.cmd mem                                   the guest's free memory (MB) and the app's working set
+#   session-drive.cmd scrub-hold <secs> | scrub-release     the real pointer pressed and kept down on the seek line (F44), then let go
 #   session-drive.cmd shot [name] | log | clock | quit | background <secs> | foreground
 #   session-drive.cmd net-off | net-on                      the VM's network adapter only (QMP set_link)
 #   session-drive.cmd key f11 | esc | ...                   keys on the VM's keyboard (QMP send-key)
@@ -246,6 +247,16 @@ public static class SdBreakaway {
         foreach ($f in $script:GuestFiles) { $null = Fetch $f (Join-Path $dir $f) }
         Say "$r ($dir)"
       } else { Say $r }
+    }
+    # scrub-hold <secs> [--dry-run --rect L,T,R,B --dur S [--dpi N]]: the guest's pointer pressed
+    # and kept down on the seek line at <secs> (F44); scrub-release lets go. The dry run computes
+    # the point here, from the guest's own code, and sends nothing.
+    'scrub-hold' {
+      if ($Rest -contains '--dry-run') {
+        Say (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'guest\sdrive.ps1') (Join-Path $env:TEMP "sd-dry-$(Now)") scrub-hold $text | Select-Object -Last 1)
+        break
+      }
+      Say (Guest $Verb $text)
     }
     { $_ -in 'launch', 'start', 'join' } { Say (Guest $Verb $text -sec 100) }
     '' { Say 'FAIL - usage: session-drive.cmd <verb> [args] (see the head of session-drive.ps1)' }

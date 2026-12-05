@@ -4,7 +4,8 @@
 #   sdrive.cmd <out dir> <verb> [args...]
 #
 # and reads <out dir>\reply.txt, one line: OK <verb> <epoch ms> [detail] or FAIL <verb> <reason>.
-# Verbs done here: launch, shot [name], log, clock, threads, applog, stat, mem, drive, window, quit, hold, unhold. Every
+# Verbs done here: launch, shot [name], log, clock, threads, applog, stat, mem, drive, scrub-hold,
+# scrub-release, window, quit, hold, unhold. Every
 # other verb goes to the running app's pipe (kaeri-session-drive, MainWindow.Drive.cs).
 # Only the Fixtures build in this folder is started, on a fresh Fixtures home each launch.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Verb,
@@ -110,6 +111,40 @@ function Drive-Line([string]$exeRel) {
   $app = Join-Path $here $exeRel
   $to = Join-Path $Out 'drive'
   return $drv, @('--app', $app, '--media', $here, '--out', $to, '--only', 'room-invited')
+}
+
+# scrub-hold: where <secs> is on the player's seek line, in screen pixels, from the window's
+# frame (L,T,R,B), its DPI and the file's length. The bar: three buttons and the elapsed time,
+# the line, the remaining time and three buttons (volume, settings, full screen); the points are
+# inset a little so both ends are on the line (R2's shot, 1920 wide: the line runs 203-1713, the
+# points 220-1700); the bar's middle 32 px above the window's bottom.
+$Inv = [Globalization.CultureInfo]::InvariantCulture
+$held = 'C:\kaeri\scrub-held'
+function Scrub-Point([int[]]$rect, [double]$dpi, [double]$dur, [double]$secs) {
+  $s = $dpi / 96.0
+  $from = $rect[0] + (12 + 3 * 40 + 3 * 6 + 70) * $s
+  $to = $rect[2] - (12 + 3 * 40 + 3 * 6 + 70) * $s
+  $f = if ($dur -gt 0) { [Math]::Min(1.0, [Math]::Max(0.0, $secs / $dur)) } else { 0.0 }
+  return [int][Math]::Round($from + ($to - $from) * $f), [int][Math]::Round($rect[3] - 32 * $s)
+}
+function Use-Pointer {
+  if (-not ('SdScrub' -as [type])) {
+    Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class SdScrub {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT rect, int size);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+  public static void Down() { mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); }
+  public static void Up() { mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); }
+}
+'@
+  }
+  [SdScrub]::SetProcessDPIAware() | Out-Null
 }
 
 try {
@@ -257,6 +292,55 @@ public static class SdWin {
       Reply "OK log $(Now) $(@($files | ForEach-Object { $_.Name -replace '[^A-Za-z0-9._-]', '_' }) -join ',')"
     }
     'clock' { Reply "OK clock $(Now)" }
+    # scrub-hold <secs>: the real pointer onto the seek line at <secs>, the button pressed and
+    # kept down, so the preview shows and nothing is let go (F44: a hold mustn't move the room).
+    # scrub-release lets go where it is, which seeks there as a person's release would.
+    # --dry-run --rect L,T,R,B --dur S [--dpi N]: the point only, no window, no input.
+    'scrub-hold' {
+      $secs = 0.0
+      if ($Rest.Count -lt 1 -or -not [double]::TryParse($Rest[0], [Globalization.NumberStyles]::Float, $Inv, [ref]$secs) -or $secs -lt 0) { Reply 'FAIL scrub-hold name the seconds: scrub-hold 600'; break }
+      $opt = @{}
+      for ($i = 1; $i -lt $Rest.Count; $i++) {
+        # --rect as L,T,R,B, or as four numbers (PowerShell hands an unquoted 0,0,1920,1032 on as an array).
+        if ($Rest[$i] -eq '--rect' -and $i + 4 -lt $Rest.Count -and (@($Rest[($i + 1)..($i + 4)] | Where-Object { $_ -match '^-?\d+$' }).Count -eq 4)) { $opt.rect = $Rest[($i + 1)..($i + 4)] -join ','; $i += 4 }
+        elseif ($Rest[$i] -match '^--(rect|dpi|dur)$' -and $i + 1 -lt $Rest.Count) { $opt[$Matches[1]] = $Rest[$i + 1]; $i++ }
+      }
+      if ($dry) {
+        if (-not $opt.rect -or -not $opt.dur -or $opt.rect -notmatch '^-?\d+,-?\d+,-?\d+,-?\d+$') { Reply 'FAIL scrub-hold --dry-run needs --rect L,T,R,B and --dur S (--dpi 96 by default)'; break }
+        $rect = [int[]]($opt.rect -split ',')
+        $dpi = if ($opt.dpi) { [double]::Parse($opt.dpi, $Inv) } else { 96.0 }
+        $dur = [double]::Parse($opt.dur, $Inv)
+        $x, $y = Scrub-Point $rect $dpi $dur $secs
+        Reply "OK scrub-hold $(Now) dry-run: point=$x,$y (rect $($opt.rect), dpi $dpi, dur $dur, secs $secs)"
+        break
+      }
+      if (Test-Path $held) { Reply "FAIL scrub-hold already held at $(Get-Content $held); scrub-release first"; break }
+      $p = Kaeri-Procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+      if (-not $p) { Reply 'FAIL scrub-hold the app has no window'; break }
+      $a = Ask 'pos'
+      if ($a -notmatch 'dur=([0-9.]+)') { Reply "FAIL scrub-hold no length from the player: $a"; break }
+      $dur = [double]::Parse($Matches[1], $Inv)
+      if ($dur -le 0) { Reply 'FAIL scrub-hold the player has no file open'; break }
+      Use-Pointer
+      $r = New-Object SdScrub+RECT
+      [SdScrub]::DwmGetWindowAttribute($p.MainWindowHandle, 9, [ref]$r, 16) | Out-Null
+      $dpi = [double][SdScrub]::GetDpiForWindow($p.MainWindowHandle); if ($dpi -le 0) { $dpi = 96.0 }
+      $x, $y = Scrub-Point @($r.Left, $r.Top, $r.Right, $r.Bottom) $dpi $dur $secs
+      $null = [SdScrub]::SetForegroundWindow($p.MainWindowHandle)
+      # Over the video first, so the controls show, then onto the line, then pressed.
+      $null = [SdScrub]::SetCursorPos($x, $y - [int](120 * $dpi / 96)); Start-Sleep -Milliseconds 400
+      $null = [SdScrub]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 600
+      [SdScrub]::Down()
+      Set-Content -Path $held -Value "$x,$y"
+      Reply "OK scrub-hold $(Now) point=$x,$y secs=$secs dur=$dur held"
+    }
+    'scrub-release' {
+      if (-not (Test-Path $held)) { Reply 'FAIL scrub-release nothing is held'; break }
+      Use-Pointer
+      [SdScrub]::Up()
+      $at = Get-Content $held; Remove-Item -Force $held
+      Reply "OK scrub-release $(Now) let go at $at"
+    }
     # drive <exe> [--dry-run]: Kaeri.Drive's room-invited check (F84) on <exe> in this build, its
     # exit and PASS/FAIL F84 lines in the reply, report.md and the note shots beside it.
     'drive' {
@@ -339,7 +423,11 @@ public static class SdWin {
       $null = [SdWin]::SetForegroundWindow($p.MainWindowHandle)
       Reply "OK window $(Now) $text"
     }
-    'quit' { $n = (Kaeri-Procs).Count; Kaeri-Procs | Stop-Process -Force; Reply "OK quit $(Now) stopped=$n" }
+    'quit' {
+      # A scrub-hold left pressed would hold the next window's pointer: let go first.
+      if (Test-Path $held) { Use-Pointer; [SdScrub]::Up(); Remove-Item -Force $held }
+      $n = (Kaeri-Procs).Count; Kaeri-Procs | Stop-Process -Force; Reply "OK quit $(Now) stopped=$n"
+    }
     # The session's first job: keeps the VM up until unhold (or 4 hours).
     'hold' {
       Remove-Item -Force $stop -ErrorAction SilentlyContinue
