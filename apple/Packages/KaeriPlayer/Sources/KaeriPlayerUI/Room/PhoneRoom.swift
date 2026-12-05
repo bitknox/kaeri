@@ -114,9 +114,7 @@ struct PhoneRoomUpright: View {
     }
 
     /// The episode and how many are in the room.
-    private var headerLine: String {
-        RoomCopy.inTheRoom(room.view?.episodeNumber ?? "", room.people.count)
-    }
+    private var headerLine: String { room.headerLine }
 
     private var titleRow: some View {
         HStack(spacing: 8) {
