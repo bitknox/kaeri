@@ -215,6 +215,9 @@ class RoomCopy(private val context: Context) {
     val NAME_SAVE get() = Strings.roomNameSave(x)
     val NAME_FIELD get() = Strings.roomNameField(x)
     val NAME_OWN_HINT get() = Strings.roomNameOwnHint(x)
+
+    /** The line under the TV rail while your own row has focus: "OK changes your name". */
+    val NAME_TV_OK_HINT get() = Strings.roomNameTvOkHint(x)
     val INVITED get() = Strings.roomInvited(x)
     val INVITED_AS_CHANGE get() = Strings.roomInvitedAsChange(x)
     val SET_A_NAME get() = Strings.roomChatSetName(x)
