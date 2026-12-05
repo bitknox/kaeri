@@ -17,7 +17,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.test.getBoundsInRoot
@@ -195,6 +197,42 @@ class RoomSidewaysKeyboardTest {
         newestShow(3)
         val more = compose.onNodeWithContentDescription("More").getBoundsInRoot()
         assertTrue("More is shown: ${more.top}..${more.bottom}", more.bottom - more.top >= 40.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-port")
+    fun talkBackReadsTheConversationOldestFirst() {
+        val room = room()
+        compose.setContent { RoomUpright(room, 404.0, video = {}, showVideo = true) }
+        compose.waitForIdle()
+        // The order TalkBack follows, as the view hands it: on, then a layout change (the
+        // keyboard) so the room works it out again. The list is laid out from the foot, newest
+        // first in its tree (uiautomator lists 08, 07, 06), but it reads top to bottom (F97).
+        val root = compose.onRoot().fetchSemanticsNode().root!!
+        compose.runOnUiThread { root.forceAccessibilityForTesting(true) }
+        keyboard(330)
+        compose.waitForIdle()
+
+        fun id(n: Int) = compose.onNodeWithText("line 0$n", substring = true).fetchSemanticsNode().id
+        val fromOldest = readFrom(root, id(6))
+        val seventh = fromOldest.indexOf(id(7))
+        val eighth = fromOldest.indexOf(id(8))
+        assertTrue("after line 06 TalkBack reads $fromOldest; line 07 is ${id(7)}, 08 is ${id(8)}", seventh in 1 until eighth)
+        val fromNewest = readFrom(root, id(8))
+        assertTrue("after line 08 TalkBack reads $fromNewest, older lines among them", id(6) !in fromNewest && id(7) !in fromNewest)
+    }
+
+    /** The nodes TalkBack reads from [start] on, by the order the view hands it, [start] first. */
+    private fun readFrom(root: RootForTest, start: Int): List<Int> {
+        val provider = (root as ViewRootForTest).view.accessibilityNodeProvider!!
+        val next = "android.view.accessibility.extra.EXTRA_DATA_TEST_TRAVERSALBEFORE_VAL" // i18n-skip: a key
+        return compose.runOnIdle {
+            generateSequence(start) { at ->
+                val info = provider.createAccessibilityNodeInfo(at) ?: return@generateSequence null
+                provider.addExtraDataToAccessibilityNodeInfo(at, info, next, null)
+                info.extras.getInt(next, -1).takeIf { it != -1 }
+            }.take(40).toList()
+        }
     }
 
     @Test
