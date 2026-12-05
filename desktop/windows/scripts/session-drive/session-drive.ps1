@@ -4,7 +4,9 @@
 # OK <verb> <epoch ms> [detail] or FAIL <verb> <reason>. The epoch is the guest's clock at the
 # press (`clock` gives the guest's offset from the PC).
 #
-#   session-drive.cmd vm-up | vm-status | vm-down          the VM session (boot 2-6 min)
+#   session-drive.cmd vm-up [smp] [--add <dir>] [--dry-run] | vm-status | vm-down
+#                                                           the VM session (boot 2-6 min); --add lays a folder over the build
+#   session-drive.cmd drive <exe> [--dry-run]               Kaeri.Drive's F84 check on the build's <exe> (Kaeri.exe, app\Kaeri.exe)
 #   session-drive.cmd launch [--join <invite>] [--plain] [--show <frame>] [--natural] [--free] [--size WxH] [--build <name>]
 #                                                           the Fixtures app, fresh home, --room-live
 #   session-drive.cmd start | join <invite> | play | pause | seek <secs> | dont-wait
@@ -62,14 +64,18 @@ function Qmp([string]$json) {
 }
 
 # A verb as a guest job: sdrive.cmd <out> <verb> b64:<rest>, then its reply and files.
-function Guest([string]$verb, [string]$text, [string[]]$fetch = @(), [int]$sec = 60) {
-  $tag = Build-Tag
-  if (-not $tag) { return "FAIL $verb the VM session has no build in the guest yet (vm-status)" }
+function Guest-Spec([string]$verb, [string]$text, [string]$tag, [int]$sec) {
   $job = 'sd-{0}-{1}' -f (Now), ($verb -replace '[^A-Za-z0-9-]', '')
   $gout = "C:\kaeri\out\$job"
   $a = "$gout $verb"
   if ($text) { $a += ' b64:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text)) }
-  $spec = @{ build = $tag; exe = 'sdrive.cmd'; name = 'sd'; args = $a; at = '0'; wait = $sec } | ConvertTo-Json -Compress
+  return $job, (@{ build = $tag; exe = 'sdrive.cmd'; name = 'sd'; args = $a; at = '0'; wait = $sec } | ConvertTo-Json -Compress)
+}
+
+function Guest([string]$verb, [string]$text, [string[]]$fetch = @(), [int]$sec = 60) {
+  $tag = Build-Tag
+  if (-not $tag) { return "FAIL $verb the VM session has no build in the guest yet (vm-status)" }
+  $job, $spec = Guest-Spec $verb $text $tag $sec
   $r = Get-Http "/jobs/$job" 'POST' $spec -sec 30
   if ($r.Code -ne 202) { return "FAIL $verb the guest agent didn't take the job: $($r.Code) $($r.Text)" }
   $deadline = (Get-Date).AddSeconds($sec + 15)
@@ -102,23 +108,48 @@ $text = ($Rest -join ' ').Trim()
 try {
   switch ($Verb) {
     'vm-up' {
-      $vm = (& powershell -NoProfile -ExecutionPolicy Bypass -File K:\slot\lock.ps1 probe vm 2>&1 | Out-String).Trim()
-      $gui = (& powershell -NoProfile -ExecutionPolicy Bypass -File K:\slot\lock.ps1 probe gui 2>&1 | Out-String).Trim()
-      if ($gui -notmatch '^free') { Say "FAIL vm-up the PC's gui lock is held ($gui): the emulators (or another VM) run; no VM boot beside them"; break }
-      if ($vm -notmatch '^free') { Say "FAIL vm-up the PC's vm lock is held ($vm)"; break }
+      # vm-up [smp] [--add <dir>] [--dry-run]. smp: the guest's vCPUs, 2 by default (the sessions'
+      # default; see the VM's README). --add: a folder laid over the build in the guest
+      # (vm-session.ps1 -Add), such as K:\agents\room-session\f84 with app\ and drive\ in it.
+      # --dry-run: checks the arguments and the build, prints the session's command line, and
+      # starts nothing (no lock probe, no folder, no state).
+      $smp = '2'; $add = ''; $dry = $false; $bad = @()
+      for ($i = 0; $i -lt $Rest.Count; $i++) {
+        switch -Regex ($Rest[$i]) {
+          '^[1-8]$' { $smp = $Rest[$i] }
+          '^--add$' { if ($i + 1 -lt $Rest.Count -and $Rest[$i + 1] -notlike '--*') { $i++; $add = $Rest[$i] } else { $add = $null } }
+          '^--dry-run$' { $dry = $true }
+          default { $bad += $Rest[$i] }
+        }
+      }
+      if ($null -eq $add) { Say 'FAIL vm-up --add needs a folder'; break }
+      if ($bad.Count -gt 0) { Say "FAIL vm-up unknown argument $($bad -join ' '): vm-up [1-8] [--add <dir>] [--dry-run]"; break }
+      if ($add) {
+        if (-not (Test-Path -LiteralPath $add -PathType Container)) { Say "FAIL vm-up --add: no folder $add"; break }
+        $add = (Resolve-Path -LiteralPath $add).ProviderPath
+        # Laid over the build: nothing in it may replace the build's own files.
+        $clash = @(Get-ChildItem -LiteralPath $add -Force | Where-Object { Test-Path -LiteralPath (Join-Path $App $_.Name) } | ForEach-Object Name)
+        if ($clash.Count -gt 0) { Say "FAIL vm-up --add: $add would replace $($clash.Count) of the build's files and folders ($(($clash | Select-Object -First 5) -join ', '), ...)"; break }
+      }
+      if (-not $dry) {
+        $vm = (& powershell -NoProfile -ExecutionPolicy Bypass -File K:\slot\lock.ps1 probe vm 2>&1 | Out-String).Trim()
+        $gui = (& powershell -NoProfile -ExecutionPolicy Bypass -File K:\slot\lock.ps1 probe gui 2>&1 | Out-String).Trim()
+        if ($gui -notmatch '^free') { Say "FAIL vm-up the PC's gui lock is held ($gui): the emulators (or another VM) run; no VM boot beside them"; break }
+        if ($vm -notmatch '^free') { Say "FAIL vm-up the PC's vm lock is held ($vm)"; break }
+      }
       if (-not (Test-Path "$App\Kaeri.exe") -or -not (Test-Path "$App\sdrive.cmd") -or -not (Test-Path "$App\session.mp4")) { Say "FAIL vm-up the staged build in $App is incomplete"; break }
       $out = Join-Path $Home_ ('vm-' + (Get-Date -Format 'MMdd-HHmmss'))
-      New-Item -ItemType Directory -Force $out | Out-Null
       $jobs = Join-Path $out 'jobs.txt'
-      # One job, hold: keeps the VM up until vm-down (4 h at most); every verb is a job beside it.
-      Set-Content -Path $jobs -Value 'hold|sdrive.cmd|C:\kaeri\out\hold hold|0|14400|'
-      Set-Content -Path $State -Value $out
-      # vm-up [smp]: the guest's vCPUs, 2 by default (the sessions' default; see the VM's README).
-      $smp = if ($text -match '^[1-8]$') { $text } else { '2' }
+      $addArg = if ($add) { " -Add `"$add`"" } else { '' }
       # Outside the caller's job object (as wsl-keepalive.ps1 starts its loop): Windows OpenSSH
       # kills a session's whole process tree when it ends, which is what hc exec's call is, and
       # on 29 November that ended the first vm-up's session the moment the call returned.
-      $line = "cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File K:\slot\vm-session.ps1 -Build `"$App`" -Jobs `"$jobs`" -Out `"$out\jobs`" -Smp $smp -MaxMin 250 -Timeout 14700 -WaitMin 120 > `"$out\vm-session.out`" 2> `"$out\vm-session.err`""
+      $line = "cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File K:\slot\vm-session.ps1 -Build `"$App`"$addArg -Jobs `"$jobs`" -Out `"$out\jobs`" -Smp $smp -MaxMin 250 -Timeout 14700 -WaitMin 120 > `"$out\vm-session.out`" 2> `"$out\vm-session.err`""
+      if ($dry) { Say "OK vm-up $(Now) dry-run: $line"; break }
+      New-Item -ItemType Directory -Force $out | Out-Null
+      # One job, hold: keeps the VM up until vm-down (4 h at most); every verb is a job beside it.
+      Set-Content -Path $jobs -Value 'hold|sdrive.cmd|C:\kaeri\out\hold hold|0|14400|'
+      Set-Content -Path $State -Value $out
       if (-not ('SdBreakaway' -as [type])) {
         Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
@@ -192,6 +223,28 @@ public static class SdBreakaway {
         $dir = Join-Path $Home_ ('logs\app-' + (Get-Date -Format 'MMdd-HHmmss'))
         foreach ($f in $script:GuestFiles) { $null = Fetch $f (Join-Path $dir $f) }
         Say "OK applog $(($r -split ' ')[2]) $dir"
+      } else { Say $r }
+    }
+    # drive <exe> [--dry-run]: Kaeri.Drive's room-invited check (F84) in the guest, on the build's
+    # <exe>: Kaeri.exe, or app\Kaeri.exe laid over it by vm-up --add. The reply has Drive's exit
+    # (1 when a check failed) and its PASS/FAIL F84 lines; report.md and the note shots land in
+    # $Home_\drive\<time>. --dry-run prints the guest job and the command it runs there, and sends
+    # nothing. Drive starts and quits its own copy of the app: quit the session's first.
+    'drive' {
+      $dry = $Rest -contains '--dry-run'
+      $exe = @($Rest | Where-Object { $_ -ne '--dry-run' })
+      if ($exe.Count -ne 1 -or $exe[0] -notmatch '^(?!.*\.\.)[A-Za-z0-9_.\\-]+\.exe$') { Say 'FAIL drive name the app in the build: drive Kaeri.exe | drive app\Kaeri.exe [--dry-run]'; break }
+      if ($dry) {
+        $job, $spec = Guest-Spec 'drive' "$($exe[0]) --dry-run" '<build>' 330
+        $guestLine = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'guest\sdrive.ps1') (Join-Path $env:TEMP "sd-dry-$(Now)") drive "$($exe[0]) --dry-run" | Select-Object -Last 1)
+        Say "OK drive $(Now) dry-run: job $job $spec; there: $guestLine"
+        break
+      }
+      $r = Guest 'drive' $exe[0] -sec 330
+      if ($r -like 'OK drive *') {
+        $dir = Join-Path $Home_ ('drive\' + (Get-Date -Format 'MMdd-HHmmss'))
+        foreach ($f in $script:GuestFiles) { $null = Fetch $f (Join-Path $dir $f) }
+        Say "$r ($dir)"
       } else { Say $r }
     }
     { $_ -in 'launch', 'start', 'join' } { Say (Guest $Verb $text -sec 100) }

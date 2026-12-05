@@ -4,7 +4,7 @@
 #   sdrive.cmd <out dir> <verb> [args...]
 #
 # and reads <out dir>\reply.txt, one line: OK <verb> <epoch ms> [detail] or FAIL <verb> <reason>.
-# Verbs done here: launch, shot [name], log, clock, threads, applog, stat, mem, window, quit, hold, unhold. Every
+# Verbs done here: launch, shot [name], log, clock, threads, applog, stat, mem, drive, window, quit, hold, unhold. Every
 # other verb goes to the running app's pipe (kaeri-session-drive, MainWindow.Drive.cs).
 # Only the Fixtures build in this folder is started, on a fresh Fixtures home each launch.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Verb,
@@ -99,7 +99,18 @@ public static class SdCon {
   }
   [SdCon]::Hide()
 }
-$hidden = try { Hide-Consoles } catch { -1 }
+# A dry run (drive --dry-run, also run on the PC to check the command) touches no window.
+$dry = $Rest -contains '--dry-run'
+$hidden = if ($dry) { 0 } else { try { Hide-Consoles } catch { -1 } }
+
+# drive: Kaeri.Drive's command line for the app <exe> in this build (vm-up --add lays app\ and
+# drive\ over it). --media is required by Drive and unused by room-invited: this folder.
+function Drive-Line([string]$exeRel) {
+  $drv = Join-Path $here 'drive\Kaeri.Drive.exe'
+  $app = Join-Path $here $exeRel
+  $to = Join-Path $Out 'drive'
+  return $drv, @('--app', $app, '--media', $here, '--out', $to, '--only', 'room-invited')
+}
 
 try {
   switch ($Verb) {
@@ -246,6 +257,29 @@ public static class SdWin {
       Reply "OK log $(Now) $(@($files | ForEach-Object { $_.Name -replace '[^A-Za-z0-9._-]', '_' }) -join ',')"
     }
     'clock' { Reply "OK clock $(Now)" }
+    # drive <exe> [--dry-run]: Kaeri.Drive's room-invited check (F84) on <exe> in this build, its
+    # exit and PASS/FAIL F84 lines in the reply, report.md and the note shots beside it.
+    'drive' {
+      $rel = @($Rest | Where-Object { $_ -ne '--dry-run' })
+      if ($rel.Count -ne 1 -or $rel[0] -notmatch '^(?!.*\.\.)[A-Za-z0-9_.\\-]+\.exe$') { Reply 'FAIL drive name the app in the build: Kaeri.exe or app\Kaeri.exe'; break }
+      $drv, $dargs = Drive-Line $rel[0]
+      $missing = @(@($drv, $dargs[1]) | Where-Object { -not (Test-Path -LiteralPath $_) })
+      $quoted = ($dargs | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' '
+      if ($dry) { Reply "OK drive $(Now) dry-run: `"$drv`" $quoted$(if ($missing) { " (missing here: $($missing -join ', '))" })"; break }
+      if ($missing) { Reply "FAIL drive not in this build: $($missing -join ', ') (vm-up --add K:\agents\room-session\f84)"; break }
+      # Drive waits for a copy of the same exe to end; the session's copy is the build's Kaeri.exe.
+      if ((Kaeri-Procs).Count -gt 0) { Reply 'FAIL drive the app is running; quit it first'; break }
+      $p = Start-Process -FilePath $drv -ArgumentList $quoted -WorkingDirectory $here -NoNewWindow -PassThru `
+        -RedirectStandardOutput (Join-Path $Out 'drive.out') -RedirectStandardError (Join-Path $Out 'drive.err')
+      $null = $p.Handle
+      if (-not $p.WaitForExit(300000)) { $p | Stop-Process -Force; Kaeri-Procs | Stop-Process -Force; Reply 'FAIL drive no end within 300 s; stopped'; break }
+      $lines = @(Get-Content (Join-Path $Out 'drive.out') -ErrorAction SilentlyContinue | Where-Object { $_ -match '(PASS|FAIL) F84|stopped:' } | ForEach-Object { $_.Trim() })
+      $scen = Join-Path $Out 'drive\room-invited'
+      foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $Out 'drive') -Filter 'report.md' -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath $scen -Filter 'note-*.png' -ErrorAction SilentlyContinue)) {
+        Copy-Item -LiteralPath $f.FullName (Join-Path $Out $f.Name)
+      }
+      Reply "OK drive $(Now) exit=$($p.ExitCode) $($lines -join ' | ')"
+    }
     # The app's busiest threads over 2 s (100% is one core), with their state, for a spin.
     'threads' {
       $p = Kaeri-Procs | Select-Object -First 1
