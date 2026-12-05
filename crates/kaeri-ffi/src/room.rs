@@ -209,7 +209,12 @@ mod fake {
                 let _entered = handle.enter();
                 FakeRoom::start(clock)
             };
-            Arc::new(FfiFakeRoom { fake, engine: self, handle, unnamed: AtomicBool::new(false) })
+            Arc::new(FfiFakeRoom {
+                fake,
+                engine: self,
+                handle,
+                unnamed: AtomicBool::new(false),
+            })
         }
     }
 
