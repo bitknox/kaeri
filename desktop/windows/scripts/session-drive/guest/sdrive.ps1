@@ -202,7 +202,9 @@ try {
       for ($i = 0; $i -lt $Rest.Count; $i++) { if ($Rest[$i] -eq '--join' -and $i + 1 -lt $Rest.Count) { $join = $Rest[$i + 1] } }
       # Muted inside the app's own player (mpv mute=yes, audio output running) unless --sound:
       # never the VM's volume.
-      $mute = if ($Rest -contains '--sound') { @() } else { @('--muted') }
+      # A list, always: an if that yields one item yields a string, and "+ $size" then glued
+      # "--muted--size=..." into one argument the app ignored (R2, 5 December: not muted, not resized).
+      [string[]]$mute = if ($Rest -contains '--sound') { @() } else { @('--muted') }
       # --build <name>: another Fixtures build staged beside this one (app\<name>\Kaeri.exe), for
       # a side by side (F27: 0.5.x and the train before its fix). --size WxH: the window, in
       # effective pixels, as the app's own --size takes it.
@@ -212,6 +214,15 @@ try {
         if ($Rest[$i] -eq '--size' -and $Rest[$i + 1] -match '^\d+x\d+$') { $size = @("--size=$($Rest[$i + 1])") }
       }
       $mute = $mute + $size
+      # --keep: the app's home kept in C:\kaeri\keep-home between launches (the app's --home), so a
+      # relaunch finds the last run's store; F5's farewell at launch needs it (R2, 5 December: a
+      # fresh home has no seated room to say goodbye to). --keep-new empties it first, for the
+      # check's first launch. Without either, a fresh home under %TEMP% every launch.
+      $keepHome = 'C:\kaeri\keep-home'
+      $keepNew = $Rest -contains '--keep-new'
+      if ($keepNew -or $Rest -contains '--keep') { $mute = $mute + @("--home=$keepHome") }
+      if ($dry) { Reply "OK launch $(Now) dry-run: `"$exe`" --scene=watching --media=`"$media`" --room-live $($mute -join ' ')$(if ($keepNew) { " (after emptying $keepHome)" })"; break }
+      if ($keepNew) { Remove-Item -Recurse -Force -LiteralPath $keepHome -ErrorAction SilentlyContinue }
       if (-not (Test-Path $exe)) { Reply "FAIL launch no $exe"; break }
       if (-not (Test-Path $media)) { Reply "FAIL launch no $media"; break }
       if (-not (Test-Path $quieted)) { $null = Quiet-Guest }
@@ -223,7 +234,7 @@ try {
         $p = Start-Process -FilePath $exe -WorkingDirectory $here -PassThru `
           -ArgumentList (@('--scene=playing', "--media=`"$media`"", '--play') + $mute)
         if ($Rest -contains '--low') { Start-Sleep -Seconds 3; try { $p.PriorityClass = [Diagnostics.ProcessPriorityClass]::BelowNormal } catch {} }
-        Reply "OK launch $(Now) pid=$($p.Id) plain=1 muted=$([int]($mute.Count -gt 0))"
+        Reply "OK launch $(Now) pid=$($p.Id) plain=1 muted=$([int]($mute -contains '--muted'))"
         break
       }
       # --show <state>: a board frame on the engine's fake room (room-invited, room-chat, ...),
@@ -241,7 +252,8 @@ try {
         Reply "OK launch $(Now) pid=$($p.Id) show=$show"
         break
       }
-      # A fresh Fixtures home every launch (the app makes one under %TEMP% for any --scene).
+      # A fresh Fixtures home every launch (the app makes one under %TEMP% for any --scene), or the
+      # kept one with --keep.
       $p = Start-Process -FilePath $exe -WorkingDirectory $here -PassThru `
         -ArgumentList (@('--scene=watching', "--media=`"$media`"", '--room-live') + $mute)
       $at = Now
@@ -275,9 +287,9 @@ try {
       if ($join) {
         $j = Ask "join $join" 3000 30000
         if ($j -notlike 'OK *') { Reply "FAIL launch up in $up ms, then: $j"; break }
-        Reply "OK launch $at pid=$($p.Id) up_ms=$up muted=$([int]($mute.Count -gt 0)) upscaling=$(if ($u -like "OK *") { "off" } else { "?" }) $($j -replace '^OK join \d+ ?', 'joined ')"
+        Reply "OK launch $at pid=$($p.Id) up_ms=$up muted=$([int]($mute -contains '--muted')) upscaling=$(if ($u -like "OK *") { "off" } else { "?" }) $($j -replace '^OK join \d+ ?', 'joined ')"
       } else {
-        Reply "OK launch $at pid=$($p.Id) up_ms=$up muted=$([int]($mute.Count -gt 0)) upscaling=$(if ($u -like "OK *") { "off" } else { "?" })"
+        Reply "OK launch $at pid=$($p.Id) up_ms=$up muted=$([int]($mute -contains '--muted')) upscaling=$(if ($u -like "OK *") { "off" } else { "?" })"
       }
     }
     'shot' {

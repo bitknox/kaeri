@@ -10,6 +10,7 @@
 #   session-drive.cmd drive <exe> [--dry-run]               Kaeri.Drive's F84 check on the build's <exe> (Kaeri.exe, app\Kaeri.exe)
 #   session-drive.cmd launch [--join <invite>] [--plain] [--show <frame>] [--natural] [--free] [--size WxH] [--build <name>]
 #                                                           the Fixtures app, fresh home, --room-live
+#                                    [--keep | --keep-new]  the home kept in C:\kaeri\keep-home between launches (F5); --keep-new empties it first
 #   session-drive.cmd start | join <invite> | play | pause | seek <secs> | dont-wait
 #   session-drive.cmd chat <text> | react <reaction> | look <invite> | next | new-invite | leave | pos | state
 #   session-drive.cmd tick <secs> | preview <secs> | speed       a tick's label, the seek preview, the chosen speed
@@ -320,6 +321,12 @@ public static class SdBreakaway {
         break
       }
       Say (Guest $Verb $text)
+    }
+    # launch ... --dry-run: the app's command line as the guest's own code builds it, run here
+    # (the guest's dry run touches no window and starts nothing).
+    { $_ -eq 'launch' -and $Rest -contains '--dry-run' } {
+      Say (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'guest\sdrive.ps1') (Join-Path $env:TEMP "sd-dry-$(Now)") launch $text | Select-Object -Last 1)
+      break
     }
     { $_ -in 'launch', 'start', 'join' } { Say (Guest $Verb $text -sec 100) }
     '' { Say 'FAIL - usage: session-drive.cmd <verb> [args] (see the head of session-drive.ps1)' }

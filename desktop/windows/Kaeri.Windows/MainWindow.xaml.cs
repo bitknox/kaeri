@@ -424,7 +424,9 @@ public sealed partial class MainWindow : Window
             throw new FfiException.Config("unknown key", new Msg.StartFailedConfig(@"C:\Users\viewer\AppData\Roaming\kaeri\config.toml", "unknown field `player.speeed`"));
         if (options.Scene is { } name)
         {
-            var root = AppDirs.NewScratchRoot("app");
+            // --home: the last run's root, kept (the session's F5 check); else a new one each run.
+            var root = AppDirs.ScratchRoot("app", options.Home, AppDirs.UserRoots());
+            Directory.CreateDirectory(root);
             var scratch = AppDirs.Under(root);
             KaeriFfiMethods.StartLog(scratch.Cache);
             if (options.Downloads && options.Media is { } clip)
