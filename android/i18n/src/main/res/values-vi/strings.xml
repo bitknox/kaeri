@@ -3001,6 +3001,7 @@
     <string name="room_name_save">Lưu</string>
     <string name="room_name_field">Tên</string>
     <string name="room_name_own_hint">Đổi tên</string>
+    <string name="room_name_tv_ok_hint">OK để đổi tên</string>
     <string name="room_invited_as">Người khác thấy bạn là %1$s</string>
     <string name="room_invited_as_change">Đổi</string>
     <string name="room_invited">Bạn được mời</string>

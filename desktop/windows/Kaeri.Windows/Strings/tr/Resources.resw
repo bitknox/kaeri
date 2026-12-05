@@ -7910,6 +7910,9 @@
   <data name="RoomNameOwnHint" xml:space="preserve">
     <value>Adını değiştir</value>
   </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OK ile adını değiştir</value>
+  </data>
   <data name="RoomInvitedAs" xml:space="preserve">
     <value>Diğerleri seni {name} olarak görür</value>
   </data>

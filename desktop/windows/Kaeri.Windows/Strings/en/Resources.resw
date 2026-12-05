@@ -12616,6 +12616,10 @@
     <value>Change your name</value>
     <comment>Accessibility hint on your own row or face in a room: activating it opens the editor.</comment>
   </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OK changes your name</value>
+    <comment>TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.</comment>
+  </data>
   <data name="RoomInvitedAs" xml:space="preserve">
     <value>Others see you as {name}</value>
     <comment>Invite screen, under Join the room: the name you'll join under.</comment>

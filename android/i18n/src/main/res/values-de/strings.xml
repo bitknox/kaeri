@@ -3125,6 +3125,7 @@
     <string name="room_name_save">Sichern</string>
     <string name="room_name_field">Name</string>
     <string name="room_name_own_hint">Namen ändern</string>
+    <string name="room_name_tv_ok_hint">OK ändert deinen Namen</string>
     <string name="room_invited_as">Andere sehen dich als %1$s</string>
     <string name="room_invited_as_change">Ändern</string>
     <string name="room_invited">Du bist eingeladen</string>

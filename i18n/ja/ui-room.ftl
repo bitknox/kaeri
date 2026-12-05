@@ -18,6 +18,7 @@ room-name-change = 名前を変更…
 room-name-save = 保存
 room-name-field = 名前
 room-name-own-hint = 名前を変更
+room-name-tv-ok-hint = OKで名前を変更
 room-invited-as = ほかの人には { $name } と表示されます
 room-invited-as-change = 変更
 room-invited = 招待が届いています

@@ -3001,6 +3001,7 @@
     <string name="room_name_save">保存</string>
     <string name="room_name_field">名前</string>
     <string name="room_name_own_hint">名前を変更</string>
+    <string name="room_name_tv_ok_hint">OKで名前を変更</string>
     <string name="room_invited_as">ほかの人には %1$s と表示されます</string>
     <string name="room_invited_as_change">変更</string>
     <string name="room_invited">招待が届いています</string>

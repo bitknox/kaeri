@@ -9018,6 +9018,9 @@ public static partial class T
     /// <summary>Accessibility hint on your own row or face in a room: activating it opens the editor.</summary>
     public static string RoomNameOwnHint => Get("RoomNameOwnHint");
 
+    /// <summary>TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.</summary>
+    public static string RoomNameTvOkHint => Get("RoomNameTvOkHint");
+
     /// <summary>Invite screen, under Join the room: the name you'll join under.</summary>
     public static string RoomInvitedAs(string name) => Fill(Get("RoomInvitedAs"), ("name", name));
 
@@ -16609,6 +16612,7 @@ public static partial class T
         ["RoomNameSave"] = "Save",
         ["RoomNameField"] = "Name",
         ["RoomNameOwnHint"] = "Change your name",
+        ["RoomNameTvOkHint"] = "OK changes your name",
         ["RoomInvitedAs"] = "Others see you as {name}",
         ["RoomInvitedAsChange"] = "Change",
         ["RoomInvited"] = "You're invited",

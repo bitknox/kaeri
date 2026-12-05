@@ -20167,6 +20167,11 @@ pub fn room_name_own_hint() -> String {
     text("room-name-own-hint", &[])
 }
 
+/// TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+pub fn room_name_tv_ok_hint() -> String {
+    text("room-name-tv-ok-hint", &[])
+}
+
 /// Invite screen, under Join the room: the name you'll join under.
 pub fn room_invited_as(name: &str) -> String {
     text("room-invited-as", &[("name", Arg::Text(name))])

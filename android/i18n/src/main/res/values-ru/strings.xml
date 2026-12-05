@@ -3373,6 +3373,7 @@
     <string name="room_name_save">Сохранить</string>
     <string name="room_name_field">Имя</string>
     <string name="room_name_own_hint">Сменить имя</string>
+    <string name="room_name_tv_ok_hint">OK: сменить имя</string>
     <string name="room_invited_as">Другие видят вас как %1$s</string>
     <string name="room_invited_as_change">Изменить</string>
     <string name="room_invited">Вас пригласили</string>

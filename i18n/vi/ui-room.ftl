@@ -18,6 +18,7 @@ room-name-change = Đổi tên…
 room-name-save = Lưu
 room-name-field = Tên
 room-name-own-hint = Đổi tên
+room-name-tv-ok-hint = OK để đổi tên
 room-invited-as = Người khác thấy bạn là { $name }
 room-invited-as-change = Đổi
 room-invited = Bạn được mời

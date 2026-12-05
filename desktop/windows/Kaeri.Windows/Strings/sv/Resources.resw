@@ -7910,6 +7910,9 @@
   <data name="RoomNameOwnHint" xml:space="preserve">
     <value>Byt namn</value>
   </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OK byter namn</value>
+  </data>
   <data name="RoomInvitedAs" xml:space="preserve">
     <value>Andra ser dig som {name}</value>
   </data>

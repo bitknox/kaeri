@@ -415,7 +415,7 @@ private fun TvRail(
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomStart) { TvReadOnlyChat() }
             // On your own row the line says what OK does there; elsewhere, where to write.
             val hideChat = LocalAppStore.current.room.hideChat.collectAsStateWithLifecycle().value
-            if (ownFocused || !hideChat) Text(if (ownFocused) c.NAME_OWN_HINT else c.WRITE_ON_PHONE, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
+            if (ownFocused || !hideChat) Text(if (ownFocused) c.NAME_TV_OK_HINT else c.WRITE_ON_PHONE, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }

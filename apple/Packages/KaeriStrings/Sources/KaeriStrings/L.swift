@@ -12224,6 +12224,9 @@ public enum L {
     /// Accessibility hint on your own row or face in a room: activating it opens the editor.
     public static var roomNameOwnHint: String { string("room-name-own-hint", fallback: "Change your name") }
 
+    /// TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+    public static var roomNameTvOkHint: String { string("room-name-tv-ok-hint", fallback: "OK changes your name") }
+
     /// Invite screen, under Join the room: the name you'll join under.
     public static func roomInvitedAs(name: String) -> String {
         Self.format("room-invited-as", fallback: "Others see you as %1$@", name)

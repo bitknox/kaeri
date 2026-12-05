@@ -8234,6 +8234,9 @@
   <data name="RoomNameOwnHint" xml:space="preserve">
     <value>Cambia nome</value>
   </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OK per cambiare nome</value>
+  </data>
   <data name="RoomInvitedAs" xml:space="preserve">
     <value>Gli altri ti vedono come {name}</value>
   </data>

@@ -10789,6 +10789,9 @@ room-name-field = Nama
 # Accessibility hint on your own row or face in a room: activating it opens the editor.
 room-name-own-hint = Ganti namamu
 
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+room-name-tv-ok-hint = OK untuk ganti namamu
+
 # Invite screen, under Join the room: the name you'll join under.
 room-invited-as = Orang lain melihatmu sebagai { $name }
 
