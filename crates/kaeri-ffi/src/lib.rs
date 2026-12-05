@@ -1117,6 +1117,7 @@ mod tests {
                 edr_headroom: Some(16.0),
                 compute: true,
                 software: true,
+                older_renderer: false,
             },
             PlayerReport::HookDisabled { hook: "AniSD (luma)".into() },
             PlayerReport::Power { on_battery: true, low_power: false },
