@@ -409,7 +409,7 @@ public final class PlayerModel {
         guard pictureInPicture else { return false }
         let asked: (id: AnilistId, episode: String, again: Bool)
         switch command {
-        case .play(let id, let episode, let fromStart): asked = (id, episode, fromStart)
+        case .play(let id, let episode, let fromStart, _): asked = (id, episode, fromStart)
         case .playSource(let id, let episode, _, _), .playLocal(let id, let episode, _, _):
             asked = (id, episode, true)
         default: return false
@@ -1703,8 +1703,8 @@ public final class PlayerModel {
         if backend != nil {
             control(.choose(.translation(translation)))
         } else {
-            send(.setTranslation(translation: translation))
-            send(.play(id: id, episode: episode, fromStart: false))
+            // For this play only: Settings and every other title keep theirs.
+            send(.play(id: id, episode: episode, fromStart: false, translation: translation))
         }
         walk?.choseTranslation(translation)
     }
