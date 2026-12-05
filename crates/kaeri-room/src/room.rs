@@ -948,11 +948,11 @@ impl Room {
         // An answer to this device's own request was written after the request went (session
         // F92: an answerer's clock 950 ms behind read as an answer 950 ms old, and the joiner
         // started that far ahead of the room for good). Dated before it, the clocks are off by
-        // at least that: it was written somewhere between the request and its hearing, a
-        // transit from each, so at their midpoint, within half the round trip. Dated between,
-        // the clocks may be right, and a relay may have held it: as dated.
+        // at least that, and it is dated at the request: written a transit after it, within the
+        // round trip of a quick answer, and of one a relay held through an outage too (dated at
+        // the midpoint instead, a 30 s hold put it 15 s off). Dated after, as dated.
         let at = match asked.and_then(|(_, sent)| *sent) {
-            Some(sent) if at < sent => sent + (now - sent) / 2,
+            Some(sent) if at < sent => sent,
             _ => at,
         };
         if let Message::SyncAns {

@@ -3404,6 +3404,48 @@ fn a_joiner_off_the_answerers_clock_by(ms: i64) {
     engine.shutdown();
 }
 
+/// Session F92: an answer to this device's ask, held by a relay through a 30 s outage and
+/// heard on the way back, dated by an answerer's clock that stepped back meanwhile: before the
+/// ask. Dated at the midpoint of the ask and its hearing it put this room 15 s off the others';
+/// dated at the ask, it lands within the round trip. (Held past this device's last 8 asks,
+/// about 40 s, it is no answer to this device at all.)
+#[test]
+fn an_answer_a_relay_held_through_an_outage_is_dated_from_the_ask() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    // The members' delays as this device has them, before the outage.
+    thread::sleep(Duration::from_secs(2));
+    // Ren is here all along but answers no one: only Mika's answer comes, 30 s on.
+    room.member_answers_none("Ren".into());
+    room.answers_late(30_000);
+    engine.send(Command::AppPhase {
+        phase: kaeri_model::command::AppState::Background { playing: false },
+    });
+    thread::sleep(Duration::from_millis(300));
+    // The answerer's clock steps back 950 ms while the relays hold its answer.
+    room.members_clock(-950);
+    // Back, this device asks where the room is. Mika's link drops just after she answers:
+    // nothing she says later comes before her answer (a body after a later one from the same
+    // member gives no place).
+    engine.send(Command::AppPhase { phase: kaeri_model::command::AppState::Foreground });
+    thread::sleep(Duration::from_millis(300));
+    room.member_drops("Mika".into());
+    thread::sleep(Duration::from_millis(32_000));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let here = view_position(&view).unwrap();
+    let there = room.member_room_position("Mika".into()).unwrap();
+    let gap = ((here - there) * 1000.0).round() as i64;
+    assert!(gap.abs() <= 100, "this room {gap:+} ms from Mika's");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 #[test]
 fn a_joiner_whose_answerers_clock_is_behind_starts_in_step() {
     a_joiner_off_the_answerers_clock_by(-950);

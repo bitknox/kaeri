@@ -114,6 +114,8 @@ struct Scripted {
     auto_ready: bool,
     /// Dropped: sends nothing.
     silent: bool,
+    /// Answers no sync request (its answer lost, or a seat that can't): still here (F92).
+    no_answers: bool,
 }
 
 struct Device {
@@ -601,7 +603,9 @@ impl Bus {
                 let happened = member.room.receive(body.clone(), now);
                 for happening in happened {
                     match happening {
-                        crate::Happening::SyncRequested { nonce, .. } if !answered_sync => {
+                        crate::Happening::SyncRequested { nonce, .. }
+                            if !answered_sync && !member.no_answers =>
+                        {
                             answered_sync = true;
                             let answer = member.room.sync_answer(&nonce, now);
                             queue.push(member.body(answer, now));
@@ -788,6 +792,7 @@ impl FakeRoom {
             ctr: 0,
             auto_ready: true,
             silent: false,
+            no_answers: false,
         };
         member.watch(now);
         let hello = member.body(
@@ -1141,6 +1146,13 @@ impl FakeRoom {
 
     /// `name`'s device stops answering. Devices read Reconnecting at once (the fake moves their
     /// last word 41 s back), and Left after 3 minutes.
+    /// `name` answers no sync request from now on, and is still there (F92).
+    pub fn member_answers_none(&self, name: &str) {
+        if let Some(m) = self.bus.lock().members.get_mut(name) {
+            m.no_answers = true;
+        }
+    }
+
     pub fn member_drops(&self, name: &str) {
         let mut state = self.bus.lock();
         let Some(m) = state.members.get_mut(name) else { return };
