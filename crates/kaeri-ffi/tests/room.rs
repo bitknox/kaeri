@@ -2693,12 +2693,13 @@ fn a_join_after_a_look_takes_the_rooms_place_from_its_first_answer() {
     engine.shutdown();
 }
 
-/// An engine of its own on `root`'s data, joined to `room` by Mika's invite as `name`.
+/// An engine of its own on `root`'s data, joined to `room` by Mika's invite as `name`, and its
+/// member id.
 fn join_as(
     root: &tempfile::TempDir,
     room: &kaeri_ffi::FfiFakeRoom,
     name: &str,
-) -> Arc<FfiEngine> {
+) -> (Arc<FfiEngine>, String) {
     let device = engine(root);
     device.send(Command::Room(RoomCommand::Lobby {
         invite: Some(room.invite("Mika".into())),
@@ -2706,8 +2707,11 @@ fn join_as(
         pick: None,
         anyway: true,
     }));
-    until(&device, |_, _, r| r.iter().any(|e| matches!(e, Event::RoomJoined(_))));
-    device
+    let (_, members, _) = until(&device, |_, m, r| {
+        r.iter().any(|e| matches!(e, Event::RoomJoined(_))) && m.iter().any(|m| m.you)
+    });
+    let id = members.into_iter().find(|m| m.you).map(|m| m.id).unwrap();
+    (device, id)
 }
 
 /// Session F74's risk: a device unsure of its place answers no one while anyone else is around,
@@ -2722,8 +2726,8 @@ fn a_room_whose_devices_all_lost_their_place_settles_on_one() {
     room.add_member("Mika".into());
     room.member_starts("Mika".into(), "9".into(), true);
     let (ada_root, ben_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let ada = join_as(&ada_root, &room, "Ada");
-    let ben = join_as(&ben_root, &room, "Ben");
+    let (ada, _) = join_as(&ada_root, &room, "Ada");
+    let (ben, _) = join_as(&ben_root, &room, "Ben");
     // The starter goes, and every relay drops and comes back: both ask, and no one placed is
     // left to answer.
     room.member_leaves("Mika".into());
@@ -2743,6 +2747,80 @@ fn a_room_whose_devices_all_lost_their_place_settles_on_one() {
     let (b, _, _) = until(&ben, |v, _, _| v.position.is_some());
     let (here, there) = (view_position(&a).unwrap(), view_position(&b).unwrap());
     assert!((here - there).abs() < 1.0, "Ada at {here}, Ben at {there}");
+    std::mem::forget(room);
+    ben.shutdown();
+    ada.shutdown();
+    host.shutdown();
+}
+
+/// F74 review (1), F63's case: the one device left in a room, back from an outage and unsure of
+/// its place, answers a newcomer at once. The newcomer's own request doesn't make it less alone:
+/// counted so, it answered no one, the turns decided, and a newcomer earlier by member id could
+/// take its empty place and hand it to the device.
+#[test]
+fn a_device_alone_and_unsure_still_answers_a_newcomer() {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let ada_root = tempfile::tempdir().unwrap();
+    let (ada, _) = join_as(&ada_root, &room, "Ada");
+    room.member_leaves("Mika".into());
+    thread::sleep(Duration::from_secs(1));
+    room.relays_down_everywhere(true);
+    thread::sleep(Duration::from_millis(500));
+    room.relays_down_everywhere(false);
+    thread::sleep(Duration::from_millis(500));
+    // Within the 5 s an unsure device alone waits before taking its own place.
+    let answered = room.device_answers();
+    room.add_member("Sora".into());
+    room.member_asks_sync("Sora".into());
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while room.device_answers() <= answered && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert!(room.device_answers() > answered, "Sora's ask went unanswered");
+    std::mem::forget(room);
+    ada.shutdown();
+    host.shutdown();
+}
+
+/// F74 review (2): the first in turn takes its own place, and the next takes it from its answer,
+/// never one of its own. Both go to the background (where a device answers no one); the second
+/// comes back and loses its place 7 s before the first. Its turn comes while the first's last ask
+/// is still fresh, just after the first took its own place without answering. Once the turns are
+/// over, someone has answered.
+#[test]
+fn the_next_in_turn_takes_the_firsts_place_not_its_own() {
+    use kaeri_model::command::AppState;
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let (ada_root, ben_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (ada, ada_id) = join_as(&ada_root, &room, "Ada");
+    let (ben, ben_id) = join_as(&ben_root, &room, "Ben");
+    let (first, second) = if ada_id < ben_id { (&ada, &ben) } else { (&ben, &ada) };
+    room.member_leaves("Mika".into());
+    thread::sleep(Duration::from_secs(2));
+    let answered = room.device_answers();
+    // Both away, then back: each asks where the room is, the second 7 s before the first, and
+    // neither, away or unsure, answers the other.
+    for device in [first, second] {
+        device.send(Command::AppPhase { phase: AppState::Background { playing: false } });
+    }
+    thread::sleep(Duration::from_millis(500));
+    second.send(Command::AppPhase { phase: AppState::Foreground });
+    thread::sleep(Duration::from_secs(7));
+    first.send(Command::AppPhase { phase: AppState::Foreground });
+    // The first's turn 10 s on, the second's 16 s after its own loss: over by 30 s.
+    thread::sleep(Duration::from_secs(30));
+    assert!(room.device_answers() > answered, "both took a place of their own");
+    let asked = room.sync_asks();
+    thread::sleep(Duration::from_secs(6));
+    assert_eq!(room.sync_asks(), asked, "still asking where the room is");
     std::mem::forget(room);
     ben.shutdown();
     ada.shutdown();

@@ -1152,14 +1152,18 @@ struct Task {
     /// A relay of this link has been up: a pool's first word, none up while its sockets open,
     /// is no outage (session F67).
     ever_up: bool,
-    /// When anyone else was last heard, a member this device knows or not (a joiner unanswered
-    /// knows nobody yet): with no one heard, this device is alone (session F67).
-    others_heard_at: Option<i64>,
+    /// When each other sender was last heard live, a member this device knows or not (a joiner
+    /// unanswered knows nobody yet): with no one heard, this device is alone (session F67). A
+    /// relay's stored event isn't someone heard (F74).
+    heard_others: HashMap<Mid, i64>,
     /// Since when this device has been unsure of its place.
     unsure_since: Option<i64>,
-    /// When each other member last asked the room where it is (not a look): one that asks is
-    /// unsure of its place too.
-    asked_by: HashMap<Mid, i64>,
+    /// Its turn came with everyone else unsure, and it asked once more then: it takes its own
+    /// place only if that ask goes unanswered (F74 review: the first in turn, placed, answers it).
+    turn_asked: bool,
+    /// When each other member last asked the room where it is (not a look), and its request:
+    /// one that asks is unsure of its place too.
+    asked_by: HashMap<Mid, (i64, String)>,
     /// The wait the player was last cued to a seek for, and when: its seat says that wait's
     /// Ready at a frame there, never the engine from a place reported mid-seek
     /// ([`Task::ready_check`]).
@@ -2003,13 +2007,20 @@ impl Task {
         }
     }
 
-    /// No one else here: none present, and nobody heard from, known or not, in the time a
-    /// member reads Reconnecting (a joiner unanswered knows nobody yet) (session F67).
-    fn alone(&self, now: i64) -> bool {
-        self.room.present(now).len() <= 1
-            && self
-                .others_heard_at
-                .is_none_or(|at| now - at > kaeri_room::room::RECONNECTING_AFTER)
+    /// No one else here, but for `asker`: none present, and nobody heard from live, known or
+    /// not, in the time a member reads Reconnecting (a joiner unanswered knows nobody yet), but
+    /// those who left (session F67). A request's own sender doesn't make this device less alone
+    /// for answering it (F63; F74 review: a returning device stopped answering a newcomer).
+    fn alone_but(&self, now: i64, asker: Option<&Mid>) -> bool {
+        let someone = |mid: &Mid| {
+            *mid != self.me
+                && Some(mid) != asker
+                && self.room.member(mid).is_none_or(|m| m.left_at.is_none())
+        };
+        self.room.present(now).iter().all(|m| !someone(&m.mid))
+            && self.heard_others.iter().all(|(mid, at)| {
+                !someone(mid) || now - at > kaeri_room::room::RECONNECTING_AFTER
+            })
     }
 
     /// Everyone else present is unsure of their place too (each has asked lately), and this
@@ -2021,9 +2032,9 @@ impl Task {
         let present = self.room.present(now);
         let others: Vec<&Mid> =
             present.iter().map(|m| &m.mid).filter(|mid| **mid != self.me).collect();
-        let asking = others
-            .iter()
-            .all(|mid| self.asked_by.get(*mid).is_some_and(|at| now - at <= ASKED_FRESH_MS));
+        let asking = others.iter().all(|mid| {
+            self.asked_by.get(*mid).is_some_and(|(at, _)| now - at <= ASKED_FRESH_MS)
+        });
         let before = others.iter().filter(|mid| ***mid < self.me).count() as i64;
         !others.is_empty()
             && asking
@@ -2075,6 +2086,7 @@ impl Task {
             let lost = !self.room.placed() || self.room.far_off(now);
             if self.room.placed() {
                 self.unsure_since = None;
+                self.turn_asked = false;
             } else {
                 self.unsure_since.get_or_insert(now);
             }
@@ -2082,10 +2094,28 @@ impl Task {
             // Reconnecting for good), or with everyone else unsure too, in its turn (F74: an
             // unsure device answers no one, so a room of them would wait for ever): this device
             // is the room, and its place the room's.
+            // In its turn it asks once more first, and takes its own place only if that ask
+            // goes unanswered: the one before it may have just taken its own.
             if lost && now - self.place_asked >= SYNC_ASK_AGAIN_MS {
-                if !self.room.placed() && (self.alone(now) || self.everyone_unsure(now)) {
+                let unsure = !self.room.placed();
+                if unsure && self.alone_but(now, None) {
                     self.room.place_here();
+                } else if unsure && self.everyone_unsure(now) && self.turn_asked {
+                    self.room.place_here();
+                    // The asks it held back, unsure, are answered now: the next in turn takes
+                    // this place, not one of its own (F74 review).
+                    let held: Vec<(Mid, String)> = self
+                        .asked_by
+                        .iter()
+                        .filter(|(_, (at, _))| now - at <= ASKED_FRESH_MS)
+                        .map(|(mid, (_, nonce))| (mid.clone(), nonce.clone()))
+                        .collect();
+                    for (mid, nonce) in held {
+                        self.room.will_answer_from(Some(&mid), &nonce, now);
+                    }
+                    self.answer_due();
                 } else {
+                    self.turn_asked = unsure && self.everyone_unsure(now);
                     self.ask_place(now);
                 }
             }
@@ -2176,9 +2206,6 @@ impl Task {
                 }
             }
             Heard::Body(body) => {
-                if body.mid != self.me {
-                    self.others_heard_at = Some(self.now());
-                }
                 if body.mid == self.me {
                     if session_log() {
                         let now = self.now();
@@ -2228,6 +2255,14 @@ impl Task {
                 let stored = self
                     .came_at
                     .is_some_and(|came| body.t < self.link.corrected(came) - STORED_BEFORE_MS);
+                if !stored {
+                    self.heard_others.insert(body.mid.clone(), now);
+                    // Answering, it knows where the room is: no longer unsure (F74 review: its
+                    // ask stayed fresh, and the next in turn took its own place too).
+                    if matches!(body.m, Message::SyncAns { .. }) {
+                        self.asked_by.remove(&body.mid);
+                    }
+                }
                 // A heartbeat a heartbeat late says nothing a later one won't: a socket's own
                 // retries after a network gap delivered them tens of seconds late, all at once.
                 // Judged by the member's own delays (`Room::lateness`), whatever the clocks.
@@ -2461,13 +2496,13 @@ impl Task {
             Happening::SyncRequested { from, nonce, peek } => {
                 let now = self.now();
                 if !peek {
-                    self.asked_by.insert(from, now);
+                    self.asked_by.insert(from.clone(), (now, nonce.clone()));
                 }
                 // Unsure of its place, a device answers no one while anyone else is around to
                 // (session F74: a joiner answered the look it had made itself just before,
                 // with no view of the room). Alone, it is the room, and answers (F63).
-                if self.joined && (self.room.placed() || self.alone(now)) {
-                    self.room.will_answer(&nonce, now);
+                if self.joined && (self.room.placed() || self.alone_but(now, Some(&from))) {
+                    self.room.will_answer_from(Some(&from), &nonce, now);
                     self.answer_due();
                 }
             }
@@ -3647,7 +3682,8 @@ async fn run(
         ran_at: None,
         place_asked: 0,
         ever_up: false,
-        others_heard_at: None,
+        heard_others: HashMap::new(),
+        turn_asked: false,
         unsure_since: None,
         asked_by: HashMap::new(),
         seek_cued: std::cell::Cell::new(None),

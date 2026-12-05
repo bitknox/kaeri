@@ -170,6 +170,8 @@ struct BusState {
     /// device answered it.
     look_nonce: Option<String>,
     look_answered: usize,
+    /// How many sync answers the devices have sent, to anyone.
+    device_answers: usize,
     /// A device coming next looked into the room by link just before (session F74): its link
     /// hears the room's answer to that look, the look's own request, and this member's
     /// heartbeats from the seconds before, as a relay coming up hands them over.
@@ -364,6 +366,9 @@ impl Bus {
             }
             if matches!(body.m, Message::SyncReq { .. }) {
                 state.sync_asks += 1;
+            }
+            if matches!(body.m, Message::SyncAns { .. }) {
+                state.device_answers += 1;
             }
             if let Message::SyncAns { nonce, .. } = &body.m
                 && state.look_nonce.as_ref() == Some(nonce)
@@ -1510,6 +1515,11 @@ impl FakeRoom {
     /// How many times a device answered the look replayed to it ([`Self::replay_a_look_before_join`]).
     pub fn look_answered(&self) -> usize {
         self.bus.lock().look_answered
+    }
+
+    /// How many sync answers the devices have sent, to anyone.
+    pub fn device_answers(&self) -> usize {
+        self.bus.lock().device_answers
     }
 
     pub fn sync_asks(&self) -> usize {
