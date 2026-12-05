@@ -103,6 +103,36 @@ type Held = std::sync::Arc<std::sync::atomic::AtomicBool>;
 /// when (epoch ms), and whether the room was playing on from there.
 type Place = std::sync::Arc<std::sync::Mutex<Option<(Ep, f64, i64, bool)>>>;
 
+/// How long this device's own look at a room is known as its own, ms: a join just after it
+/// hears what the look said, handed on by the relays (session F96).
+const OWN_LOOK_KEPT_MS: i64 = 30_000;
+
+/// The member ids this device's looks used, by room, as they were said: a look speaks as a
+/// throwaway member, and a join right after it hears that member's request, 0.66 s old, as
+/// "Someone" asking (session F96, R2). The engine's, shared with its looks and its room's task.
+#[derive(Clone, Default)]
+pub struct OwnLooks(std::sync::Arc<std::sync::Mutex<Vec<(String, String, i64)>>>);
+
+impl OwnLooks {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(String, String, i64)>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A look at `room_id` speaks as `mid`, at `now`.
+    fn add(&self, room_id: &str, mid: &str, now: i64) {
+        let mut kept = self.lock();
+        kept.retain(|(_, _, at)| now - at <= OWN_LOOK_KEPT_MS);
+        kept.push((room_id.to_owned(), mid.to_owned(), now));
+    }
+
+    /// Whether `mid` in `room_id` is one of this device's own recent looks.
+    fn is_own(&self, room_id: &str, mid: &str, now: i64) -> bool {
+        self.lock().iter().any(|(room, look, at)| {
+            room == room_id && look == mid && now - at <= OWN_LOOK_KEPT_MS
+        })
+    }
+}
+
 /// Where a play of episode `episode` of `id` opens while a room is going: never this device's
 /// own resume point, but the room's place on the room's episode (`Some(at)`), or the start
 /// (`None`) before play and on any other episode. `None` outside a room.
@@ -155,7 +185,7 @@ pub fn command(
         }
         // A look never leaves the room this device is in: it fails as a look.
         RoomCommand::PeekInvite { invite } => match target(&invite) {
-            Ok(target) => peek(target, Look::Invite(invite), spares(engine), services, tx),
+            Ok(target) => peek(target, Look::Invite(invite), engine, services, tx),
             Err(why) => look_failed(Look::Invite(invite), String::new(), why, tx),
         },
         RoomCommand::Rejoin { room_id } => match recent(&room_id, services) {
@@ -171,9 +201,7 @@ pub fn command(
             None => gone(room_id, tx),
         },
         RoomCommand::LookIn { room_id } => match recent(&room_id, services) {
-            Some((target, _)) => {
-                peek(target, Look::Recent(room_id), spares(engine), services, tx)
-            }
+            Some((target, _)) => peek(target, Look::Recent(room_id), engine, services, tx),
             None => gone(room_id, tx),
         },
         RoomCommand::LoadRecent => {
@@ -906,6 +934,7 @@ fn begin(
         spares: spares(engine),
         held: held.clone(),
         place: place.clone(),
+        looks: engine.room_looks.clone(),
     };
     let episodes = Episodes::default();
     // A new room started from the episode this device plays: the room waits for that player's
@@ -937,10 +966,14 @@ struct Env {
     place: Place,
     /// Whether the person set this device's name; else the room knows it by its kind.
     name_chosen: bool,
+    /// This device's own looks, whose words a join hears as its own (session F96).
+    looks: OwnLooks,
 }
 
 /// Look into a room without anyone seeing: an invite's, or a recent room's (`room_id`).
-fn peek(target: Target, look: Look, spares: Vec<String>, services: &Services, tx: &Outbox) {
+fn peek(target: Target, look: Look, engine: &EngineState, services: &Services, tx: &Outbox) {
+    let spares = spares(engine);
+    let looks = engine.room_looks.clone();
     let tx = tx.clone();
     let meta = services.meta.clone();
     let (room_id, invite) = match &look {
@@ -956,6 +989,7 @@ fn peek(target: Target, look: Look, spares: Vec<String>, services: &Services, tx
         };
         let now = now_ms();
         let me = random_hex(8);
+        looks.add(&RoomKeys::new(target.secret).room_id_hex(), &me, now);
         let session = link.session.pubkey();
         let mut room = Room::new(&me, "", &session, now);
         let nonce = random_hex(8);
@@ -2433,6 +2467,22 @@ impl Task {
                     }
                     return;
                 }
+                // What this device's own look just before said, handed on by the relays: its
+                // own words, not someone asking (session F96).
+                let room_id = RoomKeys::new(self.target.secret).room_id_hex();
+                if self.env.looks.is_own(&room_id, &body.mid, self.now()) {
+                    if session_log() {
+                        let now = self.now();
+                        tracing::info!(
+                            target: kaeri_room::SESSION,
+                            "echo {} (look) t={} late_ms={}",
+                            message_kind(&body.m),
+                            body.t,
+                            now - body.t,
+                        );
+                    }
+                    return;
+                }
                 let now = self.now();
                 if session_log() {
                     tracing::info!(
@@ -2466,7 +2516,9 @@ impl Task {
                 // in it was answered long ago (the look this device made just before joining).
                 let stored =
                     self.came_t.is_some_and(|came| body.t < came - SINCE_CAME_SLACK_MS);
-                if !stored {
+                // A look is no member: never someone around (session F96).
+                let look = matches!(body.m, Message::SyncReq { peek: true, .. });
+                if !stored && !look {
                     self.heard_others.insert(body.mid.clone(), now);
                     // Answering, it knows where the room is: no longer unsure (F74 review: its
                     // ask stayed fresh, and the next in turn took its own place too).
@@ -4355,6 +4407,22 @@ enum Sampled {
     Pressed(bool),
     /// Send the player its told state again.
     Again(bool),
+}
+
+#[cfg(test)]
+mod own_looks_tests {
+    use super::{OWN_LOOK_KEPT_MS, OwnLooks};
+
+    /// F96: a look's member id is this device's own in that room, for 30 s, and nowhere else.
+    #[test]
+    fn a_look_is_known_as_ones_own_in_its_room_for_a_while() {
+        let looks = OwnLooks::default();
+        looks.add("room-a", "look1", 1_000);
+        assert!(looks.is_own("room-a", "look1", 1_000 + OWN_LOOK_KEPT_MS));
+        assert!(!looks.is_own("room-b", "look1", 2_000), "another room");
+        assert!(!looks.is_own("room-a", "mika", 2_000), "a member");
+        assert!(!looks.is_own("room-a", "look1", 1_001 + OWN_LOOK_KEPT_MS), "long ago");
+    }
 }
 
 #[cfg(test)]

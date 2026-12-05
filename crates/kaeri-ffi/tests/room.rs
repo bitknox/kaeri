@@ -3217,6 +3217,48 @@ fn a_device_alone_and_unsure_still_answers_a_newcomer() {
     host.shutdown();
 }
 
+/// Session F96 (R2): a device's look at a room speaks as a throwaway member, and the device's
+/// room heard that look's request as "Someone" asking, PlayerClosed. Counted as someone around,
+/// it kept a device alone and unsure from answering for 40 s. Its own look is its own: a newcomer
+/// asking just after is answered at once.
+#[test]
+fn a_devices_own_look_is_no_one_around_it() {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let ada_root = tempfile::tempdir().unwrap();
+    let (ada, _) = join_as(&ada_root, &room, "Ada");
+    room.member_leaves("Mika".into());
+    thread::sleep(Duration::from_secs(1));
+    room.relays_down_everywhere(true);
+    thread::sleep(Duration::from_millis(500));
+    room.relays_down_everywhere(false);
+    // Past the catch-up after the outage, so the look is heard live.
+    thread::sleep(Duration::from_millis(1_200));
+    // Alone and unsure, Ada looks at the room she is in, and the look comes back.
+    ada.send(Command::Room(RoomCommand::PeekInvite { invite: room.invite("Mika".into()) }));
+    until(&ada, |_, _, r| {
+        r.iter().any(|e| {
+            matches!(e, Event::RoomGlimpse(_) | Event::RoomLookFailed { invite: Some(_), .. })
+        })
+    });
+    room.add_member("Sora".into());
+    room.member_asks_sync("Sora".into());
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while room.member_was_answered("Sora".into()) == 0 && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        room.member_was_answered("Sora".into()) > 0,
+        "Sora's ask went unanswered after Ada's look"
+    );
+    std::mem::forget(room);
+    ada.shutdown();
+    host.shutdown();
+}
+
 /// F74 review (2): the first in turn takes its own place, and the next takes it from its answer,
 /// never one of its own. Both go to the background (where a device answers no one); the second
 /// comes back and loses its place 7 s before the first. Its turn comes while the first's last ask
