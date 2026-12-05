@@ -1,0 +1,223 @@
+diff --git a/android/player-ui/src/main/kotlin/app/kaeri/player/ui/room/RoomPhone.kt b/android/player-ui/src/main/kotlin/app/kaeri/player/ui/room/RoomPhone.kt
+index 479a50d57..1be8389a2 100644
+--- a/android/player-ui/src/main/kotlin/app/kaeri/player/ui/room/RoomPhone.kt
++++ b/android/player-ui/src/main/kotlin/app/kaeri/player/ui/room/RoomPhone.kt
+@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
+ import androidx.compose.foundation.layout.navigationBars
+ import androidx.compose.foundation.layout.union
+ import androidx.compose.foundation.layout.ime
++import androidx.compose.foundation.layout.imeAnimationTarget
++import androidx.compose.foundation.layout.imeAnimationSource
+ import androidx.compose.foundation.layout.only
+ import androidx.compose.foundation.layout.safeDrawing
+ import androidx.compose.foundation.layout.WindowInsetsSides
+@@ -91,6 +93,7 @@ import app.kaeri.design.SwapFade
+ import app.kaeri.design.rememberAnimationsRemoved
+ import app.kaeri.design.rememberRoomNow
+ import app.kaeri.design.tabular
++import kotlin.math.roundToInt
+ import app.kaeri.engine.model.MemberState
+ import app.kaeri.engine.model.RoomCommand
+ import app.kaeri.engine.model.RoomMember
+@@ -166,33 +169,104 @@ internal fun RoomSqueeze(floor: Dp, least: Dp, modifier: Modifier, header: @Comp
+  * place: the faces show whole or not at all, never cut mid-face with their names gone (F72). The
+  * header isn't among them: [RoomSqueeze] keeps it whole above (F101). Otherwise the column scrolls
+  * as it did, and its rows keep their state across the keyboard: only the modifier changes.
++ *
++ * While the keyboard moves, the rows it leaves out (or lets back in) go on its own curve rather
++ * than in one frame: they fade and step aside with the IME animation's fraction, so the
++ * conversation grows with the keyboard instead of jumping by a row (F100). A row comes back only
++ * when it fits whole where the keyboard stops. Compose holds the view's one
++ * WindowInsetsAnimationCompat callback, so the fraction is read from the motion's source and
++ * target it keeps. With Remove animations a row goes and comes in one frame, as before.
+  */
++@OptIn(ExperimentalLayoutApi::class)
+ @Composable
+ internal fun RoomTopRows(whole: Boolean, content: @Composable () -> Unit) {
+     val scroll = androidx.compose.foundation.rememberScrollState()
++    val ime = WindowInsets.ime
++    val source = WindowInsets.imeAnimationSource
++    val target = WindowInsets.imeAnimationTarget
++    val bars = WindowInsets.navigationBars
++    val still = rememberAnimationsRemoved()
+     androidx.compose.ui.layout.Layout(
+         content = content,
+         modifier = Modifier.fillMaxWidth().clipToBounds().then(if (whole) Modifier else Modifier.verticalScroll(scroll)),
+     ) { rows, constraints ->
+         val loose = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+         val measured = rows.map { it.measure(loose) }
+-        var used = 0
+-        var shown = 0
+-        for (row in measured) {
+-            if (used + row.height > constraints.maxHeight) break
+-            used += row.height
+-            shown++
+-        }
+-        layout(constraints.maxWidth, used.coerceIn(constraints.minHeight, constraints.maxHeight)) {
++        val budget = constraints.maxHeight
++        val motion = if (whole && !still) roomKeyboardMotion(ime.getBottom(this), source.getBottom(this), target.getBottom(this), bars.getBottom(this)) else null
++        val plan = roomRowsPlan(
++            measured.map { it.height },
++            from = if (motion == null) budget else budget + motion.start,
++            to = if (motion == null) budget else budget + motion.end,
++            fraction = motion?.fraction ?: 1f,
++        )
++        layout(constraints.maxWidth, plan.height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+             var y = 0
+-            for (row in measured.subList(0, shown)) {
+-                row.place(0, y)
++            for ((i, row) in measured.subList(0, plan.drawn).withIndex()) {
++                if (i < plan.whole) row.place(0, y) else row.placeWithLayer(0, y) { alpha = plan.alpha }
+                 y += row.height
+             }
+         }
+     }
+ }
+ 
++/**
++ * The keyboard part way through its motion, as the room's top rows see it: how much more height
++ * they have at the motion's [start] and at its [end] than now (negative: less), and how far along
++ * it is, the IME animation's interpolated [fraction].
++ */
++internal class RoomKeyboardMotion(val start: Int, val end: Int, val fraction: Float)
++
++/**
++ * The keyboard's motion from its bottom insets: [now], the motion's [source] and [target], and
++ * the navigation [bars] the field also clears. Null when it isn't moving. The field rides the
++ * larger of the keyboard and the bars (RoomChatBar), so the rows' height moves by that.
++ */
++internal fun roomKeyboardMotion(now: Int, source: Int, target: Int, bars: Int): RoomKeyboardMotion? {
++    if (source == target || now == target || now < minOf(source, target) || now > maxOf(source, target)) return null
++    fun pad(inset: Int) = maxOf(inset, bars)
++    return RoomKeyboardMotion(start = pad(now) - pad(source), end = pad(now) - pad(target), fraction = (now - source).toFloat() / (target - source))
++}
++
++/**
++ * How the room's whole top rows stand part way through the keyboard's motion: the first [drawn]
++ * rows are placed, the first [whole] of them as they are, the rest at [alpha]; the column is
++ * [height] tall, so the rows going or coming are cut at its foot as they step aside.
++ */
++internal class RoomRowsPlan(val drawn: Int, val whole: Int, val alpha: Float, val height: Int)
++
++/**
++ * The rows of [heights] that fit whole in the height [from] the motion's start and [to] its end,
++ * at [fraction] of the way: rows in both stay; rows in only one fade and step aside with the
++ * fraction, out when the keyboard takes their room, in when it gives it back. With no motion
++ * (from equal to to) it is the rows that fit, all whole.
++ */
++internal fun roomRowsPlan(heights: List<Int>, from: Int, to: Int, fraction: Float): RoomRowsPlan {
++    fun fit(budget: Int): Int {
++        var used = 0
++        var count = 0
++        for (height in heights) {
++            if (height > budget - used) break
++            used += height
++            count++
++        }
++        return count
++    }
++    val before = fit(from)
++    val after = fit(to)
++    val whole = minOf(before, after)
++    val drawn = maxOf(before, after)
++    val along = fraction.coerceIn(0f, 1f)
++    val alpha = when {
++        before > after -> 1f - along
++        after > before -> along
++        else -> 1f
++    }
++    val stay = heights.subList(0, whole).sum()
++    val moving = heights.subList(whole, drawn).sum()
++    return RoomRowsPlan(drawn, whole, alpha, stay + (moving * alpha).roundToInt())
++}
++
+ /** The video's height when the room is upright on a phone. */
+ val RoomVideoHeight = 232.dp
+ 
+diff --git a/android/player-ui/src/test/kotlin/app/kaeri/player/ui/room/RoomKeyboardFadeTest.kt b/android/player-ui/src/test/kotlin/app/kaeri/player/ui/room/RoomKeyboardFadeTest.kt
+new file mode 100644
+index 000000000..4c3c672d6
+--- /dev/null
++++ b/android/player-ui/src/test/kotlin/app/kaeri/player/ui/room/RoomKeyboardFadeTest.kt
+@@ -0,0 +1,81 @@
++// The room's top rows on the keyboard's own curve: the faces and their rule fade and step aside
++// with the IME animation's fraction, out as it rises and back as it falls, rather than in one
++// frame (F100).
++
++package app.kaeri.player.ui.room
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Test
++
++class RoomKeyboardFadeTest {
++    // The line, its buttons, the faces and their rule, in px.
++    private val rows = listOf(120, 60, 200, 40)
++
++    // 180 px keep the line and its buttons; 420 px keep every row.
++    private fun rising(fraction: Float) = roomRowsPlan(rows, from = 420, to = 180, fraction = fraction)
++    private fun falling(fraction: Float) = roomRowsPlan(rows, from = 180, to = 420, fraction = fraction)
++
++    @Test
++    fun theFacesFadeOutAndStepAsideAsTheKeyboardRises() {
++        val start = rising(0f)
++        assertEquals(1f, start.alpha, 0f)
++        assertEquals(4, start.drawn)
++        assertEquals(420, start.height)
++
++        val half = rising(0.5f)
++        assertEquals(0.5f, half.alpha, 0f)
++        assertEquals(2, half.whole)
++        assertEquals(4, half.drawn)
++        assertEquals(180 + 120, half.height)
++
++        val end = rising(1f)
++        assertEquals(0f, end.alpha, 0f)
++        assertEquals(180, end.height)
++    }
++
++    @Test
++    fun theFacesComeBackOnTheSameCurveAsTheKeyboardFalls() {
++        assertEquals(0f, falling(0f).alpha, 0f)
++        assertEquals(180, falling(0f).height)
++        assertEquals(0.5f, falling(0.5f).alpha, 0f)
++        assertEquals(180 + 120, falling(0.5f).height)
++        assertEquals(1f, falling(1f).alpha, 0f)
++        assertEquals(420, falling(1f).height)
++    }
++
++    @Test
++    fun aRowComesBackOnlyWhenItFitsWholeWhereTheKeyboardStops() {
++        // The keyboard falls only partway (a shorter panel): room for the faces but not their rule.
++        val plan = roomRowsPlan(rows, from = 180, to = 400, fraction = 0.5f)
++        assertEquals(2, plan.whole)
++        assertEquals(3, plan.drawn)
++        assertEquals(180 + 100, plan.height)
++    }
++
++    @Test
++    fun withTheKeyboardStillTheRowsThatFitShowWhole() {
++        val plan = roomRowsPlan(rows, from = 300, to = 300, fraction = 1f)
++        assertEquals(1f, plan.alpha, 0f)
++        assertEquals(2, plan.whole)
++        assertEquals(2, plan.drawn)
++        assertEquals(180, plan.height)
++    }
++
++    @Test
++    fun theMotionFollowsTheKeyboardAndTheBarsTheFieldClears() {
++        // Rising from nothing to 800 px over 60 px of bars, a quarter of the way.
++        val motion = roomKeyboardMotion(now = 200, source = 0, target = 800, bars = 60)!!
++        assertEquals(0.25f, motion.fraction, 0f)
++        assertEquals(140, motion.start)
++        assertEquals(-600, motion.end)
++        // Falling, three quarters of the way down.
++        val down = roomKeyboardMotion(now = 200, source = 800, target = 0, bars = 60)!!
++        assertEquals(0.75f, down.fraction, 0f)
++        assertEquals(-600, down.start)
++        assertEquals(140, down.end)
++        // Settled, or insets that are no motion at all (a keyboard set without one): nothing moves.
++        assertNull(roomKeyboardMotion(now = 800, source = 0, target = 800, bars = 60))
++        assertNull(roomKeyboardMotion(now = 330, source = 0, target = 0, bars = 60))
++    }
++}
