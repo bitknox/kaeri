@@ -3062,7 +3062,11 @@ fn room_name(chosen: Option<&str>) -> Event {
 }
 
 /// A room's own line in the conversation, worded as the engine words it.
-fn room_line(id: u64, kind: kaeri_model::room::RoomMessageKind, text: &str) -> kaeri_model::room::RoomChatLine {
+fn room_line(
+    id: u64,
+    kind: kaeri_model::room::RoomMessageKind,
+    text: &str,
+) -> kaeri_model::room::RoomChatLine {
     use kaeri_model::room::{RoomChatBody, RoomChatLine, RoomMessage};
     RoomChatLine {
         id,

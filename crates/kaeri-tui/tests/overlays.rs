@@ -209,9 +209,7 @@ fn ctrl_c_quits_from_every_overlay_and_prompt() {
 fn arrows_in_a_text_prompt_do_not_move_the_list_behind_it() {
     let mut a = at_settings();
     // Subtitles is a text setting: Enter opens its editor.
-    a.set_cursor(
-        a.setting_position(kaeri_model::settings::SettingKey::Subtitles),
-    );
+    a.set_cursor(a.setting_position(kaeri_model::settings::SettingKey::Subtitles));
     let row = a.cursor();
     press(&mut a, &["enter"]);
     assert_eq!(a.nav.overlay(), Some(&Overlay::EditSetting));

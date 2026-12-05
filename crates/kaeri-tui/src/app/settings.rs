@@ -607,9 +607,7 @@ mod tests {
         let mut a = app();
         a.go_to_section(Section::Settings);
         a.nav.focus_stage();
-        a.set_cursor(
-            a.setting_position(SettingKey::Subtitles),
-        );
+        a.set_cursor(a.setting_position(SettingKey::Subtitles));
 
         a.handle(Action::Open, 20);
         assert_eq!(a.nav.overlay(), Some(&Overlay::EditSetting));
@@ -640,9 +638,7 @@ mod tests {
         let mut a = app();
         let _ = a.go_to_section(Section::Settings);
         a.nav.focus_stage();
-        a.set_cursor(
-            a.setting_position(SettingKey::Subtitles),
-        );
+        a.set_cursor(a.setting_position(SettingKey::Subtitles));
         a.handle(Action::Open, 10);
         for c in "ger".chars() {
             a.type_char(c);
@@ -662,18 +658,14 @@ mod tests {
         a.go_to_section(Section::Settings);
         a.nav.focus_stage();
 
-        a.set_cursor(
-            a.setting_position(SettingKey::Quality),
-        );
+        a.set_cursor(a.setting_position(SettingKey::Quality));
         let task = a.handle(Action::Right, 10);
         assert_eq!(task, Some(Command::StepSetting { key: SettingKey::Quality, delta: 1 }));
         owner.answer(&mut a, task);
         assert_eq!(a.settings.quality, 2160);
         assert_eq!(owner.saved.playback.quality, 2160, "the step written is up the ladder");
 
-        a.set_cursor(
-            a.setting_position(SettingKey::CommitThreshold),
-        );
+        a.set_cursor(a.setting_position(SettingKey::CommitThreshold));
         assert_eq!(a.handle(Action::Right, 10), None, "→ never lowers it");
         assert_eq!(setting_text(&a, SettingKey::CommitThreshold), "97%");
         let task = a.handle(Action::Left, 10);
@@ -713,9 +705,7 @@ mod tests {
         let mut owner = Owner::new(Config::default());
         let task = a.handle(Action::Right, 10);
         owner.answer(&mut a, task);
-        a.set_cursor(
-            a.setting_position(SettingKey::Torrents),
-        );
+        a.set_cursor(a.setting_position(SettingKey::Torrents));
         let task = a.handle(Action::Right, 10);
 
         owner.refuse(&mut a, task);
@@ -767,8 +757,7 @@ mod tests {
         a.nav.focus_stage();
 
         // Quality steps up the ladder and clamps, rather than wrapping round to 480p.
-        let quality_row =
-            a.setting_position(SettingKey::Quality);
+        let quality_row = a.setting_position(SettingKey::Quality);
         a.set_cursor(quality_row);
         assert_eq!(a.settings.quality, 1080);
         let task = a.handle(Action::Right, 10);
@@ -782,8 +771,7 @@ mod tests {
         assert_eq!(a.settings.quality, 1080);
 
         // And the rows that cannot be edited here say so instead of silently ignoring the key.
-        let proxy_row =
-            a.setting_position(SettingKey::TorrentProxy);
+        let proxy_row = a.setting_position(SettingKey::TorrentProxy);
         a.set_cursor(proxy_row);
         let before = setting_text(&a, SettingKey::TorrentProxy);
         assert_eq!(a.handle(Action::Right, 10), None);
@@ -837,9 +825,7 @@ mod tests {
         let mut owner = Owner::new(Config::default());
         a.go_to_section(Section::Settings);
         a.nav.focus_stage();
-        a.set_cursor(
-            a.setting_position(SettingKey::Presence),
-        );
+        a.set_cursor(a.setting_position(SettingKey::Presence));
 
         assert_eq!(
             setting_text(&a, SettingKey::Presence),
@@ -897,7 +883,11 @@ mod tests {
         for _ in 0..50 {
             a.handle(Action::Down, 10);
         }
-        assert_eq!(a.cursor(), SettingKey::ROWS.len(), "clamped at the last row, past the room name's");
+        assert_eq!(
+            a.cursor(),
+            SettingKey::ROWS.len(),
+            "clamped at the last row, past the room name's"
+        );
     }
 
     #[test]

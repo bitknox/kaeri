@@ -693,7 +693,10 @@ mod tests {
     #[test]
     fn enter_on_your_own_row_opens_the_name_editor_and_save_renames() {
         let mut a = in_room();
-        a.apply(Event::RoomMembers(vec![member("Ada", true, false), member("Mika", false, false)]));
+        a.apply(Event::RoomMembers(vec![
+            member("Ada", true, false),
+            member("Mika", false, false),
+        ]));
         a.apply(Event::RoomName(kaeri_model::room::RoomNameView {
             chosen: Some("Ada".into()),
             device: "Computer".into(),

@@ -59,18 +59,18 @@ mod reader_novel;
 mod reader_settings;
 mod reader_view;
 mod reading;
+mod room_name;
 mod series;
 mod settings;
 mod stores;
 mod text;
 mod title;
-mod room_name;
 mod together;
 
 pub(crate) use self::lists::air_date;
 pub(crate) use self::notices::LOG_ROW;
-use self::title::TitleFrame;
 pub use self::room_name::length as room_name_length;
+use self::title::TitleFrame;
 pub use self::together::RoomGo;
 pub use self::{
     accounts::sync_badge,

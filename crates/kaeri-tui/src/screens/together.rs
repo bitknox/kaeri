@@ -579,7 +579,11 @@ fn reaction_line(line: &RoomChatLine, who: &str) -> Option<String> {
 /// One row of the conversation: the name in its column (bold, "You" dim), then the words; or
 /// a whole dim line.
 enum ChatRow {
-    Said { who: String, you: bool, words: String },
+    Said {
+        who: String,
+        you: bool,
+        words: String,
+    },
     Quiet(String),
     /// Only this device's: the name the others see while none is set.
     SeenAs(String),
