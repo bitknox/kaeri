@@ -150,7 +150,7 @@ class RoomSidewaysKeyboardTest {
 
     @Test
     @Config(qualifiers = "w411dp-h914dp-port")
-    fun aClosedKeyboardChangesNothingUpright() {
+    fun aClosedKeyboardKeepsTheFacesWholeAndTheNewestLinesOverTheField() {
         val room = room()
         compose.setContent { RoomUpright(room, 404.0, video = {}, showVideo = true) }
         compose.waitForIdle()
