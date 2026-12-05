@@ -6,8 +6,11 @@
 #   apple/scripts/session-drive.sh --client mac|iphone|ipad <verb> [args]
 #
 #   build                    the testing engine, libmpv and the Fixtures app for every client
-#   launch [--join <link>] [--sound]   a fresh Fixtures home, -KaeriRoomLive 1, the session
-#                            media; every player muted inside the app unless --sound
+#   launch [--join <link>] [--sound] [--keep]   a fresh Fixtures home, -KaeriRoomLive 1, the
+#                            session media; every player muted inside the app unless --sound.
+#                            --keep relaunches on the home the last launch used, as a real
+#                            relaunch does: the same database and room member, the app not
+#                            reinstalled on a Simulator
 #   start [name]             (the starter) open episode 7 and start a room; prints the invite
 #   start-closed [name]      the same from the title, before the player opens
 #   join <link> [name]       open the invite in the room's place and Join (name defaults to the
@@ -158,23 +161,34 @@ case "$verb" in
     echo "OK build $(ms) $derived"
     ;;
   launch)
-    join="" muted=1
+    join="" muted=1 keep=0
     while (( $# )); do
       case "$1" in
         --join) join="${2:-}"; [[ -n "$join" ]] || fail "--join needs a link"; shift 2 ;;
         --sound) muted=0; shift ;;
-        *) fail "launch takes --join <link> and --sound" ;;
+        --keep) keep=1; shift ;;
+        *) fail "launch takes --join <link>, --sound and --keep" ;;
       esac
     done
     [[ -f "$media" ]] || fail "no media at $media"
+    # The home the last launch used, which --keep runs on again. Each launch writes it below.
+    kept=""
+    if (( keep )); then
+      kept="$(cat "$dir/home" 2>/dev/null)"
+      [[ -n "$kept" && -d "$kept" ]] || fail "no home to keep; launch once without --keep"
+    fi
     quit_app
     rm -rf "$drive"; mkdir -p "$drive"
     # Muted inside the app's own player (mpv's mute), the audio output still running.
     args=(-KaeriScene watching -KaeriMedia "$media" -KaeriRoomLive 1 -KaeriDrive "$drive" -KaeriMuted "$muted")
     if [[ "$client" == mac ]]; then
       [[ -d "$mac_app" ]] || fail "no Mac app; run build"
-      rm -rf "$dir"/home-*
-      home="$dir/home-$(ms)"; mkdir -p "$home"
+      if [[ -n "$kept" ]]; then
+        home="$kept"
+      else
+        rm -rf "$dir"/home-*
+        home="$dir/home-$(ms)"; mkdir -p "$home"
+      fi
       KAERI_HOME_OVERRIDE="$home" nohup "$mac_app/Contents/MacOS/Kaeri Fixtures" -KaeriHome "$home" "${args[@]}" \
         > "$dir/app.log" 2>&1 &
       echo $! > "$dir/pid"
@@ -183,7 +197,13 @@ case "$verb" in
       u="$(udid)" || fail "no Simulator runtime for $type"
       xcrun simctl boot "$u" 2>/dev/null
       xcrun simctl bootstatus "$u" -b >/dev/null || fail "the Simulator did not boot"
-      xcrun simctl install "$u" "$ios_app" || fail "install"
+      if [[ -n "$kept" ]]; then
+        # The app's own home in its container, which a launch without a home sweeps away once
+        # its process is gone: named outright, it stays, and nothing is reinstalled.
+        args+=(-KaeriHome "$kept")
+      else
+        xcrun simctl install "$u" "$ios_app" || fail "install"
+      fi
       xcrun simctl launch --terminate-running-process --stdout="$dir/app.log" --stderr="$dir/app.log" \
         "$u" "$bundle" "${args[@]}" >/dev/null || fail "simctl launch"
     fi
@@ -193,7 +213,8 @@ case "$verb" in
       sleep 0.2
     done
     ready="$(cat "$drive/out-ready")"; rm -f "$drive/out-ready"
-    echo "OK launch $(ms) home=${ready#OK ready * }"
+    printf '%s\n' "${ready#OK ready * }" > "$dir/home"
+    echo "OK launch $(ms) home=${ready#OK ready * }$( (( keep )) && echo " kept")"
     # Upscaling off on the Simulators: their emulated GPU builds and runs its shaders too slowly to
     # keep up, so the player falls behind for the Simulator's sake, not the room's.
     if [[ "$client" != mac ]]; then verb=upscaling; ask upscaling off >/dev/null || exit 1; verb=launch; fi
