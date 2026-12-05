@@ -59,6 +59,7 @@ mod reader_novel;
 mod reader_settings;
 mod reader_view;
 mod reading;
+mod room_name;
 mod series;
 mod settings;
 mod stores;
@@ -68,6 +69,7 @@ mod together;
 
 pub(crate) use self::lists::air_date;
 pub(crate) use self::notices::LOG_ROW;
+pub use self::room_name::length as room_name_length;
 use self::title::TitleFrame;
 pub use self::together::RoomGo;
 pub use self::{
@@ -407,6 +409,8 @@ pub struct App {
     pub room_joining: Option<String>,
     /// The invite of a room that said it was full: the Join line offers Join anyway.
     pub room_full: Option<String>,
+    /// The name this device goes by in rooms, once the engine has said.
+    pub room_name: Option<kaeri_model::room::RoomNameView>,
     /// Joined plugin stores.
     pub stores: Vec<StoreRow>,
     /// Whether the store list has arrived at least once, so "none joined" is not said early.
@@ -580,6 +584,7 @@ impl App {
             room_chat_state: None,
             room_joining: None,
             room_full: None,
+            room_name: None,
             stores_loaded: false,
             members_for: None,
             store_members: Vec::new(),
@@ -737,6 +742,7 @@ impl App {
             Event::RoomChat(conversation) => self.set_room_chat(conversation),
             Event::RoomChatState(state) => self.room_chat_state = Some(state),
             Event::RoomChatRefused(refusal) => self.chat_refused(refusal),
+            Event::RoomName(view) => self.set_room_name(view),
             // The room's episode starts here as an app's does: the terminal plays it from the
             // start, never this device's own resume point, and the room moves the player to its
             // place.

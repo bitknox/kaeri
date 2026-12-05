@@ -462,6 +462,9 @@ impl App {
             Action::Open if self.nav.overlay() == Some(&Overlay::Say) => {
                 return self.submit_say();
             }
+            Action::Open if self.nav.overlay() == Some(&Overlay::RoomName) => {
+                return self.submit_room_name();
+            }
             Action::Open if self.nav.overlay() == Some(&Overlay::InviteName) => {
                 return self.submit_invite_name();
             }
@@ -527,7 +530,7 @@ mod tests {
     use crate::app::fixtures::*;
 
     fn setting_row(id: SettingKey) -> usize {
-        SettingKey::ROWS.iter().position(|s| *s == id).expect("a settings row")
+        app().setting_position(id)
     }
 
     #[test]

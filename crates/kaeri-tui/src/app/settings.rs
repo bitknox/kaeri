@@ -23,8 +23,8 @@ pub struct SettingLine {
     pub category: String,
     /// Rendered value.
     pub value: String,
-    /// The setting it shows.
-    pub key: SettingKey,
+    /// The setting it shows; `None` on the room name's row, which is not one of the config's.
+    pub key: Option<SettingKey>,
     /// `false` for rows that are shown but not editable here.
     pub editable: bool,
     /// Shown but waiting on another row, which drawn dim, label and value alike.
@@ -54,7 +54,16 @@ impl App {
     /// because flipping on both arrows meant Left could never arrive anywhere. Enter and Space
     /// still flip it. A row the arrows cannot step at all, typed or read-only, is at both ends.
     pub(super) fn step_setting(&mut self, delta: isize) -> Option<Command> {
-        let moves = match self.settings.rows.get(self.cursors.settings.selected)?.change {
+        let at = match self.setting_at()? {
+            SettingAt::Row(at) => at,
+            // The name is typed: Right opens its editor, and Left goes on to the rail.
+            SettingAt::RoomName if delta > 0 => return self.open_room_name(),
+            SettingAt::RoomName => {
+                self.nav.focus_rail();
+                return None;
+            }
+        };
+        let moves = match self.settings.rows.get(at)?.change {
             SettingChange::Steps { back, forward } => {
                 if delta < 0 {
                     back
@@ -81,7 +90,11 @@ impl App {
     /// Enter or Space on a Settings row: a value that is text opens its editor, and the rest
     /// step.
     pub(super) fn open_setting(&mut self) -> Option<Command> {
-        if let Some(row) = self.settings.rows.get(self.cursors.settings.selected)
+        let at = match self.setting_at()? {
+            SettingAt::Row(at) => at,
+            SettingAt::RoomName => return self.open_room_name(),
+        };
+        if let Some(row) = self.settings.rows.get(at)
             && let SettingChange::Typed { text } = &row.change
         {
             let (key, text) = (row.key, text.clone());
@@ -127,7 +140,8 @@ impl App {
     /// The Settings screen's rows, as the config in effect and the file's make them, each
     /// under its heading and with the terminal's note.
     pub fn setting_rows(&self) -> Vec<SettingLine> {
-        self.settings
+        let mut rows: Vec<SettingLine> = self
+            .settings
             .rows
             .iter()
             .map(|row| SettingLine {
@@ -136,10 +150,62 @@ impl App {
                 editable: row.change.editable() && !self.waits_on_auto_next(row.key),
                 dimmed: self.waits_on_auto_next(row.key),
                 note: self.setting_note(row.key),
-                key: row.key,
+                key: Some(row.key),
                 value: value_text(row.key, &row.value),
             })
-            .collect()
+            .collect();
+        rows.insert(self.room_name_slot(), self.room_name_line());
+        rows
+    }
+
+    /// The room name's row, under its own Watch together heading after Playback's rows: the
+    /// name, or the word others see while none is set, drawn dim.
+    fn room_name_line(&self) -> SettingLine {
+        SettingLine {
+            label: t::room_name_title(),
+            category: t::room_settings_group(),
+            value: self.room_name_shown().unwrap_or_default().to_owned(),
+            key: None,
+            editable: true,
+            dimmed: false,
+            note: Some(t::room_name_line()),
+        }
+    }
+
+    /// Where the room name's row sits among the rows: right after Playback's.
+    fn room_name_slot(&self) -> usize {
+        self.settings
+            .rows
+            .iter()
+            .rposition(|row| row.key.category() == "playback") // i18n-skip: a category id
+            .map_or(self.settings.rows.len(), |at| at + 1)
+    }
+
+    /// What the Settings cursor is on: one of the config's rows, by its place among them, or
+    /// the room name.
+    fn setting_at(&self) -> Option<SettingAt> {
+        let selected = self.cursors.settings.selected;
+        let slot = self.room_name_slot();
+        Some(match selected.cmp(&slot) {
+            std::cmp::Ordering::Less => SettingAt::Row(selected),
+            std::cmp::Ordering::Equal => SettingAt::RoomName,
+            std::cmp::Ordering::Greater => SettingAt::Row(selected - 1),
+        })
+    }
+
+    /// How many rows the cursor walks: the config's and the room name's.
+    pub(super) fn settings_count(&self) -> usize {
+        SettingKey::ROWS.len() + 1
+    }
+
+    /// The cursor's place for a setting's row.
+    pub fn setting_position(&self, key: SettingKey) -> usize {
+        self.setting_rows().iter().position(|row| row.key == Some(key)).expect("a settings row")
+    }
+
+    /// The cursor's place for the room name's row.
+    pub fn room_name_position(&self) -> usize {
+        self.room_name_slot()
     }
 
     /// Whether a row only means something while Auto-play next is on, and it is off. Preloading
@@ -280,8 +346,9 @@ impl App {
     /// Cycling rather than free entry, because every editable setting here has a small closed set
     /// of sensible values — and a cycler cannot produce a config the app then refuses to load.
     fn cycle_setting(&mut self, delta: isize) -> Option<Command> {
+        let SettingAt::Row(at) = self.setting_at()? else { return None };
+        let id = *SettingKey::ROWS.get(at)?;
         let row = self.cursors.settings.selected;
-        let id = *SettingKey::ROWS.get(row)?;
         let rows = self.setting_rows();
         match id.path() {
             Some(_) if rows.get(row)?.editable => {}
@@ -325,6 +392,13 @@ impl App {
             self.status.clear();
         }
     }
+}
+
+/// What the Settings cursor is on.
+enum SettingAt {
+    /// One of the config's rows, by its place among them.
+    Row(usize),
+    RoomName,
 }
 
 /// A row's name, in the language in use.
@@ -533,9 +607,7 @@ mod tests {
         let mut a = app();
         a.go_to_section(Section::Settings);
         a.nav.focus_stage();
-        a.set_cursor(
-            SettingKey::ROWS.iter().position(|s| *s == SettingKey::Subtitles).expect("row"),
-        );
+        a.set_cursor(a.setting_position(SettingKey::Subtitles));
 
         a.handle(Action::Open, 20);
         assert_eq!(a.nav.overlay(), Some(&Overlay::EditSetting));
@@ -566,9 +638,7 @@ mod tests {
         let mut a = app();
         let _ = a.go_to_section(Section::Settings);
         a.nav.focus_stage();
-        a.set_cursor(
-            SettingKey::ROWS.iter().position(|id| *id == SettingKey::Subtitles).unwrap(),
-        );
+        a.set_cursor(a.setting_position(SettingKey::Subtitles));
         a.handle(Action::Open, 10);
         for c in "ger".chars() {
             a.type_char(c);
@@ -588,18 +658,14 @@ mod tests {
         a.go_to_section(Section::Settings);
         a.nav.focus_stage();
 
-        a.set_cursor(
-            SettingKey::ROWS.iter().position(|id| *id == SettingKey::Quality).unwrap(),
-        );
+        a.set_cursor(a.setting_position(SettingKey::Quality));
         let task = a.handle(Action::Right, 10);
         assert_eq!(task, Some(Command::StepSetting { key: SettingKey::Quality, delta: 1 }));
         owner.answer(&mut a, task);
         assert_eq!(a.settings.quality, 2160);
         assert_eq!(owner.saved.playback.quality, 2160, "the step written is up the ladder");
 
-        a.set_cursor(
-            SettingKey::ROWS.iter().position(|id| *id == SettingKey::CommitThreshold).unwrap(),
-        );
+        a.set_cursor(a.setting_position(SettingKey::CommitThreshold));
         assert_eq!(a.handle(Action::Right, 10), None, "→ never lowers it");
         assert_eq!(setting_text(&a, SettingKey::CommitThreshold), "97%");
         let task = a.handle(Action::Left, 10);
@@ -612,7 +678,7 @@ mod tests {
         let mut a = app();
         a.go_to_section(Section::Settings);
         a.nav.focus_stage();
-        a.set_cursor(SettingKey::ROWS.iter().position(|row| *row == id).unwrap());
+        a.set_cursor(a.setting_position(id));
         a
     }
 
@@ -639,9 +705,7 @@ mod tests {
         let mut owner = Owner::new(Config::default());
         let task = a.handle(Action::Right, 10);
         owner.answer(&mut a, task);
-        a.set_cursor(
-            SettingKey::ROWS.iter().position(|row| *row == SettingKey::Torrents).unwrap(),
-        );
+        a.set_cursor(a.setting_position(SettingKey::Torrents));
         let task = a.handle(Action::Right, 10);
 
         owner.refuse(&mut a, task);
@@ -693,8 +757,7 @@ mod tests {
         a.nav.focus_stage();
 
         // Quality steps up the ladder and clamps, rather than wrapping round to 480p.
-        let quality_row =
-            SettingKey::ROWS.iter().position(|id| *id == SettingKey::Quality).unwrap();
+        let quality_row = a.setting_position(SettingKey::Quality);
         a.set_cursor(quality_row);
         assert_eq!(a.settings.quality, 1080);
         let task = a.handle(Action::Right, 10);
@@ -708,8 +771,7 @@ mod tests {
         assert_eq!(a.settings.quality, 1080);
 
         // And the rows that cannot be edited here say so instead of silently ignoring the key.
-        let proxy_row =
-            SettingKey::ROWS.iter().position(|id| *id == SettingKey::TorrentProxy).unwrap();
+        let proxy_row = a.setting_position(SettingKey::TorrentProxy);
         a.set_cursor(proxy_row);
         let before = setting_text(&a, SettingKey::TorrentProxy);
         assert_eq!(a.handle(Action::Right, 10), None);
@@ -726,7 +788,7 @@ mod tests {
         let mut owner = Owner::new(Config::default());
         a.go_to_section(Section::Settings);
         a.nav.focus_stage();
-        let at = |id| SettingKey::ROWS.iter().position(|row| *row == id).unwrap();
+        let at = |id| app().setting_position(id);
 
         // Off by default; one step right turns it on, at a modest ratio.
         a.set_cursor(at(SettingKey::SeedRatio));
@@ -763,9 +825,7 @@ mod tests {
         let mut owner = Owner::new(Config::default());
         a.go_to_section(Section::Settings);
         a.nav.focus_stage();
-        a.set_cursor(
-            SettingKey::ROWS.iter().position(|id| *id == SettingKey::Presence).unwrap(),
-        );
+        a.set_cursor(a.setting_position(SettingKey::Presence));
 
         assert_eq!(
             setting_text(&a, SettingKey::Presence),
@@ -823,7 +883,11 @@ mod tests {
         for _ in 0..50 {
             a.handle(Action::Down, 10);
         }
-        assert_eq!(a.cursor(), SettingKey::ROWS.len() - 1, "clamped at the last row");
+        assert_eq!(
+            a.cursor(),
+            SettingKey::ROWS.len(),
+            "clamped at the last row, past the room name's"
+        );
     }
 
     #[test]
@@ -841,7 +905,7 @@ mod tests {
     fn the_preload_note_names_torrents_while_torrent_playback_is_on() {
         let note = |config: &Config| {
             let rows = app_on(config).setting_rows();
-            let row = rows.into_iter().find(|row| row.key == SettingKey::PreloadMetered);
+            let row = rows.into_iter().find(|row| row.key == Some(SettingKey::PreloadMetered));
             row.and_then(|row| row.note).expect("the Preload row's note")
         };
         let off = note(&Config::default());

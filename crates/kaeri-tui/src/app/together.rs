@@ -24,10 +24,20 @@ impl App {
             && matches!(self.nav.current(), StageView::Section(Section::Together))
     }
 
-    /// The rows the cursor walks: the room's other members, the Join line, then the recent
-    /// rooms.
+    /// The rows the cursor walks: this device's own row in a room, the room's other members,
+    /// the Join line, then the recent rooms.
     pub(super) fn together_rows(&self) -> usize {
-        self.others().count() + 1 + self.room_recent.len()
+        self.own_rows() + self.others().count() + 1 + self.room_recent.len()
+    }
+
+    /// One while this device has a row in a room: the first, which opens the name editor.
+    fn own_rows(&self) -> usize {
+        usize::from(self.room.is_some() && self.room_members.iter().any(|m| m.you))
+    }
+
+    /// Whether the cursor is on this device's own row.
+    pub fn on_own_row(&self) -> bool {
+        self.own_rows() == 1 && self.cursors.together.selected == 0
     }
 
     /// The room's members other than this device, in the order the rows list them. They are
@@ -38,12 +48,12 @@ impl App {
 
     /// The other member under the cursor.
     pub fn selected_member(&self) -> Option<&RoomMember> {
-        self.others().nth(self.cursors.together.selected)
+        self.others().nth(self.cursors.together.selected.checked_sub(self.own_rows())?)
     }
 
     /// The row of the Join line.
     pub fn join_row(&self) -> usize {
-        self.others().count()
+        self.own_rows() + self.others().count()
     }
 
     /// The recent room under the cursor; `None` on the Join line or a member.
@@ -107,9 +117,13 @@ impl App {
         })
     }
 
-    /// Enter: the Join line asks for an invite link, or joins a full room anyway once it said
-    /// so; a recent room is joined again. A member's row opens nothing.
+    /// Enter: your own row opens the name editor; the Join line asks for an invite link, or
+    /// joins a full room anyway once it said so; a recent room is joined again. Another
+    /// member's row opens nothing.
     fn open_together_row(&mut self) -> Option<Command> {
+        if self.on_own_row() {
+            return self.open_room_name();
+        }
         if self.selected_member().is_some() {
             return None;
         }
@@ -126,7 +140,8 @@ impl App {
                 }
                 self.field_mut(Field::RoomLink).clear();
                 self.nav.open_overlay(Overlay::JoinRoom);
-                None
+                // For the name the room will see, said under the field.
+                Some(Command::Room(RoomCommand::LoadName))
             }
             Some(recent) => {
                 if self.room.as_ref().is_some_and(|r| r.room_id == recent.room_id) {
@@ -613,7 +628,10 @@ mod tests {
             member("Mika", false, false),
             member("Ren", false, false),
         ]));
-        assert_eq!(a.together_rows(), 4, "Mika, Ren, Join, one room");
+        assert_eq!(a.together_rows(), 5, "your own row, Mika, Ren, Join, one room");
+        assert!(a.on_own_row(), "the cursor starts on your own row");
+        assert!(a.selected_member().is_none());
+        a.handle(Action::Down, 5);
         assert_eq!(a.selected_member().map(|m| m.name.as_str()), Some("Mika"));
         assert_eq!(a.handle(Action::Open, 5), None, "Enter opens nothing on a member");
         assert_eq!(a.nav.overlay(), None);
@@ -638,7 +656,7 @@ mod tests {
 
         // Someone leaves: the cursor stays on a row that exists.
         a.apply(Event::RoomMembers(vec![member("Ada", true, false)]));
-        assert_eq!(a.cursors.together.selected, 1);
+        assert_eq!(a.cursors.together.selected, 2);
         assert_eq!(a.selected_room().map(|r| r.room_id.as_str()), Some("room-2"));
     }
 
@@ -670,5 +688,44 @@ mod tests {
         a.apply(Event::RoomLeft { why: RoomLeftWhy::Left });
         assert!(a.room_chat.failed.is_none() && a.room_chat.lines.is_empty());
         assert_eq!(a.nav.overlay(), None, "the Say line goes with the room");
+    }
+
+    #[test]
+    fn enter_on_your_own_row_opens_the_name_editor_and_save_renames() {
+        let mut a = in_room();
+        a.apply(Event::RoomMembers(vec![
+            member("Ada", true, false),
+            member("Mika", false, false),
+        ]));
+        a.apply(Event::RoomName(kaeri_model::room::RoomNameView {
+            chosen: Some("Ada".into()),
+            device: "Computer".into(),
+            max: 24,
+        }));
+        assert!(a.on_own_row());
+        assert_eq!(a.handle(Action::MarkAllPrevious, 5), None, "you can't mute yourself");
+        assert_eq!(a.handle(Action::Open, 5), Some(Command::Room(RoomCommand::LoadName)));
+        assert_eq!(a.nav.overlay(), Some(&Overlay::RoomName));
+        assert_eq!(a.text(Field::RoomName), "Ada");
+        for _ in 0..3 {
+            a.backspace();
+        }
+        for ch in "Ren".chars() {
+            a.type_char(ch);
+        }
+        assert_eq!(
+            a.handle(Action::Open, 5),
+            Some(Command::Room(RoomCommand::Rename { name: "Ren".into() }))
+        );
+        assert_eq!(a.nav.overlay(), None);
+    }
+
+    #[test]
+    fn the_join_line_asks_for_the_name_the_room_will_see() {
+        let mut a = app();
+        a.handle(Action::JumpSection(10), 5);
+        a.nav.focus_stage();
+        assert_eq!(a.handle(Action::Open, 5), Some(Command::Room(RoomCommand::LoadName)));
+        assert_eq!(a.nav.overlay(), Some(&Overlay::JoinRoom));
     }
 }
