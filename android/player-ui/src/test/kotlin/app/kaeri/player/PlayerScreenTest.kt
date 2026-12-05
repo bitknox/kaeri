@@ -166,7 +166,10 @@ class PlayerScreenTest {
     }
 
     // While the phone is still sideways the Join screen waits for the turn, and comes after
-    // INVITE_TURN_MS when the phone doesn't turn (here the window never does).
+    // INVITE_TURN_MS when the phone doesn't turn (here the window never does). It then comes as
+    // it always did sideways: the still is 16:9 of the 915 dp width, 515 dp, taller than the
+    // 412 dp window, so the heading is in the screen's scroll, under the still, not in view.
+    // That is why the phone turns first.
     @Config(qualifiers = "w915dp-h412dp-land-420dpi")
     @Test
     fun theJoinScreenWaitsForTheTurnThenComesAnyway() {
@@ -182,7 +185,7 @@ class PlayerScreenTest {
         compose.mainClock.advanceTimeBy(INVITE_TURN_MS / 2)
         compose.onAllNodesWithText("Invitation").assertCountEquals(0)
         compose.mainClock.advanceTimeBy(INVITE_TURN_MS)
-        compose.onAllNodesWithText("Invitation").onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("Invitation").onFirst().assertExists()
     }
 
     /** An episode playing, its picture up. */
