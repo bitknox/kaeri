@@ -185,6 +185,10 @@ pub struct Room {
     /// A write heard late that plays: when it took effect, on this device's clock, for the run
     /// to start from rather than from when it was heard.
     run_from: Option<i64>,
+    /// A Ready for the current wait heard late: when it was said, on this device's clock. Should
+    /// it end the wait, the room plays from then, as the device that said it does (session F90:
+    /// a Ready heard 1.5 s late left a listener 1.5 s behind). Taken at the next settle.
+    ready_from: Option<i64>,
     /// The zero of the start count the room last played from, until the device has released its
     /// player for it (see [`Room::take_count_zero`]).
     count_zero: Option<i64>,
@@ -272,6 +276,7 @@ impl Room {
             answer_at: None,
             delays: std::collections::HashMap::new(),
             run_from: None,
+            ready_from: None,
             count_zero: None,
             expired: Vec::new(),
             relays: Vec::new(),
@@ -541,6 +546,7 @@ impl Room {
     /// Work out whether the room plays, after any change and on every tick.
     pub fn settle(&mut self, now: i64) {
         self.expire(now);
+        let ready_from = self.ready_from.take();
         let Some(head) = &self.playhead else { return };
         let clear = head.play && self.waited(now).is_empty();
         if !clear {
@@ -555,17 +561,20 @@ impl Room {
             self.run_from = None;
             return;
         }
-        let clear_at = *self.clear_at.get_or_insert(self.run_from.unwrap_or(now));
+        let late_from = self.run_from.max(ready_from).map(|at| at.min(now));
+        let clear_at = *self.clear_at.get_or_insert(late_from.unwrap_or(now));
         if self.run.is_none() {
             let start = if self.before_play { clear_at + START_COUNT } else { clear_at };
             if now >= start {
                 let from = head.pos;
-                // A write heard late plays from when it took effect, and a start count from its
+                // A write heard late plays from when it took effect, a wait ended by a Ready
+                // heard late from when it was said (session F90), and a start count from its
                 // zero, however late this device looked (session F76): every device's room
                 // starts at the same moment.
                 let counted = self.before_play;
                 let late_write = self.run_from.take().is_some();
-                let begun = if late_write || counted { start } else { now };
+                let begun =
+                    if late_write || ready_from.is_some() || counted { start } else { now };
                 self.run = Some(Run { start: begun, from });
                 self.before_play = false;
                 if counted {
@@ -1059,10 +1068,16 @@ impl Room {
             }
             _ => {}
         }
+        let wseq = self.playhead.as_ref().map(|h| h.wseq);
         let Some(member) = self.members.get_mut(&body.mid) else { return out };
         member.heard_at = now;
         if !late {
             member.said = (body.from.clone(), body.ctr);
+            // A Ready for the current wait, heard late: when it was said (session F90).
+            let readied = wseq.is_some() && body.st.rdy == wseq && member.status.rdy != wseq;
+            if readied && at < now {
+                self.ready_from = Some(at);
+            }
             if member.status != body.st {
                 member.status = body.st.clone();
                 member.status_at = now;
