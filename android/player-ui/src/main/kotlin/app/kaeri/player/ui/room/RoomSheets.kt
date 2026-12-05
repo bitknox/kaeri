@@ -366,7 +366,7 @@ private fun MoveRow(name: String, note: String?, on: Boolean, locked: Boolean, i
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        RoomFace(initial, 32.dp, FaceRing.Water, ground = ObiSilk.Raised)
+        RoomFace(app.kaeri.store.room.RoomNames.initial(initial), 32.dp, FaceRing.Water, ground = ObiSilk.Raised)
         Column(Modifier.weight(1f)) {
             Text(name, fontSize = 16.sp, color = ObiSilk.Silk)
             if (note != null) Text(note, style = Body.copy(fontSize = 13.sp, lineHeight = 17.sp))

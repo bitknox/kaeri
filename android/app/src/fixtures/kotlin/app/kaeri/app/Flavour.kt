@@ -360,7 +360,8 @@ internal object Flavour {
         // A live session's room is the real one: no fake room beside it.
         FixtureRoom.named(intent.getStringExtra("room"))?.takeUnless { roomLive }?.let { scene ->
             val app = appContext as? KaeriApp ?: return false
-            return FixtureRoom.stage(scene, store, { app.player.isPresented && app.player.hasPicture }, intent.getStringExtra("roomat")?.toLongOrNull())
+            val names = FixtureRoom.Names.of(intent.getStringExtra("roomunnamed"), intent.getStringExtra("roomby"), intent.getStringExtra("roomrename"))
+            return FixtureRoom.stage(scene, store, { app.player.isPresented && app.player.hasPicture }, intent.getStringExtra("roomat")?.toLongOrNull(), names)
         }
         intent.getStringExtra("sheet")?.takeIf { it.startsWith("match") }?.let { stageMatch(store, it) }
         intent.getStringExtra("discussion")?.let { value ->

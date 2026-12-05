@@ -19,6 +19,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,6 +66,7 @@ import androidx.tv.material3.Text
 import app.kaeri.design.FaceRing
 import app.kaeri.design.KeptFade
 import app.kaeri.design.MoreFace
+import app.kaeri.design.NameFade
 import app.kaeri.design.Motion
 import app.kaeri.design.ObiSilk
 import app.kaeri.design.RoomFace
@@ -95,7 +101,7 @@ private fun Ring.face(): FaceRing = when (this) {
 @Composable
 private fun TvFace(view: RoomView, member: RoomMember, now: Long, disc: Dp, ground: Color) {
     val look = RoomWords.look(view, member, now)
-    RoomFace(member.name, disc, look.ring.face(), arc = look.arc, dim = look.dim, badge = look.badge, error = look.error, ground = ground)
+    RoomFace(app.kaeri.store.room.RoomNames.initial(member.name), disc, look.ring.face(), arc = look.arc, dim = look.dim, badge = look.badge, error = look.error, ground = ground)
 }
 
 /** What the TV room shows. */
@@ -113,6 +119,9 @@ class TvRoomState(start: TvRoomMode = TvRoomMode.Full) {
     var under by mutableStateOf(if (start == TvRoomMode.Rail) TvRoomMode.Rail else TvRoomMode.Full)
     val carryFocus = FocusRequester()
 
+    /** Your own row on the rail: Down reaches it, and OK there changes your name. */
+    val ownFocus = FocusRequester()
+
     /** Whether Carry on shows now, so Up reaches it. */
     var carry by mutableStateOf(false)
 
@@ -121,8 +130,9 @@ class TvRoomState(start: TvRoomMode = TvRoomMode.Full) {
 
     val rail: Boolean get() = (if (mode == TvRoomMode.Leave) under else mode) == TvRoomMode.Rail
 
-    /** Down on the full picture opens the people rail. */
+    /** Down on the full picture opens the people rail; on the rail it reaches your own row. */
     fun down(): Boolean {
+        if (mode == TvRoomMode.Rail) return runCatching { ownFocus.requestFocus() }.isSuccess
         if (mode != TvRoomMode.Full) return false
         mode = TvRoomMode.Rail
         under = TvRoomMode.Rail
@@ -176,6 +186,9 @@ fun TvRoom(
     val view by room.view.collectAsStateWithLifecycle()
     val members by room.members.collectAsStateWithLifecycle()
     val offer by room.offer.collectAsStateWithLifecycle()
+    val name by room.name.collectAsStateWithLifecycle()
+    LaunchedEffect(room) { if (room.name.value == null) room.loadName() }
+    var naming by remember { mutableStateOf(false) }
     val now = rememberRoomNow()
     val c = tvRoomCopy()
     val v = view
@@ -204,7 +217,7 @@ fun TvRoom(
         val railAlpha = app.kaeri.design.animateKeptAlpha(rail)
         if (v != null && (rail || railAlpha > 0f)) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = railAlpha }) {
-                TvRail(v, members, now, positionS, durationS, episodeLine, carry, carryFocus) { room.send(RoomCommand.CarryOn) }
+                TvRail(v, members, now, positionS, durationS, episodeLine, carry, carryFocus, state.ownFocus, onYou = { if (name != null) naming = true }) { room.send(RoomCommand.CarryOn) }
             }
         }
         @Composable
@@ -237,6 +250,14 @@ fun TvRoom(
         if (v != null && mode == TvRoomMode.Leave) {
             TvLeaveDialog(onLeave = { room.send(RoomCommand.Leave); onLeft() }, onKeep = { state.mode = state.under })
         }
+    }
+    val n = name
+    if (naming && n != null) {
+        app.kaeri.tv.ui.TvNameEntry(
+            n,
+            onSave = { room.rename(it); naming = false; runCatching { state.ownFocus.requestFocus() } },
+            onCancel = { naming = false; runCatching { state.ownFocus.requestFocus() } },
+        )
     }
 }
 
@@ -305,10 +326,13 @@ private fun TvRail(
     episodeLine: String,
     carry: String?,
     carryFocus: FocusRequester,
+    ownFocus: FocusRequester,
+    onYou: () -> Unit,
     onCarry: () -> Unit,
 ) {
     val c = tvRoomCopy()
     val line = RoomWords.line(c, view, members, now, positionS)
+    var ownFocused by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 27.dp)) {
         Column(Modifier.width(640.dp)) {
             // The video's place: TvRoom draws the one picture over it.
@@ -333,18 +357,48 @@ private fun TvRail(
             }
             val (shown, hidden) = RoomWords.capped(members.filter { it.state != MemberState.LEFT })
             for (m in shown) {
-                // The TV goes by its device name, as the others see it.
-                val name = m.name
+                // The TV goes by its name as the others see it, the kind of device until one is set.
                 val word = RoomWords.word(c, view, m, now)
+                val focused = m.you && ownFocused
+                val ink = if (focused) ObiSilk.Ground else ObiSilk.Silk
+                val quiet = if (focused) ObiSilk.RaisedSelected else ObiSilk.Haze
                 Row(
-                    Modifier.height(56.dp).fillMaxWidth().clearAndSetSemantics { contentDescription = c.spoken(name, word) },
+                    // 8 past the column each side, as the board's focused row is, its words still on the column.
+                    Modifier.height(56.dp).requiredWidth(216.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .then(
+                            if (m.you) {
+                                Modifier.focusRequester(ownFocus)
+                                    .onFocusChanged { ownFocused = it.isFocused }
+                                    .background(if (focused) ObiSilk.Silk else Color.Transparent)
+                                    .clickable(interactionSource = null, indication = null, onClickLabel = c.NAME_OWN_HINT, onClick = onYou)
+                            } else Modifier,
+                        )
+                        .padding(horizontal = 8.dp)
+                        // Your own: "Android TV, you, Watching", a button that changes your name.
+                        .clearAndSetSemantics {
+                            contentDescription = if (m.you) c.spokenYou(m.name, word) else c.spoken(m.name, word)
+                            if (m.you) {
+                                role = Role.Button
+                                onClick(c.NAME_OWN_HINT) { onYou(); true }
+                            }
+                        },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    TvFace(view, m, now, 36.dp, ObiSilk.Ground)
+                    TvFace(view, m, now, 36.dp, if (focused) ObiSilk.Silk else ObiSilk.Ground)
                     Column {
-                        Text(name, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(word, style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = ObiSilk.Haze).tabular(), maxLines = 1)
+                        // A new name crossfades in over the old one in place.
+                        NameFade(m.name) { shownName ->
+                            Text(
+                                buildAnnotatedString {
+                                    append(shownName)
+                                    if (m.you) withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = quiet)) { append(" " + c.YOU_MARKER) } // i18n-skip: a space
+                                },
+                                fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(word, style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = quiet).tabular(), maxLines = 1)
                     }
                 }
             }
@@ -359,7 +413,9 @@ private fun TvRail(
             }
             Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(ObiSilk.FaintRule))
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomStart) { TvReadOnlyChat() }
-            if (!LocalAppStore.current.room.hideChat.collectAsStateWithLifecycle().value) Text(c.WRITE_ON_PHONE, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
+            // On your own row the line says what OK does there; elsewhere, where to write.
+            val hideChat = LocalAppStore.current.room.hideChat.collectAsStateWithLifecycle().value
+            if (ownFocused || !hideChat) Text(if (ownFocused) c.NAME_OWN_HINT else c.WRITE_ON_PHONE, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
