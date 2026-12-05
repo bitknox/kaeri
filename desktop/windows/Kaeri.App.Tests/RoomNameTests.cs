@@ -7,8 +7,8 @@ namespace Kaeri.App.Tests;
 /// <summary>Your name in rooms (0.6.0): what the views read from the engine's name, against the board.</summary>
 public class RoomNameTests
 {
-    static readonly RoomNameView Unset = new(null, "Windows PC", 24);
-    static readonly RoomNameView Ada = new("Ada", "Windows PC", 24);
+    static readonly RoomNameView Unset = new(Chosen: null, Device: "Windows PC", Max: 24);
+    static readonly RoomNameView Ada = new(Chosen: "Ada", Device: "Windows PC", Max: 24);
 
     static RoomView Room(bool named = false) => new("room", named ? "Ada" : "Windows PC", new RoomConnection.Connected(), NameChosen: named);
 
