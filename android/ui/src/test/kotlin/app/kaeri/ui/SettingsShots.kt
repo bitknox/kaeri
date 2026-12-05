@@ -138,23 +138,8 @@ class SettingsShots {
         store.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = null, device = "Android phone", max = 24u)))) // i18n-skip
     }
 
-    /** The row tapped: the same dialog as in the room, Ada typed. */
-    @Test
-    @Config(qualifiers = PHONE)
-    fun phone_settings_room_name_editing() = shoot(
-        "phone-settings-room-name-editing",
-        settingsRoute(SettingsPane.Playback),
-        tap = "Your name in rooms", // i18n-skip
-        fill = {
-            // The dialog's field, not the page's own.
-            compose.onNode(androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performTextInput("Ada") // i18n-skip
-            compose.mainClock.advanceTimeBy(1_000)
-        },
-    ) { store ->
-        store.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = null, device = "Android phone", max = 24u)))) // i18n-skip
-        // The dialog's focused field blinks its cursor while its window has focus: the clock is held.
-        compose.mainClock.autoAdvance = false
-    }
+    // The row opens the room's dialog; RoomShots shoots it alone (over a page the test clock never
+    // goes idle once it opens), and the emulator's Fixtures app shows it over Settings.
 
     /** A name set: the row shows it in the row's own colour. */
     @Test

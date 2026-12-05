@@ -169,11 +169,6 @@ class RoomShots {
         then: () -> Unit = {},
         /** Your name in rooms as the engine said it; none said leaves the name's line and Change out. */
         yourName: app.kaeri.store.room.RoomName? = null,
-        /**
-         * Whether the test clock is held: a focused field's cursor blinks for as long as a dialog's
-         * window has focus, so the clock never goes idle on its own.
-         */
-        held: Boolean = false,
     ) {
         val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
         compose.runOnUiThread {
@@ -184,7 +179,6 @@ class RoomShots {
         }
         val art = FixtureArt.bytes("${FixtureArt.HOST}banner/900001.jpg")!!
         val still = android.graphics.BitmapFactory.decodeByteArray(art, 0, art.size).asImageBitmap()
-        if (held) compose.mainClock.autoAdvance = false
         compose.setContent {
             KaeriTheme {
                 CompositionLocalProvider(LocalAppStore provides store, LocalRoomClock provides RoomClock({ now }, ticks = false)) {
@@ -215,7 +209,6 @@ class RoomShots {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         then()
-        if (held) compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         val path = "${roborazziSystemPropertyOutputDirectory()}/room-$name.png"
         if (screen) captureScreenRoboImage(path) else compose.onRoot().captureRoboImage(path)
@@ -489,10 +482,6 @@ class RoomShots {
         RoomChatLine(id, "", false, RoomChatBody.Room(app.kaeri.engine.model.RoomMessage(kind, text)), false)
     /** Your own face, as TalkBack finds it: "Android phone, you, Watching". */
     private fun ownFace() = compose.onNodeWithContentDescription("Android phone, ", substring = true)
-    private fun typeName(text: String) {
-        // The dialog's field, not the chat's.
-        compose.onNode(androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performTextReplacement(text)
-    }
 
     /** First room: your face reads You; the local line names Android phone, with Set a name. */
     @Test
@@ -538,44 +527,28 @@ class RoomShots {
         then = { ownFace().performTouchInput { longClick() } },
     )
 
-    /** A tap on your own face opens the dialog: Ada typed. */
-    @Test
-    fun name_editing() = shoot(
-        "name-editing",
-        view(nameChosen = false),
-        listOf(me(), mika(), ren()),
-        held = true,
-        chat = firstTalk,
-        yourName = unnamed,
-        screen = true,
-        then = {
-            ownFace().performClick()
-            compose.mainClock.advanceTimeBy(1_000)
-            typeName("Ada")
-            compose.mainClock.advanceTimeBy(1_000)
-        },
-    )
+    // The dialog's three frames, the dialog alone. Over the room or Settings the Robolectric test
+    // clock never goes idle once it opens (alone it does, focused or not, IME insets or not); the
+    // emulator's Fixtures app shows it over the room. Each opens with what the board shows typed.
 
-    /** Empty: the supporting text says what empty means. */
+    /** The dialog: Ada in the field, 3 / 24. */
     @Test
-    fun name_editing_empty() = shoot("name-editing-empty", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, yourName = unnamed, opened = RoomOpen.Name, screen = true, held = true)
+    fun name_editing() = dialog("name-editing", app.kaeri.store.room.RoomName("Ada", "Android phone"))
+
+    /** Empty: the kind of device as the placeholder, and the line saying what empty means. */
+    @Test
+    fun name_editing_empty() = dialog("name-editing-empty", unnamed)
 
     /** At the limit: the engine's cut leaves 24 of a longer paste; the counter reads 24 / 24. */
     @Test
-    fun name_editing_24() = shoot(
-        "name-editing-24",
-        view(nameChosen = false),
-        listOf(me(), mika(), ren()),
-        held = true,
-        chat = firstTalk,
-        yourName = unnamed,
-        opened = RoomOpen.Name,
-        screen = true,
-        then = {
-            typeName("Ada from the third floor, flat 3")
-            compose.mainClock.advanceTimeBy(1_000)
-        },
-    )
+    fun name_editing_24() = dialog("name-editing-24", app.kaeri.store.room.RoomName(app.kaeri.store.room.RoomNames.clean("Ada from the third floor, flat 3"), "Android phone"))
+
+    private fun dialog(name: String, value: app.kaeri.store.room.RoomName) {
+        compose.setContent { KaeriTheme { app.kaeri.ui.RoomNameDialog(value, onSave = {}, onDismiss = {}) } }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        captureScreenRoboImage("${roborazziSystemPropertyOutputDirectory()}/room-$name.png")
+    }
 
     /** After Save: the local line has gone; "You're now Ada" in the chat; the others see Ada. */
     @Test
