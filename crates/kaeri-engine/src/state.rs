@@ -159,10 +159,6 @@ pub struct EngineState {
     /// What kind of device this is, for the name a room knows it by when the person chose none:
     /// see [`crate::options::EngineOptions::room_kind`].
     pub room_kind: Option<crate::options::RoomKind>,
-    /// The room going was joined under a name the person never chose: the device's kind or the
-    /// guest word, which is never kept as their name (F79).
-    #[cfg(feature = "room")]
-    pub room_name_unchosen: bool,
     /// Whether reading is in this build, the edition, and the medium: see [`crate::reading`].
     pub reading: crate::reading::ReadingState,
     /// The open reader session and the page worker: see [`crate::reading::session`].
@@ -230,8 +226,6 @@ impl EngineState {
             #[cfg(feature = "room")]
             room_farewells: std::collections::HashMap::new(),
             room_kind: None,
-            #[cfg(feature = "room")]
-            room_name_unchosen: false,
             reading: Default::default(),
             reader: Default::default(),
         }
