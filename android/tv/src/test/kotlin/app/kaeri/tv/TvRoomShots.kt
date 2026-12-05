@@ -7,7 +7,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import app.kaeri.design.LocalRoomClock
 import app.kaeri.design.RoomClock
 import app.kaeri.engine.model.Event
@@ -134,8 +137,11 @@ class TvRoomShots {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         if (ownFocus) {
-            // Down on the rail, as the player passes it on: focus to your own row.
-            compose.runOnUiThread { state.down() }
+            // A key first, as a remote's, so the window leaves touch mode (clickable rows take focus
+            // only then); then Down on the rail, as the player passes it on: focus to your own row.
+            compose.onAllNodes(androidx.compose.ui.test.isRoot()).onLast().performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionUp) }
+            compose.waitForIdle()
+            compose.runOnUiThread { check(state.down()) { "your own row took no focus" } }
             compose.mainClock.advanceTimeBy(1_000)
             compose.waitForIdle()
         }
