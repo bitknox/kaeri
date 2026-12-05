@@ -8,7 +8,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -17,6 +16,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import app.kaeri.design.Motion
 import app.kaeri.store.room.RoomWords
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -120,11 +120,8 @@ private fun SeenAsLine(name: String, shows: Boolean, onSetName: () -> Unit) {
         enter = EnterTransition.None,
         exit = fadeOut(Motion.fadeOut()) + shrinkVertically(Motion.standard()),
     ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
+        // Set a name goes under the line, never beside it.
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val words = c.seenAs(name)
             val at = words.indexOf(name)
             Text(

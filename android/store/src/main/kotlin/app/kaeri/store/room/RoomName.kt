@@ -41,8 +41,9 @@ object RoomNames {
 }
 
 /**
- * The one local chat line "Others in the room see you as Android phone." with Set a name: where
- * it sits in the room's chat (after the line with id [after], or first when `null`), and whether
- * it still [shows]. It goes, fading, once a name is set, and doesn't come back in that room.
+ * The one local chat line "Others in the room see you as Android phone." with Set a name under
+ * it: it sits under the room's first line (the line with id [after]; first while the room has
+ * said nothing) and scrolls away with the chat, and [shows] says whether it is still there. It
+ * goes, fading, once a name is set, and doesn't come back in that room.
  */
 data class SeenAsLine(val roomId: String, val after: ULong?, val shows: Boolean = true)

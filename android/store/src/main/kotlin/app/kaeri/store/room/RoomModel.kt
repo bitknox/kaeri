@@ -234,14 +234,20 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
     private fun placeSeenAs() {
         val view = _view.value ?: return
         val line = _seenAs.value
+        val first = _conversation.value?.lines?.firstOrNull()?.id
         if (line != null && line.roomId == view.roomId) {
-            if (line.shows && view.nameChosen) _seenAs.value = line.copy(shows = false)
+            when {
+                line.shows && view.nameChosen -> _seenAs.value = line.copy(shows = false)
+                // Placed before the room said anything: it goes under the first line once there is one.
+                line.after == null && first != null -> _seenAs.value = line.copy(after = first)
+            }
             return
         }
         if (view.nameChosen || view.roomId in seenAsRooms) return
-        val conversation = _conversation.value ?: return
+        _conversation.value ?: return
         seenAsRooms += view.roomId
-        _seenAs.value = SeenAsLine(view.roomId, conversation.lines.lastOrNull()?.id)
+        // Under the room's first line, at the room's start: it scrolls away with the chat.
+        _seenAs.value = SeenAsLine(view.roomId, first)
     }
 
     /** Whether this device is in a room. */
