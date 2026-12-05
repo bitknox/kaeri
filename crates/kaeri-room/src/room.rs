@@ -630,6 +630,11 @@ impl Room {
         self.placed = false;
     }
 
+    /// Joining, and not yet placed (session F88).
+    pub fn is_joining(&self) -> bool {
+        self.joining
+    }
+
     /// A join begins: unplaced, and silent until an answer to its own request places it
     /// ([`Room::will_answer`]).
     pub fn joining(&mut self) {
@@ -1045,6 +1050,11 @@ impl Room {
                 member.session.clone_from(&body.from);
                 member.idpk.clone_from(idpk);
                 member.idsig.clone_from(idsig);
+                // Back after leaving, they have joined anew: in the turns, a rejoiner is new
+                // (session F88b).
+                if back {
+                    member.joined_at = now;
+                }
                 member.left_at = None;
                 if !known || back {
                     out.push(Happening::Joined { mid: body.mid.clone() });
@@ -1201,14 +1211,14 @@ impl Room {
     /// Where this device falls among those who answer a sync request: it answers after
     /// `rank × 400 ms`, unless an answer came first.
     pub fn rank(&self, nonce: &str, now: i64) -> usize {
-        let mut order: Vec<(u64, &str)> = self
+        // Those in the background answer last: only when no one on screen has (session F88b).
+        let mut order: Vec<(bool, u64, &str)> = self
             .present(now)
             .into_iter()
-            .filter(|m| !m.status.bg)
-            .map(|m| (crate::mix(nonce, &m.mid), m.mid.as_str()))
+            .map(|m| (m.status.bg, crate::mix(nonce, &m.mid), m.mid.as_str()))
             .collect();
         order.sort();
-        order.iter().position(|(_, mid)| *mid == self.me).unwrap_or(order.len())
+        order.iter().position(|(_, _, mid)| *mid == self.me).unwrap_or(order.len())
     }
 
     /// A sync request heard: this device answers it after `rank × 400 ms`, unless someone
@@ -1221,9 +1231,11 @@ impl Room {
     /// alone for answering it (F74 review: a newcomer's own request stopped a returning device
     /// that was alone in its room from answering it).
     pub fn will_answer_from(&mut self, from: Option<&str>, nonce: &str, now: i64) {
-        // In the background, this device leaves answering to the others; so does one that
-        // doesn't know where the room is (session F51: a phone back from 120 s offline answered
-        // with its old view, and reopened a wait the room had cleared). Alone, it is the room:
+        // In the background, this device answers last, once no one on screen has (session
+        // F88b: a newcomer whose only company was a phone in the background asked for ever). One
+        // that doesn't know where the room is leaves answering to the others (session F51: a
+        // phone back from 120 s offline answered with its old view, and reopened a wait the room
+        // had cleared). Alone, it is the room:
         // nobody else can answer, and its own ask never gets an answer (F63: a room's only
         // member back on a relay after none answered no newcomer, and nobody could join).
         // A joiner that knows no one yet is not alone, only new (session F88: seated by the
@@ -1231,11 +1243,20 @@ impl Room {
         // with no place, and the members who knew the room held their answers back).
         let alone =
             self.present(now).iter().all(|m| m.mid == self.me || Some(m.mid.as_str()) == from);
-        if self.my_status().bg || (!self.placed && (self.joining || !alone)) {
+        if !self.placed && (self.joining || !alone) {
             return;
         }
         let due = now + self.rank(nonce, now) as i64 * ANSWER_STEP_MS;
         self.answers.push((nonce.to_owned(), due));
+    }
+
+    /// A request this device held back while unsure, answered now that it has taken the room's
+    /// place itself: at once, not in the order, so the one who asked takes this place before its
+    /// own turn comes (session F88b).
+    pub fn answer_now(&mut self, nonce: &str, now: i64) {
+        if self.placed && !self.answers.iter().any(|(n, _)| n == nonce) {
+            self.answers.push((nonce.to_owned(), now));
+        }
     }
 
     /// The sync requests whose turn to answer has come here, taken.

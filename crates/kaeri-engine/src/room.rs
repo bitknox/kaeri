@@ -261,17 +261,38 @@ const RELEASE_LATE_MS: i64 = 50;
 /// A joiner by a link that no one has answered this long (no sync answer, nothing from another
 /// member written since it came) leaves, saying so: past a heartbeat and its jitter.
 const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
+/// Every device in this process that took the room's place as its own, by member id.
+#[cfg(feature = "testing")]
+static SELF_PLACED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// How many times the device with member id `mid` took the room's place as its own (no one
+/// answered it): a room of unsure devices settles with one doing so (session F88b). Testing
+/// builds only.
+#[cfg(feature = "testing")]
+pub fn testing_self_placings(mid: &str) -> usize {
+    SELF_PLACED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .filter(|m| *m == mid)
+        .count()
+}
+
 /// A word written this long before this device's join began still counts as since it came:
 /// clocks a little apart, as the corrected `t` may still be.
 const SINCE_CAME_SLACK_MS: i64 = 2_000;
 /// An unanswered join by a link asks the room again this often while it waits.
 const SYNC_ASK_AGAIN_MS: i64 = 5_000;
-/// A device unsure of its place, with everyone else present asking too, takes its own place
-/// after this long ([`Task::everyone_unsure`]), ms.
-const UNSURE_GIVE_UP_MS: i64 = 10_000;
-/// And this much later for each device before it in the order (by member id): the next has
-/// asked again by then, and the first, placed, answers it, ms.
-const UNSURE_STEP_MS: i64 = 6_000;
+/// A device unsure of its place, with everyone else present asking too, takes its turn after
+/// this long ([`Task::everyone_unsure`]), ms. With its last ask and [`SYNC_WAIT`], a room of
+/// unsure devices settles in about 10 s (session F88b).
+const UNSURE_GIVE_UP_MS: i64 = 6_000;
+/// And this much later for each device before it in the order: the first, placed, answers the
+/// asks it held at once, so the next has its place long before its own turn, ms.
+const UNSURE_STEP_MS: i64 = 4_000;
+/// A member whose Hello came this recently is still new: in the turns, devices placed before
+/// go first, so a joiner's empty place never wins (session F88b), ms.
+const JOINER_MS: i64 = 30_000;
 /// Another member's ask this recent says it is unsure too, ms.
 const ASKED_FRESH_MS: i64 = 12_000;
 /// A paused player this near the room's place is there, s: as near as a cue's frame must be.
@@ -2053,16 +2074,46 @@ impl Task {
     /// gone, the rest back from an outage) settles on the first one's (session F74).
     fn everyone_unsure(&self, now: i64) -> bool {
         let Some(since) = self.unsure_since else { return false };
+        let fresh = |mid: &Mid| {
+            self.asked_by.get(mid).is_some_and(|(at, _)| now - at <= ASKED_FRESH_MS)
+        };
         let present = self.room.present(now);
-        let others: Vec<&Mid> =
+        let mut others: Vec<&Mid> =
             present.iter().map(|m| &m.mid).filter(|mid| **mid != self.me).collect();
-        let asking = others.iter().all(|mid| {
-            self.asked_by.get(*mid).is_some_and(|(at, _)| now - at <= ASKED_FRESH_MS)
-        });
-        let before = others.iter().filter(|mid| ***mid < self.me).count() as i64;
+        // Someone asking who isn't known here (their Hello came before this device did) is
+        // unsure too, and in the turns (session F88b: a joiner never counted a member back
+        // from the background, and only that member could take a turn).
+        for mid in self.asked_by.keys() {
+            let gone = self.room.member(mid).is_some_and(|m| m.left_at.is_some());
+            if *mid != self.me && !gone && fresh(mid) && !others.contains(&mid) {
+                others.push(mid);
+            }
+        }
+        let asking = others.iter().all(|mid| fresh(mid));
+        // Devices placed before go first, then joiners, each by member id (F74b review: a
+        // joiner's empty place could win over a returning device's).
+        let joiner = |mid: &Mid| {
+            if *mid == self.me {
+                self.room.is_joining()
+            } else {
+                self.room.member(mid).is_some_and(|m| now - m.joined_at < JOINER_MS)
+            }
+        };
+        let mine = (joiner(&self.me), &self.me);
+        let before = others.iter().filter(|mid| (joiner(mid), **mid) < mine).count() as i64;
         !others.is_empty()
             && asking
             && now - since >= UNSURE_GIVE_UP_MS + before * UNSURE_STEP_MS
+    }
+
+    /// No one answered: this device takes the room's place as its own.
+    fn place_self(&mut self) {
+        self.room.place_here();
+        #[cfg(feature = "testing")]
+        SELF_PLACED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(self.me.clone());
     }
 
     /// This device's place in the room is in doubt (a join, a sleep, a return, or everyone
@@ -2120,28 +2171,35 @@ impl Task {
             // is the room, and its place the room's.
             // In its turn it asks once more first, and takes its own place only if that ask
             // goes unanswered: the one before it may have just taken its own.
-            if lost && now - self.place_asked >= SYNC_ASK_AGAIN_MS {
-                let unsure = !self.room.placed();
-                if unsure && self.alone_but(now, None) {
-                    self.room.place_here();
-                } else if unsure && self.everyone_unsure(now) && self.turn_asked {
-                    self.room.place_here();
-                    // The asks it held back, unsure, are answered now: the next in turn takes
-                    // this place, not one of its own (F74 review).
-                    let held: Vec<(Mid, String)> = self
+            // The turn is looked at every tick, not only at the next ask (session F88b: a room
+            // of unsure devices took 16 to 25 s to settle).
+            let unsure = !self.room.placed();
+            let since_ask = now - self.place_asked;
+            if unsure && lost && since_ask >= SYNC_ASK_AGAIN_MS && self.alone_but(now, None) {
+                self.place_self();
+            } else if unsure && self.everyone_unsure(now) {
+                if !self.turn_asked {
+                    self.turn_asked = true;
+                    self.ask_place(now);
+                } else if since_ask >= SYNC_WAIT.as_millis() as i64 {
+                    self.place_self();
+                    // The asks it held back, unsure, are answered now and at once: the next in
+                    // turn takes this place, not one of its own (F74 review; F88b: in the order,
+                    // the answer came up to 400 ms late, and the next could take its own).
+                    let held: Vec<String> = self
                         .asked_by
-                        .iter()
-                        .filter(|(_, (at, _))| now - at <= ASKED_FRESH_MS)
-                        .map(|(mid, (_, nonce))| (mid.clone(), nonce.clone()))
+                        .values()
+                        .filter(|(at, _)| now - at <= ASKED_FRESH_MS)
+                        .map(|(_, nonce)| nonce.clone())
                         .collect();
-                    for (mid, nonce) in held {
-                        self.room.will_answer_from(Some(&mid), &nonce, now);
+                    for nonce in held {
+                        self.room.answer_now(&nonce, now);
                     }
                     self.answer_due();
-                } else {
-                    self.turn_asked = unsure && self.everyone_unsure(now);
-                    self.ask_place(now);
                 }
+            } else if lost && since_ask >= SYNC_ASK_AGAIN_MS {
+                self.turn_asked = false;
+                self.ask_place(now);
             }
             self.ready_check(now);
             self.up_next(now);
@@ -3432,7 +3490,7 @@ impl Task {
         // its own history.
         if self.unanswered_since.is_some() {
             self.answered();
-            self.room.place_here();
+            self.place_self();
         }
         let Start::Join { anyway, .. } = start else { unreachable!() };
         if !anyway && self.room.count() > kaeri_model::room::ROOM_CAP as usize {
