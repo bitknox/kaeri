@@ -6,6 +6,7 @@
 #
 #   session-drive.cmd vm-up [smp] [--add <dir>] [--dry-run] | vm-status | vm-down
 #                                                           the VM session (boot 2-6 min); --add lays a folder over the build
+#   session-drive.cmd vm-watch [min-gb]                     beside the session: ends the VM under min-gb (3) free or on the pause flag
 #   session-drive.cmd drive <exe> [--dry-run]               Kaeri.Drive's F84 check on the build's <exe> (Kaeri.exe, app\Kaeri.exe)
 #   session-drive.cmd launch [--join <invite>] [--plain] [--show <frame>] [--natural] [--free] [--size WxH] [--build <name>]
 #                                                           the Fixtures app, fresh home, --room-live
@@ -105,6 +106,20 @@ function Fetch([string]$file, [string]$to) {
   return $true
 }
 
+# vm-watch: whether the VM must end now, from the PC's free memory and the pause flag. The VM's
+# own guard ends it under 2 GB; R2 (5 December) went from 3.6 GB to under 2 GB unseen, so the
+# session's watch ends it first, at 3 GB by default, as t2y set.
+$PauseFlag = 'C:\ProgramData\kaeri\paused'
+function Watch-Verdict([double]$freeGb, [double]$minGb, [bool]$paused) {
+  if ($paused) { return "the PC is paused ($PauseFlag)" }
+  if ($freeGb -lt $minGb) { return [string]::Format([Globalization.CultureInfo]::InvariantCulture, 'the PC has {0:N1} GB free, under {1:N1} GB', $freeGb, $minGb) }
+  return 'ok'
+}
+function Pc-Free {
+  Add-Type -AssemblyName Microsoft.VisualBasic
+  (New-Object Microsoft.VisualBasic.Devices.ComputerInfo).AvailablePhysicalMemory / 1GB
+}
+
 $text = ($Rest -join ' ').Trim()
 try {
   switch ($Verb) {
@@ -184,6 +199,45 @@ public static class SdBreakaway {
       if ($vmPid -and -not (Get-Process -Id $vmPid -ErrorAction SilentlyContinue)) { $last = "the VM session (pid $vmPid) has ended; $last" }
       if ($alive.Code -eq 200 -and $tag) { Say "OK vm-status $(Now) ready build=$tag" }
       else { Say "FAIL vm-status not ready: agent=$(if ($alive.Code -eq 200) { 'up' } else { 'down' }) build=$(if ($tag) { $tag } else { '-' }) last: $last" }
+    }
+    # vm-watch [min-gb]: runs beside the session (start it right after vm-up, in the background)
+    # and ends the VM at once, with QMP quit as the VM's own guard does (a frozen guest can't
+    # answer vm-down), when the PC's free memory falls under min-gb (3 by default) or the pause
+    # flag appears. Checks every 2 s; ends by itself when the session does. Prints one line.
+    # --dry-run --free-gb N [--paused]: the verdict for those readings, touching nothing.
+    'vm-watch' {
+      $min = 3.0; $dry = $false; $fake = $null; $fakePaused = $false; $bad = @()
+      for ($i = 0; $i -lt $Rest.Count; $i++) {
+        switch -Regex ($Rest[$i]) {
+          '^\d+(\.\d+)?$' { $min = [double]::Parse($Rest[$i], [Globalization.CultureInfo]::InvariantCulture) }
+          '^--dry-run$' { $dry = $true }
+          '^--paused$' { $fakePaused = $true }
+          '^--free-gb$' { if ($i + 1 -lt $Rest.Count) { $i++; $fake = [double]::Parse($Rest[$i], [Globalization.CultureInfo]::InvariantCulture) } }
+          default { $bad += $Rest[$i] }
+        }
+      }
+      if ($bad.Count -gt 0) { Say "FAIL vm-watch unknown argument $($bad -join ' '): vm-watch [min-gb] [--dry-run --free-gb N [--paused]]"; break }
+      if ($dry) {
+        if ($null -eq $fake) { Say 'FAIL vm-watch --dry-run needs --free-gb N'; break }
+        Say "OK vm-watch $(Now) dry-run: min=$min free=$fake paused=$fakePaused -> $(Watch-Verdict $fake $min $fakePaused)"
+        break
+      }
+      $out = Session-Out
+      $vmPid = if ($out -and (Test-Path "$out\pid.txt")) { [int](Get-Content "$out\pid.txt") } else { 0 }
+      if (-not $vmPid -or -not (Get-Process -Id $vmPid -ErrorAction SilentlyContinue)) { Say 'FAIL vm-watch no VM session is running'; break }
+      $lowest = 999.0
+      while ($true) {
+        if (-not (Get-Process -Id $vmPid -ErrorAction SilentlyContinue)) { Say ([string]::Format([Globalization.CultureInfo]::InvariantCulture, 'OK vm-watch {0} the session ended by itself; lowest free {1:N1} GB', (Now), $lowest)); break }
+        $free = Pc-Free
+        if ($free -lt $lowest) { $lowest = $free }
+        $v = Watch-Verdict $free $min (Test-Path $PauseFlag)
+        if ($v -ne 'ok') {
+          $q = try { Qmp '{"execute":"quit"}' } catch { "no QMP: $($_.Exception.Message)" }
+          Say "OK vm-watch $(Now) ended the VM: $v (QMP quit: $q)"
+          break
+        }
+        Start-Sleep -Seconds 2
+      }
     }
     'vm-down' {
       $r = Guest 'unhold' ''

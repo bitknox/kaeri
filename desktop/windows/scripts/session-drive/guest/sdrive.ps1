@@ -113,6 +113,19 @@ function Drive-Line([string]$exeRel) {
   return $drv, @('--app', $app, '--media', $here, '--out', $to, '--only', 'room-invited')
 }
 
+# drive: the check's verdict from Drive's exit and its output lines. Drive notes a scenario that
+# threw ("stopped: ...", such as a window that never came) and still exits 0 (5 December), so only
+# exit 0 with a PASS F84 line and no stopped line passes; a run with no F84 line didn't check.
+function Drive-Verdict([int]$exit, [string[]]$lines) {
+  $stopped = @($lines | Where-Object { $_ -match 'stopped:' })
+  $failed = @($lines | Where-Object { $_ -match 'FAIL F84' })
+  $passed = @($lines | Where-Object { $_ -match 'PASS F84' })
+  if ($stopped.Count -gt 0) { return 'DIDNT-RUN' }
+  if ($failed.Count -gt 0 -or $exit -ne 0) { return 'FAIL' }
+  if ($passed.Count -gt 0) { return 'PASS' }
+  return 'DIDNT-RUN'
+}
+
 # scrub-hold: where <secs> is on the player's seek line, in screen pixels, from the window's
 # frame (L,T,R,B), its DPI and the file's length. The bar: three buttons and the elapsed time,
 # the line, the remaining time and three buttons (volume, settings, full screen); the points are
@@ -362,7 +375,10 @@ public static class SdWin {
       foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $Out 'drive') -Filter 'report.md' -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath $scen -Filter 'note-*.png' -ErrorAction SilentlyContinue)) {
         Copy-Item -LiteralPath $f.FullName (Join-Path $Out $f.Name)
       }
-      Reply "OK drive $(Now) exit=$($p.ExitCode) $($lines -join ' | ')"
+      $verdict = Drive-Verdict $p.ExitCode $lines
+      $said = ($lines | Where-Object { $_ -notmatch '^- ' }) -join ' | '
+      if ($verdict -eq 'DIDNT-RUN') { Reply "FAIL drive the check didn't run (exit=$($p.ExitCode)): $said"; break }
+      Reply "OK drive $(Now) result=$verdict exit=$($p.ExitCode) $said"
     }
     # The app's busiest threads over 2 s (100% is one core), with their state, for a spin.
     'threads' {
