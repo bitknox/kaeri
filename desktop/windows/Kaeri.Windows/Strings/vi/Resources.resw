@@ -7550,6 +7550,51 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>Khách</value>
   </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} giờ là {name}</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>Giờ bạn là {name}</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Tên của bạn trong phòng</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Mọi người trong phòng đều thấy tên này, và liên kết mời của bạn cũng mang tên này.</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Nếu để trống, người khác thấy {device}.</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Đổi tên…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Lưu</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Tên</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Đổi tên</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Người khác thấy bạn là {name}</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Đổi</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>Bạn được mời</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Người khác trong phòng thấy bạn là {name}.</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Đặt tên</value>
+  </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Mùa trước</value>
   </data>

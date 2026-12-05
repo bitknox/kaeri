@@ -7550,6 +7550,51 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>Tamu</value>
   </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} sekarang {name}</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>Sekarang kamu {name}</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Namamu di ruang</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Semua orang di ruang melihat nama ini, dan tautan undanganmu membawanya.</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Jika kosong, orang lain melihat {device}.</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Ganti namamu…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Simpan</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Nama</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Ganti namamu</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Orang lain melihatmu sebagai {name}</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Ganti</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>Kamu diundang</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Orang lain di ruang melihatmu sebagai {name}.</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Atur nama</value>
+  </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Musim sebelumnya</value>
   </data>
