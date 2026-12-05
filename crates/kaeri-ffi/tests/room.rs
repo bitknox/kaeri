@@ -3492,7 +3492,7 @@ fn devices_relaunched_without_a_leave_are_joiners_to_everyone() {
 /// Session F88c (t1c's review), a guard: a joiner was one for 30 s after its Hello, by its own
 /// clock and by the others' hearing of it, so two devices could read that mark apart (here a
 /// Hello heard 3 s late, as clocks 3 s off would read it). A joiner now says so in its Status,
-/// with no time in the rule, and the turns settle with one place of their own. It can't fail
+/// with no time in the rule, and the room settles with one place of its own at most. It can't fail
 /// for sure on the time rule: two devices hold no round (one alone with the asker answers it),
 /// and with three the mark must fall in a window of a few seconds against each one's tick.
 #[test]
@@ -3536,15 +3536,20 @@ fn devices_reading_a_joiners_30_s_mark_apart_take_one_place() {
     thread::sleep(Duration::from_millis(25_500).saturating_sub(joined.elapsed()));
     room.member_leaves("Ren".into());
     thread::sleep(Duration::from_secs(25));
+    // Two devices: one takes its own place in its turn, or, alone but for the asker, the one
+    // that stayed answers the joiner first and each takes its place from the other's answer
+    // (none of its own). Never two, and nobody left asking.
     let own = kaeri_engine::room::testing_self_placings(&j_id)
         + kaeri_engine::room::testing_self_placings(&r_id);
-    assert_eq!(
-        own,
-        1,
+    assert!(
+        own <= 1,
         "{own} devices took a place of their own ({} asks, {} device answers since)",
         room.sync_asks() - asks,
         room.device_answers() - answers
     );
+    let asked = room.sync_asks();
+    thread::sleep(Duration::from_secs(6));
+    assert_eq!(room.sync_asks(), asked, "still asking where the room is");
     std::mem::forget(room);
     j.shutdown();
     r.shutdown();
