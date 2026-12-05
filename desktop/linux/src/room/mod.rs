@@ -34,6 +34,7 @@ pub mod face;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixture;
 pub mod model;
+pub mod naming;
 pub mod place;
 pub mod popovers;
 #[cfg(feature = "fixtures")]
@@ -96,6 +97,8 @@ pub struct Room {
     act: RefCell<Option<column::ActFn>>,
     /// The player's own watch-together button, away while in a room.
     aside: RefCell<Vec<gtk::Widget>>,
+    /// Your name in rooms, as the engine last said it.
+    name: RefCell<Option<naming::RoomNameView>>,
 }
 
 fn wall_ms() -> i64 {
@@ -185,6 +188,7 @@ impl Room {
             chat_hidden: Cell::new(false),
             act: RefCell::default(),
             aside: RefCell::default(),
+            name: RefCell::default(),
         });
         // The toggle shows and hides the column; the column's own state follows back.
         room.toggle.connect_toggled({
@@ -308,6 +312,10 @@ impl Room {
                 }
                 self.redraw();
             }
+            Act::ChangeName => {
+                self.change_name();
+                return;
+            }
             Act::PlayInRoom(_)
             | Act::OpenSources
             | Act::SearchTitles
@@ -320,6 +328,12 @@ impl Room {
     /// What the engine says about the room.
     pub fn heard(self: &Rc<Self>, event: &Event) {
         match event {
+            Event::RoomName(name) => {
+                self.name.replace(Some(name.clone()));
+                if self.looking() {
+                    self.redraw();
+                }
+            }
             Event::RoomJoined(view) | Event::RoomState(view) => {
                 if matches!(event, Event::RoomJoined(_)) {
                     self.joining.set(false);
@@ -419,6 +433,28 @@ impl Room {
             },
         )));
         self.send(RoomCommand::PeekInvite { invite: invite.to_owned() });
+        // The invite says what others will see you as.
+        self.send(RoomCommand::LoadName);
+    }
+
+    /// The name dialog over the room: Save renames this device for every room.
+    pub fn change_name(self: &Rc<Self>) -> adw::AlertDialog {
+        let view = self.name.borrow().clone().unwrap_or_else(|| {
+            // Before the engine has said: the room's own name for you stands in.
+            let shown = self.view.borrow().as_ref().map(|v| v.name.clone()).unwrap_or_default();
+            let chosen = self.view.borrow().as_ref().is_some_and(|v| v.name_chosen);
+            naming::RoomNameView {
+                chosen: chosen.then(|| shown.clone()),
+                device: shown,
+                max: 24,
+            }
+        });
+        let me = Rc::downgrade(self);
+        naming::editor(&self.widget, &view, move |name| {
+            if let Some(me) = me.upgrade() {
+                me.send(RoomCommand::Rename { name });
+            }
+        })
     }
 
     /// An invite whose relays didn't answer: an alert over where you were. Try again looks
@@ -476,7 +512,11 @@ impl Room {
         let glimpse = self.glimpse.borrow().clone();
         let view = match (&glimpse, self.engine_view.borrow().as_ref()) {
             // Once the look came back, even an empty room shows, with Join the room.
-            (Some((_, g)), _) if self.glimpse_heard.get() => RoomView::from_glimpse(g),
+            (Some((_, g)), _) if self.glimpse_heard.get() => {
+                let mut view = RoomView::from_glimpse(g);
+                view.name = self.name.borrow().as_ref().map(|n| naming::shown(n).to_owned()).unwrap_or_default();
+                view
+            }
             (_, Some(v)) => RoomView::from_engine(v, &self.members.borrow()),
             _ => return,
         };
@@ -747,6 +787,27 @@ impl Room {
             "close" => {
                 dialogs::leave(&self.widget, true, |_| {});
             }
+            // The name dialog as typed into: the board's Ada, emptied, and at the limit.
+            "rename" | "rename-empty" | "rename-long" => {
+                let dialog = self.change_name();
+                let typed = match which {
+                    "rename" => "Ada",                    // i18n-skip
+                    "rename-long" => "Ada from the third floor", // i18n-skip
+                    _ => "",
+                };
+                if let Some(text) = dialog
+                    .extra_child()
+                    .and_then(|body| body.first_child())
+                    .and_then(|field| field.first_child())
+                    .and_downcast::<gtk::Text>()
+                {
+                    text.set_text(typed);
+                    text.set_position(-1);
+                }
+            }
+            // After Save: renamed to Ada.
+            "saved" => self.send(RoomCommand::Rename { name: "Ada".into() }), // i18n-skip
+            "own-menu" => self.column.shot_own_menu(),
             _ => {}
         }
     }

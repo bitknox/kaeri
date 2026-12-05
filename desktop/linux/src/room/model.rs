@@ -38,6 +38,9 @@ pub struct RoomView {
     pub minutes: Option<u32>,
     /// This device's name in the room.
     pub name: String,
+    /// The name is one chosen, not the device's kind: while it isn't, the conversation offers
+    /// Set a name.
+    pub name_chosen: bool,
     pub connection: RoomConnection,
     pub relays: Vec<RelayHealth>,
     pub members: Vec<RoomMember>,
@@ -61,7 +64,7 @@ pub struct RoomView {
     pub before_play: bool,
     /// Everyone is ready: play starts for everyone at this time.
     pub starts_at_ms: Option<i64>,
-    /// Opened from an invite, not joined yet: who invited.
+    /// Opened from an invite, not joined yet: who invited, empty when the invite names nobody.
     pub invited_by: Option<String>,
     /// The room an invite opens has its ten already.
     pub over_cap: bool,
@@ -81,6 +84,7 @@ impl RoomView {
             episode_title: room.and_then(|r| r.name.clone()),
             minutes: None,
             name: view.name.clone(),
+            name_chosen: view.name_chosen,
             connection: view.connection,
             relays: view.relays.clone(),
             members: members.to_vec(),
@@ -119,6 +123,7 @@ impl RoomView {
             members: glimpse.members.iter().filter(|m| !m.you).cloned().collect(),
             playing: glimpse.playing,
             connection: RoomConnection::Connected,
+            // An invite made with no name chosen carries none: "You're invited".
             invited_by: Some(glimpse.by.clone().unwrap_or_default()),
             over_cap: glimpse.full,
             ..Self::default()

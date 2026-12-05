@@ -98,6 +98,8 @@ pub struct Known {
     pub room: Option<kaeri_model::room::RoomView>,
     /// The room's members, once it has listed them.
     pub room_members: Vec<kaeri_model::room::RoomMember>,
+    /// Your name in rooms, as the engine last said it.
+    pub room_name: Option<kaeri_model::room::RoomNameView>,
     /// How sync stands, as the engine last said it.
     pub sync_group: Option<kaeri_model::group::SyncStatus>,
     /// The profiles, empty for one person.
@@ -428,6 +430,7 @@ impl Known {
             }
             Event::RoomState(view) => self.room = Some(view.clone()),
             Event::RoomMembers(members) => self.room_members = members.clone(),
+            Event::RoomName(name) => self.room_name = Some(name.clone()),
             Event::RoomLeft { .. } => {
                 self.room = None;
                 self.room_members.clear();

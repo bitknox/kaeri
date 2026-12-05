@@ -3495,7 +3495,15 @@ impl PlayerView {
         // The room opens its own episode in a fresh player, as joining from an invite does. An
         // invite not yet answered, or one whose relays don't answer, shows over the episode
         // playing.
-        if !matches!(scene, Scene::Invited | Scene::InvitedFull | Scene::Unreachable) {
+        let invited = matches!(
+            scene,
+            Scene::Invited
+                | Scene::InvitedFull
+                | Scene::Unreachable
+                | Scene::NameInvited
+                | Scene::NameInvitedAnon
+        );
+        if !invited {
             self.close();
         }
         let (done, heard) = async_channel::bounded::<bool>(1);
@@ -3515,8 +3523,9 @@ impl PlayerView {
             if !joined {
                 tracing::warn!(shot, "the room's scene did not get the device in");
             }
-            if matches!(scene, Scene::Invited | Scene::InvitedFull | Scene::Unreachable) {
-                me.room.peek(&staged.invite("Mika")); // i18n-skip
+            if invited {
+                let by = if scene == Scene::NameInvitedAnon { "" } else { "Mika" }; // i18n-skip
+                me.room.peek(&staged.invite(by));
             }
             // The room counts in and the episode loads at its place before the frame is taken.
             glib::timeout_add_local_once(Duration::from_secs(6), move || {
@@ -3600,6 +3609,17 @@ impl PlayerView {
             let x = (at.x() + at.width() / 2.0 - width / 2.0)
                 .clamp(0.0, (window.width() as f32 - width).max(0.0));
             return Some((popover.upcast(), x, at.y() + at.height()));
+        }
+        // Your own row's menu, where the secondary click asked for it.
+        let menu = self.room.column.own_menu();
+        if menu.is_visible() {
+            let list = menu.parent()?.compute_bounds(window)?;
+            let (_, point) = menu.pointing_to();
+            return Some((
+                menu.upcast(),
+                list.x() + point.x() as f32,
+                list.y() + point.y() as f32,
+            ));
         }
         None
     }

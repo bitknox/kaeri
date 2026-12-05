@@ -37,10 +37,19 @@ pub fn side(disc: i32) -> i32 {
     disc + (2.0 * (w + g)).round() as i32
 }
 
+/// An initial crossfading to another after a rename: the old one and how far the change is, in
+/// ms of its 300.
+type Fade = Rc<RefCell<Option<(String, f64)>>>;
+
+/// How long the old initial takes to fade out; the new one fades in over the first 200 ms.
+const FADE_MS: f64 = 300.0;
+
 #[derive(Clone)]
 pub struct FaceView {
     pub widget: gtk::DrawingArea,
     state: Rc<RefCell<(String, Look)>>,
+    fade: Fade,
+    running: Rc<RefCell<Option<adw::TimedAnimation>>>,
 }
 
 impl FaceView {
@@ -63,23 +72,66 @@ impl FaceView {
                 loud: false,
             },
         )));
+        let fade: Fade = Rc::default();
         widget.set_draw_func({
             let state = Rc::clone(&state);
+            let fade = Rc::clone(&fade);
             move |area, cr, _, _| {
                 let (name, look) = &*state.borrow();
-                draw(area, cr, f64::from(disc), name, look);
+                draw(area, cr, f64::from(disc), name, look, fade.borrow().as_ref());
             }
         });
-        Self { widget, state }
+        Self { widget, state, fade, running: Rc::default() }
     }
 
     pub fn show(&self, name: &str, look: &Look) {
         let mut state = self.state.borrow_mut();
         if state.0 != name || state.1 != *look {
+            let old = initial(&state.0);
+            let renamed = !state.0.is_empty() && old != initial(name);
             *state = (name.to_owned(), look.clone());
             drop(state);
+            if renamed && self.widget.is_mapped() {
+                self.crossfade(old);
+            }
             self.widget.queue_draw();
         }
+    }
+
+    /// The initial was `old`: it fades out over the new one fading in, under Reduce Animation
+    /// too.
+    fn crossfade(&self, old: String) {
+        if let Some(running) = self.running.take() {
+            running.skip();
+        }
+        self.fade.replace(Some((old, 0.0)));
+        let target = adw::CallbackAnimationTarget::new({
+            let fade = Rc::clone(&self.fade);
+            let widget = self.widget.downgrade();
+            move |ms| {
+                if let Some((_, at)) = fade.borrow_mut().as_mut() {
+                    *at = ms;
+                }
+                if let Some(widget) = widget.upgrade() {
+                    widget.queue_draw();
+                }
+            }
+        });
+        let animation = crate::motion::timed(&self.widget, 0.0, FADE_MS, FADE_MS as u32, target);
+        animation.set_easing(adw::Easing::Linear);
+        animation.set_follow_enable_animations_setting(false);
+        animation.connect_done({
+            let fade = Rc::clone(&self.fade);
+            let widget = self.widget.downgrade();
+            move |_| {
+                fade.replace(None);
+                if let Some(widget) = widget.upgrade() {
+                    widget.queue_draw();
+                }
+            }
+        });
+        animation.play();
+        self.running.replace(Some(animation));
     }
 }
 
@@ -87,7 +139,27 @@ fn rgb(cr: &cairo::Context, (r, g, b): (f64, f64, f64), a: f64) {
     cr.set_source_rgba(r, g, b, a);
 }
 
-fn draw(area: &gtk::DrawingArea, cr: &cairo::Context, disc: f64, name: &str, look: &Look) {
+/// The face's initial for `name`.
+fn initial(name: &str) -> String {
+    if name.is_empty() { String::new() } else { super::naming::initial(name) }
+}
+
+fn ease_in(t: f64) -> f64 {
+    t * t * t
+}
+
+fn ease_out(t: f64) -> f64 {
+    1.0 - (1.0 - t).powi(3)
+}
+
+fn draw(
+    area: &gtk::DrawingArea,
+    cr: &cairo::Context,
+    disc: f64,
+    name: &str,
+    look: &Look,
+    fade: Option<&(String, f64)>,
+) {
     let (width, gap) = stroke(disc);
     let side = disc + 2.0 * (width + gap);
     let c = side / 2.0;
@@ -120,21 +192,30 @@ fn draw(area: &gtk::DrawingArea, cr: &cairo::Context, disc: f64, name: &str, loo
     cr.new_sub_path();
     cr.arc(c, c, disc / 2.0, 0.0, TAU);
     let _ = cr.fill();
-    let initial: String =
-        name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-    let layout = area.create_pango_layout(Some(&initial));
-    let mut font = pango::FontDescription::new();
-    font.set_family("Inter"); // i18n-skip
-    font.set_weight(pango::Weight::Semibold);
-    font.set_absolute_size((disc * 0.42).round() * f64::from(pango::SCALE));
-    layout.set_font_description(Some(&font));
-    let (_, logical) = layout.pixel_extents();
-    rgb(cr, SILK, look.dim);
-    cr.move_to(
-        inset + (disc - f64::from(logical.width())) / 2.0,
-        inset + (disc - f64::from(logical.height())) / 2.0,
-    );
-    pangocairo::functions::show_layout(cr, &layout);
+    let letter = |text: &str, alpha: f64| {
+        let layout = area.create_pango_layout(Some(text));
+        let mut font = pango::FontDescription::new();
+        font.set_family("Inter"); // i18n-skip
+        font.set_weight(pango::Weight::Semibold);
+        font.set_absolute_size((disc * 0.42).round() * f64::from(pango::SCALE));
+        layout.set_font_description(Some(&font));
+        let (_, logical) = layout.pixel_extents();
+        rgb(cr, SILK, look.dim * alpha);
+        cr.move_to(
+            inset + (disc - f64::from(logical.width())) / 2.0,
+            inset + (disc - f64::from(logical.height())) / 2.0,
+        );
+        pangocairo::functions::show_layout(cr, &layout);
+    };
+    match fade {
+        // After a rename: the old initial fades out (300 ms, ease-in) under the new one
+        // fading in (200 ms, ease-out).
+        Some((old, ms)) => {
+            letter(old, 1.0 - ease_in((ms / FADE_MS).clamp(0.0, 1.0)));
+            letter(&initial(name), ease_out((ms / 200.0).clamp(0.0, 1.0)));
+        }
+        None => letter(&initial(name), 1.0),
+    }
     if look.badge {
         // The pause badge at the bottom trailing edge, on the ground.
         let bz = (disc * 0.42).round().max(12.0);

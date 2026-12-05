@@ -108,7 +108,7 @@ pub fn line_everyone_ready() -> String {
     t::room_line_everyone_ready()
 }
 pub fn line_invited(by: &str) -> String {
-    t::room_invited_by(by)
+    if by.is_empty() { t::room_invited() } else { t::room_invited_by(by) }
 }
 pub fn line_invited_detail(title: &str, episode: &str) -> String {
     t::room_invited_detail(title, episode)
@@ -462,4 +462,28 @@ pub fn here(names: &[&str]) -> String {
     } else {
         t::together_someone_here(&super::words::join_names(names), names.len() as i64)
     }
+}
+
+// Your name in rooms.
+pub fn name_change() -> String {
+    t::room_name_change()
+}
+pub fn name_own_hint() -> String {
+    t::room_name_own_hint()
+}
+pub fn invited_as(name: &str) -> String {
+    t::room_invited_as(name)
+}
+pub fn invited_as_change() -> String {
+    t::room_invited_as_change()
+}
+pub fn chat_seen_as(name: &str) -> String {
+    t::room_chat_seen_as(name)
+}
+pub fn chat_set_name() -> String {
+    t::room_chat_set_name()
+}
+/// Your own row's label: "Mac, you, Watching", in the face label's own pattern.
+pub fn own_row_label(name: &str, word: &str) -> String {
+    t::room_face_label(&t::room_face_label(name, &t::room_you_in_list()), word)
 }

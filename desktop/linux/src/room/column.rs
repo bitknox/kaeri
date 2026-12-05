@@ -60,12 +60,14 @@ pub enum Act {
     InviteGone,
     /// Why a look at the invite shown found nothing, for the player to say as a notice.
     Notice(String),
+    /// Your own row, its menu, Set a name or the invite's Change: the name dialog.
+    ChangeName,
 }
 
 struct Row {
     row: gtk::ListBoxRow,
     face: FaceView,
-    name: gtk::Label,
+    name: crate::motion::SwapLabel,
     word: gtk::Label,
     trail: gtk::Label,
 }
@@ -91,6 +93,15 @@ pub struct Column {
     act: ActCell,
     shown: RefCell<Option<(String, String, LineButtons)>>,
     conv_shown: RefCell<Vec<ConvLine>>,
+    /// The one local line while no name is chosen: what others see, and Set a name.
+    hint: gtk::Box,
+    hint_words: crate::motion::SwapLabel,
+    hint_on: Cell<bool>,
+    /// On an invite, under Join the room: "Others see you as Linux computer · Change".
+    seen_as: crate::motion::SwapLabel,
+    /// Your own row's id, and the menu its secondary click opens.
+    you_id: RefCell<Option<String>>,
+    own_menu: gtk::PopoverMenu,
 }
 
 impl Column {
@@ -174,6 +185,56 @@ impl Column {
         let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         buttons.set_margin_top(10);
         buttons.set_visible(false);
+        let seen_as = crate::motion::SwapLabel::new(|label| {
+            label.set_xalign(0.0);
+            label.set_wrap(true);
+            label.add_css_class("haze");
+            label.add_css_class("caption");
+            label.add_css_class("room-seen-as");
+            label.connect_activate_link({
+                let send = Rc::clone(&send);
+                move |_, _| {
+                    send(Act::ChangeName);
+                    glib::Propagation::Stop
+                }
+            });
+        });
+        seen_as.widget.set_margin_top(12);
+        seen_as.widget.set_visible(false);
+
+        // Your own row's menu: Change your name….
+        let menu = gtk::gio::Menu::new();
+        menu.append(Some(&c::name_change()), Some("room.rename"));
+        let own_menu = gtk::PopoverMenu::from_model(Some(&menu));
+        own_menu.set_has_arrow(false);
+        own_menu.set_halign(gtk::Align::Start);
+        let actions = gtk::gio::SimpleActionGroup::new();
+        let rename = gtk::gio::SimpleAction::new("rename", None);
+        rename.connect_activate({
+            let send = Rc::clone(&send);
+            move |_, _| send(Act::ChangeName)
+        });
+        actions.add_action(&rename);
+
+        // The one-time line: the name in Silk, and Set a name under it.
+        let hint_words = crate::motion::SwapLabel::new(|label| {
+            label.set_xalign(0.0);
+            label.set_wrap(true);
+            label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            label.add_css_class("haze");
+            label.add_css_class("room-sys");
+        });
+        let set_name = gtk::Button::with_label(&c::chat_set_name());
+        set_name.add_css_class("room-hint-button");
+        set_name.set_halign(gtk::Align::Start);
+        set_name.connect_clicked({
+            let send = Rc::clone(&send);
+            move |_| send(Act::ChangeName)
+        });
+        let hint = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        hint.add_css_class("room-hint");
+        hint.append(&hint_words.widget);
+        hint.append(&set_name);
 
         let list = crate::widgets::boxed_list();
         list.add_css_class("room-people");
@@ -234,6 +295,7 @@ impl Column {
         body.set_margin_top(4);
         body.append(&line_stack);
         body.append(&buttons);
+        body.append(&seen_as.widget);
         body.append(&list_scroll);
         body.append(&conv_scroll);
         body.append(&field);
@@ -243,6 +305,7 @@ impl Column {
         widget.add_top_bar(&header);
         widget.set_content(Some(&body));
         widget.set_width_request(WIDTH);
+        widget.insert_action_group("room", Some(&actions));
 
         Rc::new(Self {
             widget,
@@ -264,7 +327,78 @@ impl Column {
             act,
             shown: RefCell::default(),
             conv_shown: RefCell::default(),
+            hint,
+            hint_words,
+            hint_on: Cell::new(false),
+            seen_as,
+            you_id: RefCell::default(),
+            own_menu,
         })
+        .with_own_row()
+    }
+
+    /// Your own row opens the name dialog on a click or Return, and its menu on a secondary
+    /// click or a long press.
+    fn with_own_row(self: Rc<Self>) -> Rc<Self> {
+        self.list.connect_row_activated({
+            let me = Rc::downgrade(&self);
+            move |_, row| {
+                if let Some(me) = me.upgrade()
+                    && me.is_own(row)
+                {
+                    me.act(Act::ChangeName);
+                }
+            }
+        });
+        let menu_at = {
+            let me = Rc::downgrade(&self);
+            move |x: f64, y: f64| {
+                let Some(me) = me.upgrade() else { return false };
+                let Some(row) = me.list.row_at_y(y as i32).filter(|r| me.is_own(r)) else {
+                    return false;
+                };
+                me.open_own_menu(&row, x, y);
+                true
+            }
+        };
+        let menu_at = Rc::new(menu_at);
+        let secondary = gtk::GestureClick::builder().button(gtk::gdk::BUTTON_SECONDARY).build();
+        secondary.connect_pressed({
+            let menu_at = Rc::clone(&menu_at);
+            move |g, _, x, y| {
+                if menu_at(x, y) {
+                    g.set_state(gtk::EventSequenceState::Claimed);
+                }
+            }
+        });
+        self.list.add_controller(secondary);
+        let long = gtk::GestureLongPress::new();
+        long.set_touch_only(true);
+        long.connect_pressed(move |g, x, y| {
+            if menu_at(x, y) {
+                g.set_state(gtk::EventSequenceState::Claimed);
+            }
+        });
+        self.list.add_controller(long);
+        self
+    }
+
+    fn is_own(&self, row: &gtk::ListBoxRow) -> bool {
+        let you = self.you_id.borrow();
+        you.as_ref().and_then(|id| self.rows.borrow().get(id).map(|r| &r.row == row)) == Some(true)
+    }
+
+    /// Your own row's menu, at the point in the list it was asked for.
+    fn open_own_menu(&self, row: &gtk::ListBoxRow, x: f64, y: f64) {
+        if self.own_menu.parent().as_ref() != Some(self.list.upcast_ref()) {
+            if self.own_menu.parent().is_some() {
+                self.own_menu.unparent();
+            }
+            self.own_menu.set_parent(&self.list);
+        }
+        let _ = row;
+        self.own_menu.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        self.own_menu.popup();
     }
 
     pub fn on_act(&self, f: impl Fn(Act) + 'static) {
@@ -288,6 +422,56 @@ impl Column {
         let joined = view.invited_by.is_none();
         self.entry.set_sensitive(joined);
         self.invite.set_sensitive(joined);
+        self.show_name(view, joined);
+    }
+
+    /// Your name where the room shows it to you: on an invite, what others will see with
+    /// Change; in a room, the one local line while no name is chosen.
+    fn show_name(&self, view: &RoomView, joined: bool) {
+        let invited = !joined && !view.name.is_empty();
+        if invited {
+            let change = format!(
+                "<a href=\"change\">{}</a>", // i18n-skip
+                glib::markup_escape_text(&c::invited_as_change())
+            );
+            let seen = super::naming::with_name(c::invited_as, &view.name);
+            self.seen_as.set_markup(&format!("{seen} · {change}")); // i18n-skip
+        }
+        self.seen_as.widget.set_visible(invited);
+        let want = joined && !view.name_chosen && !view.name.is_empty();
+        if want {
+            self.hint_words.set_markup(&super::naming::with_name(c::chat_seen_as, &view.name));
+        }
+        if want != self.hint_on.get() {
+            self.hint_on.set(want);
+            if want {
+                self.hint.set_opacity(1.0);
+                self.place_hint();
+            } else if self.hint.parent().is_some() {
+                // A name was set: the line fades out where it is.
+                let hint = self.hint.clone();
+                crate::motion::fade_away(&self.hint, move || {
+                    if let Some(parent) = hint.parent().and_downcast::<gtk::Box>() {
+                        parent.remove(&hint);
+                    }
+                    hint.set_opacity(1.0);
+                });
+            }
+        }
+    }
+
+    /// The one-time line sits under the room's first line, or alone before there is one.
+    fn place_hint(&self) {
+        if !self.hint_on.get() {
+            return;
+        }
+        if self.hint.parent().is_some() {
+            if let Some(parent) = self.hint.parent().and_downcast::<gtk::Box>() {
+                parent.remove(&self.hint);
+            }
+        }
+        let first = self.conv.first_child();
+        self.conv.insert_child_after(&self.hint, first.as_ref());
     }
 
     fn show_line(self: &Rc<Self>, line: &words::Line) {
@@ -383,6 +567,10 @@ impl Column {
                 self.list.insert(&row.row, i as i32);
             }
             row.face.show(&m.name, &look);
+            if m.you {
+                self.you_id.replace(Some(m.id.clone()));
+            }
+            row.row.set_activatable(m.you && view.invited_by.is_none());
             let name = if m.you {
                 format!(
                     "{} <span weight=\"normal\" foreground=\"{}\">{}</span>", // i18n-skip
@@ -405,9 +593,19 @@ impl Column {
             row.trail.set_visible(trail.is_some());
             row.trail.set_label(trail.as_deref().unwrap_or(""));
             row.row.set_opacity(if m.state == MemberState::Left { 0.6 } else { 1.0 });
-            row.row.update_property(&[gtk::accessible::Property::Label(
-                &kaeri_i18n::t::room_face_label(&m.name, &look.word),
-            )]);
+            if m.you {
+                // Your own row is a button: "Mac, you, Watching. Change your name".
+                row.row.update_property(&[
+                    gtk::accessible::Property::Label(&c::own_row_label(&m.name, &look.word)),
+                    gtk::accessible::Property::Description(&c::name_own_hint()),
+                ]);
+                row.row.set_tooltip_text(Some(&c::name_own_hint()));
+            } else {
+                row.row.update_property(&[gtk::accessible::Property::Label(
+                    &kaeri_i18n::t::room_face_label(&m.name, &look.word),
+                )]);
+                row.row.set_tooltip_text(None);
+            }
         }
         let many = members.len() as i32 > ROWS;
         // Five whole rows, as tall as a row draws at this font, then the list scrolls.
@@ -440,10 +638,14 @@ impl Column {
         if *self.conv_shown.borrow() == lines {
             return;
         }
+        // Lines added at the end fade in; a conversation shown afresh just shows.
+        let before = self.conv_shown.borrow().len();
+        let added_from = (before > 0 && lines.starts_with(&self.conv_shown.borrow()))
+            .then_some(before);
         while let Some(child) = self.conv.first_child() {
             self.conv.remove(&child);
         }
-        for line in lines {
+        for (i, line) in lines.iter().enumerate() {
             let label = gtk::Label::new(None);
             label.set_xalign(0.0);
             label.set_wrap(true);
@@ -469,11 +671,37 @@ impl Column {
                     label.add_css_class("room-said");
                 }
             }
+            if added_from.is_some_and(|from| i >= from) {
+                crate::motion::once_mapped(&label, {
+                    let label = label.clone();
+                    move || {
+                        crate::motion::fade_in(&label);
+                    }
+                });
+            }
             self.conv.append(&label);
         }
+        self.place_hint();
         self.conv_shown.replace(lines.to_vec());
         let adj = self.conv_scroll.vadjustment();
         glib::idle_add_local_once(move || adj.set_value(adj.upper()));
+    }
+
+    /// Your own row's menu, for shots to draw.
+    pub fn own_menu(&self) -> gtk::PopoverMenu {
+        self.own_menu.clone()
+    }
+
+    /// For a shot: your own row's menu, as a secondary click on it opens it.
+    #[cfg(feature = "fixtures")]
+    pub fn shot_own_menu(&self) {
+        let id = self.you_id.borrow().clone();
+        let row = id.and_then(|id| self.rows.borrow().get(&id).map(|r| r.row.clone()));
+        if let Some(row) = row
+            && let Some(at) = row.compute_bounds(&self.list)
+        {
+            self.open_own_menu(&row, f64::from(at.x() + 60.0), f64::from(at.y() + at.height() / 2.0));
+        }
     }
 
     /// For a shot: open the Invite or Details popover, or Details' relay editor.
@@ -493,10 +721,11 @@ impl Column {
 
 fn new_row() -> Row {
     let face = FaceView::new(28);
-    let name = gtk::Label::new(None);
-    name.add_css_class("room-name");
-    name.set_xalign(0.0);
-    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let name = crate::motion::SwapLabel::new(|name| {
+        name.add_css_class("room-name");
+        name.set_xalign(0.0);
+        name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    });
     let word = gtk::Label::new(None);
     word.add_css_class("caption");
     word.add_css_class("numeric");
@@ -505,7 +734,7 @@ fn new_row() -> Row {
     let texts = gtk::Box::new(gtk::Orientation::Vertical, 0);
     texts.set_valign(gtk::Align::Center);
     texts.set_hexpand(true);
-    texts.append(&name);
+    texts.append(&name.widget);
     texts.append(&word);
     let trail = crate::widgets::haze("", "caption");
     trail.add_css_class("numeric");

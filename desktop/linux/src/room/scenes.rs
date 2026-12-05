@@ -71,6 +71,21 @@ pub enum Scene {
     MoveOffer,
     MovedAway,
     Unreachable,
+    /// Your name in rooms: in the room with no name chosen (the one-time line).
+    NameFirst,
+    /// An invite from Mika while no name is chosen: "Others see you as Linux computer".
+    NameInvited,
+    /// An invite made with no name chosen: "You're invited".
+    NameInvitedAnon,
+    /// Someone else renames: "Mac is now Ada".
+    NameOthers,
+}
+
+impl Scene {
+    /// The name scenes: this device starts with no name chosen and joins as its kind.
+    pub fn unnamed(self) -> bool {
+        matches!(self, Self::NameFirst | Self::NameInvited | Self::NameInvitedAnon | Self::NameOthers)
+    }
 }
 
 /// When Play goes in for the count's shot, from the start of staging (the frame is taken about
@@ -79,7 +94,7 @@ const STARTING_PLAY_AFTER: std::time::Duration = std::time::Duration::from_milli
 
 /// The room's shots: the scene each stages, what it opens over the room, and whether it is
 /// full screen.
-pub const SHOTS: [(&str, Scene, Option<&str>, bool); 47] = [
+pub const SHOTS: [(&str, Scene, Option<&str>, bool); 57] = [
     ("room-morph", Scene::Watching, None, false),
     ("room-watching", Scene::Chat, None, false),
     ("room-paused", Scene::Paused, None, false),
@@ -127,6 +142,16 @@ pub const SHOTS: [(&str, Scene, Option<&str>, bool); 47] = [
     ("room-full-wait", Scene::WaitLoading, None, true),
     ("room-full-cap", Scene::WaitCap, None, true),
     ("room-full-choosing", Scene::Choosing, None, true),
+    ("room-name-first", Scene::NameFirst, None, false),
+    ("room-name-menu", Scene::NameFirst, Some("own-menu"), false),
+    ("room-name-dialog", Scene::NameFirst, Some("rename"), false),
+    ("room-name-dialog-empty", Scene::NameFirst, Some("rename-empty"), false),
+    ("room-name-dialog-long", Scene::NameFirst, Some("rename-long"), false),
+    ("room-name-saved", Scene::NameFirst, Some("saved"), false),
+    ("room-name-invited", Scene::NameInvited, None, false),
+    ("room-name-invited-edit", Scene::NameInvited, Some("rename"), false),
+    ("room-name-invited-anon", Scene::NameInvitedAnon, None, false),
+    ("room-name-others", Scene::NameOthers, None, false),
 ];
 
 /// The shot's scene, what it opens, and whether it is full screen.
@@ -171,12 +196,12 @@ impl Staged {
         }
     }
 
-    /// The room's invite, as `by` shares it.
+    /// The room's invite, as `by` shares it; with no name chosen it carries none.
     pub fn invite(&self, by: &str) -> String {
         RoomShare {
             secret: self.fake.secret(),
             relays: self.fake.relays(),
-            by: Some(by.into()),
+            by: (!by.is_empty()).then(|| by.into()),
             title: Some(TITLE_NAME.into()),
             episode: Some(EPISODE.into()),
         }
@@ -194,10 +219,10 @@ impl Staged {
         false
     }
 
-    fn join(&self) {
+    fn join(&self, named: bool) {
         self.send(Command::Room(RoomCommand::Lobby {
             invite: Some(self.invite("Mika")),
-            name: Some(DEVICE.into()),
+            name: named.then(|| DEVICE.into()),
             pick: None,
             anyway: true,
         }));
@@ -253,11 +278,19 @@ impl Staged {
             self.run(|f| f.unreachable(true));
             return true;
         }
-        if matches!(scene, S::Invited | S::InvitedFull) {
+        // The name scenes start from no name: what a shot saved before is cleared.
+        if scene.unnamed() {
+            self.send(Command::Room(RoomCommand::Rename { name: String::new() }));
+            self.pause(300);
+        }
+        if scene == S::NameOthers {
+            self.run(|f| f.add_member("Mac"));
+        }
+        if matches!(scene, S::Invited | S::InvitedFull | S::NameInvited | S::NameInvitedAnon) {
             self.send(Command::Room(RoomCommand::PeekInvite { invite: self.invite("Mika") }));
             return true;
         }
-        self.join();
+        self.join(!scene.unnamed());
         if !self.wait_joined(8) {
             return false;
         }
@@ -265,7 +298,19 @@ impl Staged {
         self.run(ready);
         self.pause(200);
         match scene {
-            S::BeforePlay | S::Invited | S::InvitedFull | S::Unreachable | S::Watching => {}
+            S::BeforePlay
+            | S::Invited
+            | S::InvitedFull
+            | S::Unreachable
+            | S::Watching
+            | S::NameFirst
+            | S::NameInvited
+            | S::NameInvitedAnon => {}
+            // Mac sets a name while the room watches: "Mac is now Ada" for everyone.
+            S::NameOthers => {
+                self.pause(1500);
+                self.run(|f| f.member_renames("Mac", "Ada")); // i18n-skip
+            }
             S::BeforePlayWait | S::BeforePlayCap => {
                 self.run(|f| f.member_plays("Mika"));
             }
