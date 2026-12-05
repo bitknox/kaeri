@@ -140,6 +140,25 @@ function Scrub-Point([int[]]$rect, [double]$dpi, [double]$dur, [double]$secs) {
   $f = if ($dur -gt 0) { [Math]::Min(1.0, [Math]::Max(0.0, $secs / $dur)) } else { 0.0 }
   return [int][Math]::Round($from + ($to - $from) * $f), [int][Math]::Round($rect[3] - 32 * $s)
 }
+# The window's own pixels on the screen (the video included, which PrintWindow leaves out), as
+# <name>.png in the job's folder; the moment it was taken, or $null when the window is minimised.
+# $Settle: how long the player's controls take to fade in before a shot of them.
+$Settle = 600
+function Capture-App($p, [string]$name) {
+  Use-Pointer
+  Add-Type -AssemblyName System.Drawing
+  $r = New-Object SdScrub+RECT
+  [SdScrub]::DwmGetWindowAttribute($p.MainWindowHandle, 9, [ref]$r, 16) | Out-Null
+  $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+  if ($w -le 0 -or $h -le 0) { return $null }
+  $at = Now
+  $bmp = New-Object Drawing.Bitmap $w, $h
+  $g = [Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object Drawing.Size $w, $h))
+  $g.Dispose()
+  $bmp.Save((Join-Path $Out "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+  return $at
+}
 function Use-Pointer {
   if (-not ('SdScrub' -as [type])) {
     Add-Type @'
@@ -337,19 +356,30 @@ public static class SdWin {
         $null = [SdScrub]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 700
         $how = "pointer($x,$y)"
       }
-      # The shot, at once: the screen where the window is (the video included).
-      Add-Type -AssemblyName System.Drawing
-      $r = New-Object SdScrub+RECT
-      [SdScrub]::DwmGetWindowAttribute($p.MainWindowHandle, 9, [ref]$r, 16) | Out-Null
-      $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
-      if ($w -le 0 -or $h -le 0) { Reply 'FAIL tick-shot the window is minimised'; break }
-      $at = Now
-      $bmp = New-Object Drawing.Bitmap $w, $h
-      $g = [Drawing.Graphics]::FromImage($bmp)
-      $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object Drawing.Size $w, $h))
-      $g.Dispose()
-      $bmp.Save((Join-Path $Out "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+      # The controls fade in (Motion.Show): shot once they are up, not mid-fade (R2: no label).
+      Start-Sleep -Milliseconds $Settle
+      $at = Capture-App $p $name
+      if (-not $at) { Reply 'FAIL tick-shot the window is minimised'; break }
       Reply "OK tick-shot $at $name.png via=$how label=$(if ($label) { $label -replace ' ', '_' } else { '(read-the-shot)' }) $($tries -join ' ')"
+    }
+    # preview-shot <secs> <name> [ms]: the seek preview at <secs> through the app's hook, then the
+    # window shot in the same job once the preview has its frame (ms after the hook, 1500 by default:
+    # the controls' fade and the preview's exact seek, F36's 200 ms rest included). For R2's step 4,
+    # whose preview and shot verbs ran ~8 s apart, after the controls hid.
+    'preview-shot' {
+      $secs = 0.0; $ms = 1500
+      $name = if ($Rest.Count -gt 1 -and $Rest[1] -match '^[A-Za-z0-9._-]+$') { $Rest[1] } else { '' }
+      if ($Rest.Count -lt 1 -or -not [double]::TryParse($Rest[0], [Globalization.NumberStyles]::Float, $Inv, [ref]$secs) -or -not $name -or
+        ($Rest.Count -gt 2 -and -not [int]::TryParse($Rest[2], [ref]$ms))) { Reply 'FAIL preview-shot needs seconds and a name: preview-shot 5 r2-4-preview-5 [ms]'; break }
+      $p = Kaeri-Procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+      if (-not $p) { Reply 'FAIL preview-shot the app has no window'; break }
+      $a = Ask ('preview ' + $secs.ToString($Inv))
+      if ($a -notlike 'OK preview *') { Reply "FAIL preview-shot the hook said: $a"; break }
+      Start-Sleep -Milliseconds ([Math]::Max($Settle, $ms))
+      Use-Pointer
+      $at = Capture-App $p $name
+      if (-not $at) { Reply 'FAIL preview-shot the window is minimised'; break }
+      Reply "OK preview-shot $at $name.png at=$secs after_ms=$([Math]::Max($Settle, $ms))"
     }
     # scrub-hold <secs>: the real pointer onto the seek line at <secs>, the button pressed and
     # kept down, so the preview shows and nothing is let go (F44: a hold mustn't move the room).

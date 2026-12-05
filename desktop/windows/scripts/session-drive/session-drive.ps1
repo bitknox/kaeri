@@ -14,6 +14,7 @@
 #   session-drive.cmd chat <text> | react <reaction> | look <invite> | next | new-invite | leave | pos | state
 #   session-drive.cmd tick <secs> | preview <secs> | speed       a tick's label, the seek preview, the chosen speed
 #   session-drive.cmd tick-shot <secs> <name>               hover a tick and shoot in one job (label up); real pointer if the hook throws
+#   session-drive.cmd preview-shot <secs> <name> [ms]       the seek preview at <secs> and a shot in one job, ms (1500) after
 #   session-drive.cmd mem                                   the guest's free memory (MB) and the app's working set
 #   session-drive.cmd scrub-hold <secs> | scrub-release     the real pointer pressed and kept down on the seek line (F44), then let go
 #   session-drive.cmd shot [name] | log | clock | quit | background <secs> | foreground
@@ -258,11 +259,11 @@ public static class SdBreakaway {
       $t0 = Now; $r = Guest 'clock' ''; $t1 = Now
       if ($r -match '^OK clock (\d+)') { $g = [int64]$Matches[1]; Say ("OK clock {0} guest_minus_pc_ms~{1} (job round trip {2} ms)" -f $g, ($g - [int64](($t0 + $t1) / 2)), ($t1 - $t0)) } else { Say $r }
     }
-    'tick-shot' {
-      $r = Guest 'tick-shot' $text
-      if ($r -match '^OK tick-shot (\d+) (\S+\.png) (.*)$') {
+    { $_ -in 'tick-shot', 'preview-shot' } {
+      $r = Guest $Verb $text
+      if ($r -match "^OK $Verb (\d+) (\S+\.png) ?(.*)$") {
         $to = Join-Path $Home_ "shots\$($Matches[2])"; $rest = $Matches[3]; $at = $Matches[1]
-        if (Fetch $Matches[2] $to) { Say "OK tick-shot $at $to $rest" } else { Say "FAIL tick-shot taken in the guest but not fetched ($rest)" }
+        if (Fetch $Matches[2] $to) { Say "OK $Verb $at $to $rest" } else { Say "FAIL $Verb taken in the guest but not fetched ($rest)" }
       } else { Say $r }
     }
     'shot' {

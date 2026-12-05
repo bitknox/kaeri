@@ -597,9 +597,18 @@ public sealed partial class PlayerView
     internal void ShotTickHover(double at)
     {
         ShowControls();
-        foreach (var (x, tick) in tickPlaces)
-            if (Math.Abs(tick.At - at) < 1)
-                ShowTickLabel(x);
+        // From a copy, and the nearest tick only: showing the controls can redraw the ticks, which
+        // clears and refills tickPlaces while this loop reads it (F93, R2: "Collection was modified").
+        double? near = null;
+        var best = 1.0;
+        foreach (var (x, tick) in tickPlaces.ToArray())
+            if (Math.Abs(tick.At - at) < best)
+            {
+                best = Math.Abs(tick.At - at);
+                near = x;
+            }
+        if (near is { } place)
+            ShowTickLabel(place);
     }
 #endif
 }
