@@ -545,8 +545,11 @@ impl Room {
 
     /// Work out whether the room plays, after any change and on every tick.
     pub fn settle(&mut self, now: i64) {
+        let expired = self.expired.len();
         self.expire(now);
-        let ready_from = self.ready_from.take();
+        // A Ready's date stands only if it is what ended the wait: not when someone went Left
+        // in this same settle (F90b).
+        let ready_from = self.ready_from.take().filter(|_| self.expired.len() == expired);
         let Some(head) = &self.playhead else { return };
         let clear = head.play && self.waited(now).is_empty();
         if !clear {
@@ -921,9 +924,14 @@ impl Room {
         // relay explains ages nothing.
         let delay = now - body.t;
         let lateness = self.lateness(&body.mid, delay);
+        // With none of the member's delays to judge by, its lateness is the clocks' difference
+        // as much as any relay's (F90b: a member's clock 950 ms behind read as a Ready said a
+        // second early): a write or a Ready isn't dated back by it.
+        let judged = self.delays.get(&body.mid).is_some_and(|w| !w.is_empty());
         self.heard_delay(&body.mid, delay);
         let plausible = (-LATE_SLACK_MS..=LATE_LIMIT_MS).contains(&lateness);
         let at = if plausible { now - lateness.max(0) } else { now };
+        let dated = if judged { at } else { now };
         if let Message::SyncAns { nonce, .. } = &body.m {
             self.answers.retain(|(n, _)| n != nonce);
         }
@@ -1069,14 +1077,24 @@ impl Room {
             _ => {}
         }
         let wseq = self.playhead.as_ref().map(|h| h.wseq);
+        // Whether this member alone holds the wait, as of when it spoke and now: only then can
+        // its Ready be what ends it (F90b: not one from a member marked left, nor one said
+        // while others still held the wait).
+        let alone_waited = |w: Vec<Waited>| w.len() == 1 && w[0].mid == body.mid;
+        let last_waited = wseq.is_some()
+            && self.members.get(&body.mid).is_some_and(|m| m.left_at.is_none())
+            && alone_waited(self.waited(dated))
+            && alone_waited(self.waited(now));
+        let wait_began = self.effect_at;
         let Some(member) = self.members.get_mut(&body.mid) else { return out };
         member.heard_at = now;
         if !late {
             member.said = (body.from.clone(), body.ctr);
-            // A Ready for the current wait, heard late: when it was said (session F90).
+            // A Ready for the current wait, heard late: when it was said (session F90), never
+            // before the wait's own write took effect here (F90b).
             let readied = wseq.is_some() && body.st.rdy == wseq && member.status.rdy != wseq;
-            if readied && at < now {
-                self.ready_from = Some(at);
+            if readied && last_waited && dated < now {
+                self.ready_from = Some(dated.max(wait_began));
             }
             if member.status != body.st {
                 member.status = body.st.clone();
@@ -1101,7 +1119,7 @@ impl Room {
             }
             Message::Playhead(mut head) => {
                 head.pk = body.from;
-                if let Some(old) = self.apply_at(head, now, at) {
+                if let Some(old) = self.apply_at(head, now, dated) {
                     let new = self.playhead.clone().expect("just applied");
                     out.push(Happening::Playhead {
                         old: old.map(Box::new),
