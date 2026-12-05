@@ -800,7 +800,7 @@ mod tests {
         let mut owner = Owner::new(Config::default());
         a.go_to_section(Section::Settings);
         a.nav.focus_stage();
-        let at = |id| a.setting_position(id);
+        let at = |id| app().setting_position(id);
 
         // Off by default; one step right turns it on, at a modest ratio.
         a.set_cursor(at(SettingKey::SeedRatio));

@@ -11,31 +11,12 @@ use super::{App, Field};
 use crate::nav::Overlay;
 
 /// The longest a name is, in characters, until the engine has said.
-const MAX: usize = 24;
+const MAX: usize = kaeri_room::name::MAX;
 
-/// A name as the field may hold it: no control or direction characters, single spaces, no
-/// leading space, at most 24 characters. A trailing space stays while typing; the engine trims
-/// on save.
-///
-/// SHIM (room-name-tui): the engine's `room_name_clean` replaces this once its branch merges.
+/// A name as the field may hold it while typing: the engine's cleaning, with a trailing space
+/// kept for the next word. Save sends it and the engine trims.
 pub(crate) fn clean(name: &str) -> String {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200E}' | '\u{200F}')
-            || ('\u{202A}'..='\u{202E}').contains(&c)
-            || ('\u{2066}'..='\u{2069}').contains(&c)
-    };
-    let mut out = String::with_capacity(name.len());
-    for c in name.chars().filter(|c| !hidden(*c)) {
-        if c.is_whitespace() {
-            if !out.is_empty() && !out.ends_with(' ') {
-                out.push(' ');
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out.graphemes(true).take(MAX).collect()
+    kaeri_room::name::clean_typing(name)
 }
 
 /// How many characters a name takes, as the counter counts them.

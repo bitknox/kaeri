@@ -601,6 +601,14 @@ scenarios! {
     together_chat,
     together_chat_hidden,
     together_recent,
+    together_first_room,
+    together_renamed,
+    join_room_seen_as,
+    settings_room_name,
+    settings_room_name_set,
+    room_name_empty,
+    room_name_typed,
+    room_name_full,
     stores_none_joined,
     store_empty,
     members_loading,
@@ -3036,9 +3044,139 @@ fn together_chat(s: &mut Screen) {
         react_wait_seconds: 0,
         hidden: false,
     }));
-    s.press(&["j", "j"]);
+    // Past your own row and Mika's to Sol's.
+    s.press(&["j", "j", "j"]);
     s.press(&["m"]);
     s.type_text("the soundtrack is great");
+}
+
+/// The name rooms know this device by, as the engine says it.
+fn room_name(chosen: Option<&str>) -> Event {
+    Event::RoomName(kaeri_model::room::RoomNameView {
+        chosen: chosen.map(Into::into),
+        device: "Computer".into(),
+        max: 24,
+    })
+}
+
+/// A room's own line in the conversation, worded as the engine words it.
+fn room_line(id: u64, kind: kaeri_model::room::RoomMessageKind, text: &str) -> kaeri_model::room::RoomChatLine {
+    use kaeri_model::room::{RoomChatBody, RoomChatLine, RoomMessage};
+    RoomChatLine {
+        id,
+        from: String::new(),
+        you: false,
+        body: RoomChatBody::Room { message: RoomMessage { kind, text: text.into() } },
+        muted: false,
+        clock: None,
+    }
+}
+
+/// The first room with no name set: the room knows this device as "Computer", and the
+/// conversation's one local line offers Set a name under the room's first line. The cursor is
+/// on your own row, where Enter sets it.
+fn together_first_room(s: &mut Screen) {
+    use kaeri_model::room::{MemberState, RoomConversation, RoomMessageKind};
+    s.apply(room_name(None));
+    s.apply(sources_ready());
+    s.act(Action::JumpSection(10));
+    s.apply(Event::RoomRecent(Vec::new()));
+    s.apply(Event::RoomJoined(kaeri_model::room::RoomView {
+        name: "Computer".into(),
+        name_chosen: false,
+        ..room_view()
+    }));
+    s.apply(Event::RoomMembers(vec![
+        room_member("Computer", MemberState::Ready, true, false),
+        room_member("Mika", MemberState::Ready, false, false),
+    ]));
+    s.apply(Event::RoomChat(RoomConversation {
+        lines: vec![
+            room_line(
+                1,
+                RoomMessageKind::Joined { name: "Computer".into() },
+                "Computer joined",
+            ),
+            room_line(2, RoomMessageKind::Joined { name: "Mika".into() }, "Mika joined"),
+        ],
+        marks: Vec::new(),
+        failed: None,
+    }));
+}
+
+/// After Save in a room, and someone else's rename: "You're now Ada" here, "Mac is now Ren" for
+/// the other, and the rows under the new names. The local line is gone.
+fn together_renamed(s: &mut Screen) {
+    use kaeri_model::room::{MemberState, RoomConversation, RoomMessageKind};
+    together_first_room(s);
+    s.apply(room_name(Some("Ada")));
+    s.apply(Event::RoomState(room_view()));
+    s.apply(Event::RoomMembers(vec![
+        room_member("Ada", MemberState::Ready, true, false),
+        room_member("Mika", MemberState::Ready, false, false),
+        room_member("Ren", MemberState::Ready, false, false),
+    ]));
+    s.apply(Event::RoomChat(RoomConversation {
+        lines: vec![
+            room_line(
+                1,
+                RoomMessageKind::Joined { name: "Computer".into() },
+                "Computer joined",
+            ),
+            room_line(2, RoomMessageKind::Joined { name: "Mika".into() }, "Mika joined"),
+            room_line(3, RoomMessageKind::YouRenamed { name: "Ada".into() }, "You're now Ada"),
+            room_line(4, RoomMessageKind::Joined { name: "Mac".into() }, "Mac joined"),
+            room_line(
+                5,
+                RoomMessageKind::NameChanged { old: "Mac".into(), name: "Ren".into() },
+                "Mac is now Ren",
+            ),
+        ],
+        marks: Vec::new(),
+        failed: None,
+    }));
+}
+
+/// The Join prompt with no name set: who the room will see.
+fn join_room_seen_as(s: &mut Screen) {
+    s.apply(room_name(None));
+    together_empty(s);
+    s.press(&["enter"]);
+}
+
+/// Settings with the cursor on Your name in rooms, none set: the device's word, dim, and the
+/// privacy line as its note.
+fn settings_room_name(s: &mut Screen) {
+    settled_on(s, 9);
+    s.apply(room_name(None));
+    let at = s.app.room_name_position();
+    for _ in 0..at {
+        s.press(&["j"]);
+    }
+}
+
+/// The same row once a name is set.
+fn settings_room_name_set(s: &mut Screen) {
+    settings_room_name(s);
+    s.apply(room_name(Some("Ada")));
+}
+
+/// The editor opened from Settings with nothing typed: what others see instead.
+fn room_name_empty(s: &mut Screen) {
+    settings_room_name(s);
+    s.press(&["enter"]);
+}
+
+/// The editor with a name typed.
+fn room_name_typed(s: &mut Screen) {
+    room_name_empty(s);
+    s.type_text("Ada");
+}
+
+/// The editor at 24 characters: the count, and nothing more is taken.
+fn room_name_full(s: &mut Screen) {
+    room_name_empty(s);
+    s.type_text("Ada of the Stardust Wayfarer");
 }
 
 /// Hide chat on: the conversation says so, and the status line offers Show chat.
@@ -3115,6 +3253,7 @@ fn room_view() -> kaeri_model::room::RoomView {
         sources: Some(RoomSources::Found),
         relays: vec![relay("wss://relay-a.example"), relay("wss://relay-b.example")],
         latency_ms: Some(42),
+        name_chosen: true,
         ..Default::default()
     }
 }
