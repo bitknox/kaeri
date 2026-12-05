@@ -156,6 +156,17 @@ impl PlayerOptions {
         options.extend(self.extra.iter().cloned());
         options
     }
+
+    /// Whether mpv's older renderer draws the picture, not libplacebo: by the `vo` mpv takes,
+    /// the last one said, its first choice of a list. `libmpv` (the render API, Linux's) and
+    /// `gpu` are the older renderer; `gpu-next` is libplacebo; `null` draws nothing, no
+    /// renderer at all (F91-order: a player told `vo=null` kept the render API's variant).
+    pub fn older_renderer(&self) -> bool {
+        let resolved = self.resolved();
+        let vo = resolved.iter().rev().find(|(k, _)| k == "vo").map(|(_, v)| v.as_str());
+        let first = vo.and_then(|vo| vo.split(',').next()).map(str::trim);
+        matches!(first, Some("libmpv" | "gpu"))
+    }
 }
 
 /// What the player tells the app, on its event thread.
@@ -192,6 +203,9 @@ struct Shared {
     sink: Sink,
     book: Mutex<Book>,
     stopping: AtomicBool,
+    /// The last display the app reported, said again to each playback that opens the player:
+    /// one reported before any playback had it went nowhere (F91-order).
+    display: Mutex<Option<PlayerReport>>,
 }
 
 impl Shared {
@@ -230,8 +244,8 @@ impl Shared {
 /// The hosted player.
 pub struct Player {
     shared: Arc<Shared>,
-    /// Where the picture goes, which says which renderer draws it.
-    video: VideoOutput,
+    /// mpv's older renderer draws the picture, not libplacebo ([`PlayerOptions::older_renderer`]).
+    older_renderer: bool,
     work: Option<mpsc::Sender<Work>>,
     threads: Vec<JoinHandle<()>>,
 }
@@ -252,12 +266,13 @@ impl Player {
         // Audio for finding skip times, where this libmpv can tap it; the engine turns the tap
         // on per file through the load's options.
         mpv.set_audio_tap();
-        let video = options.video;
+        let older_renderer = options.older_renderer();
         let shared = Arc::new(Shared {
             mpv,
             sink,
             book: Mutex::new(Book::default()),
             stopping: AtomicBool::new(false),
+            display: Mutex::new(None),
         });
         let (tx, rx) = mpsc::channel::<Work>();
         let worker = {
@@ -278,7 +293,7 @@ impl Player {
                 .spawn(move || read_events(&shared))
                 .expect("a thread for mpv's events")
         };
-        Ok(Self { shared, video, work: Some(tx), threads: vec![worker, events] })
+        Ok(Self { shared, older_renderer, work: Some(tx), threads: vec![worker, events] })
     }
 
     /// The core, for a renderer to attach to.
@@ -317,6 +332,15 @@ impl Player {
                     let mut book = shared.book();
                     book.opened = Some(playback);
                     book.closed_by_viewer = false;
+                }
+                // The playback hears the display before its file: the last one the app reported,
+                // else, on mpv's older renderer, that renderer with no size yet. Said as the
+                // player was made, or before any playback had it, it went nowhere, and a first
+                // file chosen ArtCNN aborts mpv there (F91-order).
+                let known =
+                    shared.display.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                if let Some(report) = known.or_else(|| renderer_report(self.older_renderer)) {
+                    shared.report(report);
                 }
                 if let Some(speed) = speed {
                     self.enqueue(Work::Call(MpvCall::Set {
@@ -367,14 +391,17 @@ impl Player {
                 value: hz.into(),
             }));
         }
-        self.shared.report(display_report(
-            self.video,
+        let report = display_report(
+            self.older_renderer,
             (width, height),
             scale,
             refresh_hz,
             compute,
             software,
-        ));
+        );
+        *self.shared.display.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(report.clone());
+        self.shared.report(report);
     }
 
     /// What the machine runs on.
@@ -591,9 +618,16 @@ fn update(
     (*state != before).then(|| state.clone())
 }
 
-/// The display report for a player drawing through `video`.
+/// What a player says of its renderer when a playback opens it before any display is known: a
+/// display with no size yet, for mpv's older renderer only. libplacebo's players have nothing to
+/// say before their display.
+fn renderer_report(older_renderer: bool) -> Option<PlayerReport> {
+    older_renderer.then(|| display_report(true, (0, 0), 1.0, None, false, false))
+}
+
+/// The display report for a player whose picture mpv's older renderer draws, or not.
 fn display_report(
-    video: VideoOutput,
+    older_renderer: bool,
     (width, height): (u32, u32),
     scale: f64,
     refresh_hz: Option<f64>,
@@ -608,8 +642,7 @@ fn display_report(
         edr_headroom: None,
         compute,
         software,
-        // libmpv's render API draws with mpv's older renderer; composition is gpu-next's.
-        older_renderer: matches!(video, VideoOutput::RenderApi),
+        older_renderer,
     }
 }
 
@@ -649,12 +682,46 @@ mod tests {
     fn the_render_api_says_its_renderer_is_the_older_one() {
         // F91: libmpv's render API draws with mpv's older renderer, where ArtCNN fails and mpv
         // aborts; composition draws with libplacebo.
-        let older = |video| match display_report(video, (1920, 1080), 1.0, None, true, false) {
+        let older =
+            |video| PlayerOptions { video, ..PlayerOptions::default() }.older_renderer();
+        assert!(older(VideoOutput::RenderApi));
+        assert!(!older(VideoOutput::D3d11Composition { width: 1280, height: 720 }));
+        let reported = |older| match display_report(older, (1920, 1080), 1.0, None, true, false)
+        {
             PlayerReport::Display { older_renderer, .. } => older_renderer,
             other => panic!("not a display report: {other:?}"),
         };
-        assert!(older(VideoOutput::RenderApi));
-        assert!(!older(VideoOutput::D3d11Composition { width: 1280, height: 720 }));
+        assert!(reported(true));
+        assert!(!reported(false));
+    }
+
+    #[test]
+    fn the_older_renderer_is_said_before_any_display_size() {
+        // F91-order: Linux reports its monitor after a file may already have loaded.
+        match renderer_report(true) {
+            Some(PlayerReport::Display {
+                width: 0, height: 0, older_renderer: true, ..
+            }) => {}
+            other => panic!("not the older renderer, sizeless: {other:?}"),
+        }
+        assert!(renderer_report(false).is_none());
+    }
+
+    #[test]
+    fn the_renderer_is_the_vo_mpv_takes_not_the_outputs_kind() {
+        // F91-order: an FFI player told `vo=null` keeps the render API's variant, and draws
+        // nothing: no renderer, older or not. The last `vo` said is the one mpv takes.
+        let with = |extra: &[(&str, &str)]| PlayerOptions {
+            video: VideoOutput::RenderApi,
+            extra: extra.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+            ..PlayerOptions::default()
+        };
+        assert!(!with(&[("vo", "null")]).older_renderer());
+        assert!(!with(&[("vo", "gpu-next")]).older_renderer());
+        assert!(with(&[("vo", "gpu")]).older_renderer());
+        assert!(with(&[("vo", "gpu,gpu-next")]).older_renderer());
+        assert!(!with(&[("vo", "gpu-next,gpu")]).older_renderer());
+        assert!(with(&[]).older_renderer());
     }
 
     #[test]

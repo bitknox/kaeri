@@ -370,6 +370,9 @@ pub fn choose_avoiding(
         None => {}
     }
 
+    // Which renderer draws is known before the display's size: the player says it as it is
+    // made, with no size yet (F91-order), and a first file must not reach ArtCNN meanwhile.
+    let older_renderer = display.is_some_and(|d| d.older_renderer);
     let display = display.filter(|d| d.width > 0 && d.height > 0).unwrap_or(FALLBACK_DISPLAY);
     let scale = if source.width == 0 || source.height == 0 {
         1.0
@@ -405,7 +408,7 @@ pub fn choose_avoiding(
         // Every Natural network hooks LUMA.
         Look::Natural if !source.planar => chroma(),
         // ArtCNN fails on mpv's older renderer, and mpv aborts the app when it does (F91).
-        Look::Natural if display.older_renderer => chroma(),
+        Look::Natural if older_renderer => chroma(),
         Look::Natural => {
             let rungs: &[(&str, &str)] = match (tier, display.compute) {
                 (Tier::Sd, true) => &[(ANISD, "ArtCNN AniSD"), (ARTCNN_LIGHT, "ArtCNN C4F16")],
@@ -827,6 +830,23 @@ mod tests {
             Budget { on_battery: true, eased: 1 },
         );
         assert_eq!(floor.files, [KRIG]);
+    }
+
+    #[test]
+    fn the_older_renderer_said_before_the_displays_size_keeps_natural_to_chroma() {
+        // F91-order: the player says its renderer as it is made, with no size yet.
+        let sizeless = Some(Display {
+            width: 0,
+            height: 0,
+            compute: true,
+            software: false,
+            older_renderer: true,
+        });
+        for source in [&SD, &HD, &FHD] {
+            let chain = choose(Look::Natural, source, sizeless, FULL);
+            assert!(!chain.files.iter().any(|f| f.contains("ArtCNN")), "{chain:?}");
+            assert_eq!(chain.upscaler, None);
+        }
     }
 
     #[test]
