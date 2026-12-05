@@ -15,7 +15,7 @@ use kaeri_ffi::{FfiDirs, FfiEngine, FfiHost, FfiStart};
 use kaeri_model::{
     command::Command,
     event::Event,
-    room::{RoomChatBody, RoomCommand, RoomEpisode, RoomView},
+    room::{RoomChatBody, RoomCommand, RoomEpisode, RoomMessageKind, RoomView},
 };
 use kaeri_room::fake_relay::FakeRelay;
 
@@ -336,4 +336,61 @@ fn a_join_whose_invite_relays_are_down_finds_the_room_on_your_spares() {
     ada.shutdown();
     ren.shutdown();
     drop(relay);
+}
+
+/// Room name over the real transport: Ren's new name goes out in a Hello that is signed, sealed
+/// and proved again at Ada's gate, and Ada's list takes it with no rejoin, said once as
+/// "Ren is now Kai".
+#[test]
+fn a_rename_reaches_the_others_over_loopback_relays() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let relays: Vec<FakeRelay> =
+        runtime.block_on(async { vec![FakeRelay::start().await, FakeRelay::start().await] });
+    let urls: Vec<String> = relays.iter().map(FakeRelay::url).collect();
+    let (root_a, root_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (ada, ren) = (engine(&root_a), engine(&root_b));
+    let pick = RoomEpisode { id: AnilistId::new(900_001), episode: "9".into() };
+
+    ada.send(Command::Room(RoomCommand::SetRelays { relays: urls }));
+    ada.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(pick),
+        anyway: false,
+    }));
+    let (view, _) = until(&ada, |e, v| {
+        matches!(e, Event::RoomJoined(_) | Event::RoomState(_))
+            && v.is_some_and(|v| v.link.is_some() && v.room_episode.is_some())
+    });
+    ren.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(view.unwrap().link.unwrap()),
+        name: Some("Ren".into()),
+        pick: None,
+        anyway: false,
+    }));
+    until(&ren, |e, _| matches!(e, Event::RoomMembers(m) if m.iter().any(|m| m.name == "Ada")));
+    until(&ada, |e, _| matches!(e, Event::RoomMembers(m) if m.iter().any(|m| m.name == "Ren")));
+
+    ren.send(Command::Room(RoomCommand::Rename { name: "Kai".into() }));
+    let (_, read) = until(
+        &ada,
+        |e, _| matches!(e, Event::RoomMembers(m) if m.iter().any(|m| m.name == "Kai")),
+    );
+    let members = read
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            Event::RoomMembers(m) => Some(m.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(!members.iter().any(|m| m.name == "Ren"), "one row, renamed: {members:?}");
+    // The line may come just before or after the list: read on briefly for it.
+    let said = |e: &Event| matches!(e, Event::RoomMessage(m) if m.kind == RoomMessageKind::NameChanged { old: "Ren".into(), name: "Kai".into() } && m.text == "Ren is now Kai");
+    if !read.iter().any(said) {
+        until(&ada, move |e, _| said(e));
+    }
+    ada.shutdown();
+    ren.shutdown();
+    drop(relays);
 }

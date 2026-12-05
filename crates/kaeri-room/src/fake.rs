@@ -130,6 +130,8 @@ struct Scripted {
     auto_ready: bool,
     /// Dropped: sends nothing.
     silent: bool,
+    /// Answers no sync request (its answer lost, or a seat that can't): still here (F92).
+    no_answers: bool,
 }
 
 struct Device {
@@ -161,7 +163,8 @@ struct BusState {
     /// the devices hear them.
     members_clock_ms: i64,
     /// The members' sync answers reach the devices this long after they were written, ms (a
-    /// relay holding them while a joiner's sockets come up): their `t` and place as of then.
+    /// relay holding them while a joiner's sockets come up): held that long, as written. An
+    /// answer is never older than the request it answers (session F92).
     answers_late_ms: i64,
     /// The members' playhead writes reach the devices this long after they were written, ms
     /// (a phone back from a freeze hears them together): their `t` as of then.
@@ -181,6 +184,12 @@ struct BusState {
     /// The devices' Status bodies reach the members this long after they were sent, ms: a
     /// sender slow to put them out, its own room already moved on.
     statuses_late_ms: u64,
+    /// The devices' sync answers reach the others this long after they were sent, ms, and what
+    /// a device sends after one waits behind it (F88b).
+    device_answers_late_ms: u64,
+    /// The devices' Hellos reach the others this long after they were sent, ms: their join
+    /// heard that much later than it was said (F88c).
+    device_hellos_late_ms: u64,
     /// What the relays replay to a device as it comes, written before it came.
     replays: Vec<StaleReplay>,
     /// A room's last seconds as the relays replay them to a device as it comes, in the order
@@ -195,6 +204,10 @@ struct BusState {
     stranger_answers: usize,
     /// How many sync requests the devices have sent.
     sync_asks: usize,
+    /// The nonces of the scripted members' own sync requests ([`FakeRoom::member_asks_sync`]),
+    /// by member, and how many answers the devices gave them (session F96).
+    member_asks: Vec<(String, String)>,
+    member_answers: HashMap<String, usize>,
     /// While the devices are offline, their playhead writes are lost: no member hears them and
     /// no relay echoes them (session F77: Android in Doze, its relays down).
     offline_writes_lost: bool,
@@ -445,8 +458,18 @@ impl Bus {
                 while let Some(out) = rx.recv().await {
                     match out {
                         Out::Body(body) => {
-                            let late = bus.lock().statuses_late_ms;
-                            if late > 0 && matches!(body.m, Message::Status) {
+                            // A slow sender's Status (F90), answer (F88b) or Hello (F88c) waits,
+                            // and what it sends after waits behind it.
+                            let late = {
+                                let state = bus.lock();
+                                match body.m {
+                                    Message::Status => state.statuses_late_ms,
+                                    Message::SyncAns { .. } => state.device_answers_late_ms,
+                                    Message::Hello { .. } => state.device_hellos_late_ms,
+                                    _ => 0,
+                                }
+                            };
+                            if late > 0 {
                                 tokio::time::sleep(std::time::Duration::from_millis(late))
                                     .await;
                             }
@@ -490,6 +513,12 @@ impl Bus {
             }
             if matches!(body.m, Message::SyncReq { .. }) {
                 state.sync_asks += 1;
+            }
+            if let Message::SyncAns { nonce, .. } = &body.m
+                && let Some(name) =
+                    state.member_asks.iter().find(|(_, n)| n == nonce).map(|(m, _)| m.clone())
+            {
+                *state.member_answers.entry(name).or_default() += 1;
             }
             if let Message::SyncAns { nonce, .. } = &body.m
                 && state.stranger_nonces.contains(nonce)
@@ -607,14 +636,6 @@ impl Bus {
                 if state.writes_late_ms > 0 && matches!(heard.m, Message::Playhead(_)) {
                     heard.t -= state.writes_late_ms;
                 }
-                if state.answers_late_ms > 0
-                    && let Message::SyncAns { now_pos, playing_now, .. } = &mut heard.m
-                {
-                    heard.t -= state.answers_late_ms;
-                    if *playing_now && let Some(pos) = now_pos.as_mut() {
-                        *pos -= state.answers_late_ms as f64 / 1000.0;
-                    }
-                }
             }
             let unheard = scripted
                 && ((state.writes_unheard && matches!(heard.m, Message::Playhead(_)))
@@ -627,6 +648,25 @@ impl Bus {
                 if !unheard {
                     together.push(heard.clone());
                 }
+            } else if scripted
+                && state.answers_late_ms > 0
+                && matches!(heard.m, Message::SyncAns { .. })
+            {
+                // A relay holds the answer, as written, while the device's sockets come up.
+                let late = std::time::Duration::from_millis(state.answers_late_ms as u64);
+                let txs: Vec<_> = state
+                    .devices
+                    .iter()
+                    .filter(|(id, _)| !unheard && Some(**id) != skip)
+                    .map(|(_, device)| device.tx.clone())
+                    .collect();
+                let held = heard.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(late);
+                    for tx in txs {
+                        let _ = tx.send(Heard::Body(Box::new(held.clone())));
+                    }
+                });
             } else {
                 for (_, device) in
                     state.devices.iter().filter(|(id, _)| !unheard && Some(**id) != skip)
@@ -644,7 +684,9 @@ impl Bus {
                 let happened = member.room.receive(body.clone(), now);
                 for happening in happened {
                     match happening {
-                        crate::Happening::SyncRequested { nonce, .. } if !answered_sync => {
+                        crate::Happening::SyncRequested { nonce, .. }
+                            if !answered_sync && !member.no_answers =>
+                        {
                             answered_sync = true;
                             let answer = member.room.sync_answer(&nonce, now);
                             queue.push(member.body(answer, now));
@@ -837,6 +879,7 @@ impl FakeRoom {
             ctr: 0,
             auto_ready: true,
             silent: false,
+            no_answers: false,
         };
         member.watch(now);
         let hello = member.body(
@@ -1190,6 +1233,13 @@ impl FakeRoom {
 
     /// `name`'s device stops answering. Devices read Reconnecting at once (the fake moves their
     /// last word 41 s back), and Left after 3 minutes.
+    /// `name` answers no sync request from now on, and is still there (F92).
+    pub fn member_answers_none(&self, name: &str) {
+        if let Some(m) = self.bus.lock().members.get_mut(name) {
+            m.no_answers = true;
+        }
+    }
+
     pub fn member_drops(&self, name: &str) {
         let mut state = self.bus.lock();
         let Some(m) = state.members.get_mut(name) else { return };
@@ -1252,6 +1302,25 @@ impl FakeRoom {
             m.silent = false;
         }
         self.act(name, |_, _| Some(Message::Status));
+    }
+
+    /// `name` says Hello again as `to`, as after changing its name in Settings. The script
+    /// calls it `to` from now on.
+    pub fn member_renames(&self, name: &str, to: &str) {
+        self.act(name, |m, _| {
+            m.room.rename_me(to);
+            Some(Message::Hello {
+                name: to.to_owned(),
+                app: "0.6".into(),
+                caps: vec![],
+                idpk: String::new(),
+                idsig: String::new(),
+            })
+        });
+        let mut state = self.bus.lock();
+        if let Some(member) = state.members.remove(name) {
+            state.members.insert(to.to_owned(), member);
+        }
     }
 
     pub fn member_says(&self, name: &str, text: &str) {
@@ -1517,9 +1586,14 @@ impl FakeRoom {
     /// `name` asks the room where it is, as a member back from a gap does: another member
     /// answers.
     pub fn member_asks_sync(&self, name: &str) {
-        self.act(name, |_, now| {
-            Some(Message::SyncReq { nonce: format!("ask-{now}"), peek: false })
-        });
+        let nonce = format!("ask-{}-{}", self.now(), NEXT.fetch_add(1, Ordering::Relaxed));
+        self.bus.lock().member_asks.push((name.to_owned(), nonce.clone()));
+        self.act(name, move |_, _| Some(Message::SyncReq { nonce, peek: false }));
+    }
+
+    /// How many answers the devices gave `name`'s own sync requests (session F96).
+    pub fn member_was_answered(&self, name: &str) -> usize {
+        self.bus.lock().member_answers.get(name).copied().unwrap_or(0)
     }
 
     /// Every relay down: the device reads Reconnecting.
@@ -1657,13 +1731,24 @@ impl FakeRoom {
         }
     }
 
-    /// The members' sync answers reach the devices `ms` after they were written.
+    /// The members' sync answers reach the devices `ms` after they were written: a relay holds
+    /// them that long.
     pub fn answers_late(&self, ms: i64) {
         self.bus.lock().answers_late_ms = ms;
     }
 
     /// The members' sync answers don't reach the devices while `on`: a joiner's relays
     /// dropped just as the room answered it.
+    /// The devices' sync answers reach the others `ms` after they were sent (0: at once).
+    pub fn device_answers_late(&self, ms: u64) {
+        self.bus.lock().device_answers_late_ms = ms;
+    }
+
+    /// The devices' Hellos reach the others `ms` after they were sent (0: at once).
+    pub fn device_hellos_late(&self, ms: u64) {
+        self.bus.lock().device_hellos_late_ms = ms;
+    }
+
     pub fn answers_unheard(&self, on: bool) {
         self.bus.lock().answers_unheard = on;
     }
@@ -1790,6 +1875,11 @@ impl FakeRoom {
         let state = self.bus.lock();
         let room = &state.members.get(name)?.room;
         room.member(mid).map(|m| room.word(m, now))
+    }
+
+    /// The name `name`'s room knows member `mid` by (`None`: not a member there).
+    pub fn member_sees_name(&self, name: &str, mid: &str) -> Option<String> {
+        self.bus.lock().members.get(name)?.room.member(mid).map(|m| m.name.clone())
     }
 
     /// The members' clocks run `ms` from the devices' (see `BusState::members_clock_ms`).

@@ -22,6 +22,23 @@ pub fn room_app_link(link: String) -> Option<String> {
     RoomShare::parse(&link).ok().flatten().map(|share| share.app_link())
 }
 
+/// A room name as the person types or pastes it, cleaned the engine's way for the field: no
+/// control or direction characters, single spaces, none at the start, at most
+/// [`kaeri_room::name::MAX`] characters. A space at the end stays while typing; Save sends the
+/// field's text and the engine trims it.
+#[cfg(feature = "room")]
+#[uniffi::export]
+pub fn room_name_clean(name: String) -> String {
+    kaeri_room::name::clean_typing(&name)
+}
+
+/// The letter on a face for `name`: its first character, in capitals where the script has them.
+#[cfg(feature = "room")]
+#[uniffi::export]
+pub fn room_name_initial(name: String) -> String {
+    kaeri_room::name::initial(&name)
+}
+
 #[cfg(all(feature = "room", feature = "testing"))]
 pub use fake::{FfiFakeRoom, FfiRoomScene};
 
@@ -61,7 +78,13 @@ mod scene {
 
 #[cfg(all(feature = "room", feature = "testing"))]
 mod fake {
-    use std::{sync::Arc, time::Duration};
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
 
     use kaeri_model::{
         command::Command,
@@ -171,6 +194,8 @@ mod fake {
         fake: FakeRoom,
         engine: Arc<FfiEngine>,
         handle: Handle,
+        /// Join with no name given: see [`FfiFakeRoom::unnamed`].
+        unnamed: AtomicBool,
     }
 
     #[uniffi::export]
@@ -184,7 +209,12 @@ mod fake {
                 let _entered = handle.enter();
                 FakeRoom::start(clock)
             };
-            Arc::new(FfiFakeRoom { fake, engine: self, handle })
+            Arc::new(FfiFakeRoom {
+                fake,
+                engine: self,
+                handle,
+                unnamed: AtomicBool::new(false),
+            })
         }
     }
 
@@ -226,7 +256,8 @@ mod fake {
         fn join(&self) {
             self.engine.send(Command::Room(RoomCommand::Lobby {
                 invite: Some(self.invite("Mika".into())),
-                name: Some(DEVICE.into()),
+                // Unnamed: the settings' name, none in Fixtures, so the device's kind.
+                name: (!self.unnamed.load(Ordering::Relaxed)).then(|| DEVICE.into()),
                 pick: None,
                 anyway: true,
             }));
@@ -235,12 +266,20 @@ mod fake {
 
     #[uniffi::export]
     impl FfiFakeRoom {
-        /// The room's https invite, as `by` would share it.
+        /// Scenes staged after this join with no name given (`on`), as a device whose person
+        /// set none: it goes by its kind ("Mac") and `RoomView.name_chosen` is false. Off, they
+        /// join as Ada.
+        pub fn unnamed(&self, on: bool) {
+            self.unnamed.store(on, Ordering::Relaxed);
+        }
+
+        /// The room's https invite, as `by` would share it; with `by` empty, as someone with no
+        /// name set shares it: no `by`, "You're invited".
         pub fn invite(&self, by: String) -> String {
             RoomShare {
                 secret: self.fake.secret(),
                 relays: self.fake.relays(),
-                by: Some(by),
+                by: Some(by).filter(|b| !b.is_empty()),
                 title: Some(TITLE_NAME.into()),
                 episode: Some(EPISODE.into()),
             }
@@ -354,6 +393,21 @@ mod fake {
         }
 
         /// `name`'s device goes silent: Reconnecting at once, Left after 3 minutes.
+        /// This device's sync answers reach the others `ms` after it sent them (0: at once).
+        pub fn device_answers_late(&self, ms: u64) {
+            self.run(|f| f.device_answers_late(ms));
+        }
+
+        /// This device's Hellos reach the others `ms` after it sent them (0: at once).
+        pub fn device_hellos_late(&self, ms: u64) {
+            self.run(|f| f.device_hellos_late(ms));
+        }
+
+        /// `name` answers no sync request from now on, and is still there (F92).
+        pub fn member_answers_none(&self, name: String) {
+            self.run(|f| f.member_answers_none(&name));
+        }
+
         pub fn member_drops(&self, name: String) {
             self.run(|f| f.member_drops(&name));
         }
@@ -375,6 +429,12 @@ mod fake {
 
         pub fn member_returns(&self, name: String) {
             self.run(|f| f.member_returns(&name));
+        }
+
+        /// `name` changes its name to `to`: the room hears "{name} is now {to}". Script it by
+        /// `to` from then on.
+        pub fn member_renames(&self, name: String, to: String) {
+            self.run(|f| f.member_renames(&name, &to));
         }
 
         pub fn member_says(&self, name: String, message: String) {
@@ -532,6 +592,11 @@ mod fake {
             self.run(|f| f.member_asks_sync(&name));
         }
 
+        /// How many answers the devices gave `name`'s own sync requests.
+        pub fn member_was_answered(&self, name: String) -> u32 {
+            self.run(|f| f.member_was_answered(&name) as u32)
+        }
+
         /// The device's member id in the room, once it said Hello.
         pub fn device_member_id(&self) -> Option<String> {
             self.run(FakeRoom::you)
@@ -540,6 +605,11 @@ mod fake {
         /// Whether `name`'s room reads member `member_id` as Left.
         pub fn member_sees_left(&self, name: String, member_id: String) -> bool {
             self.run(|f| f.member_sees(&name, &member_id)) == Some(kaeri_room::Word::Left)
+        }
+
+        /// The name `name` knows member `member_id` by, `None` when it doesn't know them.
+        pub fn member_sees_name(&self, name: String, member_id: String) -> Option<String> {
+            self.run(|f| f.member_sees_name(&name, &member_id))
         }
 
         /// The members' clocks run `ms` from the device's.

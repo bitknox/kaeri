@@ -12696,7 +12696,7 @@ object Strings {
     fun roomSearchTitles(context: Context): String =
         context.getString(R.string.room_search_titles)
 
-    /** Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room. */
+    /** Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s. */
     fun roomHeaderLine(context: Context, episode: String, count: Int): String =
         context.getString(R.string.room_header_line, episode, count)
 
@@ -13276,6 +13276,14 @@ object Strings {
     fun roomChatRenamed(context: Context, name: String): String =
         context.getString(R.string.room_chat_renamed, name)
 
+    /** Chat line: someone in the room changed their name. Their earlier lines keep the old one. */
+    fun roomChatNameChanged(context: Context, old: String, name: String): String =
+        context.getString(R.string.room_chat_name_changed, old, name)
+
+    /** Chat line on your own device after you changed your name. */
+    fun roomChatYouNameChanged(context: Context, name: String): String =
+        context.getString(R.string.room_chat_you_name_changed, name)
+
     /** Button that shows the room's column again after Hide room. */
     fun roomShow(context: Context): String =
         context.getString(R.string.room_show)
@@ -13399,6 +13407,58 @@ object Strings {
     /** Line above the list of sources that have the room's episode, in the Choose a source dialog in a room. */
     fun roomSourcesFoundLine(context: Context, count: Int): String =
         context.resources.getQuantityString(R.plurals.room_sources_found_line, count, count)
+
+    /** Settings row and the editor's title: the name others see in watch-together rooms. */
+    fun roomNameTitle(context: Context): String =
+        context.getString(R.string.room_name_title)
+
+    /** Under the name field in Settings and the editor. Plain privacy note, no warning tone. */
+    fun roomNameLine(context: Context): String =
+        context.getString(R.string.room_name_line)
+
+    /** Under the field while it is empty: what others see instead, this device's kind ("Mac"). */
+    fun roomNameEmpty(context: Context, device: String): String =
+        context.getString(R.string.room_name_empty, device)
+
+    /** Character counter under the field: "20 / 24". */
+    fun roomNameCount(context: Context, count: Int, max: Int): String =
+        context.getString(R.string.room_name_count, count, max)
+
+    /** Menu item on your own row or face in a room, and in the room's More menu on phones. */
+    fun roomNameChange(context: Context): String =
+        context.getString(R.string.room_name_change)
+
+    /** Button that keeps the new name. */
+    fun roomNameSave(context: Context): String =
+        context.getString(R.string.room_name_save)
+
+    /** Label of the name field. */
+    fun roomNameField(context: Context): String =
+        context.getString(R.string.room_name_field)
+
+    /** Accessibility hint on your own row or face in a room: activating it opens the editor. */
+    fun roomNameOwnHint(context: Context): String =
+        context.getString(R.string.room_name_own_hint)
+
+    /** Invite screen, under Join the room: the name you'll join under. */
+    fun roomInvitedAs(context: Context, name: String): String =
+        context.getString(R.string.room_invited_as, name)
+
+    /** Link after "Others see you as Mac" on the invite screen. */
+    fun roomInvitedAsChange(context: Context): String =
+        context.getString(R.string.room_invited_as_change)
+
+    /** First line of the room when an invite with no sender's name opened it. */
+    fun roomInvited(context: Context): String =
+        context.getString(R.string.room_invited)
+
+    /** Your own device only, under the room's first line, while you have no name set. Never sent. */
+    fun roomChatSeenAs(context: Context, name: String): String =
+        context.getString(R.string.room_chat_seen_as, name)
+
+    /** Button after "Others in the room see you as Mac." */
+    fun roomChatSetName(context: Context): String =
+        context.getString(R.string.room_chat_set_name)
 
     /** Button that shows the season before. */
     fun seasonalPrevious(context: Context): String =

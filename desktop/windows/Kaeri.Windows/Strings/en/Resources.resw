@@ -11850,7 +11850,7 @@
   </data>
   <data name="RoomHeaderLine" xml:space="preserve">
     <value>Episode {episode} · {count} in the room</value>
-    <comment>Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.</comment>
+    <comment>Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.</comment>
   </data>
   <data name="RoomInvite" xml:space="preserve">
     <value>Invite</value>
@@ -12440,6 +12440,14 @@
     <value>You're {name} in this room</value>
     <comment>Chat line on your own device: your name was taken, so the room knows you by this one.</comment>
   </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} is now {name}</value>
+    <comment>Chat line: someone in the room changed their name. Their earlier lines keep the old one.</comment>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>You're now {name}</value>
+    <comment>Chat line on your own device after you changed your name.</comment>
+  </data>
   <data name="RoomShow" xml:space="preserve">
     <value>Show room</value>
     <comment>Button that shows the room's column again after Hide room.</comment>
@@ -12575,6 +12583,58 @@
   <data name="RoomSourcesFoundLine_other" xml:space="preserve">
     <value>{count} sources have it. Your pick plays for everyone in the room.</value>
     <comment>Line above the list of sources that have the room's episode, in the Choose a source dialog in a room.</comment>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Your name in rooms</value>
+    <comment>Settings row and the editor's title: the name others see in watch-together rooms.</comment>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Everyone in the room sees this name, and your invite links carry it.</value>
+    <comment>Under the name field in Settings and the editor. Plain privacy note, no warning tone.</comment>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Left empty, others see {device}.</value>
+    <comment>Under the field while it is empty: what others see instead, this device's kind ("Mac").</comment>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+    <comment>Character counter under the field: "20 / 24".</comment>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Change your name…</value>
+    <comment>Menu item on your own row or face in a room, and in the room's More menu on phones.</comment>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Save</value>
+    <comment>Button that keeps the new name.</comment>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Name</value>
+    <comment>Label of the name field.</comment>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Change your name</value>
+    <comment>Accessibility hint on your own row or face in a room: activating it opens the editor.</comment>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Others see you as {name}</value>
+    <comment>Invite screen, under Join the room: the name you'll join under.</comment>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Change</value>
+    <comment>Link after "Others see you as Mac" on the invite screen.</comment>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>You're invited</value>
+    <comment>First line of the room when an invite with no sender's name opened it.</comment>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Others in the room see you as {name}.</value>
+    <comment>Your own device only, under the room's first line, while you have no name set. Never sent.</comment>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Set a name</value>
+    <comment>Button after "Others in the room see you as Mac."</comment>
   </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Previous season</value>

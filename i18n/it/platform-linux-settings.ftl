@@ -33,3 +33,4 @@ controller-help-title = Controller
 controller-help-buttons = Pulsanti del controller
 settings-note-cast-tvs-computer = Compaiono sotto Chromecast in Riproduci sulla TV. Questo computer invia loro l'episodio.
 settings-note-torrents-while-casting-computer = Con questa opzione attiva, una TV con Chromecast integrato può riprodurre i torrent. Questo computer invia l'episodio finché è in riproduzione.
+settings-upscaling-natural-plain = Naturale

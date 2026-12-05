@@ -33,3 +33,4 @@ controller-help-title = Controle
 controller-help-buttons = Botões do controle
 settings-note-cast-tvs-computer = Elas aparecem em Chromecast, em Reproduzir na TV. Este computador envia o episódio a elas.
 settings-note-torrents-while-casting-computer = Com isto ligado, uma TV com Chromecast integrado pode reproduzir torrents. Este computador envia o episódio enquanto ele estiver sendo reproduzido.
+settings-upscaling-natural-plain = Natural

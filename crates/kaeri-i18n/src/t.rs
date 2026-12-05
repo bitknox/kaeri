@@ -3722,6 +3722,11 @@ pub fn settings_note_torrents_while_casting_computer() -> String {
     text("settings-note-torrents-while-casting-computer", &[])
 }
 
+/// Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+pub fn settings_upscaling_natural_plain() -> String {
+    text("settings-upscaling-natural-plain", &[])
+}
+
 /// Button on a notice that asks to open the plugin stores.
 pub fn shell_open_stores() -> String {
     text("shell-open-stores", &[])
@@ -19232,7 +19237,7 @@ pub fn room_search_titles() -> String {
     text("room-search-titles", &[])
 }
 
-/// Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+/// Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
 pub fn room_header_line(episode: &str, count: i64) -> String {
     text("room-header-line", &[("episode", Arg::Text(episode)), ("count", Arg::Int(count))])
 }
@@ -19957,6 +19962,16 @@ pub fn room_chat_renamed(name: &str) -> String {
     text("room-chat-renamed", &[("name", Arg::Text(name))])
 }
 
+/// Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+pub fn room_chat_name_changed(old: &str, name: &str) -> String {
+    text("room-chat-name-changed", &[("old", Arg::Text(old)), ("name", Arg::Text(name))])
+}
+
+/// Chat line on your own device after you changed your name.
+pub fn room_chat_you_name_changed(name: &str) -> String {
+    text("room-chat-you-name-changed", &[("name", Arg::Text(name))])
+}
+
 /// Button that shows the room's column again after Hide room.
 pub fn room_show() -> String {
     text("room-show", &[])
@@ -20110,6 +20125,71 @@ pub fn room_tv_join_from_phone() -> String {
 /// Line above the list of sources that have the room's episode, in the Choose a source dialog in a room.
 pub fn room_sources_found_line(count: i64) -> String {
     text("room-sources-found-line", &[("count", Arg::Int(count))])
+}
+
+/// Settings row and the editor's title: the name others see in watch-together rooms.
+pub fn room_name_title() -> String {
+    text("room-name-title", &[])
+}
+
+/// Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+pub fn room_name_line() -> String {
+    text("room-name-line", &[])
+}
+
+/// Under the field while it is empty: what others see instead, this device's kind ("Mac").
+pub fn room_name_empty(device: &str) -> String {
+    text("room-name-empty", &[("device", Arg::Text(device))])
+}
+
+/// Character counter under the field: "20 / 24".
+pub fn room_name_count(count: i64, max: i64) -> String {
+    text("room-name-count", &[("count", Arg::Plain(count)), ("max", Arg::Plain(max))])
+}
+
+/// Menu item on your own row or face in a room, and in the room's More menu on phones.
+pub fn room_name_change() -> String {
+    text("room-name-change", &[])
+}
+
+/// Button that keeps the new name.
+pub fn room_name_save() -> String {
+    text("room-name-save", &[])
+}
+
+/// Label of the name field.
+pub fn room_name_field() -> String {
+    text("room-name-field", &[])
+}
+
+/// Accessibility hint on your own row or face in a room: activating it opens the editor.
+pub fn room_name_own_hint() -> String {
+    text("room-name-own-hint", &[])
+}
+
+/// Invite screen, under Join the room: the name you'll join under.
+pub fn room_invited_as(name: &str) -> String {
+    text("room-invited-as", &[("name", Arg::Text(name))])
+}
+
+/// Link after "Others see you as Mac" on the invite screen.
+pub fn room_invited_as_change() -> String {
+    text("room-invited-as-change", &[])
+}
+
+/// First line of the room when an invite with no sender's name opened it.
+pub fn room_invited() -> String {
+    text("room-invited", &[])
+}
+
+/// Your own device only, under the room's first line, while you have no name set. Never sent.
+pub fn room_chat_seen_as(name: &str) -> String {
+    text("room-chat-seen-as", &[("name", Arg::Text(name))])
+}
+
+/// Button after "Others in the room see you as Mac."
+pub fn room_chat_set_name() -> String {
+    text("room-chat-set-name", &[])
 }
 
 /// Button that shows the season before.
