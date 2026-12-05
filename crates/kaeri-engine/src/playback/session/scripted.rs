@@ -3608,3 +3608,114 @@ async fn the_rooms_speed_never_carries_into_the_next_file_in_the_window() {
     );
     assert!(normal, "{calls:#?}");
 }
+
+#[tokio::test]
+async fn a_file_playing_before_the_older_renderers_display_never_gets_artcnn() {
+    // F91-order: Linux reports its monitor when it knows it, and a file can be playing by then.
+    // Chosen for an unknown display, it got Natural's ArtCNN, and mpv aborted the app before the
+    // display said which renderer draws. The player says so as it is made, with no size yet.
+    let dir = tempfile::tempdir().unwrap();
+    let display = |width, height| PlaybackEvent::Display {
+        width,
+        height,
+        compute: true,
+        refresh_hz: None,
+        edr_headroom: None,
+        software: false,
+        older_renderer: true,
+    };
+    let mut file = vec![display(0, 0)];
+    let mut opened = opening(&[]);
+    opened.pop();
+    file.extend(opened);
+    file.extend([
+        params(P480, "yuv420p"),
+        display(1920, 1080),
+        PlaybackEvent::Ended { complete: true },
+    ]);
+    let rig = Rig::new(vec![file]);
+    let settings = PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings).await;
+
+    let calls = rig.opener.calls();
+    let names = |paths: &[String]| -> Vec<String> {
+        paths.iter().filter_map(|p| p.rsplit(['/', '\\']).next().map(str::to_owned)).collect()
+    };
+    let chains: Vec<Vec<String>> = calls
+        .iter()
+        .filter_map(|c| match c {
+            Call::Shaders(paths) => Some(names(paths)),
+            _ => None,
+        })
+        .collect();
+    assert!(!chains.is_empty(), "no chain at all");
+    for chain in &chains {
+        assert!(!chain.iter().any(|n| n.contains("ArtCNN")), "{chains:?}");
+    }
+}
+
+/// F78b: AniSD refused in an earlier window, a new one runs C4F16 on its SD file, and Stats for
+/// nerds named AniSD anyway: it chose without the refused set the chain is chosen with. It names
+/// the chain that runs.
+#[tokio::test]
+async fn stats_never_name_a_shader_the_renderer_refused() {
+    use kaeri_model::hosted::PlayerStats;
+
+    let dir = tempfile::tempdir().unwrap();
+    let opened = || {
+        let mut file = opening(&[]);
+        *file.last_mut().expect("the opening ends on the display") = display(true);
+        file
+    };
+    let mut first = opened();
+    first.extend([
+        params(P480, "yuv420p"),
+        PlaybackEvent::HookDisabled("ArtCNN C4F32 (Conv2D-1-ReLU)".into()),
+        PlaybackEvent::Ended { complete: true },
+    ]);
+    let rig = Rig::new(vec![first, opened()]);
+    let settings = || PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings()).await;
+
+    let (controls, commands) = mpsc::unbounded_channel::<PlayerCommand>();
+    let upscaling = |call: &Call| match call {
+        Call::Overlay(Overlay::Stats(PlayerStats { rows, .. })) => {
+            rows.iter().find(|r| r.label == "Upscaling").map(|r| r.value.clone())
+        }
+        _ => None,
+    };
+    let driving = async {
+        // The second playback's load: the first's is in the calls already.
+        for _ in 0..500 {
+            let loads =
+                rig.opener.calls().iter().filter(|c| matches!(c, Call::Load { .. })).count();
+            if loads >= 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let window = rig.opener.window().expect("a window is open");
+        window.send(params(P480, "yuv420p")).unwrap();
+        window
+            .send(PlaybackEvent::Progress { position: 5.0, duration: Some(RUNTIME) })
+            .unwrap();
+        controls.send(PlayerCommand::Stats(true)).unwrap();
+        until_called(&rig, |call| upscaling(call).is_some()).await;
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+    };
+    tokio::join!(
+        rig.play_steered(
+            vec![stream(StreamKind::Mp4)],
+            context("2", None),
+            settings(),
+            commands
+        ),
+        driving
+    );
+    let said: Vec<String> = rig.opener.calls().iter().filter_map(upscaling).collect();
+    assert!(!said.is_empty(), "no Upscaling row");
+    for value in &said {
+        assert!(!value.contains("AniSD"), "Stats name the refused AniSD: {said:?}");
+    }
+    assert!(said.iter().any(|v| v.contains("C4F16")), "{said:?}");
+}

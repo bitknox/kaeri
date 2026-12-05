@@ -25,6 +25,12 @@ struct Rig {
 }
 
 fn rig() -> Rig {
+    rig_drawing_with(Some("null"))
+}
+
+/// A player whose `vo` is `vo`, or the render API's own when `None` (mpv's older renderer, as
+/// on Linux); nothing is drawn, since no file plays in the tests that use it.
+fn rig_drawing_with(vo: Option<&str>) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let (tx, events) = mpsc::channel();
     let tx = Mutex::new(tx);
@@ -35,7 +41,7 @@ fn rig() -> Rig {
         cache_dir: Some(dir.path().display().to_string()),
         audio_output: Some("null".into()),
         log_level: "warn".into(),
-        extra: vec![("vo".into(), "null".into())],
+        extra: vo.map(|vo| ("vo".into(), vo.into())).into_iter().collect(),
         ..PlayerOptions::default()
     };
     let player = Player::new(
@@ -280,4 +286,56 @@ fn the_state_says_where_each_subtitle_track_rests() {
     });
     rig.player.apply(one, &PlayerOp::Set { property: "sid".into(), value: MpvValue::Int(1) });
     rig.until(|e| matches!(e, HostEvent::State(s) if s.subtitle_placement == styled));
+}
+
+/// The display reports among `seen`, with the playback each went to.
+fn displays(seen: &[HostEvent]) -> Vec<(PlaybackId, u32, u32, bool)> {
+    seen.iter()
+        .filter_map(|e| match e {
+            HostEvent::Report {
+                playback,
+                report: PlayerReport::Display { width, height, older_renderer, .. },
+            } => Some((*playback, *width, *height, *older_renderer)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_older_renderer_is_said_to_the_playback_that_opens_a_fresh_player() {
+    // F91-order: a fresh player has no playback to report to, so its renderer said as it was
+    // made went nowhere; the first file was then chosen ArtCNN, which aborts mpv's older
+    // renderer. It is said when a playback opens the player.
+    let rig = rig_drawing_with(None);
+    assert_eq!(displays(&rig.quiet_for(Duration::from_millis(300))), [], "nobody to tell yet");
+    let one = PlaybackId::new(1);
+    rig.player.apply(one, &PlayerOp::Open { fullscreen: false, speed: None, volume: None });
+    let seen = rig.quiet_for(Duration::from_millis(500));
+    assert_eq!(displays(&seen), [(one, 0, 0, true)], "{seen:#?}");
+}
+
+#[test]
+fn a_display_said_before_a_playback_opens_the_player_is_said_again_in_full() {
+    // A display reported while no playback has the player went nowhere either. Each playback
+    // that opens the player hears the last one, size and all, not a sizeless renderer.
+    let rig = rig_drawing_with(None);
+    rig.player.display(2560, 1440, 1.0, None, true, false);
+    for id in [1, 2] {
+        let playback = PlaybackId::new(id);
+        rig.player
+            .apply(playback, &PlayerOp::Open { fullscreen: false, speed: None, volume: None });
+        let seen = rig.quiet_for(Duration::from_millis(500));
+        assert_eq!(displays(&seen), [(playback, 2560, 1440, true)], "{seen:#?}");
+    }
+}
+
+#[test]
+fn libplacebo_and_no_renderer_say_nothing_early() {
+    // Players on libplacebo say their display when the app does, as before; vo=null has none.
+    for vo in ["gpu-next", "null"] {
+        let rig = rig_drawing_with(Some(vo));
+        let one = PlaybackId::new(1);
+        rig.player.apply(one, &PlayerOp::Open { fullscreen: false, speed: None, volume: None });
+        assert_eq!(displays(&rig.quiet_for(Duration::from_millis(500))), [], "vo={vo}");
+    }
 }
