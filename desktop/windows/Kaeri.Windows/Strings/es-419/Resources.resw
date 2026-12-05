@@ -8171,6 +8171,36 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Leer</value>
   </data>
+  <data name="RoomMemberKindMac" xml:space="preserve">
+    <value>Mac</value>
+  </data>
+  <data name="RoomMemberKindIphone" xml:space="preserve">
+    <value>iPhone</value>
+  </data>
+  <data name="RoomMemberKindIpad" xml:space="preserve">
+    <value>iPad</value>
+  </data>
+  <data name="RoomMemberKindAndroidPhone" xml:space="preserve">
+    <value>Teléfono Android</value>
+  </data>
+  <data name="RoomMemberKindAndroidTablet" xml:space="preserve">
+    <value>Tablet Android</value>
+  </data>
+  <data name="RoomMemberKindAndroidTv" xml:space="preserve">
+    <value>Android TV</value>
+  </data>
+  <data name="RoomMemberKindLinux" xml:space="preserve">
+    <value>Computadora Linux</value>
+  </data>
+  <data name="RoomMemberKindWindows" xml:space="preserve">
+    <value>PC con Windows</value>
+  </data>
+  <data name="RoomMemberKindTerminal" xml:space="preserve">
+    <value>Computadora</value>
+  </data>
+  <data name="RoomGuestName" xml:space="preserve">
+    <value>Invitado</value>
+  </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Temporada anterior</value>
   </data>

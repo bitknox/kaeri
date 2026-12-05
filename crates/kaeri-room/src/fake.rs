@@ -37,14 +37,25 @@ struct Net {
     relays: Vec<String>,
     /// Rooms by secret.
     buses: HashMap<[u8; 16], Arc<Bus>>,
-    /// The relays the latest fake started, for new rooms.
+    /// The relays the latest fake started, for new rooms: the fallback for a room started off
+    /// any fake's runtime.
     latest: Option<Vec<String>>,
+    /// The relays of the latest fake started on each runtime (each test's engine has its own):
+    /// a room a device starts goes to its own test's fake, never to another test's.
+    latest_by: HashMap<tokio::runtime::Id, Vec<String>>,
+    /// The latest fake's clock, which every new bus takes. Process-wide: every fake today is
+    /// given the same `now_ms`, so it leaks nothing; scope it like `latest_by` once one isn't.
     clock: Option<Clock>,
     /// Relays that answer nothing at all.
     dead: Vec<String>,
-    /// Links opened from now on say their relays as a real pool does: none up at first, then
-    /// the ones that are (session F67).
-    open_like_a_pool: bool,
+    /// The runtimes whose links say their relays as a real pool does: none up at first, then
+    /// the ones that are (session F67). Per runtime, so one test's asking reaches no other.
+    pool_like: std::collections::HashSet<tokio::runtime::Id>,
+}
+
+/// The runtime this runs on, when it runs on one: each test's engine has its own.
+fn runtime() -> Option<tokio::runtime::Id> {
+    tokio::runtime::Handle::try_current().ok().map(|h| h.id())
 }
 
 static NET: Mutex<Option<Net>> = Mutex::new(None);
@@ -55,16 +66,21 @@ fn net<T>(f: impl FnOnce(&mut Net) -> T) -> T {
         relays: Vec::new(),
         buses: HashMap::new(),
         latest: None,
+        latest_by: HashMap::new(),
         clock: None,
         dead: Vec::new(),
-        open_like_a_pool: false,
+        pool_like: std::collections::HashSet::new(),
     });
     f(net)
 }
 
-/// The latest fake's relays, which new rooms use in place of the settings'.
+/// The fake's relays, which new rooms use in place of the settings': the latest started on this
+/// runtime (this test's), or the latest of all off any.
 pub(crate) fn relays() -> Option<Vec<String>> {
-    net(|net| net.latest.clone())
+    let here = runtime();
+    net(|net| {
+        here.and_then(|id| net.latest_by.get(&id).cloned()).or_else(|| net.latest.clone())
+    })
 }
 
 /// A link to the room with `secret`, when `relays` names a fake relay.
@@ -162,10 +178,42 @@ struct BusState {
     /// The members' sync answers don't reach the devices (a joiner's relays dropped just as
     /// they answered it).
     answers_unheard: bool,
+    /// The devices' Status bodies reach the members this long after they were sent, ms: a
+    /// sender slow to put them out, its own room already moved on.
+    statuses_late_ms: u64,
     /// What the relays replay to a device as it comes, written before it came.
     replays: Vec<StaleReplay>,
+    /// A room's last seconds as the relays replay them to a device as it comes, in the order
+    /// they came on the R2 joins (session F81): see [`FakeRoom::replay_join_backlog`].
+    join_backlog: Option<JoinBacklog>,
+    /// Sync requests from newcomers the relays replay to a device as it comes, each written
+    /// this long before, ms (session F88): see [`FakeRoom::replay_join_ask`].
+    join_asks: Vec<i64>,
+    /// The nonces of the newcomers' requests ([`FakeRoom::replay_join_ask`],
+    /// [`FakeRoom::stranger_asks`]), and those a device answered.
+    stranger_nonces: Vec<String>,
+    stranger_answers: usize,
     /// How many sync requests the devices have sent.
     sync_asks: usize,
+    /// While the devices are offline, their playhead writes are lost: no member hears them and
+    /// no relay echoes them (session F77: Android in Doze, its relays down).
+    offline_writes_lost: bool,
+    /// The nonce of the look replayed to a device ([`BusState::looked`]), and how many times a
+    /// device answered it.
+    look_nonce: Option<String>,
+    look_answered: usize,
+    /// How many sync answers the devices have sent, to anyone.
+    device_answers: usize,
+    /// A device coming next looked into the room by link just before (session F74): its link
+    /// hears the room's answer to that look, the look's own request, and this member's
+    /// heartbeats from the seconds before, as a relay coming up hands them over.
+    looked_before: Option<String>,
+    /// While the devices are offline, their playhead writes wait, as the pool keeps them for a
+    /// relay, and go out this long after the devices are back, ms (F77b: relays reached in
+    /// another order, so the members answer before they have them). `None`: heard at once.
+    offline_writes_kept: Option<u64>,
+    /// The writes kept so.
+    kept: Vec<Body>,
 }
 
 /// A member's old answer to someone else's sync request, which the relays replay to a device as
@@ -178,7 +226,70 @@ struct StaleReplay {
     behind: f64,
 }
 
+/// A sync request from a newcomer the room hasn't heard yet, written at `t`, and its nonce.
+fn stranger_ask(t: i64) -> (Body, String) {
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let nonce = format!("{:016x}", crate::mix("stranger", &n.to_string()));
+    let body = Body {
+        v: VERSION,
+        from: crate::keys::Session::new().pubkey(),
+        mid: format!("{:016x}", crate::mix("newcomer", &n.to_string())),
+        ctr: 1,
+        t,
+        st: Status::default(),
+        m: Message::SyncReq { nonce: nonce.clone(), peek: false },
+    };
+    (body, nonce)
+}
+
+/// What [`FakeRoom::replay_join_backlog`] replays.
+struct JoinBacklog {
+    /// A member whose Hello, written `hello_ms` before the device came, is replayed.
+    hello: String,
+    hello_ms: i64,
+    /// A member who never said Hello (the room's starter): its answers to someone else's sync
+    /// request, one a second old and one `answer_ms` old, are replayed.
+    answerer: String,
+    answer_ms: i64,
+}
+
 impl BusState {
+    /// The join backlog's bodies, as the relays gave them on R2: a second-old answer first,
+    /// which ends a joiner's wait, then the older Hello and answer behind it.
+    fn join_backlog(&mut self, now: i64) -> Vec<Body> {
+        let Some(backlog) = self.join_backlog.as_ref() else { return Vec::new() };
+        let (hello, hello_ms) = (backlog.hello.clone(), backlog.hello_ms);
+        let (answerer, answer_ms) = (backlog.answerer.clone(), backlog.answer_ms);
+        let offset = self.members_clock_ms;
+        let mut out = Vec::new();
+        let answer = |m: &mut Scripted, written: i64| {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let nonce = format!("{:016x}", crate::mix("someone else", &n.to_string()));
+            let answer = m.room.sync_answer(&nonce, written);
+            m.body(answer, written)
+        };
+        if let Some(m) = self.members.get_mut(&answerer) {
+            out.push(answer(m, now - 1_000));
+        }
+        if let Some(m) = self.members.get_mut(&hello) {
+            let said = Message::Hello {
+                name: hello.clone(),
+                app: "0.6".into(),
+                caps: vec![],
+                idpk: String::new(),
+                idsig: String::new(),
+            };
+            out.push(m.body(said, now - hello_ms));
+        }
+        if let Some(m) = self.members.get_mut(&answerer) {
+            out.push(answer(m, now - answer_ms));
+        }
+        for body in &mut out {
+            body.t += offset;
+        }
+        out
+    }
+
     /// The bodies the relays replay to a device coming now, oldest first: for each stale
     /// answer, a heartbeat its member wrote 10 s before it, then the answer itself.
     fn replayed(&self, now: i64) -> Vec<Body> {
@@ -210,18 +321,72 @@ impl BusState {
         }
         out
     }
+
+    /// What a device that looked into the room just before hears as it comes (session F74):
+    /// the answer to its look, written 0.5 s ago by a member since gone (with `name`'s view of
+    /// the room); the look's own request, 0.6 s ago, from the look's throwaway member; then
+    /// every member's heartbeats from 12, 8 and 5 s ago, all they have said before. Counted 0,
+    /// so every live word after them is newer.
+    fn looked(&mut self, now: i64) -> Vec<Body> {
+        let Some(name) = self.looked_before.take() else { return Vec::new() };
+        let Some(m) = self.members.get(&name) else { return Vec::new() };
+        let offset = self.members_clock_ms;
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let nonce = format!("{:016x}", crate::mix("a look", &n.to_string()));
+        let answer = m.room.sync_answer(&nonce, now - 500);
+        let mut out = vec![Body {
+            v: VERSION,
+            from: format!("{:016x}", crate::mix("gone's session", &n.to_string())),
+            mid: format!("{:016x}", crate::mix("gone", &n.to_string()))[..16].to_owned(),
+            ctr: 0,
+            t: now - 500 + offset,
+            st: m.status.clone(),
+            m: answer,
+        }];
+        self.look_nonce = Some(nonce.clone());
+        out.push(Body {
+            v: VERSION,
+            from: format!("{:016x}", crate::mix("a look's session", &n.to_string())),
+            mid: format!("{:016x}", crate::mix("a look's member", &n.to_string()))[..16]
+                .to_owned(),
+            ctr: 1,
+            t: now - 600 + offset,
+            st: Status::default(),
+            m: Message::SyncReq { nonce, peek: true },
+        });
+        for m in self.members.values() {
+            for ago in [12_000, 8_000, 5_000] {
+                out.push(Body {
+                    v: VERSION,
+                    from: m.session.clone(),
+                    mid: m.mid.clone(),
+                    ctr: 0,
+                    t: now - ago + offset,
+                    st: m.status.clone(),
+                    m: Message::Heartbeat,
+                });
+            }
+        }
+        out
+    }
 }
 
 struct Bus {
     state: Mutex<BusState>,
     clock: Clock,
+    /// The runtime the bus was made on: a test's engine and its fake share one, and each test
+    /// has its own, while the fake's network is the whole process's (see
+    /// [`FakeRoom::relays_down_everywhere`]).
+    runtime: Option<tokio::runtime::Id>,
 }
 
 impl Bus {
     fn new(clock: Clock) -> Arc<Self> {
-        let bus = Arc::new(Self { state: Mutex::new(BusState::default()), clock });
+        let handle = tokio::runtime::Handle::try_current().ok();
+        let runtime = handle.as_ref().map(tokio::runtime::Handle::id);
+        let bus = Arc::new(Self { state: Mutex::new(BusState::default()), clock, runtime });
         let weak = Arc::downgrade(&bus);
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        if let Some(handle) = handle {
             handle.spawn(heartbeats(weak));
         }
         bus
@@ -236,7 +401,8 @@ impl Bus {
     }
 
     fn subscribe(self: &Arc<Self>, secret: [u8; 16], relays: Vec<String>) -> Link {
-        let like_a_pool = net(|net| net.open_like_a_pool);
+        let here = runtime();
+        let like_a_pool = net(|net| here.is_some_and(|id| net.pool_like.contains(&id)));
         let (tx, heard) = mpsc::unbounded_channel();
         let (out, mut rx) = mpsc::unbounded_channel::<Out>();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -255,7 +421,20 @@ impl Bus {
                 let _ = tx.send(Heard::Up { relays_up: 0 });
             }
             let _ = tx.send(Heard::Up { relays_up: up });
-            for body in state.replayed(self.now()) {
+            let now = self.now();
+            let mut backlog = state.join_backlog(now);
+            // A newcomer's request, after the answer that ends the device's wait.
+            let at = backlog.len().min(1);
+            for (i, age_ms) in state.join_asks.clone().into_iter().enumerate() {
+                let (body, nonce) = stranger_ask(now - age_ms + state.members_clock_ms);
+                state.stranger_nonces.push(nonce);
+                backlog.insert(at + i, body);
+            }
+            for body in backlog.into_iter().chain(state.replayed(now)) {
+                let _ = tx.send(Heard::Body(Box::new(body)));
+            }
+            let now = self.now();
+            for body in state.looked(now) {
                 let _ = tx.send(Heard::Body(Box::new(body)));
             }
             state.devices.insert(id, Device { tx, mid: None, session: None });
@@ -265,7 +444,14 @@ impl Bus {
             handle.spawn(async move {
                 while let Some(out) = rx.recv().await {
                     match out {
-                        Out::Body(body) => bus.take_from_device(id, body),
+                        Out::Body(body) => {
+                            let late = bus.lock().statuses_late_ms;
+                            if late > 0 && matches!(body.m, Message::Status) {
+                                tokio::time::sleep(std::time::Duration::from_millis(late))
+                                    .await;
+                            }
+                            bus.take_from_device(id, body);
+                        }
                         Out::Flush(body) => {
                             bus.take_from_device(id, body);
                             if let Some(device) = bus.lock().devices.get(&id) {
@@ -304,6 +490,32 @@ impl Bus {
             }
             if matches!(body.m, Message::SyncReq { .. }) {
                 state.sync_asks += 1;
+            }
+            if let Message::SyncAns { nonce, .. } = &body.m
+                && state.stranger_nonces.contains(nonce)
+            {
+                state.stranger_answers += 1;
+            }
+            if state.offline_writes_lost
+                && state.offline.is_some()
+                && matches!(body.m, Message::Playhead(_))
+            {
+                return;
+            }
+            if matches!(body.m, Message::SyncAns { .. }) {
+                state.device_answers += 1;
+            }
+            if let Message::SyncAns { nonce, .. } = &body.m
+                && state.look_nonce.as_ref() == Some(nonce)
+            {
+                state.look_answered += 1;
+            }
+            if state.offline_writes_kept.is_some()
+                && state.offline.is_some()
+                && matches!(body.m, Message::Playhead(_))
+            {
+                state.kept.push(body);
+                return;
             }
             if state.replaced {
                 if matches!(body.m, Message::SyncReq { .. })
@@ -535,6 +747,8 @@ pub struct FakeRoom {
     secret: [u8; 16],
     bus: Arc<Bus>,
     relays: Vec<String>,
+    /// The runtime it was started on: its test's engine's.
+    runtime: Option<tokio::runtime::Id>,
 }
 
 impl FakeRoom {
@@ -548,13 +762,17 @@ impl FakeRoom {
             .collect();
         let secret = fresh_secret();
         let bus = Bus::new(clock.clone());
+        let runtime = runtime();
         net(|net| {
             net.relays.extend(relays.iter().cloned());
             net.latest = Some(relays.clone());
+            if let Some(id) = runtime {
+                net.latest_by.insert(id, relays.clone());
+            }
             net.clock = Some(clock);
             net.buses.insert(secret, Arc::clone(&bus));
         });
-        Self { secret, bus, relays }
+        Self { secret, bus, relays, runtime }
     }
 
     pub fn secret(&self) -> [u8; 16] {
@@ -1168,7 +1386,12 @@ impl FakeRoom {
         let clock = self.bus.clock.clone();
         let new_bus = Bus::new(clock);
         net(|net| net.buses.insert(secret, Arc::clone(&new_bus)));
-        let new = FakeRoom { secret, bus: Arc::clone(&new_bus), relays: self.relays.clone() };
+        let new = FakeRoom {
+            secret,
+            bus: Arc::clone(&new_bus),
+            relays: self.relays.clone(),
+            runtime: self.runtime,
+        };
         new.add_member(name);
         if let Some((ep, next)) = ep {
             new.member_starts(name, ep, next, playing);
@@ -1183,7 +1406,12 @@ impl FakeRoom {
             self.member_leaves(name);
             let moved = self.bus.lock().moved_to.clone();
             if let Some(bus) = moved {
-                let new = FakeRoom { secret: [0; 16], bus, relays: self.relays.clone() };
+                let new = FakeRoom {
+                    secret: [0; 16],
+                    bus,
+                    relays: self.relays.clone(),
+                    runtime: self.runtime,
+                };
                 new.add_member(name);
             }
         }
@@ -1193,13 +1421,25 @@ impl FakeRoom {
     /// Links opened from now on say their relays as a real pool does: none up at first, then
     /// the ones that are, heard by a starter after its Hello (session F67).
     pub fn relays_open_like_a_pool(&self) {
-        net(|net| net.open_like_a_pool = true);
+        if let Some(id) = self.runtime {
+            net(|net| net.pool_like.insert(id));
+        }
     }
 
     /// Every relay of every room on this fake's network stops answering, or answers again: a
     /// room this device started has a bus of its own, out of [`FakeRoom::relay_down`]'s reach.
+    /// Only this test's rooms, those made on its runtime: the network is the whole process's,
+    /// and another test's room going silent read Reconnecting there (F74's tests and F67's lone
+    /// starter, run side by side).
     pub fn relays_down_everywhere(&self, down: bool) {
-        let buses: Vec<Arc<Bus>> = net(|net| net.buses.values().cloned().collect());
+        let ours = self.bus.runtime;
+        let buses: Vec<Arc<Bus>> = net(|net| {
+            net.buses
+                .values()
+                .filter(|bus| ours.is_some() && bus.runtime == ours)
+                .cloned()
+                .collect()
+        });
         for bus in buses {
             let n = bus.lock().relays.len();
             for i in 0..n {
@@ -1246,6 +1486,20 @@ impl FakeRoom {
             return;
         }
         self.all_relays_down(false);
+        // What the devices wrote meanwhile goes out now, or a while after (`offline_writes_kept`).
+        let (kept, after) = {
+            let mut state = self.bus.lock();
+            (std::mem::take(&mut state.kept), state.offline_writes_kept.unwrap_or(0))
+        };
+        if !kept.is_empty() {
+            let bus = Arc::clone(&self.bus);
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(after));
+                for body in kept {
+                    bus.deliver(body);
+                }
+            });
+        }
         let mut backlog = self.bus.lock().offline.take().unwrap_or_default();
         backlog.sort_by_key(|b| std::cmp::Reverse(b.t));
         let devices: Vec<_> = self.bus.lock().devices.values().map(|d| d.tx.clone()).collect();
@@ -1339,6 +1593,19 @@ impl FakeRoom {
         self.bus.lock().own_echoes_late_ms = ms;
     }
 
+    /// While the devices are offline, their playhead writes are lost (`true`): no member hears
+    /// them and no relay echoes them.
+    pub fn offline_writes_lost(&self, lost: bool) {
+        self.bus.lock().offline_writes_lost = lost;
+    }
+
+    /// While the devices are offline their playhead writes wait for a relay, and go out
+    /// `after_ms` after they are back (`Some`), as the pool keeps and then sends them: `None`,
+    /// heard at once.
+    pub fn offline_writes_kept(&self, after_ms: Option<u64>) {
+        self.bus.lock().offline_writes_kept = after_ms;
+    }
+
     /// The relays replay to the devices a Hello `name` wrote `secs` ago, before they came: one
     /// who has since left, as a replaced invite's room replays.
     pub fn replay_old_hello(&self, name: &str, secs: f64) {
@@ -1401,6 +1668,61 @@ impl FakeRoom {
         self.bus.lock().answers_unheard = on;
     }
 
+    /// A device coming from now on hears, in its join backlog, a newcomer's sync request written
+    /// `secs` before it came (session F88): another joiner a moment before it, or one long
+    /// since answered.
+    pub fn replay_join_ask(&self, secs: f64) {
+        self.bus.lock().join_asks.push((secs * 1000.0) as i64);
+    }
+
+    /// A newcomer the room hasn't heard yet asks it where it is, now.
+    pub fn stranger_asks(&self) {
+        let now = self.now();
+        let mut state = self.bus.lock();
+        let (body, nonce) = stranger_ask(now + state.members_clock_ms);
+        state.stranger_nonces.push(nonce);
+        for device in state.devices.values() {
+            let _ = device.tx.send(Heard::Body(Box::new(body.clone())));
+        }
+    }
+
+    /// How many newcomers' requests ([`Self::replay_join_ask`], [`Self::stranger_asks`]) a
+    /// device answered.
+    pub fn stranger_answers(&self) -> usize {
+        self.bus.lock().stranger_answers
+    }
+
+    /// How many sync answers the devices have sent in the room with `secret`, one a device
+    /// started on these relays as much as this fake's own.
+    pub fn device_answers_in(secret: [u8; 16]) -> usize {
+        net(|net| net.buses.get(&secret).cloned()).map_or(0, |bus| bus.lock().device_answers)
+    }
+
+    /// A device coming from now on hears the room's last seconds replayed as on the R2 joins
+    /// (session F81): first `answerer`'s answer to someone else's sync request, a second old,
+    /// then `hello`'s Hello written `hello_secs` before it came and `answerer`'s older answer,
+    /// written `answer_secs` before. `answerer` stands for the starter, who never says Hello.
+    pub fn replay_join_backlog(
+        &self,
+        hello: &str,
+        hello_secs: f64,
+        answerer: &str,
+        answer_secs: f64,
+    ) {
+        self.bus.lock().join_backlog = Some(JoinBacklog {
+            hello: hello.to_owned(),
+            hello_ms: (hello_secs * 1000.0) as i64,
+            answerer: answerer.to_owned(),
+            answer_ms: (answer_secs * 1000.0) as i64,
+        });
+    }
+
+    /// The devices' Status bodies reach the members `ms` after they were sent (0: at once),
+    /// and what a device sends after one waits behind it.
+    pub fn statuses_late(&self, ms: u64) {
+        self.bus.lock().statuses_late_ms = ms;
+    }
+
     /// A device coming from now on hears, replayed by the relays, `name`'s answer to someone
     /// else's sync request written `secs` before it came (with a heartbeat `name` wrote 10 s
     /// before that). The answer's place is right; its playhead's lies `behind` seconds back,
@@ -1437,6 +1759,21 @@ impl FakeRoom {
     }
 
     /// How many sync requests the devices have sent.
+    /// The device that comes next looked into the room by link just before (session F74).
+    pub fn replay_a_look_before_join(&self, name: &str) {
+        self.bus.lock().looked_before = Some(name.to_owned());
+    }
+
+    /// How many times a device answered the look replayed to it ([`Self::replay_a_look_before_join`]).
+    pub fn look_answered(&self) -> usize {
+        self.bus.lock().look_answered
+    }
+
+    /// How many sync answers the devices have sent, to anyone.
+    pub fn device_answers(&self) -> usize {
+        self.bus.lock().device_answers
+    }
+
     pub fn sync_asks(&self) -> usize {
         self.bus.lock().sync_asks
     }
@@ -1528,3 +1865,7 @@ fn base64url(bytes: &[u8]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "fake/iso_tests.rs"]
+mod iso_tests;

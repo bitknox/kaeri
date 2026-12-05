@@ -223,6 +223,7 @@ impl Engine {
             phone,
             terminal,
             device_kind,
+            room_kind,
             language,
             sources: given,
             background,
@@ -296,6 +297,7 @@ impl Engine {
         state.config.set_handheld(handheld);
         state.config.set_phone(phone);
         state.config.set_terminal(terminal);
+        state.room_kind = room_kind;
         // Background work reports through this, each piece holding its own sender, and the
         // engine side's messages to itself ride it too, each in its place among the events.
         let mut inbox = Inbox::default();

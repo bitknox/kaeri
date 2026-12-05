@@ -11987,6 +11987,28 @@ room-you-marker = [(ýöü)~~]
 # Your own name under your face on a phone and in the place's room card.
 room-you = [Ýöü~]
 
+room-member-kind-mac = [Ṁàç~]
+
+room-member-kind-iphone = [îÞĥöñé~~]
+
+room-member-kind-ipad = [îÞàð~~]
+
+room-member-kind-android-phone = [Åñðŕöîð þĥöñé~~~~]
+
+room-member-kind-android-tablet = [Åñðŕöîð ţàƀļéţ~~~~~]
+
+room-member-kind-android-tv = [Åñðŕöîð ŢṼ~~~]
+
+room-member-kind-linux = [Ļîñüẋ çöɱþüţéŕ~~~~~]
+
+room-member-kind-windows = [Ŵîñðöŵš ÞÇ~~~]
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = [Çöɱþüţéŕ~~~]
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = [Ĝüéšţ~~]
+
 # You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so.
 room-you-in-list = [ýöü~]
 

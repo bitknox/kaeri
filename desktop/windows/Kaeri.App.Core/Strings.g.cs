@@ -8297,6 +8297,28 @@ public static partial class T
     /// <summary>Your own name under your face on a phone and in the place's room card.</summary>
     public static string RoomYou => Get("RoomYou");
 
+    public static string RoomMemberKindMac => Get("RoomMemberKindMac");
+
+    public static string RoomMemberKindIphone => Get("RoomMemberKindIphone");
+
+    public static string RoomMemberKindIpad => Get("RoomMemberKindIpad");
+
+    public static string RoomMemberKindAndroidPhone => Get("RoomMemberKindAndroidPhone");
+
+    public static string RoomMemberKindAndroidTablet => Get("RoomMemberKindAndroidTablet");
+
+    public static string RoomMemberKindAndroidTv => Get("RoomMemberKindAndroidTv");
+
+    public static string RoomMemberKindLinux => Get("RoomMemberKindLinux");
+
+    public static string RoomMemberKindWindows => Get("RoomMemberKindWindows");
+
+    /// <summary>The terminal app, on whatever computer it runs.</summary>
+    public static string RoomMemberKindTerminal => Get("RoomMemberKindTerminal");
+
+    /// <summary>Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.</summary>
+    public static string RoomGuestName => Get("RoomGuestName");
+
     /// <summary>You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so.</summary>
     public static string RoomYouInList => Get("RoomYouInList");
 
@@ -16287,6 +16309,16 @@ public static partial class T
         ["RoomStateAndMuted"] = "{state} · Muted",
         ["RoomYouMarker"] = "(you)",
         ["RoomYou"] = "You",
+        ["RoomMemberKindMac"] = "Mac",
+        ["RoomMemberKindIphone"] = "iPhone",
+        ["RoomMemberKindIpad"] = "iPad",
+        ["RoomMemberKindAndroidPhone"] = "Android phone",
+        ["RoomMemberKindAndroidTablet"] = "Android tablet",
+        ["RoomMemberKindAndroidTv"] = "Android TV",
+        ["RoomMemberKindLinux"] = "Linux computer",
+        ["RoomMemberKindWindows"] = "Windows PC",
+        ["RoomMemberKindTerminal"] = "Computer",
+        ["RoomGuestName"] = "Guest",
         ["RoomYouInList"] = "you",
         ["RoomFaceLabel"] = "{name}, {state}",
         ["RoomMoreFaces"] = "+{count}",

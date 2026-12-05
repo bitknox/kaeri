@@ -6687,6 +6687,18 @@
     <string name="room_you_marker">(you)</string>
     <!-- Your own name under your face on a phone and in the place's room card. -->
     <string name="room_you">You</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Android phone</string>
+    <string name="room_member_kind_android_tablet">Android tablet</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Linux computer</string>
+    <string name="room_member_kind_windows">Windows PC</string>
+    <!-- The terminal app, on whatever computer it runs. -->
+    <string name="room_member_kind_terminal">Computer</string>
+    <!-- Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name. -->
+    <string name="room_guest_name">Guest</string>
     <!-- You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so. -->
     <string name="room_you_in_list">you</string>
     <!-- Accessibility label of a face in the full screen strip: the name and the state word. -->

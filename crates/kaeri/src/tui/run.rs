@@ -87,6 +87,7 @@ pub async fn run(
     options.reading = true;
     // The terminal's own reader settings: the text width of a light novel, in columns.
     options.terminal = true;
+    options.room_kind = Some(kaeri_engine::options::RoomKind::Terminal);
     let host = Arc::new(DesktopHost::new(&config, &paths));
     let (engine, mut from_engine) = Engine::start(options, host).await?;
     engine.send(network_at_launch());
