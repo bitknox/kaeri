@@ -1120,6 +1120,9 @@ struct Task {
     /// Whether the player last said it was paused: a room started from the player starts
     /// playing or paused as it is.
     player_paused: Option<bool>,
+    /// Where this seat's player last said it was, since it took its seat (`status.pos` keeps
+    /// the last file's place): `None` before its first sample.
+    seat_pos: Option<f64>,
     /// When the player said its pause changed with no cue behind it: a press is the viewer's
     /// only then.
     pressed_at: Option<i64>,
@@ -2594,7 +2597,8 @@ impl Task {
                     });
                 }
             }
-            SeatReport::Sample { position, paused, speed, seeked, pressed, asked } => {
+            SeatReport::Sample { position, paused, speed, seeked, pressed, asked, last } => {
+                self.seat_pos = Some(position);
                 if asked {
                     self.asked_at = Some(self.now());
                     self.drift.viewer_asked(self.now());
@@ -2625,7 +2629,11 @@ impl Task {
                 {
                     self.set_status(|s| s.rejoin = false);
                 }
-                self.follow(position, paused, speed, seeked, pressed);
+                self.follow(position, paused, speed, seeked, pressed, last);
+                // The player is going: its pause is no press, and it is told nothing again.
+                if last {
+                    return;
+                }
                 // The viewer pressed play or pause on the player; a sample from before the
                 // player took the room's last cue is not a press, unless the player said so.
                 let sampled = self.pause.report(paused, pressed, self.now());
@@ -2667,11 +2675,15 @@ impl Task {
                 // the room plays to): it waits there for Up next, and is ready for the room's
                 // wait at the end, which a player that ends at once on a seek to the very end
                 // never shows a frame to answer (session F71).
+                // A player that ended before its first sample (opened at the room's very end, it
+                // showed no frame) ended where the room is (t26 on F71).
+                let room_pos = self.room.position(now);
                 let at_end = finished
                     && head.as_ref().is_some_and(|(ep, _)| self.status.ep.as_ref() == Some(ep))
-                    && self.status.pos.is_some_and(|end| {
-                        self.room.position(now).is_some_and(|p| p + END_SLACK_S >= end)
-                    });
+                    && self
+                        .seat_pos
+                        .or(room_pos)
+                        .is_some_and(|end| room_pos.is_some_and(|p| p + END_SLACK_S >= end));
                 if at_end {
                     let wseq = head.map(|(_, wseq)| wseq);
                     self.set_status(|s| {
@@ -2769,8 +2781,16 @@ impl Task {
     /// Keep the player with the room: the viewer's own seek is the room's, the player is moved
     /// or slowed to stay with it, and Behind is said as it comes and goes.
     /// `seeked` and `pressed`: the viewer's own seek or press in this sample, for the session's
-    /// log only.
-    fn follow(&mut self, position: f64, paused: bool, speed: f64, seeked: bool, pressed: bool) {
+    /// log only. `last`: the player's last word at its file's end (see [`SeatReport::Sample`]).
+    fn follow(
+        &mut self,
+        position: f64,
+        paused: bool,
+        speed: f64,
+        seeked: bool,
+        pressed: bool,
+        last: bool,
+    ) {
         let now = self.now();
         self.ran(now);
         let on_room = self.room.playhead().is_some_and(|h| {
@@ -2801,7 +2821,11 @@ impl Task {
         let asked = self.asked_at.is_some_and(|at| {
             now - at <= kaeri_room::drift::VIEWER_SEEK_MS && written.is_none_or(|w| at > w)
         });
-        if !asked && settling {
+        // At the file's end the viewer's seek to it is owed to the room, whatever was written
+        // just before: nothing after it can be the player settling (t26 on F71: a seek with
+        // desktop keys within 1 s of a resume was dropped, and the seat read Player closed).
+        let owed = last && seeked;
+        if !asked && settling && !owed {
             acts.retain(|act| {
                 let settling = matches!(act, kaeri_room::drift::Act::ViewerSeek(_));
                 if settling && session_log() {
@@ -2823,6 +2847,10 @@ impl Task {
                 room.map_or_else(|| "-".to_owned(), |(p, _)| format!("{p:.3}")),
                 self.room.playing(),
             );
+        }
+        // A player that is going is cued nothing: only the viewer's seek goes to the room.
+        if last {
+            acts.retain(|act| matches!(act, kaeri_room::drift::Act::ViewerSeek(_)));
         }
         for act in acts {
             match act {
@@ -3635,6 +3663,7 @@ async fn run(
         stall_since: None,
         no_source: false,
         player_paused: None,
+        seat_pos: None,
         pressed_at: None,
         #[cfg(feature = "testing")]
         held: false,
@@ -3803,6 +3832,7 @@ impl Task {
         match message {
             SeatMessage::Seated(cues) => {
                 self.cues = Some(cues);
+                self.seat_pos = None;
                 self.pause.forget();
             }
             SeatMessage::Report(report) => self.on_report(report),

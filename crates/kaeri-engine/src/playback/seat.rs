@@ -54,7 +54,18 @@ pub enum SeatReport {
     /// viewer's own. Only these make a jump or a pause the viewer's; a slow decoder's bursts
     /// of positions never do.
     /// `asked`: the seek was asked for in the app's own controls, never a player's own jump.
-    Sample { position: f64, paused: bool, speed: f64, seeked: bool, pressed: bool, asked: bool },
+    /// `last`: the player's last word, at its file's end (session F71): its seek is the
+    /// viewer's whatever was written just before, and nothing is cued back to a player that
+    /// is going.
+    Sample {
+        position: f64,
+        paused: bool,
+        speed: f64,
+        seeked: bool,
+        pressed: bool,
+        asked: bool,
+        last: bool,
+    },
     /// Playback is held waiting for data mid-episode (`true`), or plays again.
     Stalled(bool),
     /// The first frame after the room's seek `cue` (see [`SeatCue::Seek`]).
@@ -187,6 +198,7 @@ mod tests {
             seeked: false,
             pressed: false,
             asked: false,
+            last: false,
         });
         assert!(matches!(
             party.recv().await,
