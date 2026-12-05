@@ -4859,3 +4859,128 @@ fn a_rejoin_of_a_room_joined_as_the_device_kind_keeps_no_name() {
     std::mem::forget(room);
     engine.shutdown();
 }
+
+/// Session F77: Android went into Doze as the episode ended, its relays dropped, and it put on
+/// the next episode alone. The write never reached the room, which stayed where it was. Back,
+/// the answer to its ask lost to that write in silence, and its player played on the other
+/// episode for 4 minutes, out of step with everyone. A write the room never had gives way to
+/// the room: back on its episode and at its place.
+#[test]
+fn a_device_whose_write_never_left_follows_the_room_back() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = seat_a_player(&engine);
+    let on = view.room_episode.clone().expect("the room's episode");
+    let next = view.next_episode.clone().expect("the episode after it").episode;
+
+    room.offline_writes_lost(true);
+    room.device_offline(true);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    });
+    // Alone, this device puts on the next episode, and its player opens it.
+    engine.send(Command::Play {
+        id: on.id,
+        episode: next.clone(),
+        from_start: false,
+        translation: None,
+    });
+    let want = next.clone();
+    let (view, members, read) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if *episode == want))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    // Past the time an echo takes: no relay had it.
+    thread::sleep(Duration::from_secs(6));
+    room.device_offline(false);
+
+    let want = on.episode.clone();
+    let (view, members, read) = until_from(&engine, (Some(view), members), move |v, _, r| {
+        v.room_episode.as_ref().is_some_and(|e| e.episode == want)
+            && r.iter()
+                .any(|e| matches!(e, Event::RoomStarted { episode, .. } if *episode == want))
+    });
+    // No line for a change the room never made.
+    let said: Vec<RoomMessageKind> = lines(&read)
+        .into_iter()
+        .filter(|k| {
+            matches!(k, RoomMessageKind::EpisodeChanged { .. } | RoomMessageKind::Seeked { .. })
+        })
+        .collect();
+    assert!(said.is_empty(), "{said:?}");
+    play_like_the_app(&engine, &read);
+    let (view, _, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Connected) && v.position.is_some()
+    });
+    let here = view_position(&view).expect("this room's place");
+    let there = room.member_room_position("Mika".into()).expect("Mika's place");
+    assert!((here - there).abs() < 1.5, "this room at {here}, Mika's at {there}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F77: back from Doze, a seat whose player is still on another episode than the room's
+/// read nothing for minutes: follow returned in silence, and the RoomStarted said while the app
+/// slept was never said again. A while after the room's episode changed, it is said again,
+/// once.
+#[test]
+fn a_player_left_on_another_episode_after_an_outage_is_told_the_rooms_again() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback) = seat_a_player(&engine);
+    let next = view.next_episode.clone().expect("the episode after it").episode;
+    // The player plays on, reporting every 200 ms.
+    let base = view.position.unwrap_or(0.0);
+    let started = std::time::Instant::now();
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (engine, stop) = (Arc::clone(&engine), Arc::clone(&stop));
+        thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let pos = base + started.elapsed().as_secs_f64();
+                let report = PlayerReport::Property {
+                    name: "time-pos".into(),
+                    json: format!("{pos:.2}"),
+                };
+                engine.send(Command::PlayerReport { playback, report });
+                thread::sleep(Duration::from_millis(200));
+            }
+        })
+    };
+
+    room.device_offline(true);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    });
+    room.member_moves_on("Mika".into(), next.clone());
+    room.device_offline(false);
+    // The app, asleep, misses it.
+    let want = next.clone();
+    let (view, members, _) = until_from(&engine, (Some(view), members), move |v, _, r| {
+        v.room_episode.as_ref().is_some_and(|e| e.episode == want)
+            && r.iter()
+                .any(|e| matches!(e, Event::RoomStarted { episode, .. } if *episode == want))
+    });
+    let want = next.clone();
+    let (view, members, _) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if *episode == want))
+    });
+    // Once: missed again, it isn't said a third time while the player stays where it is.
+    thread::sleep(Duration::from_secs(12));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, _| true);
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    let again = later.iter().filter(|e| matches!(e, Event::RoomStarted { .. })).count();
+    assert_eq!(again, 0, "said again: {later:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}

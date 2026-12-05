@@ -179,6 +179,9 @@ struct BusState {
     stranger_answers: usize,
     /// How many sync requests the devices have sent.
     sync_asks: usize,
+    /// While the devices are offline, their playhead writes are lost: no member hears them and
+    /// no relay echoes them (session F77: Android in Doze, its relays down).
+    offline_writes_lost: bool,
 }
 
 /// A member's old answer to someone else's sync request, which the relays replay to a device as
@@ -401,6 +404,12 @@ impl Bus {
                 && state.stranger_nonces.contains(nonce)
             {
                 state.stranger_answers += 1;
+            }
+            if state.offline_writes_lost
+                && state.offline.is_some()
+                && matches!(body.m, Message::Playhead(_))
+            {
+                return;
             }
             if state.replaced {
                 if matches!(body.m, Message::SyncReq { .. })
@@ -1434,6 +1443,12 @@ impl FakeRoom {
     /// them at once. Past 5 s the line reads "Couldn't send", then shows when its echo comes.
     pub fn own_echoes_late(&self, ms: u64) {
         self.bus.lock().own_echoes_late_ms = ms;
+    }
+
+    /// While the devices are offline, their playhead writes are lost (`true`): no member hears
+    /// them and no relay echoes them.
+    pub fn offline_writes_lost(&self, lost: bool) {
+        self.bus.lock().offline_writes_lost = lost;
     }
 
     /// The relays replay to the devices a Hello `name` wrote `secs` ago, before they came: one
