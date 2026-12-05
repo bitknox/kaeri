@@ -255,6 +255,11 @@ fn session_log() -> bool {
     kaeri_room::session_log()
 }
 
+/// A player still on another episode this long after the room's changed here missed the room's
+/// RoomStarted (session F77: said while Android slept, it played on alone for 4 minutes): said
+/// again, once for that write, ms.
+const RESTART_AFTER_MS: i64 = 10_000;
+
 /// A joiner by a link that no one has answered this long (no sync answer, nothing from another
 /// member written since it came) leaves, saying so: past a heartbeat and its jitter.
 const NO_ANSWER_AFTER_JOIN_MS: i64 = 20_000;
@@ -1068,6 +1073,12 @@ struct Task {
     asked_at: Option<i64>,
     /// When this seat last wrote a playhead itself (play, pause, seek): see [`SETTLING_MS`].
     wrote_at: Option<i64>,
+    /// When the room's episode last changed here ([`RESTART_AFTER_MS`]).
+    ep_since: i64,
+    /// The wait whose RoomStarted was said again for a player on another episode: once each.
+    restarted: Option<u64>,
+    /// The player's episode and the room's, last logged as apart: said once a pair.
+    apart_logged: Option<(Option<Ep>, Ep)>,
     /// What this device's player says it is doing.
     status: Status,
     status_at: i64,
@@ -1313,25 +1324,7 @@ impl Task {
 
     /// A playhead won: say it, and move the player.
     fn on_playhead(&mut self, old: Option<Playhead>, new: Playhead) {
-        // What `play_in_room` reads, before the app hears of the new episode and answers it
-        // with a play: a stale pair took the room's new episode for its next (Up next point)
-        // and the room counted on past it.
-        self.publish_episodes();
-        if new.by != self.me {
-            self.applied_at = Some(self.now());
-        }
-        // The room's place for this file: a player reporting it later is late, not the viewer.
-        if self.status.ep.as_ref() == Some(&new.ep) {
-            self.drift.placed(new.pos);
-        }
-        // Session F40: nobody is behind a paused room. Behind ends here (the row and its "4 s
-        // behind" with it), and comes back after the resume only if the player is still behind.
-        if !new.play {
-            self.drift.room_paused();
-            if self.status.s == StateCode::Behind {
-                self.set_status(|s| s.s = StateCode::Watching);
-            }
-        }
+        self.took_playhead(&new);
         let seek_from = self.seek_from.take();
         let by = self.who(&new.by);
         let at = new.pos;
@@ -1361,6 +1354,48 @@ impl Task {
             self.message(kind);
         }
         self.after_playhead(old, new);
+    }
+
+    /// This device's own write never reached the room, and the room's playhead took its place
+    /// (session F77): the player goes where the room is, with no line for a change the room
+    /// never made.
+    fn on_retaken(&mut self, lost: Playhead, room: Playhead) {
+        if session_log() {
+            tracing::info!(
+                target: kaeri_room::SESSION,
+                "retaken lost_seq={} lost_ep={:?} room_seq={} room_ep={:?} by={}",
+                lost.seq,
+                lost.ep,
+                room.seq,
+                room.ep,
+                self.name_of(&room.by),
+            );
+        }
+        self.took_playhead(&room);
+        self.after_playhead(Some(lost), room);
+    }
+
+    /// What every playhead taken here does first, said or not.
+    fn took_playhead(&mut self, new: &Playhead) {
+        // What `play_in_room` reads, before the app hears of the new episode and answers it
+        // with a play: a stale pair took the room's new episode for its next (Up next point)
+        // and the room counted on past it.
+        self.publish_episodes();
+        if new.by != self.me {
+            self.applied_at = Some(self.now());
+        }
+        // The room's place for this file: a player reporting it later is late, not the viewer.
+        if self.status.ep.as_ref() == Some(&new.ep) {
+            self.drift.placed(new.pos);
+        }
+        // Session F40: nobody is behind a paused room. Behind ends here (the row and its "4 s
+        // behind" with it), and comes back after the resume only if the player is still behind.
+        if !new.play {
+            self.drift.room_paused();
+            if self.status.s == StateCode::Behind {
+                self.set_status(|s| s.s = StateCode::Watching);
+            }
+        }
     }
 
     /// The line a playhead that won says in the chat.
@@ -1463,6 +1498,7 @@ impl Task {
             self.set_status(|s| s.rdy = Some(wseq));
         }
         if new_episode {
+            self.ep_since = self.now();
             self.look_up(new.ep.clone());
             if let Some(next) = &new.next {
                 self.look_up(next.clone());
@@ -2142,6 +2178,9 @@ impl Task {
                             now - body.t,
                         );
                     }
+                    if let Message::Playhead(head) = &body.m {
+                        self.room.echoed(head);
+                    }
                     if let Message::Chat { id, .. } | Message::React { id, .. } = &body.m {
                         self.chat.echoed(id, &self.name.clone());
                         self.say(Event::RoomChat(self.chat.conversation()));
@@ -2363,6 +2402,7 @@ impl Task {
                 }
             }
             Happening::Playhead { old, new } => self.on_playhead(old.map(|o| *o), *new),
+            Happening::Retaken { lost, room } => self.on_retaken(*lost, *room),
             Happening::Chat { mid, id, text } => {
                 let from = self.name_of(&mid);
                 let muted = self.muted.get(&mid).copied().unwrap_or(false);
@@ -2684,6 +2724,46 @@ impl Task {
         }
     }
 
+    /// The player plays another episode than the room's: nothing to keep with (session F77:
+    /// back from Doze, Android played on alone 4 minutes, and nothing said so). Logged once,
+    /// and a while after the room's episode changed, with the room placed here, the room's
+    /// RoomStarted is said again (once for its wait): the app missed it, as one asleep does.
+    fn apart(&mut self, now: i64, ep: Ep, wseq: u64) {
+        let Some(mine) = self.status.ep.clone() else { return };
+        let pair = (Some(mine.clone()), ep.clone());
+        if self.apart_logged.as_ref() != Some(&pair) {
+            if session_log() {
+                tracing::info!(
+                    target: kaeri_room::SESSION,
+                    "apart player_ep={mine:?} room_ep={ep:?} wseq={wseq} since_ms={}",
+                    now - self.ep_since,
+                );
+            }
+            self.apart_logged = Some(pair);
+        }
+        if self.catch_up.is_none()
+            && self.room.placed()
+            && now - self.ep_since >= RESTART_AFTER_MS
+            && self.restarted != Some(wseq)
+        {
+            self.restarted = Some(wseq);
+            if session_log() {
+                tracing::info!(target: kaeri_room::SESSION, "restart room_ep={ep:?} wseq={wseq}");
+            }
+            let kind = if self.room.playhead().is_some_and(|h| h.cause == Cause::MoveOn) {
+                RoomStartKind::MoveOn
+            } else {
+                RoomStartKind::Start
+            };
+            self.say(Event::RoomStarted {
+                id: AnilistId::new(ep.0),
+                episode: ep.1,
+                kind,
+                at: None,
+            });
+        }
+    }
+
     /// Keep the player with the room: the viewer's own seek is the room's, the player is moved
     /// or slowed to stay with it, and Behind is said as it comes and goes.
     /// `seeked` and `pressed`: the viewer's own seek or press in this sample, for the session's
@@ -2691,12 +2771,17 @@ impl Task {
     fn follow(&mut self, position: f64, paused: bool, speed: f64, seeked: bool, pressed: bool) {
         let now = self.now();
         self.ran(now);
-        let on_room = self.room.playhead().is_some_and(|h| {
-            self.status.ep.as_ref() == Some(&h.ep) && self.status.s.player_open()
-        });
+        let head = self.room.playhead().map(|h| (h.ep.clone(), h.wseq));
+        let open = self.status.s.player_open();
+        let on_room =
+            open && head.as_ref().is_some_and(|(ep, _)| self.status.ep.as_ref() == Some(ep));
         if !on_room {
+            if open && let Some((ep, wseq)) = head {
+                self.apart(now, ep, wseq);
+            }
             return;
         }
+        self.apart_logged = None;
         // Back from an outage, what was said meanwhile is held a moment (`catch_up`): the place
         // here is from before it. Drift takes the sample but no room to correct toward, or the
         // player would be moved to the stale place and moved again once the writes apply.
@@ -3538,6 +3623,9 @@ async fn run(
         played_at: None,
         asked_at: None,
         wrote_at: None,
+        ep_since: now,
+        restarted: None,
+        apart_logged: None,
         status: Status::default(),
         status_at: now,
         infos: HashMap::new(),

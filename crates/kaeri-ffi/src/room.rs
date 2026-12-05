@@ -560,6 +560,12 @@ mod fake {
             self.run(|f| f.own_echoes_late((seconds.max(0.0) * 1000.0) as u64));
         }
 
+        /// While the device is offline its playhead writes are lost (`true`): no member hears
+        /// them and no relay echoes them (session F77).
+        pub fn offline_writes_lost(&self, lost: bool) {
+            self.run(|f| f.offline_writes_lost(lost));
+        }
+
         pub fn swallow_chat(&self, swallow: bool) {
             self.run(|f| f.swallow_chat(swallow));
         }

@@ -1240,3 +1240,59 @@ fn a_device_alone_answers_while_its_place_is_in_doubt() {
     with_mika.will_answer("n2", 1_000);
     assert!(with_mika.answers_due(60_000).is_empty(), "Mika is there to answer");
 }
+
+/// Session F77: Android in Doze rolled on to the next episode alone; its relays were down, and
+/// the room never heard the write. Back, the answer to its own ask lost to that write in
+/// silence, and it played the other episode for 4 minutes. A write of its own that no relay
+/// echoed gives way to the room's answer; one the room has, or one just sent, holds.
+#[test]
+fn an_own_write_the_room_never_had_gives_way_to_the_rooms_answer() {
+    let next = Ep(4242, "10".into());
+    // Ada started the room on 9, and the room has it; Mika holds it.
+    let setup = || {
+        let mut ada = room(&["m"]);
+        start(&mut ada, 0);
+        let head = ada.playhead().cloned().unwrap();
+        ada.echoed(&head);
+        let mut mika = Room::new("m", "Mika", "pm", 0);
+        mika.apply(head, 0);
+        mika.settle(3_000);
+        (ada, mika)
+    };
+    let put_on_next = |ada: &mut Room, at: i64| {
+        ada.write(at, at, |h| h.cause = Cause::Episode, Some(next.clone())).unwrap()
+    };
+
+    // Lost: written at 10 s, never echoed; the answer comes at 20 s.
+    let (mut ada, mika) = setup();
+    put_on_next(&mut ada, 10_000);
+    ada.unplace();
+    ada.asking("n");
+    let said = ada.hear(body("m", mika.sync_answer("n", 20_000), watching(None)), 20_000);
+    assert!(
+        said.iter().any(|h| matches!(h, Happening::Retaken { lost, room }
+            if lost.ep == next && room.ep == ep())),
+        "{said:?}"
+    );
+    assert!(!said.iter().any(|h| matches!(h, Happening::Playhead { .. })), "{said:?}");
+    assert_eq!(ada.playhead().map(|h| h.ep.clone()), Some(ep()));
+    assert!(ada.placed());
+    assert_eq!(ada.position(21_000), mika.position(21_000));
+
+    // Echoed: the room has it, and a stale answer changes nothing.
+    let (mut ada, mika) = setup();
+    let head = put_on_next(&mut ada, 10_000);
+    ada.hear(body("a", Message::Playhead(head), watching(None)), 10_100);
+    ada.asking("n");
+    let said = ada.hear(body("m", mika.sync_answer("n", 20_000), watching(None)), 20_000);
+    assert!(!said.iter().any(|h| matches!(h, Happening::Retaken { .. })), "{said:?}");
+    assert_eq!(ada.playhead().map(|h| h.ep.clone()), Some(next.clone()));
+
+    // Just sent, its echo still to come: an answer written before it changes nothing.
+    let (mut ada, mika) = setup();
+    put_on_next(&mut ada, 19_000);
+    ada.asking("n");
+    let said = ada.hear(body("m", mika.sync_answer("n", 20_000), watching(None)), 20_000);
+    assert!(!said.iter().any(|h| matches!(h, Happening::Retaken { .. })), "{said:?}");
+    assert_eq!(ada.playhead().map(|h| h.ep.clone()), Some(next));
+}

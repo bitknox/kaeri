@@ -35,6 +35,9 @@ pub const ANSWER_STEP_MS: i64 = 400;
 pub const SEQ_JUMP_LIMIT: u64 = 1000;
 /// Mid-episode stalls wait only in rooms this size or smaller.
 pub const STALL_WAIT_LIMIT: usize = 5;
+/// This device's own playhead write with no echo this long after it was sent never reached the
+/// room (its relays were down): ms. An echo comes within a second.
+pub const UNHEARD_AFTER_MS: i64 = 5_000;
 
 /// One person in the room, this device included.
 #[derive(Debug, Clone, PartialEq)]
@@ -111,6 +114,13 @@ pub enum Happening {
     Playhead {
         old: Option<Box<Playhead>>,
         new: Box<Playhead>,
+    },
+    /// This device's own write never reached the room (session F77: Android in Doze rolled on
+    /// to the next episode alone, its relays down): the room's playhead, in the answer to this
+    /// device's own ask, took its place. `lost` is the write given up.
+    Retaken {
+        lost: Box<Playhead>,
+        room: Box<Playhead>,
     },
     Chat {
         mid: Mid,
@@ -211,6 +221,9 @@ pub struct Room {
     /// Taking what the relays replayed from before this device came: their delays are how long
     /// the relays kept them, not how long they took, and judge no member's lateness.
     replaying: bool,
+    /// This device's last own playhead write not echoed yet: its `(seq, t)` and when it was
+    /// written, on this device's clock ([`Room::echoed`], [`UNHEARD_AFTER_MS`]).
+    unheard: Option<(u64, i64, i64)>,
 }
 
 /// A relay reported unhealthy by a majority this long is swapped out, ms.
@@ -277,6 +290,7 @@ impl Room {
             asked: std::collections::VecDeque::new(),
             placed: true,
             replaying: false,
+            unheard: None,
         }
     }
 
@@ -808,7 +822,27 @@ impl Room {
             head.carry.clear();
         }
         self.apply(head.clone(), now);
+        self.unheard = Some((head.seq, head.t, now));
         Some(head)
+    }
+
+    /// This device's own playhead write came back from a relay: the room has it.
+    pub fn echoed(&mut self, head: &Playhead) {
+        if self.unheard.is_some_and(|(seq, t, _)| head.seq == seq && head.t == t) {
+            self.unheard = None;
+        }
+    }
+
+    /// The playhead held here is this device's own write that no relay echoed in
+    /// [`UNHEARD_AFTER_MS`]: the room never had it.
+    fn lost_write(&self, now: i64) -> bool {
+        self.unheard.is_some_and(|(seq, t, at)| {
+            now - at >= UNHEARD_AFTER_MS
+                && self
+                    .playhead
+                    .as_ref()
+                    .is_some_and(|h| h.seq == seq && h.t == t && h.by == self.me)
+        })
     }
 
     /// Apply a playhead from anyone. Returns the one it replaced, when it won.
@@ -824,6 +858,11 @@ impl Room {
         {
             return None;
         }
+        Some(self.take(head, now, at))
+    }
+
+    /// `head` is the room's playhead from now, whatever was held here: the one it replaced.
+    fn take(&mut self, head: Playhead, now: i64, at: i64) -> Option<Playhead> {
         let pos_now = self.position(now);
         let old = self.playhead.replace(head.clone());
         self.effect_at = at;
@@ -860,13 +899,16 @@ impl Room {
             self.run_from = (at < now).then_some(at);
         }
         self.settle(now);
-        Some(old)
+        old
     }
 
     /// An event from someone else (or this device's own echo, which changes nothing).
     pub fn receive(&mut self, body: Body, now: i64) -> Vec<Happening> {
         let mut out = Vec::new();
         if body.mid == self.me {
+            if let Message::Playhead(head) = &body.m {
+                self.echoed(head);
+            }
             return out;
         }
         // A member's events come by several relays, each in its own time, so one said before
@@ -926,8 +968,31 @@ impl Room {
                 // an answer from a phone back from 120 s offline reopened a wait the room had
                 // cleared, from its own place 77 s back, and the Carry on rewound everyone).
                 let doubt = !self.placed;
-                let won = self.apply_at(head, now, at);
-                let fresh = won.is_some() || doubt;
+                // Lost to nothing but this device's own write that never reached the room
+                // (session F77): the room never moved there, and this device follows the room.
+                let retake = !late
+                    && self.lost_write(now)
+                    && self.playhead.as_ref().is_some_and(|h| h.beats(&head));
+                // The answer says the playhead held here back: the room has it.
+                if self.playhead.as_ref().is_some_and(|h| h.seq == seq && h.t == t) {
+                    self.unheard = None;
+                }
+                // Said as Retaken, not as a playhead that won: no line for a write the room
+                // never moved by. `took` below holds, the answer's playhead now the room's.
+                let won = if retake {
+                    self.unheard = None;
+                    let lost = self.take(head, now, at);
+                    if let (Some(lost), Some(room)) = (lost, self.playhead.clone()) {
+                        out.push(Happening::Retaken {
+                            lost: Box::new(lost),
+                            room: Box::new(room),
+                        });
+                    }
+                    None
+                } else {
+                    self.apply_at(head, now, at)
+                };
+                let fresh = won.is_some() || doubt || retake;
                 // Stale: the answer's playhead lost to a write this device holds, a later one or
                 // one that won a tie. The same write as held here counts.
                 let took = won.is_some()
