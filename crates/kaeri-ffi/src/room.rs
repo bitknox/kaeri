@@ -532,6 +532,11 @@ mod fake {
             self.run(|f| f.member_asks_sync(&name));
         }
 
+        /// How many answers the devices gave `name`'s own sync requests.
+        pub fn member_was_answered(&self, name: String) -> u32 {
+            self.run(|f| f.member_was_answered(&name) as u32)
+        }
+
         /// The device's member id in the room, once it said Hello.
         pub fn device_member_id(&self) -> Option<String> {
             self.run(FakeRoom::you)

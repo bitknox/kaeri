@@ -195,6 +195,10 @@ struct BusState {
     stranger_answers: usize,
     /// How many sync requests the devices have sent.
     sync_asks: usize,
+    /// The nonces of the scripted members' own sync requests ([`FakeRoom::member_asks_sync`]),
+    /// by member, and how many answers the devices gave them (session F96).
+    member_asks: Vec<(String, String)>,
+    member_answers: HashMap<String, usize>,
     /// While the devices are offline, their playhead writes are lost: no member hears them and
     /// no relay echoes them (session F77: Android in Doze, its relays down).
     offline_writes_lost: bool,
@@ -490,6 +494,12 @@ impl Bus {
             }
             if matches!(body.m, Message::SyncReq { .. }) {
                 state.sync_asks += 1;
+            }
+            if let Message::SyncAns { nonce, .. } = &body.m
+                && let Some(name) =
+                    state.member_asks.iter().find(|(_, n)| n == nonce).map(|(m, _)| m.clone())
+            {
+                *state.member_answers.entry(name).or_default() += 1;
             }
             if let Message::SyncAns { nonce, .. } = &body.m
                 && state.stranger_nonces.contains(nonce)
@@ -1517,9 +1527,14 @@ impl FakeRoom {
     /// `name` asks the room where it is, as a member back from a gap does: another member
     /// answers.
     pub fn member_asks_sync(&self, name: &str) {
-        self.act(name, |_, now| {
-            Some(Message::SyncReq { nonce: format!("ask-{now}"), peek: false })
-        });
+        let nonce = format!("ask-{}-{}", self.now(), NEXT.fetch_add(1, Ordering::Relaxed));
+        self.bus.lock().member_asks.push((name.to_owned(), nonce.clone()));
+        self.act(name, move |_, _| Some(Message::SyncReq { nonce, peek: false }));
+    }
+
+    /// How many answers the devices gave `name`'s own sync requests (session F96).
+    pub fn member_was_answered(&self, name: &str) -> usize {
+        self.bus.lock().member_answers.get(name).copied().unwrap_or(0)
     }
 
     /// Every relay down: the device reads Reconnecting.
