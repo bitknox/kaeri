@@ -430,7 +430,7 @@ struct RoomConversation: View {
                             .accessibilityHidden(!shown)
                     }
                 }
-                .transition(arrival(rising: slots.count > 1 && slot.id == slots.last?.id && !unsentShows))
+                .transition(arrival(last: slots.count > 1 && slot.id == slots.last?.id))
             }
             if room.shownUnsent != nil {
                 unsentRow.transition(.opacity)
@@ -454,11 +454,6 @@ struct RoomConversation: View {
         }
     }
 
-    /// "Couldn't send · Try again" is under the last slot, or was until this pass: a line
-    /// arriving rises from below only with nothing there, so it never rises through the row nor
-    /// into its place as the row fades with a late echo.
-    private var unsentShows: Bool { room.shownUnsent != nil || unsentWasShown }
-
     /// Reduce Motion, or a screenshot run that asks for it.
     private var motionReduced: Bool {
         #if FIXTURES
@@ -468,12 +463,19 @@ struct RoomConversation: View {
     }
 
     /// A line arriving at the bottom rises into place with the lines above it, on their spring,
-    /// so it never fades in over one still on its way up; any other fades in where it lands (the
-    /// first line, over the local one, one above Couldn't send, and every line under Reduce
-    /// Motion). One leaving fades out.
-    private func arrival(rising: Bool) -> AnyTransition {
+    /// so it never fades in over one still on its way up. With "Couldn't send · Try again" under
+    /// it, it never rises through the row: it waits a moment while the lines above open its place,
+    /// then fades in there. The pass a late echo clears the row in, nothing moves, so its line
+    /// fades in where the row was going. Any other line fades in where it lands (the first line,
+    /// over the local one, and every line under Reduce Motion). One leaving fades out.
+    private func arrival(last: Bool) -> AnyTransition {
         let leaving = AnyTransition.opacity.animation(.fadeOut)
-        guard rising, !motionReduced else { return .asymmetric(insertion: .opacity.animation(.fadeIn), removal: leaving) }
+        let fading = AnyTransition.asymmetric(insertion: .opacity.animation(.fadeIn), removal: leaving)
+        guard last, !motionReduced else { return fading }
+        if room.shownUnsent != nil {
+            return .asymmetric(insertion: .opacity.animation(.fadeIn.delay(0.15)), removal: leaving)
+        }
+        if unsentWasShown { return fading }
         return .asymmetric(insertion: .opacity.combined(with: .offset(y: lineHeight + gap)), removal: leaving)
     }
 
