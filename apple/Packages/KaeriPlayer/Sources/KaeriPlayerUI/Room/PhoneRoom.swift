@@ -52,6 +52,7 @@ struct PhoneRoomUpright: View {
                             .padding(.vertical, 10)
                     }
                     .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, height in talkHeight = height }
+                    .modifier(RoomTopFade(ground: Palette.ground, height: 16))
                     .defaultScrollAnchor(.bottom)
                     .scrollIndicators(.never)
                     // A swipe down the chat puts the keyboard away, as Messages does.

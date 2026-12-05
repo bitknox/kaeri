@@ -22,6 +22,8 @@ struct RoomColumn: View {
     @State private var talkHeight: CGFloat = 0
 
     static let width: CGFloat = 336
+    /// The column's own ground, under the conversation's top fade too.
+    static let ground = Color(rgb: 0x1C2034)
 
     var body: some View {
         RoomClock { now in
@@ -48,6 +50,7 @@ struct RoomColumn: View {
                             .padding(.bottom, 10)
                     }
                     .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, height in talkHeight = height }
+                    .modifier(RoomTopFade(ground: RoomColumn.ground, height: 14))
                     .defaultScrollAnchor(.bottom)
                     .scrollIndicators(.never)
                     .frame(maxHeight: .infinity, alignment: .bottom)
@@ -60,7 +63,7 @@ struct RoomColumn: View {
             // On an iPad the keyboard's region is the one inset left here (the player ignores
             // the container's); a Mac has none.
             .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.bottom > 0 }) { keyboardUp = $0 }
-            .background(Color(rgb: 0x1C2034), in: .rect(cornerRadius: 16))
+            .background(Self.ground, in: .rect(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.glassEdge, lineWidth: 1))
             .overlay {
                 // Invite and Details have nothing to lose: a click outside closes them. Edit
@@ -363,6 +366,31 @@ struct RoomLineActions: View {
             }
         }
         .transition(.opacity)
+    }
+}
+
+/// A short fade at a scrolling conversation's top edge, in the ground under it, while a line is
+/// scrolled up under that edge: a cut line fades out rather than showing sliced. It stands still,
+/// and shows only while something is above, so the first line is never dimmed.
+struct RoomTopFade: ViewModifier {
+    let ground: Color
+    /// Under a line's height.
+    let height: CGFloat
+    @State private var under = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y + $0.contentInsets.top > 0.5 }) { _, now in
+                under = now
+            }
+            .overlay(alignment: .top) {
+                if under {
+                    LinearGradient(colors: [ground, ground.opacity(0)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: height)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
     }
 }
 

@@ -122,6 +122,11 @@ public enum RoomScene: String, CaseIterable, Sendable {
     /// The row up, then Mika's lines 4 s and 7 s after the scene is up: each fades in above the
     /// row once the lines above have opened its place (recorded, not shot).
     case unsentarrives
+    /// A longer talk with the field focused, so the keyboard is up where there is one.
+    case talkwrite
+    /// A talk longer than the room under the video or the iPad's column holds: the conversation
+    /// scrolls, its top line under the edge.
+    case talklong
 
     // Your name in rooms (the room name board). These start with no name chosen: this device
     // goes by its word (Mac, iPhone, iPad) and the room shows the local line with Set a name.
@@ -267,7 +272,7 @@ enum RoomStage {
         case .placeinvite: .invited
         case .watching, .invite, .details, .editrelays, .leave, .cmdw, .quit, .skip, .movestart, .movepick, .full, .hidden,
              .menu, .menuseek, .menusay, .invitesheet, .sidewayswrite, .morph, .fullloop, .place, .placeroom, .placerecentfail, .chatoff, .ticks,
-             .unsent, .unsentechoed, .unsentarrives, .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .namedby, .namedbysays:
+             .unsent, .unsentechoed, .unsentarrives, .talkwrite, .talklong, .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .namedby, .namedbysays:
             .watching
         }
     }
@@ -440,6 +445,27 @@ extension PlayerModel {
                 requestMenu(.episodes)
                 try? await Task.sleep(for: .seconds(3))
             }
+        case .talkwrite, .talklong:
+            var talk = [
+                ("Mika", "that bridge again"), ("Ren", "every single episode"), ("Mika", "it's the good bridge though"), // i18n-skip
+                ("Ren", "the lanterns are new"), ("Mika", "wait, who lit them"), ("Ren", "no idea, keep watching"), // i18n-skip
+                ("Mika", "okay this part is lovely"), ("Ren", "told you"), // i18n-skip
+            ]
+            if scene == .talklong {
+                talk += [
+                    ("Mika", "the music here though"), ("Ren", "same composer as the first season"), // i18n-skip
+                    ("Mika", "how do you know that"), ("Ren", "I read the credits, like a normal person"), // i18n-skip
+                    ("Mika", "nobody reads the credits"), ("Ren", "and yet here we are"), // i18n-skip
+                ]
+                // Three times over: longer than an iPad's column holds too.
+                talk += talk + talk
+            }
+            for (name, message) in talk {
+                _ = await Task.detached { fake.memberSays(name: name, message: message) }.value
+            }
+            guard await roomWaited(10, { room.lines.count >= talk.count }) else { return false }
+            if scene == .talkwrite { room.chatWanted = true }
+            try? await Task.sleep(for: .milliseconds(1200))
         case .sidewayswrite:
             room.draft = "that bridge again" // i18n-skip
             room.writing = true
