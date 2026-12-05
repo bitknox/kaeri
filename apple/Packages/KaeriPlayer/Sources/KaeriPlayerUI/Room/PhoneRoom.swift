@@ -77,9 +77,9 @@ struct PhoneRoomUpright: View {
         .modifier(PhoneRoomSheets(room: room))
     }
 
-    /// The title row, the room's line and the faces. With the keyboard up they take what the
-    /// field leaves and scroll, so the field stays above the keyboard; with it down they stand
-    /// as they are.
+    /// The title row, the room's line and the faces. With the keyboard up the faces are left out
+    /// and the rest takes what the field leaves and scrolls, so the field stays above the
+    /// keyboard; with it down they stand as they are.
     @ViewBuilder private func top(_ status: RoomStatus, _ now: Int64) -> some View {
         let block = VStack(alignment: .leading, spacing: 0) {
             titleRow
@@ -100,8 +100,13 @@ struct PhoneRoomUpright: View {
             .contentTransition(.opacity)
             .animation(.fadeIn, value: status)
             .padding(.top, 14)
-            faces(now)
-                .padding(.top, 14)
+            // The keyboard up, the faces are left out whole rather than cut at the block's edge,
+            // and the chat takes their height (F72's rule: the top rows show whole or not at all).
+            if !keyboardUp {
+                faces(now)
+                    .padding(.top, 14)
+                    .transition(.identity)
+            }
             Rectangle().fill(Palette.faintRule).frame(height: 1).padding(.top, 14)
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { topHeight = $0 }
