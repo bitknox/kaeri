@@ -27,60 +27,76 @@ struct PhoneRoomUpright: View {
     /// The conversation's visible height.
     @State private var talkHeight: CGFloat = 0
     @FocusState private var fieldFocus: Bool
-    /// The keyboard is up: the room under the video is shorter by it.
-    @State private var keyboardUp = false
+    /// The keyboard's own motion, as its last notice gave it: the faces go and come back on it.
+    /// The notice comes just after the keyboard's room changes, so each move takes the motion the
+    /// one before it was given; the keyboard's motion is the same both ways.
+    @State private var keyboardMotion = KeyboardMotion()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The title row, the room's line and the faces at their full height.
     @State private var topHeight: CGFloat = 0
 
     var body: some View {
         RoomClock { now in
             let status = room.status(now: now)
-            VStack(alignment: .leading, spacing: 0) {
-                top(status, now)
-                if !room.inRoom {
-                    // An invitation: no chat, field or reactions until you join (F84). Its note
-                    // sits right under the faces, as on Android.
-                    Text(RoomCopy.chatOpensWhenJoin)
-                        .font(.system(size: 15))
-                        .foregroundStyle(.haze)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 10)
-                    Spacer(minLength: 0)
-                } else {
-                    ScrollView {
-                        RoomConversation(room: room, size: 15, lineHeight: 20, gap: 8, touch: true, minHeight: max(0, talkHeight - 20))
-                            .padding(.vertical, 10)
-                    }
-                    .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, height in talkHeight = height }
-                    .modifier(RoomTopFade(ground: Palette.ground, height: 16))
-                    .defaultScrollAnchor(.bottom)
-                    .scrollIndicators(.never)
-                    // A swipe down the chat puts the keyboard away, as Messages does.
-                    .scrollDismissesKeyboard(.interactively)
-                    .frame(maxHeight: .infinity)
-                    if room.chatOff {
-                        Color.clear.frame(height: 16)
+            // The keyboard's region is the one inset left here (the container's bottom is
+            // ignored where the player places the room). Read while laying out, so what changes
+            // with the keyboard changes in the same pass as its room.
+            GeometryReader { proxy in
+                let keyboardUp = proxy.safeAreaInsets.bottom > 0
+                VStack(alignment: .leading, spacing: 0) {
+                    top(status, now, keyboardUp: keyboardUp)
+                    if !room.inRoom {
+                        // An invitation: no chat, field or reactions until you join (F84). Its note
+                        // sits right under the faces, as on Android.
+                        Text(RoomCopy.chatOpensWhenJoin)
+                            .font(.system(size: 15))
+                            .foregroundStyle(.haze)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 10)
+                        Spacer(minLength: 0)
                     } else {
-                        field
+                        ScrollView {
+                            RoomConversation(room: room, size: 15, lineHeight: 20, gap: 8, touch: true, minHeight: max(0, talkHeight - 20))
+                                .padding(.vertical, 10)
+                        }
+                        .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, height in talkHeight = height }
+                        .modifier(RoomTopFade(ground: Palette.ground, height: 16))
+                        .defaultScrollAnchor(.bottom)
+                        .scrollIndicators(.never)
+                        // A swipe down the chat puts the keyboard away, as Messages does.
+                        .scrollDismissesKeyboard(.interactively)
+                        .frame(maxHeight: .infinity)
+                        if room.chatOff {
+                            Color.clear.frame(height: 16)
+                        } else {
+                            field
+                        }
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            // The keyboard's region is the one inset left here (the container's bottom is
-            // ignored where the player places the room).
-            .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.bottom > 0 }) { keyboardUp = $0 }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { keyboardMotion = KeyboardMotion($0) }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { keyboardMotion = KeyboardMotion($0) }
         .foregroundStyle(.silk)
         .background(Palette.ground)
         .sheet(isPresented: $everyone) { PhoneRoomEveryone(room: room) }
         .modifier(PhoneRoomSheets(room: room))
     }
 
-    /// The title row, the room's line and the faces. With the keyboard up the faces are left out
+    /// Reduce Motion, or a recording that asks for it.
+    private var motionReduced: Bool {
+        #if FIXTURES
+        if ProcessInfo.processInfo.environment["KAERI_REDUCE_MOTION"] == "1" { return true }
+        #endif
+        return reduceMotion
+    }
+
+    /// The title row, the room's line and the faces. With the keyboard up the faces are put away
     /// and the rest takes what the field leaves and scrolls, so the field stays above the
     /// keyboard; with it down they stand as they are.
-    @ViewBuilder private func top(_ status: RoomStatus, _ now: Int64) -> some View {
+    @ViewBuilder private func top(_ status: RoomStatus, _ now: Int64, keyboardUp: Bool) -> some View {
         let block = VStack(alignment: .leading, spacing: 0) {
             titleRow
             VStack(alignment: .leading, spacing: 0) {
@@ -102,13 +118,27 @@ struct PhoneRoomUpright: View {
             .padding(.top, 14)
             // The keyboard up, the faces are left out whole rather than cut at the block's edge,
             // and the chat takes their height (F72's rule: the top rows show whole or not at all).
-            if !keyboardUp {
-                faces(now)
-                    .padding(.top, 14)
-                    .transition(.identity)
-            }
+            // Their place closes and opens on the keyboard's motion; they fade in the first half of
+            // its rise, mostly gone before the closing edge meets them, and back in once their
+            // place is open, never cut mid-way. Under Reduce Motion they simply go, and come back
+            // whole.
+            faces(now)
+                .padding(.top, 14)
+                .opacity(keyboardUp ? 0 : 1)
+                // A step under Reduce Motion: no animation at all here (nil, or none long) would
+                // leave the faces to the block's keyboard motion below.
+                .animation(keyboardUp ? (motionReduced ? Animation.step : keyboardMotion.half)
+                    : (motionReduced ? Animation.step : .fadeIn).delay(keyboardMotion.seconds),
+                    value: keyboardUp)
+                .frame(height: keyboardUp ? 0 : nil, alignment: .top)
+                .clipped()
+                .allowsHitTesting(!keyboardUp)
+                .accessibilityHidden(keyboardUp)
             Rectangle().fill(Palette.faintRule).frame(height: 1).padding(.top, 14)
         }
+        // The keyboard's own change comes with no animation of SwiftUI's (UIKit moves the views
+        // it hosts): the faces' place closes and opens on the keyboard's motion all the same.
+        .animation(keyboardMotion.animation, value: keyboardUp)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { topHeight = $0 }
         // One scroll view either way, so nothing in it starts over as the keyboard comes and goes:
         // with the keyboard down it hugs what it holds and stays still.
@@ -496,5 +526,46 @@ struct PhoneRoomVideoPanel: View {
             number, room.invitation == nil ? room.view?.roomEpisode?.name : nil,
             minutes: room.episodeId.flatMap { store.titles[$0]?.duration }.map(Int.init))
     }
+}
+
+/// The keyboard's motion as its notice gives it: its duration, and its curve as a SwiftUI
+/// animation. The keyboard's own curve (7) has no public shape; measured frame by frame on the
+/// Simulator (iOS 26) it is half way in about a sixth of its duration and nine tenths in about two
+/// fifths, which this timing curve comes near. Before the first notice (the keyboard's room comes
+/// just ahead of it), what that notice says on iOS 26.
+struct KeyboardMotion: Equatable {
+    var seconds: Double = 0.3833
+    var curve: Int = 7
+
+    init() {}
+
+    init(_ notice: Notification) {
+        if let seconds = notice.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double, seconds > 0 {
+            self.seconds = seconds
+        }
+        if let curve = notice.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? Int {
+            self.curve = curve
+        }
+    }
+
+    var animation: Animation { animation(over: seconds) }
+
+    /// The same curve in half the time.
+    var half: Animation { animation(over: seconds / 2) }
+
+    private func animation(over seconds: Double) -> Animation {
+        switch UIView.AnimationCurve(rawValue: curve) {
+        case .easeInOut: .easeInOut(duration: seconds)
+        case .easeIn: .easeIn(duration: seconds)
+        case .easeOut: .easeOut(duration: seconds)
+        case .linear: .linear(duration: seconds)
+        default: .timingCurve(0.38, 0.7, 0.125, 1, duration: seconds)
+        }
+    }
+}
+
+private extension Animation {
+    /// At once, as an animation, so it takes the place of one around it.
+    static let step = Animation.linear(duration: 0.001)
 }
 #endif
