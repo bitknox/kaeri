@@ -181,7 +181,12 @@ pub struct Room {
     /// Per member, how long its last few bodies took to arrive by the clocks (now − `t`): the
     /// least is the delivery plus the two clocks' difference, so a body's lateness is its own
     /// delay less that, whatever the clocks ([`Room::lateness`]).
+    /// Forgotten when the member goes Left or speaks from a new session: a new launch's clock
+    /// may not be the old one's (F90c).
     delays: std::collections::HashMap<Mid, std::collections::VecDeque<i64>>,
+    /// Per member, the wait its Ready was last for and when it was said, on this device's clock:
+    /// a late Ready ends a wait no earlier than anyone else's Ready for it (F90c).
+    readied: std::collections::HashMap<Mid, (u64, i64)>,
     /// A write heard late that plays: when it took effect, on this device's clock, for the run
     /// to start from rather than from when it was heard.
     run_from: Option<i64>,
@@ -272,6 +277,7 @@ impl Room {
             wait_from: None,
             answer_at: None,
             delays: std::collections::HashMap::new(),
+            readied: std::collections::HashMap::new(),
             run_from: None,
             ready_from: None,
             count_zero: None,
@@ -440,6 +446,12 @@ impl Room {
 
     /// This device's own status changed.
     pub fn set_status(&mut self, status: Status, now: i64) {
+        let wseq = self.playhead.as_ref().map(|h| h.wseq);
+        if let Some(wseq) = wseq.filter(|w| status.rdy == Some(*w))
+            && self.members.get(&self.me).is_some_and(|me| me.status.rdy != Some(wseq))
+        {
+            self.readied.insert(self.me.clone(), (wseq, now));
+        }
         if let Some(me) = self.members.get_mut(&self.me) {
             me.status = status;
             me.status_at = now;
@@ -698,6 +710,7 @@ impl Room {
             let limit = if m.status.bg { LEFT_AFTER_BACKGROUND } else { LEFT_AFTER };
             if now - m.heard_at > limit {
                 m.left_at = Some(m.heard_at + limit);
+                self.delays.remove(&m.mid);
                 self.expired.push(m.mid.clone());
             }
         }
@@ -910,6 +923,13 @@ impl Room {
         // When it was written, on this device's clock: its hearing less its lateness, judged
         // by the member's own delays so the two clocks' difference cancels. A lateness no
         // relay explains ages nothing.
+        // A member back from a new launch: its old delays judge a clock it may no longer have
+        // (F90c: one stepped back 5 s while away read its first Ready as said 5 s early).
+        if matches!(body.m, Message::Hello { .. })
+            && self.members.get(&body.mid).is_some_and(|m| m.session != body.from)
+        {
+            self.delays.remove(&body.mid);
+        }
         let delay = now - body.t;
         let lateness = self.lateness(&body.mid, delay);
         // With none of the member's delays to judge by, its lateness is the clocks' difference
@@ -1077,10 +1097,22 @@ impl Room {
         if !late {
             member.said = (body.from.clone(), body.ctr);
             // A Ready for the current wait, heard late: when it was said (session F90), never
-            // before the wait's own write took effect here (F90b).
+            // before the wait's own write took effect here (F90b), nor before anyone else's
+            // Ready for it was said (F90c: one heard first but said later ended the wait).
             let readied = wseq.is_some() && body.st.rdy == wseq && member.status.rdy != wseq;
-            if readied && last_waited && dated < now {
-                self.ready_from = Some(dated.max(wait_began));
+            if let Some(wseq) = wseq.filter(|_| readied) {
+                let said = dated.max(wait_began);
+                let others = self
+                    .readied
+                    .iter()
+                    .filter(|(mid, (w, _))| **mid != body.mid && *w == wseq)
+                    .map(|(_, (_, at))| *at)
+                    .max();
+                let said_last = others.map_or(said, |at| said.max(at));
+                if last_waited && said_last < now {
+                    self.ready_from = Some(said_last);
+                }
+                self.readied.insert(body.mid.clone(), (wseq, said));
             }
             if member.status != body.st {
                 member.status = body.st.clone();
@@ -1099,6 +1131,7 @@ impl Room {
                 if let Some(m) = self.members.get_mut(&body.mid) {
                     m.left_at.get_or_insert(now);
                 }
+                self.delays.remove(&body.mid);
                 if !was_left {
                     out.push(Happening::Left { mid: body.mid });
                 }
