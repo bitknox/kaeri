@@ -3722,6 +3722,11 @@ pub fn settings_note_torrents_while_casting_computer() -> String {
     text("settings-note-torrents-while-casting-computer", &[])
 }
 
+/// Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+pub fn settings_upscaling_natural_plain() -> String {
+    text("settings-upscaling-natural-plain", &[])
+}
+
 /// Button on a notice that asks to open the plugin stores.
 pub fn shell_open_stores() -> String {
     text("shell-open-stores", &[])

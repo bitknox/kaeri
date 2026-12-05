@@ -31,3 +31,4 @@ controller-help-title = コントローラー
 controller-help-buttons = コントローラーのボタン
 settings-note-cast-tvs-computer = 「テレビで再生」のChromecastの下に表示されます。このコンピューターがエピソードを送信します。
 settings-note-torrents-while-casting-computer = オンにすると、Chromecast内蔵のテレビでトレントを再生できます。再生中はこのコンピューターがエピソードを送信します。
+settings-upscaling-natural-plain = 自然

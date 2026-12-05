@@ -2177,6 +2177,9 @@ settings-note-cast-tvs-computer = Bunlar, TV'de oynat grubunda Chromecast altın
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = Bu açıkken yerleşik Chromecast'li bir TV torrent oynatabilir. Bölüm oynadığı sürece onu bu bilgisayar gönderir.
 
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Doğal
+
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Eklenti mağazalarını aç
 
