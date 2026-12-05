@@ -274,9 +274,9 @@ const COUNT_SLACK_SECONDS: f64 = 1.0;
 /// asked for a seek after that write), ms.
 const SETTLING_MS: i64 = 1_000;
 
-/// A seat whose player played to its end is at the room's end while the room's place is within
-/// this of where it ended: it waits there for Up next. Further back, its player has closed short
-/// of the room (session F71).
+/// A seat whose player played to its end is at the room's end while both the room's place and
+/// where it ended are within this of its file's known length: it waits there for Up next.
+/// Further back, or with no length known, its player has closed short of the room (session F71).
 const END_SLACK_S: f64 = 10.0;
 
 /// The longest a new room started from this device's player waits for that player's seat, ms.
@@ -1104,6 +1104,8 @@ struct Task {
     /// Where this seat's player last said it was, since it took its seat (`status.pos` keeps
     /// the last file's place): `None` before its first sample.
     seat_pos: Option<f64>,
+    /// The length of the file this seat's player has open, once it says one.
+    seat_len: Option<f64>,
     /// When the player said its pause changed with no cue behind it: a press is the viewer's
     /// only then.
     pressed_at: Option<i64>,
@@ -2477,7 +2479,8 @@ impl Task {
 
     fn on_report(&mut self, report: SeatReport) {
         match report {
-            SeatReport::Playing { id, episode, .. } => {
+            SeatReport::Playing { id, episode, duration, .. } => {
+                self.seat_len = duration;
                 let ep = Ep(id.get(), episode);
                 let wseq = self.room.playhead().map(|h| h.wseq);
                 let on_room = self.room.playhead().is_some_and(|h| h.ep == ep);
@@ -2615,15 +2618,18 @@ impl Task {
                 // the room plays to): it waits there for Up next, and is ready for the room's
                 // wait at the end, which a player that ends at once on a seek to the very end
                 // never shows a frame to answer (session F71).
-                // A player that ended before its first sample (opened at the room's very end, it
-                // showed no frame) ended where the room is (t26 on F71).
+                // Only near a length the player said, where it said it was: a file that ends
+                // early, one whose length is never said, or one that never said a place (its last
+                // stream failed; the length comes with the first place) never claims the end
+                // (t1c on F71's follow-up).
                 let room_pos = self.room.position(now);
+                let near = |at: Option<f64>| {
+                    at.zip(self.seat_len).is_some_and(|(at, len)| at + END_SLACK_S >= len)
+                };
                 let at_end = finished
                     && head.as_ref().is_some_and(|(ep, _)| self.status.ep.as_ref() == Some(ep))
-                    && self
-                        .seat_pos
-                        .or(room_pos)
-                        .is_some_and(|end| room_pos.is_some_and(|p| p + END_SLACK_S >= end));
+                    && near(room_pos)
+                    && near(self.seat_pos);
                 if at_end {
                     let wseq = head.map(|(_, wseq)| wseq);
                     self.set_status(|s| {
@@ -3602,6 +3608,7 @@ async fn run(
         no_source: false,
         player_paused: None,
         seat_pos: None,
+        seat_len: None,
         pressed_at: None,
         #[cfg(feature = "testing")]
         held: false,
@@ -3761,6 +3768,7 @@ impl Task {
             SeatMessage::Seated(cues) => {
                 self.cues = Some(cues);
                 self.seat_pos = None;
+                self.seat_len = None;
                 self.pause.forget();
             }
             SeatMessage::Report(report) => self.on_report(report),
