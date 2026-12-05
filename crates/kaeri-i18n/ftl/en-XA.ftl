@@ -12585,6 +12585,12 @@ room-chat-up-next-cancelled = [{ $name } çàñçéļļéð üþ ñéẋţ~~~~~~
 # Chat line on your own device: your name was taken, so the room knows you by this one.
 room-chat-renamed = [Ýöü'ŕé { $name } îñ ţĥîš ŕööɱ~~~~~~~]
 
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = [{ $old } îš ñöŵ { $name }~~~~~]
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = [Ýöü'ŕé ñöŵ { $name }~~~~~]
+
 # Button that shows the room's column again after Hide room.
 room-show = [Šĥöŵ ŕööɱ~~~]
 
@@ -12689,6 +12695,45 @@ room-sources-found-line =
         [one] [Öñé šöüŕçé ĥàš îţ. Îţ þļàýš ƒöŕ éṽéŕýöñé îñ ţĥé ŕööɱ.~~~~~~~~~~~~~~~~]
        *[other] [{ $count } šöüŕçéš ĥàṽé îţ. Ýöüŕ þîçķ þļàýš ƒöŕ éṽéŕýöñé îñ ţĥé ŕööɱ.~~~~~~~~~~~~~~~~~~~]
     }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = [Ýöüŕ ñàɱé îñ ŕööɱš~~~~~~]
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = [Éṽéŕýöñé îñ ţĥé ŕööɱ šééš ţĥîš ñàɱé, àñð ýöüŕ îñṽîţé ļîñķš çàŕŕý îţ.~~~~~~~~~~~~~~~~~~~~~]
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = [Ļéƒţ éɱþţý, öţĥéŕš šéé { $device }.~~~~~~~~~]
+
+# Character counter under the field: "20 / 24".
+room-name-count = [{ $count } / { $max }~~~]
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = [Çĥàñĝé ýöüŕ ñàɱé…~~~~~~]
+
+# Button that keeps the new name.
+room-name-save = [Šàṽé~~]
+
+# Label of the name field.
+room-name-field = [Ñàɱé~~]
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = [Çĥàñĝé ýöüŕ ñàɱé~~~~~]
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = [Öţĥéŕš šéé ýöü àš { $name }~~~~~~~]
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = [Çĥàñĝé~~]
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = [Ýöü'ŕé îñṽîţéð~~~~~]
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = [Öţĥéŕš îñ ţĥé ŕööɱ šéé ýöü àš { $name }.~~~~~~~~~~~]
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = [Šéţ à ñàɱé~~~]
 
 # Button that shows the season before.
 seasonal-previous = [Þŕéṽîöüš šéàšöñ~~~~~]

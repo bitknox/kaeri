@@ -18,7 +18,8 @@ use kaeri_model::{
     hosted::{MpvValue, PlayerChoice, PlayerOp, PlayerReport},
     room::{
         MemberState, OldInvite, RoomCommand, RoomConnection, RoomEpisode, RoomLeftWhy,
-        RoomMember, RoomMessageKind, RoomStartKind, RoomView, WaitReason,
+        RoomMember, RoomMessageKind, RoomNameView, RoomShare, RoomStartKind, RoomView,
+        WaitReason,
     },
 };
 
@@ -5205,6 +5206,11 @@ fn engine_on(
 /// F79: the name this device joins a new room under, given no name: a room started from a
 /// playing episode, as [`a_room_of_your_own`] starts one, so it is kept in Recent rooms.
 fn joined_without_a_name(engine: &Arc<FfiEngine>) -> RoomView {
+    joined_as(engine, None)
+}
+
+/// [`joined_without_a_name`], with `name` given to the Lobby when there is one.
+fn joined_as(engine: &Arc<FfiEngine>, name: Option<&str>) -> RoomView {
     let id = kaeri_core::ids::AnilistId::new(900_001);
     engine.send(Command::Play {
         id,
@@ -5222,7 +5228,7 @@ fn joined_without_a_name(engine: &Arc<FfiEngine>) -> RoomView {
     }
     engine.send(Command::Room(RoomCommand::Lobby {
         invite: None,
-        name: None,
+        name: name.map(str::to_owned),
         pick: Some(RoomEpisode { id, episode: "9".into() }),
         anyway: false,
     }));
@@ -5659,6 +5665,175 @@ fn a_tell_missed_in_the_background_is_said_again_in_the_foreground() {
     stop.store(true, Ordering::SeqCst);
     reporter.join().unwrap();
     assert!(again, "not said again back in the foreground");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// The `RoomName` events read until `done` holds for one.
+fn name_events(
+    engine: &Arc<FfiEngine>,
+    done: impl Fn(&RoomNameView) -> bool + Send + 'static,
+) -> RoomNameView {
+    let read = before_the_room(engine, move |e| matches!(e, Event::RoomName(v) if done(v)));
+    read.iter()
+        .rev()
+        .find_map(|e| match e {
+            Event::RoomName(v) => Some(v.clone()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// Room name: Settings reads the name with the device's word beside it, a name set is cleaned
+/// and kept in the file, and clearing it gives the device's word back.
+#[test]
+fn the_room_name_is_set_cleaned_kept_and_cleared() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    engine.send(Command::Room(RoomCommand::LoadName));
+    let view = name_events(&engine, |_| true);
+    assert_eq!(view, RoomNameView { chosen: None, device: "Mac".into(), max: 24 });
+
+    engine
+        .send(Command::Room(RoomCommand::Rename { name: " \u{202E}Ada \n Lovelace ".into() }));
+    let view = name_events(&engine, |v| v.chosen.is_some());
+    assert_eq!(view.chosen.as_deref(), Some("Ada Lovelace"));
+    assert_eq!(room_name_in_the_file(&engine, &root), "Ada Lovelace");
+
+    engine.send(Command::Room(RoomCommand::Rename { name: "   ".into() }));
+    let view = name_events(&engine, |v| v.chosen.is_none());
+    assert_eq!(view.device, "Mac");
+    assert_eq!(room_name_in_the_file(&engine, &root), "");
+    engine.shutdown();
+}
+
+/// Room name: a name given to one room is for that room. Before, the first name given in a room
+/// was kept as the person's, behind their back; only Settings and the editor keep one now.
+#[test]
+fn a_name_given_to_one_room_is_not_kept() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let view = joined_as(&engine, Some("Ren"));
+    assert_eq!(view.name, "Ren");
+    assert!(view.name_chosen);
+    assert_eq!(room_name_in_the_file(&engine, &root), "");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Room name: with no name set the room says so on this device only, and the invite this
+/// device shares carries no name ("You're invited", never "Mac invited you").
+#[test]
+fn with_no_name_set_the_invite_carries_none() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let view = joined_without_a_name(&engine);
+    assert!(!view.name_chosen);
+    let (view, _, _) =
+        until_from(&engine, (Some(view), Vec::new()), |v, _, _| v.link.is_some());
+    let share = RoomShare::parse(view.link.as_deref().unwrap()).unwrap().unwrap();
+    assert_eq!(share.by, None);
+
+    engine.send(Command::Room(RoomCommand::Rename { name: "Ada".into() }));
+    let (view, _, _) = until_from(&engine, (Some(view), Vec::new()), |v, _, _| v.name_chosen);
+    let share = RoomShare::parse(view.link.as_deref().unwrap()).unwrap().unwrap();
+    assert_eq!(share.by.as_deref(), Some("Ada"));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Room name: renamed in a room, this device goes by the new name at once, says "You're now
+/// Ada" here, and the others hear it with no rejoin.
+#[test]
+fn a_rename_in_a_room_reaches_the_others_at_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let view = joined_without_a_name(&engine);
+    assert_eq!(view.name, "Mac");
+    room.add_member("Mika".into());
+    let me = room.device_member_id().expect("this device is in the room");
+
+    engine.send(Command::Room(RoomCommand::Rename { name: "Ada".into() }));
+    let (view, _, read) = until_from(&engine, (Some(view), Vec::new()), |v, _, r| {
+        v.name == "Ada"
+            && r.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::YouRenamed { .. })))
+    });
+    assert!(view.name_chosen);
+    let said = read.iter().find_map(|e| match e {
+        Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::YouRenamed { .. }) => {
+            Some(m.text.clone())
+        }
+        _ => None,
+    });
+    assert_eq!(said.as_deref(), Some("You're now Ada"));
+    assert!(
+        wait_for(|| room.member_sees_name("Mika".into(), me.clone()).as_deref() == Some("Ada")),
+        "Mika still sees {:?}",
+        room.member_sees_name("Mika".into(), me.clone())
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Room name: renames faster than the send limit are never refused; the last one wins, here
+/// and for the others.
+#[test]
+fn renames_in_a_row_end_on_the_last_name() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let view = joined_without_a_name(&engine);
+    room.add_member("Mika".into());
+    let me = room.device_member_id().expect("this device is in the room");
+    for name in ["Ad", "Ada", "Adam", "Ada L", "Ada Lo"] {
+        engine.send(Command::Room(RoomCommand::Rename { name: name.into() }));
+    }
+    until_from(&engine, (Some(view), Vec::new()), |v, _, _| v.name == "Ada Lo");
+    assert!(
+        wait_for(
+            || room.member_sees_name("Mika".into(), me.clone()).as_deref() == Some("Ada Lo")
+        ),
+        "Mika sees {:?}",
+        room.member_sees_name("Mika".into(), me.clone())
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Room name: someone else's new name is said once, "Mika is now Ada", and their row takes it.
+#[test]
+fn someone_else_s_new_name_is_said_and_shown() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let view = joined_without_a_name(&engine);
+    room.add_member("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), Vec::new()), |_, m, _| {
+        m.iter().any(|m| m.name == "Mika")
+    });
+    room.member_renames("Mika".into(), "Ada".into());
+    let (_, members, read) =
+        until_from(&engine, (Some(view), members), |_, m, _| m.iter().any(|m| m.name == "Ada"));
+    assert!(!members.iter().any(|m| m.name == "Mika"), "{members:?}");
+    let lines: Vec<(RoomMessageKind, String)> = read
+        .iter()
+        .filter_map(|e| match e {
+            Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::NameChanged { .. }) => {
+                Some((m.kind.clone(), m.text.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        vec![(
+            RoomMessageKind::NameChanged { old: "Mika".into(), name: "Ada".into() },
+            "Mika is now Ada".into()
+        )]
+    );
     std::mem::forget(room);
     engine.shutdown();
 }
