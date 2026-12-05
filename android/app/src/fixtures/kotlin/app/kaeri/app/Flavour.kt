@@ -319,7 +319,8 @@ internal object Flavour {
         if (!reachedReading(intent, store)) return false
         FixtureRoom.named(intent.getStringExtra("room"))?.let { scene ->
             val app = appContext as? KaeriApp ?: return false
-            return FixtureRoom.stage(scene, store, { app.player.isPresented && app.player.hasPicture }, intent.getStringExtra("roomat")?.toLongOrNull())
+            val names = FixtureRoom.Names.of(intent.getStringExtra("roomunnamed"), intent.getStringExtra("roomby"), intent.getStringExtra("roomrename"))
+            return FixtureRoom.stage(scene, store, { app.player.isPresented && app.player.hasPicture }, intent.getStringExtra("roomat")?.toLongOrNull(), names)
         }
         intent.getStringExtra("sheet")?.takeIf { it.startsWith("match") }?.let { stageMatch(store, it) }
         intent.getStringExtra("discussion")?.let { value ->
