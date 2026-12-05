@@ -1220,8 +1220,14 @@ struct Task {
     /// unanswered knows nobody yet): with no one heard, this device is alone (session F67). A
     /// relay's stored event isn't someone heard (F74).
     heard_others: HashMap<Mid, i64>,
-    /// Since when this device has been unsure of its place.
-    unsure_since: Option<i64>,
+    /// Since when this device, unsure of its place, has had everyone else here unsure too: the
+    /// turns count from then, the same moment on every device (session F88b: counted from each
+    /// one's own doubt, two long unsure took their turns at once when a third left).
+    all_unsure_since: Option<i64>,
+    /// When this device said its first Hello in this room: a joiner for [`JOINER_MS`] after, as
+    /// the others count it from hearing that Hello (session F88b: it counted itself one until
+    /// placed, the others for 30 s, and the turns' order parted).
+    hello_at: Option<i64>,
     /// Its turn came with everyone else unsure, and it asked once more then: it takes its own
     /// place only if that ask goes unanswered (F74 review: the first in turn, placed, answers it).
     turn_asked: bool,
@@ -2128,12 +2134,10 @@ impl Task {
             })
     }
 
-    /// Everyone else present is unsure of their place too (each has asked lately), and this
-    /// device's turn has come: [`UNSURE_GIVE_UP_MS`] unsure, and [`UNSURE_STEP_MS`] more for
-    /// each before it by member id. A room whose devices all lost their place (its starter
-    /// gone, the rest back from an outage) settles on the first one's (session F74).
-    fn everyone_unsure(&self, now: i64) -> bool {
-        let Some(since) = self.unsure_since else { return false };
+    /// Everyone else here is unsure of their place too (each has asked lately): how many come
+    /// before this device in the turns. Devices placed before go first, then joiners, each by
+    /// member id (F74b review: a joiner's empty place could win over a returning device's).
+    fn all_unsure(&self, now: i64) -> Option<i64> {
         let fresh = |mid: &Mid| {
             self.asked_by.get(mid).is_some_and(|(at, _)| now - at <= ASKED_FRESH_MS)
         };
@@ -2149,21 +2153,31 @@ impl Task {
                 others.push(mid);
             }
         }
-        let asking = others.iter().all(|mid| fresh(mid));
-        // Devices placed before go first, then joiners, each by member id (F74b review: a
-        // joiner's empty place could win over a returning device's).
+        if others.is_empty() || !others.iter().all(|mid| fresh(mid)) {
+            return None;
+        }
+        // One rule for a joiner, here and everywhere: its first Hello less than [`JOINER_MS`]
+        // ago, by its own saying or by the others' hearing (session F88b).
         let joiner = |mid: &Mid| {
             if *mid == self.me {
-                self.room.is_joining()
+                self.hello_at.is_some_and(|at| now - at < JOINER_MS)
             } else {
                 self.room.member(mid).is_some_and(|m| now - m.joined_at < JOINER_MS)
             }
         };
         let mine = (joiner(&self.me), &self.me);
-        let before = others.iter().filter(|mid| (joiner(mid), **mid) < mine).count() as i64;
-        !others.is_empty()
-            && asking
-            && now - since >= UNSURE_GIVE_UP_MS + before * UNSURE_STEP_MS
+        Some(others.iter().filter(|mid| (joiner(mid), **mid) < mine).count() as i64)
+    }
+
+    /// Everyone else here is unsure too, and this device's turn has come: [`UNSURE_GIVE_UP_MS`]
+    /// since the room became all unsure, and [`UNSURE_STEP_MS`] more for each before it. A room
+    /// whose devices all lost their place (its starter gone, the rest back from an outage)
+    /// settles on the first one's (session F74).
+    fn everyone_unsure(&self, now: i64) -> bool {
+        let (Some(since), Some(before)) = (self.all_unsure_since, self.all_unsure(now)) else {
+            return false;
+        };
+        now - since >= UNSURE_GIVE_UP_MS + before * UNSURE_STEP_MS
     }
 
     /// No one answered: this device takes the room's place as its own.
@@ -2220,10 +2234,12 @@ impl Task {
             // Unplaced, or everyone says this device's place is far off: ask again.
             let lost = !self.room.placed() || self.room.far_off(now);
             if self.room.placed() {
-                self.unsure_since = None;
                 self.turn_asked = false;
+            }
+            if !self.room.placed() && self.all_unsure(now).is_some() {
+                self.all_unsure_since.get_or_insert(now);
             } else {
-                self.unsure_since.get_or_insert(now);
+                self.all_unsure_since = None;
             }
             // Its ask unanswered, alone (session F67: a lone device asked every 5 s and read
             // Reconnecting for good), or with everyone else unsure too, in its turn (F74: an
@@ -3565,6 +3581,7 @@ impl Task {
         self.replaced = false;
         self.unanswered_since = None;
         self.came_t = None;
+        self.hello_at = None;
         self.replays.clear();
         self.catch_up = None;
         self.synced = !matches!(start, Start::Join { .. });
@@ -3725,6 +3742,8 @@ impl Task {
 
     fn hello(&mut self) {
         self.joined = true;
+        let now = self.now();
+        self.hello_at.get_or_insert(now);
         if !matches!(self.connection, RoomConnection::Reconnecting { .. }) {
             self.connection = RoomConnection::Connected;
         }
@@ -3962,7 +3981,8 @@ async fn run(
         ever_up: false,
         heard_others: HashMap::new(),
         turn_asked: false,
-        unsure_since: None,
+        all_unsure_since: None,
+        hello_at: None,
         asked_by: HashMap::new(),
         seek_cued: std::cell::Cell::new(None),
         alive_stamped: 0,
