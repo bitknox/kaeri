@@ -52,9 +52,12 @@ sealed class RoomColumn : Grid
         Visibility = Visibility.Collapsed,
     };
     readonly Grid foot;
+    /// <summary>Before joining, in the foot's place (F84): the chat opens when you join.</summary>
+    readonly TextBlock opensLine;
     /// <summary>What the room allows the chat now: its length and the wait before the next send.</summary>
     RoomChatState? chatState;
     bool joined;
+    RoomScene? shownScene;
     readonly Button send = new() { Content = RoomWords.Send, Height = 32, Padding = new Thickness(12, 0, 12, 0) };
     readonly Button inviteButton, detailsButton, leaveButton;
     readonly TextBlock headTitle;
@@ -212,6 +215,18 @@ sealed class RoomColumn : Grid
         foot.Children.Add(send);
         Grid.SetRow(foot, 5);
         Children.Add(foot);
+        opensLine = new TextBlock
+        {
+            Text = RoomWords.ChatOpensOnJoin,
+            FontSize = 13,
+            LineHeight = 18,
+            TextWrapping = TextWrapping.WrapWholeWords,
+            Foreground = Haze,
+            Margin = new Thickness(0, 0, 0, 14),
+            Visibility = Visibility.Collapsed,
+        };
+        Grid.SetRow(opensLine, 5);
+        Children.Add(opensLine);
         SizeChanged += (_, _) => peopleScroll.MaxHeight = (XamlRoot?.Size.Height ?? ActualHeight) < 680 ? 3 * 44 : 5 * 44;
     }
 
@@ -271,6 +286,7 @@ sealed class RoomColumn : Grid
         ShowChat(conversation);
         // Before joining, the chat waits for the room.
         joined = scene.Invited is null;
+        shownScene = scene;
         // While invited the heading says so: the card over the video names the show and the episode.
         var heading = joined ? RoomWords.Title : RoomWords.Invitation;
         if (headTitle.Text != heading)
@@ -289,7 +305,15 @@ sealed class RoomColumn : Grid
         chatState = state;
         var shown = chatHidden ? Visibility.Collapsed : Visibility.Visible;
         if (chatScroll.Visibility != shown)
-            chatScroll.Visibility = foot.Visibility = shown;
+            chatScroll.Visibility = shown;
+        // Before joining, one line in the field's place says when the chat opens (F84).
+        var holds = shownScene is { } s ? Rooms.ColumnFoot(s, chatHidden) : chatHidden ? RoomFoot.None : RoomFoot.Field;
+        var field = holds == RoomFoot.Field ? Visibility.Visible : Visibility.Collapsed;
+        var opens = holds == RoomFoot.OpensOnJoin ? Visibility.Visible : Visibility.Collapsed;
+        if (foot.Visibility != field)
+            foot.Visibility = field;
+        if (opensLine.Visibility != opens)
+            opensLine.Visibility = opens;
         ShowLimits();
     }
 

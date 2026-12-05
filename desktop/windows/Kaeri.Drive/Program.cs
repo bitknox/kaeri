@@ -58,6 +58,8 @@ var all = new (string Name, Func<Run, Task> Body, string Scene, bool Player)[]
     // The player and the room rehearsals filmed untouched, frame by frame (PlayerFilm.cs). By name only.
     ("player-film", PlayerFilm.All, "playing", true),
     ("room-film", PlayerFilm.Room, "watching", false),
+    // The room's column on the room-invited frame, checked through UI Automation (RoomChecks.cs). By name only.
+    ("room-invited", RoomChecks.Invited, "watching", false),
     // The browsing screens left alone while the engine sends its events (IdleScenario.cs). By name only.
     ("idle", IdleScenario.All, "watching", false),
     ("idle-real", IdleScenario.All, "", false),
@@ -68,7 +70,7 @@ var all = new (string Name, Func<Run, Task> Body, string Scene, bool Player)[]
     ("hover-trailer", HoverTrailerScenario.All, "", false),
 };
 if (options.Only is null)
-    all = [.. all.Where(s => s.Name is not ("dump" or "real" or "real-nav" or "feel" or "feel-real" or "scroll" or "scroll-real" or "pages" or "pages-sources" or "wheel" or "player-checks" or "player-film" or "room-film" or "idle" or "idle-real" or "hover-card" or "season" or "hover-trailer"))];
+    all = [.. all.Where(s => s.Name is not ("dump" or "real" or "real-nav" or "feel" or "feel-real" or "scroll" or "scroll-real" or "pages" or "pages-sources" or "wheel" or "player-checks" or "player-film" or "room-film" or "room-invited" or "idle" or "idle-real" or "hover-card" or "season" or "hover-trailer"))];
 // The trailer run uses the profile copy only: without one it would start on the person's own profile.
 if (options.Only?.Contains("hover-trailer") == true && Environment.GetEnvironmentVariable("KAERI_PROFILE_ROOT") is not { Length: > 0 })
 {
@@ -156,6 +158,12 @@ sealed class Run(string name, Args options, string scene, string? media)
         // A room rehearsal, for room-film.
         if (Environment.GetEnvironmentVariable("KAERI_DRIVE_SHOW") is { Length: > 0 } show)
             info.ArgumentList.Add($"--show={show}");
+        // The room checks: their frame, in English, since they look for the column's words.
+        if (Name == "room-invited")
+        {
+            info.ArgumentList.Add("--show=room-invited");
+            info.ArgumentList.Add("--language=en");
+        }
         if (media is not null)
         {
             info.ArgumentList.Add($"--media={media}");
