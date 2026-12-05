@@ -3126,8 +3126,9 @@ fn a_device_alone_and_unsure_still_answers_a_newcomer() {
 /// F74 review (2): the first in turn takes its own place, and the next takes it from its answer,
 /// never one of its own. Both go to the background (where a device answers no one); the second
 /// comes back and loses its place 7 s before the first. Its turn comes while the first's last ask
-/// is still fresh, just after the first took its own place without answering. Once the turns are
-/// over, someone has answered.
+/// is still fresh, just after the first took its own place without answering. Once it settles,
+/// at most one device took a place of its own (session F88b: the count of answers couldn't
+/// tell one from two).
 #[test]
 fn the_next_in_turn_takes_the_firsts_place_not_its_own() {
     use kaeri_model::command::AppState;
@@ -3142,7 +3143,6 @@ fn the_next_in_turn_takes_the_firsts_place_not_its_own() {
     let (first, second) = if ada_id < ben_id { (&ada, &ben) } else { (&ben, &ada) };
     room.member_leaves("Mika".into());
     thread::sleep(Duration::from_secs(2));
-    let answered = room.device_answers();
     // Both away, then back: each asks where the room is, the second 7 s before the first, and
     // neither, away or unsure, answers the other.
     for device in [first, second] {
@@ -3152,9 +3152,13 @@ fn the_next_in_turn_takes_the_firsts_place_not_its_own() {
     second.send(Command::AppPhase { phase: AppState::Foreground });
     thread::sleep(Duration::from_secs(7));
     first.send(Command::AppPhase { phase: AppState::Foreground });
-    // The first's turn 10 s on, the second's 16 s after its own loss: over by 30 s.
+    // The turns are over by 30 s.
     thread::sleep(Duration::from_secs(30));
-    assert!(room.device_answers() > answered, "both took a place of their own");
+    // A device in the background answers last, so the first may have answered the second
+    // already: no turn at all. Either way, never two places of their own.
+    let own = kaeri_engine::room::testing_self_placings(&ada_id)
+        + kaeri_engine::room::testing_self_placings(&ben_id);
+    assert!(own <= 1, "{own} devices took a place of their own");
     let asked = room.sync_asks();
     thread::sleep(Duration::from_secs(6));
     assert_eq!(room.sync_asks(), asked, "still asking where the room is");
@@ -3276,6 +3280,199 @@ fn a_ready_heard_late_ends_the_wait_from_when_it_was_said() {
     assert!(gap.abs() <= 50, "Mika's room began {gap} ms after this device's");
     std::mem::forget(room);
     engine.shutdown();
+}
+
+/// Session F88b: a device joins by `invite` as `name`.
+fn join_by_link(engine: &Arc<FfiEngine>, invite: &str, name: &str) {
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(invite.to_owned()),
+        name: Some(name.into()),
+        pick: None,
+        anyway: true,
+    }));
+}
+
+/// Session F88b: wait up to `secs` until a device has answered someone's request (one placed,
+/// and the rest placed by it, never each placing itself) and each engine sees Ada and Ben.
+fn placed_together(
+    answers: impl Fn() -> u32,
+    answered_before: u32,
+    engines: &[&Arc<FfiEngine>],
+    secs: u64,
+) {
+    let started = std::time::Instant::now();
+    let mut rows = Vec::new();
+    let mut ids = Vec::new();
+    for engine in engines {
+        let (_, members, _) = until(engine, |_, m, _| {
+            m.iter().any(|m| m.name == "Ada") && m.iter().any(|m| m.name == "Ben")
+        });
+        let you = members.into_iter().find(|m| m.you);
+        ids.extend(you.as_ref().map(|m| m.id.clone()));
+        rows.push(you.map(|m| (m.name, m.state)));
+    }
+    let own = || -> usize {
+        ids.iter().map(|id| kaeri_engine::room::testing_self_placings(id)).sum()
+    };
+    while answers() == answered_before {
+        assert!(own() <= 1, "{} devices took a place of their own", own());
+        assert!(
+            started.elapsed() < Duration::from_secs(secs),
+            "nobody answered anyone in {secs} s: no device is placed (own rows: {rows:?})"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert!(started.elapsed() < Duration::from_secs(secs), "{:?}", started.elapsed());
+    // One took its own place at most, and the rest took it from its answer.
+    thread::sleep(Duration::from_secs(3));
+    assert!(own() <= 1, "{} devices took a place of their own", own());
+}
+
+/// Session F88b: two devices join a room no placed member is in, together (two people opening
+/// the link, or two devices relaunching into a recent room). Each hears the other's request, so
+/// neither is alone, and a joiner answers no one until it is placed: neither answered, and both
+/// read Reconnecting for good. The first of them in a fixed order places itself, and answers.
+#[test]
+fn two_devices_joining_an_empty_room_together_find_a_place() {
+    let (root_a, root_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (ada, ben) = (engine(&root_a), engine(&root_b));
+    let room = Arc::clone(&ada).start_fake_room();
+    let invite = room.invite("Mika".into());
+    join_by_link(&ada, &invite, "Ada");
+    join_by_link(&ben, &invite, "Ben");
+    placed_together(|| room.device_answers(), 0, &[&ada, &ben], 12);
+    std::mem::forget(room);
+    ada.shutdown();
+    ben.shutdown();
+}
+
+/// Session F88b: Ada started the room and is in it alone, in the background, when Ben joins; back, Ada asks where
+/// the room is again. Ada, unplaced with Ben there, isn't alone, and Ben is joining: neither
+/// answered the other.
+#[test]
+fn a_member_back_from_the_background_and_a_joiner_find_a_place() {
+    let (root_a, root_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (ada, ben) = (engine(&root_a), engine(&root_b));
+    let room = Arc::clone(&ada).start_fake_room();
+    // Ada starts the room, alone: placed, the room's place her own.
+    ada.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode {
+            id: kaeri_core::ids::AnilistId::new(900_001),
+            episode: "1".into(),
+        }),
+        anyway: false,
+    }));
+    let (view, _, _) = until(&ada, |v, _, _| v.link.is_some());
+    let invite = view.link.unwrap();
+    thread::sleep(Duration::from_millis(2_000));
+    ada.send(Command::AppPhase {
+        phase: kaeri_model::command::AppState::Background { playing: false },
+    });
+    thread::sleep(Duration::from_millis(500));
+    join_by_link(&ben, &invite, "Ben");
+    until(&ben, |_, m, _| m.iter().any(|m| m.you));
+    thread::sleep(Duration::from_millis(1_000));
+    let answered = room.device_answers_on(invite.clone());
+    ada.send(Command::AppPhase { phase: kaeri_model::command::AppState::Foreground });
+    placed_together(|| room.device_answers_on(invite.clone()), answered, &[&ada, &ben], 12);
+    std::mem::forget(room);
+    ada.shutdown();
+    ben.shutdown();
+}
+
+/// F74b review: Ada's phone is in the background, playing, the room's only member, when Ben
+/// joins by her link. In the background a device answered no one, and an unsure one answers no
+/// one while anyone else is around: Ben asked every 5 s for as long as Ada stayed away. In the
+/// background, a placed device answers last, when no one on screen has: Ben takes Ada's place.
+#[test]
+fn a_newcomer_whose_only_company_is_a_phone_in_the_background_takes_its_place() {
+    let (root_a, root_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (ada, ben) = (engine(&root_a), engine(&root_b));
+    let room = Arc::clone(&ada).start_fake_room();
+    ada.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode {
+            id: kaeri_core::ids::AnilistId::new(900_001),
+            episode: "1".into(),
+        }),
+        anyway: false,
+    }));
+    let (view, _, _) = until(&ada, |v, _, _| v.link.is_some());
+    let invite = view.link.unwrap();
+    thread::sleep(Duration::from_millis(2_000));
+    ada.send(Command::AppPhase {
+        phase: kaeri_model::command::AppState::Background { playing: true },
+    });
+    thread::sleep(Duration::from_millis(500));
+    let started = std::time::Instant::now();
+    join_by_link(&ben, &invite, "Ben");
+    while room.device_answers_on(invite.clone()) == 0 {
+        assert!(started.elapsed() < Duration::from_secs(30), "no one answered Ben in 30 s");
+        thread::sleep(Duration::from_millis(100));
+    }
+    // Ben's room is Ada's: her episode.
+    let (view, _, _) = until(&ben, |v, _, _| v.room_episode.is_some());
+    assert_eq!(view.room_episode.map(|e| e.episode), Some("1".into()));
+    std::mem::forget(room);
+    ada.shutdown();
+    ben.shutdown();
+}
+
+/// F74b review: a device placed before goes ahead of joiners in the turns. Three were in a room
+/// playing episode 9; the one last by member id comes back from the background, unsure, just as
+/// the other two come back by the link, each a joiner with no place. By member id alone a joiner
+/// took its own empty place first, and kept it. The returning device takes its own place first,
+/// and everyone ends on episode 9, one place of their own at most.
+#[test]
+fn a_returning_device_goes_before_joiners_in_the_turns() {
+    use kaeri_model::command::AppState;
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let roots: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+    let mut devices: Vec<_> = ["Ada", "Ben", "Kai"]
+        .iter()
+        .zip(&roots)
+        .map(|(name, root)| {
+            let (device, id) = join_as(root, &room, name);
+            (device, id, *name)
+        })
+        .collect();
+    room.member_leaves("Mika".into());
+    thread::sleep(Duration::from_secs(2));
+    devices.sort_by(|a, b| a.1.cmp(&b.1));
+    let back = devices.pop().unwrap();
+    for (device, _, _) in &devices {
+        device.send(Command::Room(RoomCommand::Leave));
+    }
+    thread::sleep(Duration::from_secs(2));
+    back.0.send(Command::AppPhase { phase: AppState::Background { playing: false } });
+    thread::sleep(Duration::from_millis(500));
+    let invite = room.invite("Mika".into());
+    back.0.send(Command::AppPhase { phase: AppState::Foreground });
+    for (device, _, name) in &devices {
+        join_by_link(device, &invite, name);
+    }
+    for (device, _, _) in devices.iter().chain([&back]) {
+        until(device, |v, _, _| v.room_episode.as_ref().is_some_and(|e| e.episode == "9"));
+    }
+    thread::sleep(Duration::from_secs(3));
+    let own: usize = devices
+        .iter()
+        .chain([&back])
+        .map(|(_, id, _)| kaeri_engine::room::testing_self_placings(id))
+        .sum();
+    assert!(own <= 1, "{own} devices took a place of their own");
+    std::mem::forget(room);
+    for (device, _, _) in devices.iter().chain([&back]) {
+        device.shutdown();
+    }
+    host.shutdown();
 }
 
 /// The absolute seeks the engine sent the player, in order.
