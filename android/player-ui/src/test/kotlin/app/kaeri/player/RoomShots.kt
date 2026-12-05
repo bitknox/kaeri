@@ -168,7 +168,7 @@ class RoomShots {
         /** What happens on screen before the capture (a scroll). */
         then: () -> Unit = {},
         /** Your name in rooms as the engine said it; none said leaves the name's line and Change out. */
-        name: app.kaeri.store.room.RoomName? = null,
+        yourName: app.kaeri.store.room.RoomName? = null,
         /**
          * Whether the test clock is held: a focused field's cursor blinks for as long as a dialog's
          * window has focus, so the clock never goes idle on its own.
@@ -179,7 +179,7 @@ class RoomShots {
         compose.runOnUiThread {
             store.room.setHideChat(compose.activity, hideChat)
             store.apply(Event.RoomChatState(RoomChatState(maxLength = 150u)))
-            store.room.showName(name)
+            store.room.showName(yourName)
             store.room.show(view, members, invited = invited, offer = offer, conversation = RoomConversation(lines = chat, marks = emptyList(), failed = null))
         }
         val art = FixtureArt.bytes("${FixtureArt.HOST}banner/900001.jpg")!!
@@ -490,16 +490,17 @@ class RoomShots {
     /** Your own face, as TalkBack finds it: "Android phone, you, Watching". */
     private fun ownFace() = compose.onNodeWithContentDescription("Android phone, ", substring = true)
     private fun typeName(text: String) {
-        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextReplacement(text)
+        // The dialog's field, not the chat's.
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performTextReplacement(text)
     }
 
     /** First room: your face reads You; the local line names Android phone, with Set a name. */
     @Test
-    fun name_first_time() = shoot("name-first-time", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, name = unnamed)
+    fun name_first_time() = shoot("name-first-time", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, yourName = unnamed)
 
     /** ⋮: Change your name… after Copy invite link. */
     @Test
-    fun name_menu() = shoot("name-menu", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, name = unnamed, opened = RoomOpen.Menu, screen = true)
+    fun name_menu() = shoot("name-menu", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, yourName = unnamed, opened = RoomOpen.Menu, screen = true)
 
     /** A long press on your own face: your whole name over Change your name…. */
     @Test
@@ -508,7 +509,7 @@ class RoomShots {
         view(nameChosen = false),
         listOf(me(), mika(), ren()),
         chat = firstTalk,
-        name = unnamed,
+        yourName = unnamed,
         screen = true,
         then = { ownFace().performTouchInput { longClick() } },
     )
@@ -517,11 +518,11 @@ class RoomShots {
     @Test
     fun name_editing() = shoot(
         "name-editing",
-        held = true,
         view(nameChosen = false),
         listOf(me(), mika(), ren()),
+        held = true,
         chat = firstTalk,
-        name = unnamed,
+        yourName = unnamed,
         screen = true,
         then = {
             ownFace().performClick()
@@ -533,17 +534,17 @@ class RoomShots {
 
     /** Empty: the supporting text says what empty means. */
     @Test
-    fun name_editing_empty() = shoot("name-editing-empty", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, name = unnamed, opened = RoomOpen.Name, screen = true, held = true)
+    fun name_editing_empty() = shoot("name-editing-empty", view(nameChosen = false), listOf(me(), mika(), ren()), chat = firstTalk, yourName = unnamed, opened = RoomOpen.Name, screen = true, held = true)
 
     /** At the limit: the engine's cut leaves 24 of a longer paste; the counter reads 24 / 24. */
     @Test
     fun name_editing_24() = shoot(
         "name-editing-24",
-        held = true,
         view(nameChosen = false),
         listOf(me(), mika(), ren()),
+        held = true,
         chat = firstTalk,
-        name = unnamed,
+        yourName = unnamed,
         opened = RoomOpen.Name,
         screen = true,
         then = {
@@ -559,7 +560,7 @@ class RoomShots {
         view(nameChosen = true),
         listOf(me("Ada"), mika(), ren()),
         chat = firstTalk + room(app.kaeri.engine.model.RoomMessageKind.YouRenamed("Ada"), "You're now Ada", 3u),
-        name = named,
+        yourName = named,
     )
 
     /** Someone else renamed: "Mac is now Sora" in the chat, their face and name in place. */
@@ -569,7 +570,7 @@ class RoomShots {
         view(),
         listOf(ada(), mika(), RoomMember("sora", "Sora", false, MemberState.WATCHING)),
         chat = firstTalk + room(app.kaeri.engine.model.RoomMessageKind.NameChanged("Mac", "Sora"), "Mac is now Sora", 3u) + said(4u, "Sora", "better"),
-        name = app.kaeri.store.room.RoomName("Ada", "Android phone"),
+        yourName = app.kaeri.store.room.RoomName("Ada", "Android phone"),
     )
 
     /** Invited: "Others see you as Android phone" with Change, under Join and Not now. */
@@ -580,7 +581,7 @@ class RoomShots {
         listOf(mika(), ren()),
         invited = RoomInvited("https://kaeri.app/r#v1.Q2m4xR9dK7tWbH3nPzL8sYe", "Mika", "Natsukaze Relay", "9", listOf("Mika", "Ren")),
         panel = { m -> InvitedPanel("Natsukaze Relay", "Episode 9 · The Long Leg", m) },
-        name = unnamed,
+        yourName = unnamed,
     )
 
     /** An invite made with no name set carries none: "You're invited". */
@@ -591,6 +592,6 @@ class RoomShots {
         listOf(mika(), ren()),
         invited = RoomInvited("https://kaeri.app/r#v1.Q2m4xR9dK7tWbH3nPzL8sYe", null, "Natsukaze Relay", "9", listOf("Mika", "Ren")),
         panel = { m -> InvitedPanel("Natsukaze Relay", "Episode 9 · The Long Leg", m) },
-        name = named,
+        yourName = named,
     )
 }

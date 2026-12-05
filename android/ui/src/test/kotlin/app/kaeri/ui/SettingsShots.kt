@@ -146,7 +146,8 @@ class SettingsShots {
         settingsRoute(SettingsPane.Playback),
         tap = "Your name in rooms", // i18n-skip
         fill = {
-            compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Ada") // i18n-skip
+            // The dialog's field, not the page's own.
+            compose.onNode(androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performTextInput("Ada") // i18n-skip
             compose.mainClock.advanceTimeBy(1_000)
         },
     ) { store ->
