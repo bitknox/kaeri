@@ -7844,6 +7844,36 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Läs</value>
   </data>
+  <data name="RoomMemberKindMac" xml:space="preserve">
+    <value>Mac</value>
+  </data>
+  <data name="RoomMemberKindIphone" xml:space="preserve">
+    <value>iPhone</value>
+  </data>
+  <data name="RoomMemberKindIpad" xml:space="preserve">
+    <value>iPad</value>
+  </data>
+  <data name="RoomMemberKindAndroidPhone" xml:space="preserve">
+    <value>Android-telefon</value>
+  </data>
+  <data name="RoomMemberKindAndroidTablet" xml:space="preserve">
+    <value>Android-surfplatta</value>
+  </data>
+  <data name="RoomMemberKindAndroidTv" xml:space="preserve">
+    <value>Android TV</value>
+  </data>
+  <data name="RoomMemberKindLinux" xml:space="preserve">
+    <value>Linuxdator</value>
+  </data>
+  <data name="RoomMemberKindWindows" xml:space="preserve">
+    <value>Windows-dator</value>
+  </data>
+  <data name="RoomMemberKindTerminal" xml:space="preserve">
+    <value>Dator</value>
+  </data>
+  <data name="RoomGuestName" xml:space="preserve">
+    <value>Gäst</value>
+  </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Föregående säsong</value>
   </data>

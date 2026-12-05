@@ -8,10 +8,13 @@ use std::{
     time::Duration,
 };
 
-use kaeri_ffi::{FfiDirs, FfiEngine, FfiHost, FfiRoomScene, FfiStart, parse_room_target};
+use kaeri_ffi::{
+    FfiDirs, FfiEngine, FfiHost, FfiPlatform, FfiRoomScene, FfiStart, parse_room_target,
+};
 use kaeri_model::{
     command::{Command, PlayerCommand},
     event::Event,
+    group::SyncCommand,
     hosted::{MpvValue, PlayerChoice, PlayerOp, PlayerReport},
     room::{
         MemberState, OldInvite, RoomCommand, RoomConnection, RoomEpisode, RoomLeftWhy,
@@ -4623,6 +4626,178 @@ fn the_setter_and_its_listeners_agree_on_a_picks_zero() {
         "Mika's room began {} ms after the zero",
         mika_began - zero
     );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F79: an engine on `platform`, with `config` as its config file.
+fn engine_on(
+    root: &tempfile::TempDir,
+    platform: Option<FfiPlatform>,
+    config: &str,
+) -> Arc<FfiEngine> {
+    let dir = |name: &str| root.path().join(name).display().to_string();
+    std::fs::create_dir_all(root.path().join("config")).unwrap();
+    std::fs::write(root.path().join("config/config.toml"), config).unwrap();
+    let dirs = FfiDirs { config: dir("config"), data: dir("data"), cache: dir("cache") };
+    FfiEngine::start_testing(
+        dirs,
+        Arc::new(Quiet),
+        FfiStart { platform, ..FfiStart::default() },
+    )
+    .expect("the engine starts")
+}
+
+/// F79: the name this device joins a new room under, given no name: a room started from a
+/// playing episode, as [`a_room_of_your_own`] starts one, so it is kept in Recent rooms.
+fn joined_without_a_name(engine: &Arc<FfiEngine>) -> RoomView {
+    let id = kaeri_core::ids::AnilistId::new(900_001);
+    engine.send(Command::Play {
+        id,
+        episode: "9".into(),
+        from_start: false,
+        translation: None,
+    });
+    let read = before_the_room(engine, |e| loads(e).is_some());
+    let playback = read.iter().find_map(loads).unwrap();
+    let report =
+        |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    report(PlayerReport::FileLoaded);
+    for (name, json) in [("duration", "1440.0"), ("pause", "false"), ("time-pos", "620.0")] {
+        report(PlayerReport::Property { name: name.into(), json: json.into() });
+    }
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: None,
+        pick: Some(RoomEpisode { id, episode: "9".into() }),
+        anyway: false,
+    }));
+    until(engine, |v, _, _| v.playing && !v.name.is_empty()).0
+}
+
+/// F79: a member who never set a name showed as "kaeri", the app's name as a person: the default
+/// earlier versions wrote into the config file. Now the room names them by the kind of device,
+/// and that word is never kept as their name.
+#[test]
+fn a_member_who_never_set_a_name_is_named_by_their_device_kind() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "[room]\nname = \"kaeri\"\n");
+    let room = Arc::clone(&engine).start_fake_room();
+    let view = joined_without_a_name(&engine);
+    assert_eq!(view.name, "Mac");
+    // Not kept as the person's name: a name they choose later, or another language, still
+    // applies.
+    assert_eq!(room_name_in_the_file(&engine, &root), "kaeri");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F79: a room's names go out over public relays, so a device's own name, which often carries
+/// its owner's, is never one: not even the one this device goes by in sync.
+#[test]
+fn a_device_s_own_name_never_names_it_in_a_room() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let personal = "Someone's MacBook Pro";
+    engine.send(Command::SyncGroup(SyncCommand::RenameDevice { name: personal.into() }));
+    before_the_room(
+        &engine,
+        move |e| matches!(e, Event::SyncStatus(s) if s.device_name.as_deref() == Some(personal)),
+    );
+    let view = joined_without_a_name(&engine);
+    assert_eq!(view.name, "Mac");
+    assert!(!view.name.contains("Someone"), "{view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F79: an app that doesn't say what it runs on names a nameless member with the guest word,
+/// never the app's name.
+#[test]
+fn a_member_on_an_unknown_device_is_a_guest_never_the_app() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, None, "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let view = joined_without_a_name(&engine);
+    assert_eq!(view.name, "Guest");
+    assert!(!view.name.eq_ignore_ascii_case("kaeri"));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F79: the room name the config file holds once the engine has done with what it was told
+/// before: a setting changed now is written after anything the joined event wrote, and said
+/// with `Event::Settings`, so the file is read after both.
+fn room_name_in_the_file(engine: &Arc<FfiEngine>, root: &tempfile::TempDir) -> String {
+    use kaeri_core::settings::SettingValue;
+    use kaeri_model::settings::SettingKey;
+    let after = Command::SetSetting {
+        key: SettingKey::Titles,
+        value: SettingValue::Str("romaji".into()),
+    };
+    assert_eq!(engine.send(after), None);
+    before_the_room(engine, |e| matches!(e, Event::Settings(_)));
+    let text = std::fs::read_to_string(root.path().join("config/config.toml")).unwrap();
+    kaeri_core::config::Config::parse(&text).unwrap().room.name
+}
+
+/// F79: leave the room and join it again from Recent rooms, its stored name first made
+/// `stored`. The view the rejoin joined with.
+fn rejoined_as(engine: &Arc<FfiEngine>, root: &tempfile::TempDir, stored: &str) -> RoomView {
+    // The room is kept in Recent rooms once its episode's title is known, a moment after it
+    // starts: asked until it is listed.
+    let deadline = std::time::Instant::now() + PATIENCE;
+    loop {
+        engine.send(Command::Room(RoomCommand::LoadRecent));
+        let read = before_the_room(engine, |e| matches!(e, Event::RoomRecent(_)));
+        if read.iter().any(|e| matches!(e, Event::RoomRecent(r) if !r.is_empty())) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "the room was never kept");
+        thread::sleep(Duration::from_millis(200));
+    }
+    engine.send(Command::Room(RoomCommand::Leave));
+    before_the_room(engine, |e| matches!(e, Event::RoomLeft { .. }));
+    let store = kaeri_store::Store::open(root.path().join("data/kaeri.db")).unwrap();
+    let mut kept = store.recent_rooms().unwrap().into_iter().next().expect("a recent room");
+    kept.name = stored.into();
+    store.remember_room(&kept).unwrap();
+    engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
+    let read = before_the_room(engine, |e| matches!(e, Event::RoomJoined(_)));
+    read.iter()
+        .find_map(|e| match e {
+            Event::RoomJoined(view) => Some(view.clone()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// F79, the review's Rejoin: a room from before F79 kept "kaeri" as the name it was joined
+/// under, and a rejoin gave it back. It joins under the device's kind.
+#[test]
+fn a_rejoin_of_a_room_kept_as_kaeri_joins_under_the_device_kind() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    joined_without_a_name(&engine);
+    let view = rejoined_as(&engine, &root, "kaeri");
+    assert_eq!(view.name, "Mac");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F79, the review's Rejoin: a room joined as "Mac" gave "Mac" back on a rejoin, as if the
+/// person had chosen it, and the engine kept it in the config as their name.
+#[test]
+fn a_rejoin_of_a_room_joined_as_the_device_kind_keeps_no_name() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    joined_without_a_name(&engine);
+    let view = rejoined_as(&engine, &root, "Mac");
+    assert_eq!(view.name, "Mac");
+    assert_eq!(room_name_in_the_file(&engine, &root), "");
     std::mem::forget(room);
     engine.shutdown();
 }

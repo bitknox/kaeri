@@ -359,6 +359,7 @@ impl Opened {
             options.handheld = platform.handheld();
             options.phone = platform.phone();
             options.device_kind = Some(platform.sync_kind());
+            options.room_kind = Some(platform.room_kind());
         }
         options.language.clone_from(&start.language);
         // Nothing changes the config for one session here, as the terminal's flags can, so the

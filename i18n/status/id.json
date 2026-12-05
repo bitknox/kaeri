@@ -22712,6 +22712,66 @@
     "by": "agent",
     "at": "2026-11-05"
   },
+  "room-guest-name": {
+    "source": "e18c9f83ecd4",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-android-phone": {
+    "source": "2513218f549f",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-android-tablet": {
+    "source": "a39b1b14082e",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-android-tv": {
+    "source": "38778d6366db",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-ipad": {
+    "source": "62955dc64994",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-iphone": {
+    "source": "57ebbce2de78",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-linux": {
+    "source": "d9c42842ee85",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-mac": {
+    "source": "1e188619b526",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-terminal": {
+    "source": "ba1e8892999b",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-windows": {
+    "source": "ad4b6c4dd05b",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
   "search-all-filters": {
     "source": "f8fe8d266f04",
     "state": "draft",

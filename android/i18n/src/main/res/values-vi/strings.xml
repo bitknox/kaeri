@@ -2979,6 +2979,16 @@
     </plurals>
     <string name="notif_chapter_hidden">Chương mới</string>
     <string name="notif_chapter_read">Đọc</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Điện thoại Android</string>
+    <string name="room_member_kind_android_tablet">Máy tính bảng Android</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Máy tính Linux</string>
+    <string name="room_member_kind_windows">Máy tính Windows</string>
+    <string name="room_member_kind_terminal">Máy tính</string>
+    <string name="room_guest_name">Khách</string>
     <string name="seasonal_previous">Mùa trước</string>
     <string name="seasonal_next">Mùa sau</string>
     <string name="seasonal_loading">Đang tải mùa này</string>

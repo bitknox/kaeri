@@ -153,9 +153,14 @@ pub fn command(
             Err(why) => look_failed(Look::Invite(invite), String::new(), why, tx),
         },
         RoomCommand::Rejoin { room_id } => match recent(&room_id, services) {
-            Some((target, name)) => {
+            Some((target, stored)) => {
                 let start = Start::Join { anyway: false, invite: false };
-                begin(target, start, Some(name), engine, services, tx);
+                // The name the room was last joined under is kept only when it is the one the
+                // person chose: a stored "kaeri" or a kind word ("Mac", "Guest") is never theirs,
+                // and given back would be saved as theirs (F79).
+                let chosen = engine.config.effective().room.chosen_name();
+                let name = chosen.filter(|c| *c == stored.trim()).map(str::to_owned);
+                begin(target, start, name, engine, services, tx);
             }
             None => gone(room_id, tx),
         },
@@ -784,6 +789,13 @@ fn join(
     begin(target, start, name, engine, services, tx);
 }
 
+/// The name a room knows this device by when the person chose none: its kind, else the guest
+/// word, in the engine's language. Never the app's name, and never the device's own name, which
+/// is often its owner's and would go out over public relays (F79).
+fn unchosen_name(kind: Option<crate::options::RoomKind>) -> String {
+    kind.map_or_else(kaeri_i18n::t::room_guest_name, crate::options::RoomKind::name)
+}
+
 /// Start the room's task for `target`, leaving any room before it.
 fn begin(
     target: Target,
@@ -804,11 +816,12 @@ fn begin(
     if let Err(e) = services.store.room_alive(&room_id, now_ms()) {
         tracing::warn!(error = %e, "room: couldn't stamp the room alive");
     }
-    let name = name
+    let chosen = name
         .map(|n| n.trim().to_owned())
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| engine.config.effective().room.name.clone());
-    let name = if name.trim().is_empty() { "kaeri".to_owned() } else { name };
+        .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(kaeri_core::APP_NAME))
+        .or_else(|| engine.config.effective().room.chosen_name().map(str::to_owned));
+    engine.room_name_unchosen = chosen.is_none();
+    let name = chosen.unwrap_or_else(|| unchosen_name(engine.room_kind));
     let (control, controls) = mpsc::unbounded_channel();
     let seats = services.party.open();
     let held = Held::default();
