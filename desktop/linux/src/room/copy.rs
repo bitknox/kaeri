@@ -195,6 +195,9 @@ pub fn state_behind(secs: i64) -> String {
 pub fn state_loading(secs: i64) -> String {
     t::room_state_loading(secs)
 }
+pub fn state_seeking(secs: i64) -> String {
+    t::room_state_seeking(secs)
+}
 pub fn state_buffering(secs: i64) -> String {
     t::room_state_buffering(secs)
 }
