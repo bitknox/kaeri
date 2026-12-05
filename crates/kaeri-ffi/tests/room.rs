@@ -5750,6 +5750,7 @@ fn in_mikas_room(
     engine: &Arc<FfiEngine>,
     room: &kaeri_ffi::FfiFakeRoom,
 ) -> (RoomView, Vec<RoomMember>, String) {
+    room.add_member("Mika".into());
     room.member_starts("Mika".into(), "9".into(), true);
     engine.send(Command::Room(RoomCommand::Lobby {
         invite: Some(room.invite("Mika".into())),
