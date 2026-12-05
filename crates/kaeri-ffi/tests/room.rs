@@ -1174,6 +1174,15 @@ fn watching_with_a_player(
     engine: &Arc<FfiEngine>,
 ) -> (Arc<kaeri_ffi::FfiFakeRoom>, RoomView, Vec<RoomMember>, kaeri_model::playback::PlaybackId)
 {
+    watching_with_a_player_of(engine, Some("1440.0"))
+}
+
+/// [`watching_with_a_player`] with a file whose length the player says (`None`: never says).
+fn watching_with_a_player_of(
+    engine: &Arc<FfiEngine>,
+    duration: Option<&str>,
+) -> (Arc<kaeri_ffi::FfiFakeRoom>, RoomView, Vec<RoomMember>, kaeri_model::playback::PlaybackId)
+{
     let room = Arc::clone(engine).start_fake_room();
     assert!(room.stage(FfiRoomScene::Watching));
     let (view, members, read) = until(engine, |_, _, r| {
@@ -1185,7 +1194,9 @@ fn watching_with_a_player(
     });
     let playback = read.iter().find_map(loads).unwrap();
     player_says(engine, playback, PlayerReport::FileLoaded);
-    player_has(engine, playback, "duration", "1440.0");
+    if let Some(duration) = duration {
+        player_has(engine, playback, "duration", duration);
+    }
     player_has(engine, playback, "pause", "false");
     let started = std::time::Instant::now();
     let base = view.position.unwrap_or(0.0);
@@ -1338,11 +1349,11 @@ fn a_seek_to_the_end_just_after_a_room_write_still_takes_the_room_there() {
     engine.shutdown();
 }
 
-/// t26's review of F71: a player opened at the room's very end can end before its first frame,
-/// with no place said. Its seat had nothing to tell how near the room it ended, and read Player
-/// closed with no Up next. It ended where the room is: it waits there for Up next.
+/// t26's review of F71: a player opened at the room's very end ends at once, having said only
+/// the place it opened at. It ended where the room is: it waits there for Up next. (One that
+/// never says a place never loaded its file, and reads Player closed: t1c on F71's follow-up.)
 #[test]
-fn a_player_that_ends_before_its_first_frame_at_the_rooms_end_waits_for_up_next() {
+fn a_player_opened_at_the_rooms_end_that_ends_at_once_waits_for_up_next() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
@@ -1362,7 +1373,8 @@ fn a_player_that_ends_before_its_first_frame_at_the_rooms_end_waits_for_up_next(
     let playback = read.iter().find_map(loads).unwrap();
     player_says(&engine, playback, PlayerReport::FileLoaded);
     player_has(&engine, playback, "duration", "1440.0");
-    // It ends at once: no frame, no place said.
+    // It says the place it opened at as the file loads, and ends at once.
+    player_has(&engine, playback, "time-pos", "1439.50");
     player_ends(&engine, playback);
     let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
         v.up_next.as_ref().is_some_and(|u| !u.waiting_for.is_empty())
@@ -1370,6 +1382,87 @@ fn a_player_that_ends_before_its_first_frame_at_the_rooms_end_waits_for_up_next(
     });
     assert_ne!(state(&members, "Ada"), Some(MemberState::PlayerClosed), "{members:?}");
     assert!(view.up_next.is_some(), "{view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// t1c's review of F71's follow-up: a file whose length the player never says ends mid-episode,
+/// near the room's place. An end counts only near a known length: this one closed, and Up next
+/// doesn't come mid-episode.
+#[test]
+fn an_end_with_no_known_length_mid_episode_reads_player_closed_not_up_next() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, playback) = watching_with_a_player_of(&engine, None);
+    player_ends(&engine, playback);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        v.up_next.is_some() || state(m, "Ada") == Some(MemberState::PlayerClosed)
+    });
+    assert_eq!(state(&members, "Ada"), Some(MemberState::PlayerClosed), "{members:?}");
+    assert!(view.up_next.is_none(), "{view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// t1c's review of F71's follow-up: a player that ends before its first frame with the room
+/// mid-episode (its last stream failed) didn't end where the room is: Player closed, never
+/// ready for Up next.
+#[test]
+fn a_player_that_ends_before_a_frame_mid_episode_reads_player_closed() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    player_says(&engine, playback, PlayerReport::FileLoaded);
+    player_has(&engine, playback, "duration", "1440.0");
+    player_ends(&engine, playback);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        v.up_next.is_some() || state(m, "Ada") == Some(MemberState::PlayerClosed)
+    });
+    assert_eq!(state(&members, "Ada"), Some(MemberState::PlayerClosed), "{members:?}");
+    assert!(view.up_next.is_none(), "{view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// t1c's review of F71's follow-up: two members reach the end at once. This player ends at the
+/// end, and Mika's seek to the end comes just after: the ended seat is ready for it, so the room
+/// doesn't wait at the end for a player that is gone, and Up next moves everyone on.
+#[test]
+fn a_seat_that_ended_at_the_end_is_ready_for_anothers_seek_there() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, playback) = watching_with_a_player(&engine);
+    room.member_seeks("Mika".into(), 1436.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.position.is_some_and(|p| p >= 1436.0)
+    });
+    player_has(&engine, playback, "time-pos", "1436.00");
+    thread::sleep(Duration::from_millis(300));
+    player_has(&engine, playback, "time-pos", "1439.50");
+    player_ends(&engine, playback);
+    let (view, members, _) =
+        until_from(&engine, (Some(view), members), |v, _, _| v.up_next.is_some());
+    thread::sleep(Duration::from_millis(200));
+    room.member_seeks("Mika".into(), 1440.0);
+    room.member_reaches_up_next("Mika".into());
+    room.member_reaches_up_next("Ren".into());
+    let (_, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    assert!(
+        read.iter()
+            .any(|e| matches!(e, Event::RoomStarted { kind: RoomStartKind::MoveOn, .. })),
+        "{read:?} {members:?}"
+    );
     std::mem::forget(room);
     engine.shutdown();
 }
@@ -3799,6 +3892,8 @@ fn a_look_that_fails_never_leaves_the_room_youre_in() {
     let left: Vec<_> =
         read.iter().chain(&later).filter(|e| matches!(e, Event::RoomLeft { .. })).collect();
     assert!(left.is_empty(), "{left:?}");
+    // Its relays answer again: in one process, the fake network outlives this test.
+    room.unreachable(false);
     engine.shutdown();
 }
 

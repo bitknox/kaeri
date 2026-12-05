@@ -37,14 +37,25 @@ struct Net {
     relays: Vec<String>,
     /// Rooms by secret.
     buses: HashMap<[u8; 16], Arc<Bus>>,
-    /// The relays the latest fake started, for new rooms.
+    /// The relays the latest fake started, for new rooms: the fallback for a room started off
+    /// any fake's runtime.
     latest: Option<Vec<String>>,
+    /// The relays of the latest fake started on each runtime (each test's engine has its own):
+    /// a room a device starts goes to its own test's fake, never to another test's.
+    latest_by: HashMap<tokio::runtime::Id, Vec<String>>,
+    /// The latest fake's clock, which every new bus takes. Process-wide: every fake today is
+    /// given the same `now_ms`, so it leaks nothing; scope it like `latest_by` once one isn't.
     clock: Option<Clock>,
     /// Relays that answer nothing at all.
     dead: Vec<String>,
-    /// Links opened from now on say their relays as a real pool does: none up at first, then
-    /// the ones that are (session F67).
-    open_like_a_pool: bool,
+    /// The runtimes whose links say their relays as a real pool does: none up at first, then
+    /// the ones that are (session F67). Per runtime, so one test's asking reaches no other.
+    pool_like: std::collections::HashSet<tokio::runtime::Id>,
+}
+
+/// The runtime this runs on, when it runs on one: each test's engine has its own.
+fn runtime() -> Option<tokio::runtime::Id> {
+    tokio::runtime::Handle::try_current().ok().map(|h| h.id())
 }
 
 static NET: Mutex<Option<Net>> = Mutex::new(None);
@@ -55,16 +66,21 @@ fn net<T>(f: impl FnOnce(&mut Net) -> T) -> T {
         relays: Vec::new(),
         buses: HashMap::new(),
         latest: None,
+        latest_by: HashMap::new(),
         clock: None,
         dead: Vec::new(),
-        open_like_a_pool: false,
+        pool_like: std::collections::HashSet::new(),
     });
     f(net)
 }
 
-/// The latest fake's relays, which new rooms use in place of the settings'.
+/// The fake's relays, which new rooms use in place of the settings': the latest started on this
+/// runtime (this test's), or the latest of all off any.
 pub(crate) fn relays() -> Option<Vec<String>> {
-    net(|net| net.latest.clone())
+    let here = runtime();
+    net(|net| {
+        here.and_then(|id| net.latest_by.get(&id).cloned()).or_else(|| net.latest.clone())
+    })
 }
 
 /// A link to the room with `secret`, when `relays` names a fake relay.
@@ -385,7 +401,8 @@ impl Bus {
     }
 
     fn subscribe(self: &Arc<Self>, secret: [u8; 16], relays: Vec<String>) -> Link {
-        let like_a_pool = net(|net| net.open_like_a_pool);
+        let here = runtime();
+        let like_a_pool = net(|net| here.is_some_and(|id| net.pool_like.contains(&id)));
         let (tx, heard) = mpsc::unbounded_channel();
         let (out, mut rx) = mpsc::unbounded_channel::<Out>();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -730,6 +747,8 @@ pub struct FakeRoom {
     secret: [u8; 16],
     bus: Arc<Bus>,
     relays: Vec<String>,
+    /// The runtime it was started on: its test's engine's.
+    runtime: Option<tokio::runtime::Id>,
 }
 
 impl FakeRoom {
@@ -743,13 +762,17 @@ impl FakeRoom {
             .collect();
         let secret = fresh_secret();
         let bus = Bus::new(clock.clone());
+        let runtime = runtime();
         net(|net| {
             net.relays.extend(relays.iter().cloned());
             net.latest = Some(relays.clone());
+            if let Some(id) = runtime {
+                net.latest_by.insert(id, relays.clone());
+            }
             net.clock = Some(clock);
             net.buses.insert(secret, Arc::clone(&bus));
         });
-        Self { secret, bus, relays }
+        Self { secret, bus, relays, runtime }
     }
 
     pub fn secret(&self) -> [u8; 16] {
@@ -1363,7 +1386,12 @@ impl FakeRoom {
         let clock = self.bus.clock.clone();
         let new_bus = Bus::new(clock);
         net(|net| net.buses.insert(secret, Arc::clone(&new_bus)));
-        let new = FakeRoom { secret, bus: Arc::clone(&new_bus), relays: self.relays.clone() };
+        let new = FakeRoom {
+            secret,
+            bus: Arc::clone(&new_bus),
+            relays: self.relays.clone(),
+            runtime: self.runtime,
+        };
         new.add_member(name);
         if let Some((ep, next)) = ep {
             new.member_starts(name, ep, next, playing);
@@ -1378,7 +1406,12 @@ impl FakeRoom {
             self.member_leaves(name);
             let moved = self.bus.lock().moved_to.clone();
             if let Some(bus) = moved {
-                let new = FakeRoom { secret: [0; 16], bus, relays: self.relays.clone() };
+                let new = FakeRoom {
+                    secret: [0; 16],
+                    bus,
+                    relays: self.relays.clone(),
+                    runtime: self.runtime,
+                };
                 new.add_member(name);
             }
         }
@@ -1388,7 +1421,9 @@ impl FakeRoom {
     /// Links opened from now on say their relays as a real pool does: none up at first, then
     /// the ones that are, heard by a starter after its Hello (session F67).
     pub fn relays_open_like_a_pool(&self) {
-        net(|net| net.open_like_a_pool = true);
+        if let Some(id) = self.runtime {
+            net(|net| net.pool_like.insert(id));
+        }
     }
 
     /// Every relay of every room on this fake's network stops answering, or answers again: a
@@ -1830,3 +1865,7 @@ fn base64url(bytes: &[u8]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "fake/iso_tests.rs"]
+mod iso_tests;

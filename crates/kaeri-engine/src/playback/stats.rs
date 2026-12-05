@@ -641,6 +641,11 @@ pub fn upscaling(up: &Upscale) -> String {
         if !up.source.planar && up.look == Look::Natural {
             return format!("{base}: zero-copy decoding");
         }
+        // mpv's older renderer runs no ArtCNN (F91): no reason here names that, so none is
+        // given rather than one that isn't so.
+        if up.look == Look::Natural && up.display.is_some_and(|d| d.older_renderer) {
+            return base.to_owned();
+        }
         let computing = up.display.map(|d| Display { compute: true, ..d });
         let with_compute = shaders::choose(up.look, &up.source, computing, Budget::default());
         if with_compute.upscaler.is_some() {
@@ -1030,6 +1035,14 @@ mod tests {
         assert_eq!(upscaling(&hdr), "Chroma only for HDR");
         let native = Upscale { source: Source { width: 2560, height: 1440, ..hd }, ..up };
         assert_eq!(upscaling(&native), "Chroma only: the source fills the display");
+        // F91b: on mpv's older renderer (Linux) Natural runs chroma only whatever the source:
+        // no reason given rather than a wrong one.
+        let sd_on_linux = Upscale {
+            source: sd,
+            display: Some(Display { older_renderer: true, ..screen }),
+            ..up
+        };
+        assert_eq!(upscaling(&sd_on_linux), "Chroma only");
         assert_eq!(upscaling(&Upscale { look: Look::Off, ..up }), "Off");
         assert_eq!(upscaling(&Upscale { shaders: false, ..up }), "Off");
     }
