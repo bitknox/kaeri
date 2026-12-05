@@ -33,7 +33,8 @@ extension RelayHealth: @retroactive Identifiable {
 
 /// An invite opened and not joined yet: the room shows behind its banner, and nobody sees you.
 public struct RoomInvitation: Equatable, Sendable {
-    public var by: String
+    /// Who made the invite; nil when they had no name chosen.
+    public var by: String?
     public var title: String
     public var id: AnilistId?
     public var episode: String
@@ -43,7 +44,7 @@ public struct RoomInvitation: Equatable, Sendable {
     /// The link that was opened, for Join the room.
     public var link: String?
 
-    public init(by: String, title: String, id: AnilistId?, episode: String, names: [String], full: Bool, link: String?) {
+    public init(by: String?, title: String, id: AnilistId?, episode: String, names: [String], full: Bool, link: String?) {
         self.by = by
         self.title = title
         self.id = id

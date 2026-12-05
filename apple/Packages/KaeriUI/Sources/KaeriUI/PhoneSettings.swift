@@ -450,6 +450,18 @@ struct PhonePlaybackPage: View {
             } footer: {
                 Text(L.settingsPictureInPictureOnLeaveIos)
             }
+            // Your name in rooms: its own section, the privacy line as its footer.
+            Section {
+                HStack(spacing: 16) {
+                    Text(RoomCopy.nameTitle).layoutPriority(1)
+                    RoomNameSettingField(phone: true)
+                }
+                .listRowBackground(Palette.raised)
+            } header: {
+                PhoneSectionHeader(L.roomSettingsGroup)
+            } footer: {
+                Text(RoomCopy.nameLine)
+            }
             Section {
                 Toggle(isOn: Binding(
                     get: { store.room.hidesChat }, set: { store.room.hidesChat = $0 })
@@ -465,8 +477,6 @@ struct PhonePlaybackPage: View {
                 }
                 .listRowBackground(Palette.raised)
                 .task { if store.room.relaySettings == nil { store.room.loadRelays() } }
-            } header: {
-                PhoneSectionHeader(L.roomSettingsGroup)
             } footer: {
                 Text(L.roomSettingsGroupLine)
             }

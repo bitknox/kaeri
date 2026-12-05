@@ -93,7 +93,7 @@ public final class RoomModel {
     public var chatOff: Bool { chatHidden || hidesChat }
     /// A question or popover is over the player: it has the keys, and nothing plays, seeks or
     /// skips behind it.
-    public var holdsKeys: Bool { leaving != nil || moving || popover != nil }
+    public var holdsKeys: Bool { leaving != nil || moving || popover != nil || naming }
     /// The popover open closes on a click outside: Invite and Details, which have nothing to
     /// lose. Edit relays holds edits not yet saved.
     public var popoverClosesOutside: Bool { popover.map { $0 != .editRelays } ?? false }
@@ -157,6 +157,16 @@ public final class RoomModel {
     public var joinText = ""
     /// The last change anyone made, for the full screen strip's 8 s.
     public private(set) var changedAt: Date = .distantPast
+
+    // MARK: Your name in rooms
+
+    /// The name this device goes by in every room, once the engine has said (`Event.roomName`).
+    public internal(set) var name: RoomNameView?
+    /// The name editor is open: from your own row or face, its menu, More, Set a name or the
+    /// invite's Change.
+    public var naming = false
+    /// The editor's field, cleaned as it is typed.
+    public var nameDraft = ""
 
     /// Rooms Rejoin found quiet, by room id.
     private var quiet: Set<String> = []
@@ -232,12 +242,14 @@ public final class RoomModel {
     /// The room's line.
     public func status(now: Int64) -> RoomStatus {
         if let invitation {
+            // An invite made with no name chosen carries none: "You're invited".
+            let title = invitation.by.map(RoomCopy.invitedBy) ?? RoomCopy.invited
             return invitation.over
                 ? RoomStatus(
-                    title: RoomCopy.invitedBy(invitation.by), detail: RoomCopy.overCap(invitation.names.count),
+                    title: title, detail: RoomCopy.overCap(invitation.names.count),
                     action: .join(over: true), waits: false)
                 : RoomStatus(
-                    title: RoomCopy.invitedBy(invitation.by), detail: RoomCopy.invitedDetail(invitation.title, invitation.episode),
+                    title: title, detail: RoomCopy.invitedDetail(invitation.title, invitation.episode),
                     action: .join(over: false), waits: false)
         }
         guard let view else { return RoomStatus(title: "", detail: "", action: nil, waits: false) }
@@ -516,6 +528,60 @@ public final class RoomModel {
         send(.room(.peekInvite(invite: link)))
     }
 
+    // MARK: Your name in rooms
+
+    /// The name others see this device as: in a room, the room's own (a clash there gives "Ren
+    /// 2"); elsewhere the chosen name, or the device's word ("Mac") while none is chosen.
+    public var seenAs: String {
+        if let me = you, inRoom { return me.name }
+        return name?.chosen ?? name?.device ?? ""
+    }
+
+    /// The device's word, which others see while no name is chosen.
+    public var deviceWord: String { name?.device ?? "" }
+    /// The longest a name can be, in characters as people see them.
+    public var nameMax: Int { Int(name?.max ?? 24) }
+
+    /// The one local chat line, "Others in the room see you as Mac." with Set a name: in a room
+    /// while no name is chosen. It never reaches the others.
+    public var showsNameHint: Bool { view?.nameChosen == false }
+
+    /// Asks the engine for the name: Settings and the invite screen opening.
+    public func loadName() { send(.room(.loadName)) }
+
+    /// Opens the editor on the name as it is.
+    public func editName() {
+        if name == nil { loadName() }
+        nameDraft = name?.chosen ?? ""
+        naming = true
+    }
+
+    /// The editor's field took `text`: cleaned and clamped as the engine will, so a paste is cut
+    /// at the limit and a line break never gets in. A trailing space stays while typing.
+    public func typeName(_ text: String) {
+        nameDraft = Self.cleanName(text)
+    }
+
+    /// Save: the field's text, which the engine trims. Empty clears the name.
+    public func saveName() {
+        naming = false
+        rename(nameDraft)
+    }
+
+    public func cancelName() { naming = false }
+
+    /// Sets the name for every room, and for the room this device is in at once.
+    public func rename(_ text: String) {
+        let cleaned = Self.cleanName(text)
+        send(.room(.rename(name: cleaned)))
+    }
+
+    /// The engine's cleaning (`room_name_clean`).
+    nonisolated public static func cleanName(_ text: String) -> String { roomNameClean(name: text) }
+
+    /// A face's letter: the name's first character, upper-cased where the script has case.
+    nonisolated public static func initial(_ name: String) -> String { roomNameInitial(name: name) }
+
     // MARK: Settings ▸ Relays
 
     /// The relays new rooms use: Settings' own list, or the defaults while it has none.
@@ -667,6 +733,8 @@ public final class RoomModel {
             changed()
         case .roomRelays(let settings):
             relaySettings = settings
+        case .roomName(let name):
+            self.name = name
         case .roomChat(let conversation):
             lines = conversation.lines.compactMap(RoomLine.init)
             marks = conversation.marks
@@ -688,10 +756,11 @@ public final class RoomModel {
                 return
             }
             // Only the invite this device is looking into becomes an invitation.
-            guard let link = glimpse.invite, link == peeked, view == nil, let by = glimpse.by else { return }
+            // An invite made with no name chosen has no `by`: "You're invited".
+            guard let link = glimpse.invite, link == peeked, view == nil else { return }
             let episode = glimpse.roomEpisode
             invitation = RoomInvitation(
-                by: by, title: episode?.title ?? "", id: episode?.id, episode: episode?.episode ?? "",
+                by: glimpse.by, title: episode?.title ?? "", id: episode?.id, episode: episode?.episode ?? "",
                 names: glimpse.members.map(\.name), full: glimpse.full, link: link)
             members = glimpse.members
             lines = []
@@ -754,6 +823,7 @@ public final class RoomModel {
         leaving = nil
         moving = false
         writing = false
+        naming = false
         // Nothing of this room carries into the next: its opening, its invitation, the sources
         // listed for its episode, a line not sent, its chat setting.
         invitation = nil

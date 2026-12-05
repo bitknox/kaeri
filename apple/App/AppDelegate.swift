@@ -335,6 +335,8 @@ final class AppDelegate: NSObject {
         if let scene = CastScene.named() {
             ready = await store.tv.cast.reached(scene, tv: store.tv) && ready
         }
+        // A name chosen first, for Settings' set state and the rooms after it.
+        await RoomNameStage.apply(store)
         // A screenshot of the room: its scene around a Fixtures episode.
         if let scene = RoomScene.named() {
             ready = await player.stage(scene, store: store) && ready

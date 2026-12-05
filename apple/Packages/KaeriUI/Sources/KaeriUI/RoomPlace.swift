@@ -240,7 +240,7 @@ struct RoomPlaceCard: View {
     private func face(_ member: RoomMember, _ now: Int64) -> some View {
         let look = room.look(member, now: now)
         return HStack(spacing: 6) {
-            PersonFace(name: member.name, ring: ring(member, now), dim: look.dim, pauseBadge: look.pauseBadge, error: look.error, disc: 22)
+            PersonFace(name: member.name, initial: RoomModel.initial(member.name), ring: ring(member, now), dim: look.dim, pauseBadge: look.pauseBadge, error: look.error, disc: 22)
             Text("\(member.you ? RoomCopy.you : member.name) \(Text(room.word(member, now: now)).foregroundStyle(.haze))")
                 .font(.board(12))
                 .lineLimit(1)

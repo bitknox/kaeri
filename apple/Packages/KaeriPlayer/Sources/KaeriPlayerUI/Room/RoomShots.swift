@@ -115,7 +115,34 @@ public enum RoomScene: String, CaseIterable, Sendable {
     /// Reactions as ticks on the seek bar, the pointer over Mika's and Ren's shared one.
     case ticks
 
+    // Your name in rooms (the room name board). These start with no name chosen: this device
+    // goes by its word (Mac, iPhone, iPad) and the room shows the local line with Set a name.
+    /// The first room: "Others in the room see you as Mac." with Set a name under the room's first line.
+    case namefirst
+    /// The editor open from your row (Mac, iPad) or face (iPhone), "Ada" typed.
+    case nameedit
+    /// The editor empty: the placeholder is the device's word, and the line says so.
+    case nameempty
+    /// The editor at 24 characters, the counter in silk.
+    case namelong
+    /// Saved as Ada: the row and face crossfaded, "You're now Ada", the local line gone.
+    case namesaved
+    /// Opened from an invite, Change pressed: the editor over the invite, "Ada" typed.
+    case invitedname
+    /// An invite made with no name chosen: "You're invited".
+    case invitednoname
+    /// Mika renamed in the room: "Mika is now Ada" on rows, faces and in the chat.
+    case namedby
+
     public static let argument = "-KaeriRoom"
+    /// `-KaeriRoomName Ada`: the name chosen before anything is staged (Settings' set state).
+    public static let nameArgument = "-KaeriRoomName"
+
+    /// The name a run chooses at launch, if it asks for one.
+    public static func chosenName(in arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
+        guard let index = arguments.firstIndex(of: nameArgument), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
+    }
     /// The scene this run stages, if any.
     public static let current = named()
 
@@ -133,8 +160,30 @@ public enum RoomScene: String, CaseIterable, Sendable {
     /// The scene covers the video with the room's own panel: the episode needn't play.
     var panelOnly: Bool {
         switch self {
-        case .before, .beforewait, .beforecap, .count, .invited, .invitedover, .youchoosing, .younosource: true
+        case .before, .beforewait, .beforecap, .count, .invited, .invitedover, .youchoosing, .younosource, .invitedname, .invitednoname: true
         default: false
+        }
+    }
+
+    /// The scene opens from an invite link.
+    /// Staged with no name chosen (the fake joins unnamed); the other scenes keep Ada.
+    var unnamed: Bool {
+        switch self {
+        case .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .invitedname, .invitednoname, .namedby: true
+        default: false
+        }
+    }
+    var invited: Bool { self == .invited || self == .invitedover || self == .invitedname || self == .invitednoname }
+}
+
+/// `-KaeriRoomName Ada`: the name chosen before a run's shot, as Settings would choose it.
+@MainActor
+public enum RoomNameStage {
+    public static func apply(_ store: AppStore) async {
+        guard let name = RoomScene.chosenName() else { return }
+        store.room.rename(name)
+        for _ in 0..<50 where store.room.name?.chosen != name {
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 }
@@ -167,7 +216,7 @@ enum RoomStage {
     /// Before play: the room hasn't started, and a tick would start the count.
     static func beforePlay(_ scene: RoomScene) -> Bool {
         switch scene {
-        case .before, .beforewait, .beforecap, .count, .invited, .invitedover: true
+        case .before, .beforewait, .beforecap, .count, .invited, .invitedover, .invitedname, .invitednoname: true
         default: false
         }
     }
@@ -179,7 +228,7 @@ enum RoomStage {
         case .beforewait: .beforePlayWait
         case .beforecap: .beforePlayCap
         case .count: .starting
-        case .invited: .invited
+        case .invited, .invitedname, .invitednoname: .invited
         case .invitedover: .invitedFull
         case .pausedby: .paused
         case .wait, .folded: .waitLoading
@@ -206,7 +255,8 @@ enum RoomStage {
         case .placejoinfail: .unreachable
         case .placeinvite: .invited
         case .watching, .invite, .details, .editrelays, .leave, .cmdw, .quit, .skip, .movestart, .movepick, .full, .hidden,
-             .menu, .menuseek, .menusay, .invitesheet, .sidewayswrite, .morph, .fullloop, .place, .placeroom, .placerecentfail, .chatoff, .ticks:
+             .menu, .menuseek, .menusay, .invitesheet, .sidewayswrite, .morph, .fullloop, .place, .placeroom, .placerecentfail, .chatoff, .ticks,
+             .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .namedby:
             .watching
         }
     }
@@ -225,6 +275,7 @@ extension PlayerModel {
         #endif
         guard let fake = store.startFakeRoom() else { return false }
         RoomStage.fake = fake
+        if scene.unnamed { fake.unnamed(on: true) }
         RoomStage.note("staging \(scene.rawValue)")
         if scene == .morph {
             // For the recording: the plain player first, then Watch together from it.
@@ -238,18 +289,25 @@ extension PlayerModel {
             try? await Task.sleep(for: .milliseconds(900))
             return true
         }
-        if scene == .invited || scene == .invitedover {
+        var peek: String?
+        if scene.invited {
             // An invite looks into the room without joining it: its banner covers the room's
-            // episode, opened here and held, which nobody in the room sees.
+            // episode, opened here and held, which nobody in the room sees. Made with no name
+            // chosen, the link carries none.
             store.send(.play(id: 900_001, episode: "9"))
             guard await roomWaited(30, { self.isPresented && self.hasPicture }) else { return false }
             if !paused { togglePause() }
-            room.stage(peeking: fake.invite(by: "Mika")) // i18n-skip
+            let link = fake.invite(by: scene == .invitednoname ? "" : "Mika") // i18n-skip
+            room.stage(peeking: link)
+            peek = link
+            room.loadName()
         }
         let engineScene = RoomStage.scene(scene)
         // The fake blocks while its members act: off the main thread.
         let staged = await Task.detached { fake.stage(scene: engineScene) }.value
         RoomStage.note("the fake staged \(scene.rawValue): \(staged)")
+        // The fake looks in with Mika's link; the one with no name is looked into here.
+        if scene == .invitednoname, let link = peek { store.send(.room(.peekInvite(invite: link))) }
         if !staged {
             print("KaeriDev: the fake room did not stage \(scene.rawValue)")
             fflush(stdout)
@@ -283,6 +341,21 @@ extension PlayerModel {
             room.startMove()
         case .skip:
             room.stage(skipTo: 20)
+        case .nameedit, .nameempty, .namelong, .invitedname:
+            room.loadName()
+            _ = await roomWaited(5) { room.name != nil }
+            room.editName()
+            let typed = ["nameempty": "", "namelong": "Ada from the third floor"][scene.rawValue] ?? "Ada" // i18n-skip
+            room.typeName(typed)
+        case .namesaved:
+            room.rename("Ada") // i18n-skip
+            guard await roomWaited(10, { room.you?.name == "Ada" && room.view?.nameChosen == true }) else { return false } // i18n-skip
+            // The crossfade and the chat line's fade-in settle first.
+            try? await Task.sleep(for: .milliseconds(600))
+        case .namedby:
+            _ = await Task.detached { fake.memberRenames(name: "Mika", to: "Ada") }.value // i18n-skip
+            guard await roomWaited(10, { room.members.contains { $0.name == "Ada" } }) else { return false } // i18n-skip
+            try? await Task.sleep(for: .milliseconds(600))
         case .folded:
             // Paused for Ren, folded into the bar over the tabs with the chevron.
             room.keepRoom()

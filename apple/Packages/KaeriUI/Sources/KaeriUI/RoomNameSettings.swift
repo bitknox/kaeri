@@ -1,0 +1,81 @@
+// Settings ▸ Playback ▸ Watch together ▸ Your name in rooms (the room name board): a field on
+// the row, with the device's word as its placeholder. It saves on Return (Done) and when it
+// loses focus, for every room, and renames this device in a room it is in at once.
+
+import KaeriDesign
+import KaeriStore
+import SwiftUI
+
+struct RoomNameSettingField: View {
+    @Environment(AppStore.self) private var store
+    /// iPhone's inline row: plain text on the row's trailing side, no box.
+    var phone = false
+    var width: CGFloat = 210
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let room = store.room
+        TextField(
+            RoomCopy.nameField,
+            text: Binding(get: { text }, set: { text = RoomModel.cleanName($0) }),
+            prompt: Text(room.deviceWord).foregroundStyle(.haze)
+        )
+        .textFieldStyle(.plain)
+        .focused($focused)
+        .autocorrectionDisabled()
+        #if os(iOS)
+        .submitLabel(.done)
+        .textInputAutocapitalization(.words)
+        #endif
+        #if os(macOS)
+        // The pane opens with nothing focused: the first responder the window picks is let go,
+        // as the device name's field does.
+        .task {
+            try? await Task.sleep(for: .milliseconds(80))
+            if focused { focused = false }
+        }
+        #endif
+        .onSubmit(save)
+        .onChange(of: focused) { _, on in if !on { save() } }
+        .accessibilityLabel(RoomCopy.nameField)
+        .accessibilityHint(RoomCopy.nameLine)
+        .modifier(Box(phone: phone, width: width, focused: focused))
+        .onAppear {
+            room.loadName()
+            text = room.name?.chosen ?? ""
+        }
+        // A change made in a room shows here, unless the field is being typed in.
+        .onChange(of: room.name?.chosen) { _, chosen in if !focused { text = chosen ?? "" } }
+    }
+
+    private func save() {
+        let room = store.room
+        let cleaned = text.trimmingCharacters(in: .whitespaces)
+        guard cleaned != (room.name?.chosen ?? "") else { return }
+        room.rename(cleaned)
+    }
+
+    private struct Box: ViewModifier {
+        let phone: Bool
+        let width: CGFloat
+        let focused: Bool
+
+        func body(content: Content) -> some View {
+            if phone {
+                content
+                    .font(.system(size: 17))
+                    .multilineTextAlignment(.trailing)
+            } else {
+                content
+                    .font(.mac(13))
+                    .padding(.horizontal, 8)
+                    .frame(width: width, height: 24)
+                    .background(Palette.silk.opacity(0.06), in: .rect(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.silk.opacity(0.14), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.amber.opacity(focused ? 0.45 : 0), lineWidth: 3).padding(-2))
+                    .animation(.quick, value: focused)
+            }
+        }
+    }
+}

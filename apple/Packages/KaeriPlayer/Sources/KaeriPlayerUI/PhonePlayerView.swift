@@ -143,6 +143,11 @@ public struct PhonePlayerView: View {
                 }
             }
             .animation(.fadeIn, value: store.room.leaving)
+            // Your name in rooms, over the player as Leave is; iPad's column has its popover.
+            .overlay {
+                if store.room.naming, !beside { RoomNameDialog(room: store.room) }
+            }
+            .animation(.fadeIn, value: store.room.naming)
         }
         // Measured on the whole screen: the upright room's video is wider than tall too.
         .onGeometryChange(for: Bool.self, of: Self.isSideways) { sideways = $0 }

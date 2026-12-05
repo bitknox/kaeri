@@ -252,7 +252,7 @@ struct SettingsResults: View {
         (L.settingsMarkOpening, .playback), (L.settingsCountsWatched, .playback),
         (L.settingsSpoiler, .playback), (L.playerUpscaling, .playback), (L.playerNightMode, .playback),
         (L.settingsPictureInPictureOnLeaveApple, .playback),
-        (L.settingsStartFullScreen, .playback), (L.roomSettingsHideChat, .playback), (L.roomRelays, .playback),
+        (L.settingsStartFullScreen, .playback), (L.roomNameTitle, .playback), (L.roomSettingsHideChat, .playback), (L.roomRelays, .playback),
         (L.downloadsFolder, .downloads), (L.downloadsQuality, .downloads), (L.settingsMergeSubtitles, .downloads),
         (L.settingsKeepSeeding, .downloads), (L.settingsAfterDownload, .downloads), (L.settingsWatchedDownloads, .downloads),
         (L.settingsNewEpisodes, .notifications), (L.settingsSystemNotifications, .notifications),
@@ -588,6 +588,9 @@ struct PlaybackPane: View {
             #endif
         }
         SettingsGroup(title: L.roomSettingsGroup, footnote: L.roomSettingsGroupLine) {
+            // The group's first row: the privacy line is its note, since an invite link carries
+            // the name as plain text.
+            SettingsRow(title: RoomCopy.nameTitle, note: RoomCopy.nameLine) { RoomNameSettingField() }
             SettingsRow(title: L.roomSettingsHideChat, note: L.roomSettingsHideChatLine) { HideChatSwitch() }
             RelaysRow()
         }

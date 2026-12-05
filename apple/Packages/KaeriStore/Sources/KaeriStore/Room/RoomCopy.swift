@@ -167,6 +167,36 @@ public enum RoomCopy {
     public static var cancel: String { L.actionCancel }
     public static var playNextNow: String { L.roomPlayNextNow }
 
+    // MARK: Your name in rooms
+
+    /// "Your name in rooms": the editor's title and Settings' row.
+    public static var nameTitle: String { L.roomNameTitle }
+    /// The privacy line, under the setting and in every editor.
+    public static var nameLine: String { L.roomNameLine }
+    /// "Left empty, others see Mac."
+    public static func nameEmpty(_ device: String) -> String { L.roomNameEmpty(device: device) }
+    /// "20 / 24"
+    public static func nameCount(_ count: Int, _ max: Int) -> String { L.roomNameCount(count: count, max: max) }
+    /// "Change your name…": your row's menu and More.
+    public static var changeName: String { L.roomNameChange }
+    public static var save: String { L.roomNameSave }
+    /// The field's label: "Name".
+    public static var nameField: String { L.roomNameField }
+    /// VoiceOver's hint on your own row and face.
+    public static var ownHint: String { L.roomNameOwnHint }
+    /// "Others see you as Mac", under an invite's buttons, with Change.
+    public static func invitedAs(_ name: String) -> String { L.roomInvitedAs(name: name) }
+    public static var invitedAsChange: String { L.roomInvitedAsChange }
+    /// "You're invited": an invite made with no name.
+    public static var invited: String { L.roomInvited }
+    /// The one local chat line: "Others in the room see you as Mac."
+    public static func seenAs(_ name: String) -> String { L.roomChatSeenAs(name: name) }
+    public static var setName: String { L.roomChatSetName }
+    /// "Mac, you, Watching": your own row or face for VoiceOver, from the face label's own words.
+    public static func ownLabel(_ name: String, _ word: String) -> String {
+        L.roomFaceLabel(name: L.roomFaceLabel(name: name, state: L.roomYouInList), state: word)
+    }
+
     // MARK: Invite
 
     public static var inviteBody: String { "\(L.roomInviteAnyone) \(L.roomInviteKey)" }

@@ -138,6 +138,8 @@ struct RoomColumn: View {
         }
         .scrollDisabled(!many)
         .scrollIndicators(.never)
+        // Your own row's highlight reaches 8 pt past the column's text, as the board draws it.
+        .scrollClipDisabled()
         .frame(height: many ? CGFloat(limit) * 48 + 10 : CGFloat(people.count) * 48 + 10)
         .mask {
             if many {
@@ -194,18 +196,51 @@ struct RoomColumn: View {
     }
 }
 
-/// One person: face, name, their word.
+/// One person: face, name, their word. Your own row is a button that opens the name editor, a
+/// popover on the video side; its menu has Change your name… (the room name board).
 struct RoomRow: View {
     let room: RoomModel
     let member: RoomMember
     let now: Int64
+    @State private var hovered = false
 
     var body: some View {
+        if member.you {
+            Button { room.editName() } label: { content.contentShape(.rect) }
+                .buttonStyle(.plain)
+                .background {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(Palette.silk.opacity(hovered || room.naming ? 0.08 : 0))
+                        .padding(.horizontal, -8)
+                }
+                .onHover { hovered = $0 }
+                .animation(.quick, value: hovered || room.naming)
+                .roomNamePopover(room, shown: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(RoomCopy.ownLabel(member.name, room.word(member, now: now)))
+                .accessibilityHint(RoomCopy.ownHint)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { room.editName() }
+                .contextMenu {
+                    Button(RoomCopy.changeName) { room.editName() }
+                }
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(member.name), \(room.word(member, now: now))")
+                .contextMenu {
+                    Button(member.muted ? L.roomUnmute(name: member.name) : L.roomMute(name: member.name)) { room.mute(member, !member.muted) }
+                }
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: 12) {
             RoomFace(name: member.name, look: room.look(member, now: now), disc: 30)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
-                    Text(member.name).fontWeight(.semibold)
+                    // A rename crossfades the name in place.
+                    Crossfade(member.name) { Text(member.name).fontWeight(.semibold) }
                     if member.you { Text(RoomCopy.youMark).foregroundStyle(.haze) }
                 }
                 .font(.system(size: 13))
@@ -227,13 +262,6 @@ struct RoomRow: View {
         }
         .frame(height: 46)
         .opacity(member.state == .left ? 0.8 : 1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(member.name)\(member.you ? " \(RoomCopy.youMark)" : ""), \(room.word(member, now: now))")
-        .contextMenu {
-            if !member.you {
-                Button(member.muted ? L.roomUnmute(name: member.name) : L.roomMute(name: member.name)) { room.mute(member, !member.muted) }
-            }
-        }
     }
 }
 
@@ -256,11 +284,15 @@ struct RoomLineActions: View {
                 Button(RoomCopy.startWithout(who)) { room.carryOn() }
                     .buttonStyle(RoomButtonStyle(kind: .primary, height: height, size: size, padding: padding))
             case .join(let over):
-                HStack(spacing: 8) {
-                    Button(over ? RoomCopy.joinAnyway : RoomCopy.joinTheRoom) { room.accept() }
-                        .buttonStyle(RoomButtonStyle(kind: .primary, height: height, size: size, padding: padding))
-                    Button(RoomCopy.notNow) { room.notNow() }
-                        .buttonStyle(RoomButtonStyle(kind: .secondary, height: height, size: size, padding: padding))
+                VStack(alignment: .leading, spacing: mac ? 12 : 14) {
+                    HStack(spacing: 8) {
+                        Button(over ? RoomCopy.joinAnyway : RoomCopy.joinTheRoom) { room.accept() }
+                            .buttonStyle(RoomButtonStyle(kind: .primary, height: height, size: size, padding: padding))
+                        Button(RoomCopy.notNow) { room.notNow() }
+                            .buttonStyle(RoomButtonStyle(kind: .secondary, height: height, size: size, padding: padding))
+                    }
+                    // What others will see, with Change; nobody waits on it.
+                    RoomInvitedAs(room: room, size: mac ? 13 : 15, popover: mac, dot: mac)
                 }
             case .goAlong:
                 HStack(spacing: 8) {
@@ -288,16 +320,28 @@ struct RoomConversation: View {
     var size: CGFloat = 13
     var lineHeight: CGFloat = 18
     var gap: CGFloat = 7
+    /// Touch sizes for Set a name (iPhone).
+    var touch = false
 
     var body: some View {
+        let lines = room.shownLines
         VStack(alignment: .leading, spacing: gap) {
-            ForEach(room.shownLines) { line in
+            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                 lineView(line)
                     .transition(.opacity)
+                // The one local line, under the room's first line, while no name is chosen.
+                if index == 0, room.showsNameHint { hint }
             }
+            if lines.isEmpty, room.showsNameHint { hint }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.fadeIn, value: room.shownLines.map(\.id))
+        .animation(.fadeIn, value: lines.map(\.id))
+        .animation(.fadeOut, value: room.showsNameHint)
+    }
+
+    private var hint: some View {
+        RoomNameHint(room: room, size: size, lineHeight: lineHeight, touch: touch)
+            .transition(.opacity)
     }
 
     @ViewBuilder
