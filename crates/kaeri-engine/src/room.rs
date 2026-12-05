@@ -2278,7 +2278,8 @@ impl Task {
                 // no member's (session F74: heartbeats 5 to 26 s old set a member's least delay,
                 // and its fresh answer read 4.6 s early: its place was dropped), and a request
                 // in it was answered long ago (the look this device made just before joining).
-                let stored = self.came_t.is_some_and(|came| body.t < came - SINCE_CAME_SLACK_MS);
+                let stored =
+                    self.came_t.is_some_and(|came| body.t < came - SINCE_CAME_SLACK_MS);
                 if !stored {
                     self.heard_others.insert(body.mid.clone(), now);
                     // Answering, it knows where the room is: no longer unsure (F74 review: its
