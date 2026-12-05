@@ -7877,6 +7877,51 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>Misafir</value>
   </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} artık {name}</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>Artık {name} adındasın</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Odalardaki adın</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Odadaki herkes bu adı görür ve davet bağlantıların onu taşır.</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Boş bırakılırsa diğerleri {device} görür.</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Adını değiştir…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Kaydet</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Ad</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Adını değiştir</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Diğerleri seni {name} olarak görür</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Değiştir</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>Davet edildin</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Odadaki diğerleri seni {name} olarak görür.</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Bir ad belirle</value>
+  </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Önceki sezon</value>
   </data>

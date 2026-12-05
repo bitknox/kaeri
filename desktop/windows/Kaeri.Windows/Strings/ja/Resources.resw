@@ -7553,6 +7553,51 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>ゲスト</value>
   </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} は {name} になりました</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>{name} になりました</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>ルームでの名前</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>ルームの全員にこの名前が表示され、招待リンクにも含まれます。</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>空欄のままだと、ほかの人には「{device}」と表示されます。</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>名前を変更…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>名前</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>名前を変更</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>ほかの人には {name} と表示されます</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>変更</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>招待が届いています</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>ルームのほかの人には {name} と表示されています。</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>名前を設定</value>
+  </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>前のシーズン</value>
   </data>

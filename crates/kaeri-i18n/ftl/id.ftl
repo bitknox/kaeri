@@ -2133,6 +2133,9 @@ settings-note-cast-tvs-computer = Muncul di bawah Chromecast pada Putar di TV. K
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = Jika ini aktif, TV dengan Chromecast bawaan bisa memutar torrent. Komputer ini mengirim episode selama TV memutarnya.
 
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Alami
+
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Buka toko-toko plugin
 
@@ -10755,6 +10758,51 @@ room-member-kind-terminal = Komputer
 
 # Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
 room-guest-name = Tamu
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } sekarang { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = Sekarang kamu { $name }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Namamu di ruang
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Semua orang di ruang melihat nama ini, dan tautan undanganmu membawanya.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Jika kosong, orang lain melihat { $device }.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Ganti namamu…
+
+# Button that keeps the new name.
+room-name-save = Simpan
+
+# Label of the name field.
+room-name-field = Nama
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Ganti namamu
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Orang lain melihatmu sebagai { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Ganti
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = Kamu diundang
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Orang lain di ruang melihatmu sebagai { $name }.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Atur nama
 
 # Button that shows the season before.
 seasonal-previous = Musim sebelumnya

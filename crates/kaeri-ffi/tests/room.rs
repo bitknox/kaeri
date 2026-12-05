@@ -18,7 +18,8 @@ use kaeri_model::{
     hosted::{MpvValue, PlayerChoice, PlayerOp, PlayerReport},
     room::{
         MemberState, OldInvite, RoomCommand, RoomConnection, RoomEpisode, RoomLeftWhy,
-        RoomMember, RoomMessageKind, RoomStartKind, RoomView, WaitReason,
+        RoomMember, RoomMessageKind, RoomNameView, RoomShare, RoomStartKind, RoomView,
+        WaitReason,
     },
 };
 
@@ -3216,6 +3217,48 @@ fn a_device_alone_and_unsure_still_answers_a_newcomer() {
     host.shutdown();
 }
 
+/// Session F96 (R2): a device's look at a room speaks as a throwaway member, and the device's
+/// room heard that look's request as "Someone" asking, PlayerClosed. Counted as someone around,
+/// it kept a device alone and unsure from answering for 40 s. Its own look is its own: a newcomer
+/// asking just after is answered at once.
+#[test]
+fn a_devices_own_look_is_no_one_around_it() {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let ada_root = tempfile::tempdir().unwrap();
+    let (ada, _) = join_as(&ada_root, &room, "Ada");
+    room.member_leaves("Mika".into());
+    thread::sleep(Duration::from_secs(1));
+    room.relays_down_everywhere(true);
+    thread::sleep(Duration::from_millis(500));
+    room.relays_down_everywhere(false);
+    // Past the catch-up after the outage, so the look is heard live.
+    thread::sleep(Duration::from_millis(1_200));
+    // Alone and unsure, Ada looks at the room she is in, and the look comes back.
+    ada.send(Command::Room(RoomCommand::PeekInvite { invite: room.invite("Mika".into()) }));
+    until(&ada, |_, _, r| {
+        r.iter().any(|e| {
+            matches!(e, Event::RoomGlimpse(_) | Event::RoomLookFailed { invite: Some(_), .. })
+        })
+    });
+    room.add_member("Sora".into());
+    room.member_asks_sync("Sora".into());
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while room.member_was_answered("Sora".into()) == 0 && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        room.member_was_answered("Sora".into()) > 0,
+        "Sora's ask went unanswered after Ada's look"
+    );
+    std::mem::forget(room);
+    ada.shutdown();
+    host.shutdown();
+}
+
 /// F74 review (2): the first in turn takes its own place, and the next takes it from its answer,
 /// never one of its own. Both go to the background (where a device answers no one); the second
 /// comes back and loses its place 7 s before the first. Its turn comes while the first's last ask
@@ -3565,6 +3608,274 @@ fn a_returning_device_goes_before_joiners_in_the_turns() {
     for (device, _, _) in devices.iter().chain([&back]) {
         device.shutdown();
     }
+    host.shutdown();
+}
+
+/// Session F92: a joiner took its place from an answer dated by the answerer's clock. An
+/// answerer's clock 950 ms behind read as an answer 950 ms old, and the joiner started that far
+/// ahead of the room, and stayed there. An answer to its own request is never older than the
+/// request: the joiner is in step, within the round trip, whichever way the clocks are off.
+fn a_joiner_off_the_answerers_clock_by(ms: i64) {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    // The members' clocks run `ms` from this device's.
+    room.members_clock(ms);
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    let gap = |view: &RoomView| {
+        let here = view_position(view).unwrap();
+        let there = room.member_room_position("Mika".into()).unwrap();
+        ((here - there) * 1000.0).round() as i64
+    };
+    let settled = gap(&view);
+    thread::sleep(Duration::from_secs(15));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let later = gap(&view);
+    assert!(
+        settled.abs() <= 100 && later.abs() <= 100,
+        "the answerer's clock {ms:+} ms off: this room {settled:+} ms from Mika's, {later:+} ms 15 s on"
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F92: an answer to this device's ask, held by a relay through a 30 s outage and
+/// heard on the way back, dated by an answerer's clock that stepped back meanwhile: before the
+/// ask. Dated at the midpoint of the ask and its hearing it put this room 15 s off the others';
+/// dated at the ask, it lands within the round trip. (Held past this device's last 8 asks,
+/// about 40 s, it is no answer to this device at all.)
+#[test]
+fn an_answer_a_relay_held_through_an_outage_is_dated_from_the_ask() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    // The members' delays as this device has them, before the outage.
+    thread::sleep(Duration::from_secs(2));
+    // Ren is here all along but answers no one: only Mika's answer comes, 30 s on.
+    room.member_answers_none("Ren".into());
+    room.answers_late(30_000);
+    engine.send(Command::AppPhase {
+        phase: kaeri_model::command::AppState::Background { playing: false },
+    });
+    thread::sleep(Duration::from_millis(300));
+    // The answerer's clock steps back 950 ms while the relays hold its answer.
+    room.members_clock(-950);
+    // Back, this device asks where the room is. Mika's link drops just after she answers:
+    // nothing she says later comes before her answer (a body after a later one from the same
+    // member gives no place).
+    engine.send(Command::AppPhase { phase: kaeri_model::command::AppState::Foreground });
+    thread::sleep(Duration::from_millis(300));
+    room.member_drops("Mika".into());
+    thread::sleep(Duration::from_millis(32_000));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let here = view_position(&view).unwrap();
+    let there = room.member_room_position("Mika".into()).unwrap();
+    let gap = ((here - there) * 1000.0).round() as i64;
+    assert!(gap.abs() <= 100, "this room {gap:+} ms from Mika's");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+#[test]
+fn a_joiner_whose_answerers_clock_is_behind_starts_in_step() {
+    a_joiner_off_the_answerers_clock_by(-950);
+}
+
+#[test]
+fn a_joiner_whose_answerers_clock_is_ahead_starts_in_step() {
+    a_joiner_off_the_answerers_clock_by(950);
+}
+
+/// Session F88b (t1c's review): the turns counted from each device's own doubt. Ada and Ben
+/// joined an empty room together, and Ren came just after, answering no one: both unsure of
+/// their place for 12 s with Ren there and not asking, so no turns. The moment Ren left, each
+/// was past its turn, and both took a place of their own at once. The turns count from when the room became all
+/// unsure: one takes its own place, and the other takes it from its answer.
+#[test]
+fn devices_long_unsure_take_their_turns_from_when_the_room_became_all_unsure() {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    let invite = room.invite("Mika".into());
+    room.member_leaves("Mika".into());
+    let (ada_root, ben_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (ada, ben) = (engine(&ada_root), engine(&ben_root));
+    join_by_link(&ada, &invite, "Ada");
+    join_by_link(&ben, &invite, "Ben");
+    let mut ids = Vec::new();
+    for device in [&ada, &ben] {
+        let (_, members, _) = until(device, |_, m, _| {
+            m.iter().any(|m| m.name == "Ada") && m.iter().any(|m| m.name == "Ben")
+        });
+        ids.extend(members.into_iter().find(|m| m.you).map(|m| m.id));
+    }
+    // Ren comes, before any turn, and answers no one.
+    room.add_member("Ren".into());
+    room.member_answers_none("Ren".into());
+    thread::sleep(Duration::from_secs(12));
+    let own = || -> usize {
+        ids.iter().map(|id| kaeri_engine::room::testing_self_placings(id)).sum()
+    };
+    assert_eq!(own(), 0, "a place of their own while Ren was there");
+    // Answers between the devices take 1.5 s: two taking their turns at once can't place each
+    // other before their own 3 s are up.
+    room.device_answers_late(1_500);
+    // Ren goes: everyone here is unsure, from now.
+    room.member_leaves("Ren".into());
+    thread::sleep(Duration::from_secs(20));
+    assert_eq!(own(), 1, "{} devices took a place of their own", own());
+    std::mem::forget(room);
+    ben.shutdown();
+    ada.shutdown();
+    host.shutdown();
+}
+
+/// Session F88c (t1g's review): devices killed, no Leave said, and relaunched within 180 s,
+/// counted themselves joiners; the one that stayed, who never read them Left, didn't. Unsure
+/// together (three, so none alone answers another), the one that stayed and the first relaunched
+/// each put the other first, and both took a place of their own. A joiner says so in its Status:
+/// everyone puts the one that stayed first, and only it takes its own place.
+#[test]
+fn devices_relaunched_without_a_leave_are_joiners_to_everyone() {
+    use kaeri_model::command::AppState;
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let invite = room.invite("Mika".into());
+    let roots: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+    let mut devices: Vec<_> = ["Ada", "Ben", "Kai"]
+        .iter()
+        .zip(&roots)
+        .map(|(name, root)| {
+            let (device, id) = join_as(root, &room, name);
+            (device, id, *name, root)
+        })
+        .collect();
+    room.member_leaves("Mika".into());
+    thread::sleep(Duration::from_secs(2));
+    // The one that stays is the middle by member id; the first and the last are relaunched.
+    devices.sort_by(|a, b| a.1.cmp(&b.1));
+    let last = devices.pop().unwrap();
+    let stays = devices.pop().unwrap();
+    let first = devices.pop().unwrap();
+    // Answers between the devices take 1.5 s: two taking their turns at once can't place each
+    // other before their own 3 s are up.
+    room.device_answers_late(1_500);
+    let (asks, answers) = (room.sync_asks(), room.device_answers());
+    // Both killed, no Leave said; the one that stays, back from the background, is unsure.
+    first.0.end_abruptly();
+    last.0.end_abruptly();
+    thread::sleep(Duration::from_millis(300));
+    stays.0.send(Command::AppPhase { phase: AppState::Background { playing: false } });
+    thread::sleep(Duration::from_millis(300));
+    stays.0.send(Command::AppPhase { phase: AppState::Foreground });
+    // Both relaunched on their data, back by the link: new sessions of the same members.
+    let relaunched: Vec<_> = [&first, &last]
+        .iter()
+        .map(|(_, _, name, root)| {
+            let device = engine(root);
+            join_by_link(&device, &invite, name);
+            device
+        })
+        .collect();
+    let mut ids = vec![stays.1.clone()];
+    for device in &relaunched {
+        let (_, members, _) = until(device, |_, m, _| m.iter().any(|m| m.you));
+        ids.extend(members.into_iter().find(|m| m.you).map(|m| m.id));
+    }
+    thread::sleep(Duration::from_secs(25));
+    let own: usize = ids.iter().map(|id| kaeri_engine::room::testing_self_placings(id)).sum();
+    assert_eq!(
+        own,
+        1,
+        "{own} devices took a place of their own ({} asks, {} device answers since)",
+        room.sync_asks() - asks,
+        room.device_answers() - answers
+    );
+    std::mem::forget(room);
+    for device in relaunched {
+        device.shutdown();
+    }
+    stays.0.shutdown();
+    host.shutdown();
+}
+
+/// Session F88c (t1c's review), a guard: a joiner was one for 30 s after its Hello, by its own
+/// clock and by the others' hearing of it, so two devices could read that mark apart (here a
+/// Hello heard 3 s late, as clocks 3 s off would read it). A joiner now says so in its Status,
+/// with no time in the rule, and the room settles with one place of its own at most. It can't fail
+/// for sure on the time rule: two devices hold no round (one alone with the asker answers it),
+/// and with three the mark must fall in a window of a few seconds against each one's tick.
+#[test]
+fn devices_reading_a_joiners_30_s_mark_apart_take_one_place() {
+    use kaeri_model::command::AppState;
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.add_member("Ren".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    let invite = room.invite("Mika".into());
+    let (a_root, b_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (a, a_id) = join_as(&a_root, &room, "Ada");
+    let (b, b_id) = join_as(&b_root, &room, "Ben");
+    // The joiner is first by member id.
+    let ((j, j_id, j_name), (r, r_id)) =
+        if a_id < b_id { ((a, a_id, "Ada"), (b, b_id)) } else { ((b, b_id, "Ben"), (a, a_id)) };
+    room.member_answers_none("Ren".into());
+    room.member_leaves("Mika".into());
+    j.send(Command::Room(RoomCommand::Leave));
+    thread::sleep(Duration::from_secs(2));
+    // R unsure of its place, with Ren there and not asking: no turns yet.
+    r.send(Command::AppPhase { phase: AppState::Background { playing: false } });
+    thread::sleep(Duration::from_millis(300));
+    r.send(Command::AppPhase { phase: AppState::Foreground });
+    thread::sleep(Duration::from_millis(500));
+    // J comes back, its Hello heard 3 s after it said it.
+    room.device_hellos_late(3_000);
+    room.device_answers_late(2_500);
+    let (asks, answers) = (room.sync_asks(), room.device_answers());
+    join_by_link(&j, &invite, j_name);
+    let (_, members, _) = until(&j, |_, m, _| m.iter().any(|m| m.you));
+    // J said its Hello just now: its own 30 s mark is 30 s on, R's 33 s on.
+    let joined = std::time::Instant::now();
+    let j_id = members.into_iter().find(|m| m.you).map(|m| m.id).unwrap_or(j_id);
+    // Ren says Hello again, so J knows him too: still no turns.
+    room.member_rejoins_with_lost_status("Ren".into());
+    // Ren goes 25.5 s after J's Hello: the first turns fall about 31.5 s after it, between J's
+    // own 30 s mark and R's.
+    thread::sleep(Duration::from_millis(25_500).saturating_sub(joined.elapsed()));
+    room.member_leaves("Ren".into());
+    thread::sleep(Duration::from_secs(25));
+    // Two devices: one takes its own place in its turn, or, alone but for the asker, the one
+    // that stayed answers the joiner first and each takes its place from the other's answer
+    // (none of its own). Never two, and nobody left asking.
+    let own = kaeri_engine::room::testing_self_placings(&j_id)
+        + kaeri_engine::room::testing_self_placings(&r_id);
+    assert!(
+        own <= 1,
+        "{own} devices took a place of their own ({} asks, {} device answers since)",
+        room.sync_asks() - asks,
+        room.device_answers() - answers
+    );
+    let asked = room.sync_asks();
+    thread::sleep(Duration::from_secs(6));
+    assert_eq!(room.sync_asks(), asked, "still asking where the room is");
+    std::mem::forget(room);
+    j.shutdown();
+    r.shutdown();
     host.shutdown();
 }
 
@@ -5205,6 +5516,11 @@ fn engine_on(
 /// F79: the name this device joins a new room under, given no name: a room started from a
 /// playing episode, as [`a_room_of_your_own`] starts one, so it is kept in Recent rooms.
 fn joined_without_a_name(engine: &Arc<FfiEngine>) -> RoomView {
+    joined_as(engine, None)
+}
+
+/// [`joined_without_a_name`], with `name` given to the Lobby when there is one.
+fn joined_as(engine: &Arc<FfiEngine>, name: Option<&str>) -> RoomView {
     let id = kaeri_core::ids::AnilistId::new(900_001);
     engine.send(Command::Play {
         id,
@@ -5222,7 +5538,7 @@ fn joined_without_a_name(engine: &Arc<FfiEngine>) -> RoomView {
     }
     engine.send(Command::Room(RoomCommand::Lobby {
         invite: None,
-        name: None,
+        name: name.map(str::to_owned),
         pick: Some(RoomEpisode { id, episode: "9".into() }),
         anyway: false,
     }));
@@ -5659,6 +5975,190 @@ fn a_tell_missed_in_the_background_is_said_again_in_the_foreground() {
     stop.store(true, Ordering::SeqCst);
     reporter.join().unwrap();
     assert!(again, "not said again back in the foreground");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// The `RoomName` events read until `done` holds for one.
+fn name_events(
+    engine: &Arc<FfiEngine>,
+    done: impl Fn(&RoomNameView) -> bool + Send + 'static,
+) -> RoomNameView {
+    let read = before_the_room(engine, move |e| matches!(e, Event::RoomName(v) if done(v)));
+    read.iter()
+        .rev()
+        .find_map(|e| match e {
+            Event::RoomName(v) => Some(v.clone()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// Room name: Settings reads the name with the device's word beside it, a name set is cleaned
+/// and kept in the file, and clearing it gives the device's word back.
+#[test]
+fn the_room_name_is_set_cleaned_kept_and_cleared() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    engine.send(Command::Room(RoomCommand::LoadName));
+    let view = name_events(&engine, |_| true);
+    assert_eq!(view, RoomNameView { chosen: None, device: "Mac".into(), max: 24 });
+
+    engine
+        .send(Command::Room(RoomCommand::Rename { name: " \u{202E}Ada \n Lovelace ".into() }));
+    let view = name_events(&engine, |v| v.chosen.is_some());
+    assert_eq!(view.chosen.as_deref(), Some("Ada Lovelace"));
+    assert_eq!(room_name_in_the_file(&engine, &root), "Ada Lovelace");
+
+    engine.send(Command::Room(RoomCommand::Rename { name: "   ".into() }));
+    let view = name_events(&engine, |v| v.chosen.is_none());
+    assert_eq!(view.device, "Mac");
+    assert_eq!(room_name_in_the_file(&engine, &root), "");
+    engine.shutdown();
+}
+
+/// Room name: a name given to one room is for that room. Before, the first name given in a room
+/// was kept as the person's, behind their back; only Settings and the editor keep one now.
+#[test]
+fn a_name_given_to_one_room_is_not_kept() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let view = joined_as(&engine, Some("Ren"));
+    assert_eq!(view.name, "Ren");
+    assert!(view.name_chosen);
+    assert_eq!(room_name_in_the_file(&engine, &root), "");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Room name: with no name set the room says so on this device only, and the invite this
+/// device shares carries no name ("You're invited", never "Mac invited you").
+#[test]
+fn with_no_name_set_the_invite_carries_none() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let view = joined_without_a_name(&engine);
+    assert!(!view.name_chosen);
+    let (view, _, _) =
+        until_from(&engine, (Some(view), Vec::new()), |v, _, _| v.link.is_some());
+    let share = RoomShare::parse(view.link.as_deref().unwrap()).unwrap().unwrap();
+    assert_eq!(share.by, None);
+
+    engine.send(Command::Room(RoomCommand::Rename { name: "Ada".into() }));
+    let (view, _, _) = until_from(&engine, (Some(view), Vec::new()), |v, _, _| v.name_chosen);
+    let share = RoomShare::parse(view.link.as_deref().unwrap()).unwrap().unwrap();
+    assert_eq!(share.by.as_deref(), Some("Ada"));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Room name: Mika starts the room and this device joins by Mika's invite with no name given,
+/// as the suite's members come: the view, the rows, and this device's member id.
+fn in_mikas_room(
+    engine: &Arc<FfiEngine>,
+    room: &kaeri_ffi::FfiFakeRoom,
+) -> (RoomView, Vec<RoomMember>, String) {
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: None,
+        pick: None,
+        anyway: true,
+    }));
+    let (view, members, _) = until(engine, |_, m, r| {
+        r.iter().any(|e| matches!(e, Event::RoomJoined(_)))
+            && m.iter().any(|m| m.you)
+            && m.iter().any(|m| m.name == "Mika")
+    });
+    let me = members.iter().find(|m| m.you).map(|m| m.id.clone()).unwrap();
+    (view, members, me)
+}
+
+/// Room name: renamed in a room, this device goes by the new name at once, says "You're now
+/// Ada" here, and the others hear it with no rejoin.
+#[test]
+fn a_rename_in_a_room_reaches_the_others_at_once() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let (view, _, me) = in_mikas_room(&engine, &room);
+    assert_eq!(view.name, "Mac");
+
+    engine.send(Command::Room(RoomCommand::Rename { name: "Ada".into() }));
+    let (view, _, read) = until_from(&engine, (Some(view), Vec::new()), |v, _, r| {
+        v.name == "Ada"
+            && r.iter().any(|e| matches!(e, Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::YouRenamed { .. })))
+    });
+    assert!(view.name_chosen);
+    let said = read.iter().find_map(|e| match e {
+        Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::YouRenamed { .. }) => {
+            Some(m.text.clone())
+        }
+        _ => None,
+    });
+    assert_eq!(said.as_deref(), Some("You're now Ada"));
+    assert!(
+        wait_for(|| room.member_sees_name("Mika".into(), me.clone()).as_deref() == Some("Ada")),
+        "Mika still sees {:?}",
+        room.member_sees_name("Mika".into(), me.clone())
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Room name: renames faster than the send limit are never refused; the last one wins, here
+/// and for the others.
+#[test]
+fn renames_in_a_row_end_on_the_last_name() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let (view, _, me) = in_mikas_room(&engine, &room);
+    for name in ["Ad", "Ada", "Adam", "Ada L", "Ada Lo"] {
+        engine.send(Command::Room(RoomCommand::Rename { name: name.into() }));
+    }
+    until_from(&engine, (Some(view), Vec::new()), |v, _, _| v.name == "Ada Lo");
+    assert!(
+        wait_for(
+            || room.member_sees_name("Mika".into(), me.clone()).as_deref() == Some("Ada Lo")
+        ),
+        "Mika sees {:?}",
+        room.member_sees_name("Mika".into(), me.clone())
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Room name: someone else's new name is said once, "Mika is now Ada", and their row takes it.
+#[test]
+fn someone_else_s_new_name_is_said_and_shown() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
+    let room = Arc::clone(&engine).start_fake_room();
+    let (view, members, _) = in_mikas_room(&engine, &room);
+    room.member_renames("Mika".into(), "Ada".into());
+    let (_, members, read) =
+        until_from(&engine, (Some(view), members), |_, m, _| m.iter().any(|m| m.name == "Ada"));
+    assert!(!members.iter().any(|m| m.name == "Mika"), "{members:?}");
+    let lines: Vec<(RoomMessageKind, String)> = read
+        .iter()
+        .filter_map(|e| match e {
+            Event::RoomMessage(m) if matches!(m.kind, RoomMessageKind::NameChanged { .. }) => {
+                Some((m.kind.clone(), m.text.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        vec![(
+            RoomMessageKind::NameChanged { old: "Mika".into(), name: "Ada".into() },
+            "Mika is now Ada".into()
+        )]
+    );
     std::mem::forget(room);
     engine.shutdown();
 }

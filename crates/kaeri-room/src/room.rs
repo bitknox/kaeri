@@ -111,6 +111,11 @@ pub enum Happening {
     Left {
         mid: Mid,
     },
+    /// A member present already said Hello again under another name: `from` is the one before.
+    Renamed {
+        mid: Mid,
+        from: String,
+    },
     Playhead {
         old: Option<Box<Playhead>>,
         new: Box<Playhead>,
@@ -191,7 +196,13 @@ pub struct Room {
     /// Per member, how long its last few bodies took to arrive by the clocks (now − `t`): the
     /// least is the delivery plus the two clocks' difference, so a body's lateness is its own
     /// delay less that, whatever the clocks ([`Room::lateness`]).
-    delays: std::collections::HashMap<Mid, std::collections::VecDeque<i64>>,
+    /// Kept with the session they came from, and begun afresh by any body from another (a new
+    /// launch's clock may not be the old one's), and forgotten when the member goes Left (F90c).
+    delays: std::collections::HashMap<Mid, (String, std::collections::VecDeque<i64>)>,
+    /// Per member the wait held, the wait its Ready was last for and when it was said, on this
+    /// device's clock: a late Ready ends a wait no earlier than any other held member's Ready
+    /// for it (F90c).
+    readied: std::collections::HashMap<Mid, (u64, i64)>,
     /// A write heard late that plays: when it took effect, on this device's clock, for the run
     /// to start from rather than from when it was heard.
     run_from: Option<i64>,
@@ -220,7 +231,8 @@ pub struct Room {
     relays_judged: Vec<String>,
     /// The nonces of this device's last few sync requests: only an answer to one of them is
     /// taken (session F48: a joiner took a replayed answer to someone else's request).
-    asked: std::collections::VecDeque<String>,
+    /// With when each was sent, on this device's clock, where known (session F92).
+    asked: std::collections::VecDeque<(String, Option<i64>)>,
     /// The room's place here came from an answer to this device's own request (or this device
     /// is the room). A joiner isn't placed until its own answer comes: it asks again, and its
     /// own row never reads in step.
@@ -288,6 +300,7 @@ impl Room {
             wait_from: None,
             answer_at: None,
             delays: std::collections::HashMap::new(),
+            readied: std::collections::HashMap::new(),
             run_from: None,
             ready_from: None,
             count_zero: None,
@@ -434,6 +447,7 @@ impl Room {
         }
     }
 
+    /// This device's name in the room, as its members are listed.
     pub fn rename_me(&mut self, name: &str) {
         if let Some(me) = self.members.get_mut(&self.me) {
             me.name = name.to_owned();
@@ -458,6 +472,13 @@ impl Room {
 
     /// This device's own status changed.
     pub fn set_status(&mut self, status: Status, now: i64) {
+        let wseq = self.playhead.as_ref().map(|h| h.wseq);
+        if let Some(wseq) = wseq.filter(|w| status.rdy == Some(*w))
+            && self.members.get(&self.me).is_some_and(|me| me.status.rdy != Some(wseq))
+            && self.waited(now).iter().any(|w| w.mid == self.me)
+        {
+            self.readied.insert(self.me.clone(), (wseq, now));
+        }
         if let Some(me) = self.members.get_mut(&self.me) {
             me.status = status;
             me.status_at = now;
@@ -620,22 +641,30 @@ impl Room {
     /// How late a body from `mid` that took `delay` (now − its `t`) to arrive is: `delay` less
     /// the least of the member's last few, so a steady clock difference cancels. Below zero:
     /// faster than any of them (a little: a better estimate; far: the member's clock jumped).
-    /// The first heard from a member, with nothing to judge it by, goes by the clocks.
-    pub fn lateness(&self, mid: &str, delay: i64) -> i64 {
+    /// The first heard from a member, or from its new session (`from`), with nothing to judge
+    /// it by, goes by the clocks.
+    pub fn lateness(&self, mid: &str, from: &str, delay: i64) -> i64 {
         self.delays
             .get(mid)
-            .and_then(|w| w.iter().copied().min())
+            .filter(|(session, _)| session == from)
+            .and_then(|(_, w)| w.iter().copied().min())
             .map_or(delay, |least| delay - least)
     }
 
     /// Take a body's delay from `mid` into its window: done on every body heard, and by the
     /// engine for one it drops before the room hears it (a late heartbeat), so a member whose
-    /// first word reads late still gets a history to be judged by.
-    pub fn heard_delay(&mut self, mid: &str, delay: i64) {
+    /// first word reads late still gets a history to be judged by. A body from another session
+    /// (`from`) than the window's begins a new window: a new launch's clock may not be the
+    /// old one's, whichever of its bodies comes first (F90c).
+    pub fn heard_delay(&mut self, mid: &str, from: &str, delay: i64) {
         if self.replaying {
             return;
         }
-        let window = self.delays.entry(mid.to_owned()).or_default();
+        let (session, window) = self.delays.entry(mid.to_owned()).or_default();
+        if session != from {
+            from.clone_into(session);
+            window.clear();
+        }
         window.push_back(delay);
         if window.len() > DELAYS_KEPT {
             window.pop_front();
@@ -644,9 +673,18 @@ impl Room {
 
     /// This device sent a sync request with `nonce`: an answer to it is taken.
     pub fn asking(&mut self, nonce: &str) {
-        self.asked.push_back(nonce.to_owned());
+        self.asked.push_back((nonce.to_owned(), None));
         if self.asked.len() > ASKED_KEPT {
             self.asked.pop_front();
+        }
+    }
+
+    /// [`Room::asking`], sent at `now`: an answer to it was written after then, whatever the
+    /// answerer's clock says (session F92).
+    pub fn asking_at(&mut self, nonce: &str, now: i64) {
+        self.asking(nonce);
+        if let Some(last) = self.asked.back_mut() {
+            last.1 = Some(now);
         }
     }
 
@@ -733,6 +771,7 @@ impl Room {
             let limit = if m.status.bg { LEFT_AFTER_BACKGROUND } else { LEFT_AFTER };
             if now - m.heard_at > limit {
                 m.left_at = Some(m.heard_at + limit);
+                self.delays.remove(&m.mid);
                 self.expired.push(m.mid.clone());
             }
         }
@@ -987,13 +1026,19 @@ impl Room {
         // When it was written, on this device's clock: its hearing less its lateness, judged
         // by the member's own delays so the two clocks' difference cancels. A lateness no
         // relay explains ages nothing.
+        // A member back from a new launch has none: its old delays judge a clock it may no
+        // longer have (F90c: one stepped back 5 s while away read its first Ready as said 5 s
+        // early), whether its Hello or its Ready comes first.
         let delay = now - body.t;
-        let lateness = self.lateness(&body.mid, delay);
+        let lateness = self.lateness(&body.mid, &body.from, delay);
         // With none of the member's delays to judge by, its lateness is the clocks' difference
         // as much as any relay's (F90b: a member's clock 950 ms behind read as a Ready said a
         // second early): a write or a Ready isn't dated back by it.
-        let judged = self.delays.get(&body.mid).is_some_and(|w| !w.is_empty());
-        self.heard_delay(&body.mid, delay);
+        let judged = self
+            .delays
+            .get(&body.mid)
+            .is_some_and(|(session, w)| *session == body.from && !w.is_empty());
+        self.heard_delay(&body.mid, &body.from, delay);
         let plausible = (-LATE_SLACK_MS..=LATE_LIMIT_MS).contains(&lateness);
         let at = if plausible { now - lateness.max(0) } else { now };
         let dated = if judged { at } else { now };
@@ -1003,8 +1048,21 @@ impl Room {
         // Only an answer to this device's own request is about this device: one to someone
         // else's, above all one the relays replay from before it came, says nothing of where
         // the room is now (session F48: its playhead without its place ran 100 s behind).
-        let ours =
-            matches!(&body.m, Message::SyncAns { nonce, .. } if self.asked.contains(nonce));
+        let asked = match &body.m {
+            Message::SyncAns { nonce, .. } => self.asked.iter().find(|(n, _)| n == nonce),
+            _ => None,
+        };
+        let ours = asked.is_some();
+        // An answer to this device's own request was written after the request went (session
+        // F92: an answerer's clock 950 ms behind read as an answer 950 ms old, and the joiner
+        // started that far ahead of the room for good). Dated before it, the clocks are off by
+        // at least that, and it is dated at the request: written a transit after it, within the
+        // round trip of a quick answer, and of one a relay held through an outage too (dated at
+        // the midpoint instead, a 30 s hold put it 15 s off). Dated after, as dated.
+        let at = match asked.and_then(|(_, sent)| *sent) {
+            Some(sent) if at < sent => sent,
+            _ => at,
+        };
         if let Message::SyncAns {
             playhead,
             roster,
@@ -1128,7 +1186,15 @@ impl Room {
         }
         match &body.m {
             Message::Hello { name, idpk, idsig, .. } if !late => {
+                let name = crate::name::clean(name);
                 let back = self.members.get(&body.mid).is_some_and(|m| m.left_at.is_some());
+                // A new session is a relaunch, with or without a Leave before it: a new join, as
+                // the device counts it itself (session F88c: killed and back within 180 s, it
+                // counted itself a joiner and the others didn't, and both took a place).
+                let relaunched = self
+                    .members
+                    .get(&body.mid)
+                    .is_some_and(|m| !m.session.is_empty() && m.session != body.from);
                 let member = self.members.entry(body.mid.clone()).or_insert_with(|| Member {
                     mid: body.mid.clone(),
                     name: name.clone(),
@@ -1142,18 +1208,20 @@ impl Room {
                     idsig: String::new(),
                     said: (String::new(), 0),
                 });
-                member.name.clone_from(name);
+                let from = std::mem::replace(&mut member.name, name);
                 member.session.clone_from(&body.from);
                 member.idpk.clone_from(idpk);
                 member.idsig.clone_from(idsig);
-                // Back after leaving, they have joined anew: in the turns, a rejoiner is new
-                // (session F88b).
-                if back {
+                // Back after leaving, or relaunched, they have joined anew: in the turns, a
+                // rejoiner is new (sessions F88b, F88c).
+                if back || relaunched {
                     member.joined_at = now;
                 }
                 member.left_at = None;
                 if !known || back {
                     out.push(Happening::Joined { mid: body.mid.clone() });
+                } else if from != member.name {
+                    out.push(Happening::Renamed { mid: body.mid.clone(), from });
                 }
             }
             _ if !known => {
@@ -1178,6 +1246,9 @@ impl Room {
             && self.members.get(&body.mid).is_some_and(|m| m.left_at.is_none())
             && alone_waited(self.waited(dated))
             && alone_waited(self.waited(now));
+        // Whether the wait held this member when it spoke: only a held member's Ready can be
+        // what ended it (F90c: an unheld one readying later dated the start after the room's).
+        let held = wseq.is_some() && self.waited(dated).iter().any(|w| w.mid == body.mid);
         let wait_began = self.effect_at;
         let Some(member) = self.members.get_mut(&body.mid) else { return out };
         // A relay's replay of what the member said before is heard as of its writing: a member
@@ -1188,10 +1259,24 @@ impl Room {
         if !late {
             member.said = (body.from.clone(), body.ctr);
             // A Ready for the current wait, heard late: when it was said (session F90), never
-            // before the wait's own write took effect here (F90b).
+            // before the wait's own write took effect here (F90b), nor before another held
+            // member's Ready for it was said (F90c: one heard first but said later ended it).
             let readied = wseq.is_some() && body.st.rdy == wseq && member.status.rdy != wseq;
-            if readied && last_waited && dated < now {
-                self.ready_from = Some(dated.max(wait_began));
+            if let Some(wseq) = wseq.filter(|_| readied) {
+                let said = dated.max(wait_began);
+                let others = self
+                    .readied
+                    .iter()
+                    .filter(|(mid, (w, _))| **mid != body.mid && *w == wseq)
+                    .map(|(_, (_, at))| *at)
+                    .max();
+                let said_last = others.map_or(said, |at| said.max(at));
+                if last_waited && said_last < now {
+                    self.ready_from = Some(said_last);
+                }
+                if held {
+                    self.readied.insert(body.mid.clone(), (wseq, said));
+                }
             }
             if member.status != body.st {
                 member.status = body.st.clone();
@@ -1210,6 +1295,7 @@ impl Room {
                 if let Some(m) = self.members.get_mut(&body.mid) {
                     m.left_at.get_or_insert(now);
                 }
+                self.delays.remove(&body.mid);
                 if !was_left {
                     out.push(Happening::Left { mid: body.mid });
                 }
@@ -1262,7 +1348,7 @@ impl Room {
         let known = self.members.contains_key(&entry.mid);
         let member = self.members.entry(entry.mid.clone()).or_insert_with(|| Member {
             mid: entry.mid.clone(),
-            name: entry.name.clone(),
+            name: crate::name::clean(&entry.name),
             session: entry.pk.clone(),
             status: entry.st.clone(),
             status_at: now,

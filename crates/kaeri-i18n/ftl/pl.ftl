@@ -2265,6 +2265,9 @@ settings-note-cast-tvs-computer = Pojawiają się w Chromecast w sekcji Odtwórz
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = Gdy to jest włączone, telewizor z wbudowanym Chromecastem może odtwarzać torrenty. Ten komputer wysyła odcinek, dopóki trwa odtwarzanie.
 
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Naturalny
+
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Otwórz sklepy
 
@@ -11154,6 +11157,51 @@ room-member-kind-terminal = Komputer
 
 # Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
 room-guest-name = Gość
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } to teraz { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = Jesteś teraz { $name }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Twoje imię w pokojach
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Wszyscy w pokoju widzą to imię, a twoje linki z zaproszeniem je zawierają.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Gdy puste, inni widzą { $device }.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Zmień imię…
+
+# Button that keeps the new name.
+room-name-save = Zapisz
+
+# Label of the name field.
+room-name-field = Imię
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Zmień imię
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Inni widzą cię jako { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Zmień
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = Masz zaproszenie
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Inni w pokoju widzą cię jako { $name }.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Ustaw imię
 
 # Button that shows the season before.
 seasonal-previous = Poprzedni sezon

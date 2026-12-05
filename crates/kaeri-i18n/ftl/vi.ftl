@@ -2133,6 +2133,9 @@ settings-note-cast-tvs-computer = Các TV này xuất hiện dưới Chromecast 
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = Khi bật, TV có Chromecast tích hợp sẽ phát được torrent. Máy tính này gửi tập phim trong suốt thời gian phát.
 
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Tự nhiên
+
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Mở các cửa hàng plugin
 
@@ -10755,6 +10758,51 @@ room-member-kind-terminal = Máy tính
 
 # Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
 room-guest-name = Khách
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } giờ là { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = Giờ bạn là { $name }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Tên của bạn trong phòng
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Mọi người trong phòng đều thấy tên này, và liên kết mời của bạn cũng mang tên này.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Nếu để trống, người khác thấy { $device }.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Đổi tên…
+
+# Button that keeps the new name.
+room-name-save = Lưu
+
+# Label of the name field.
+room-name-field = Tên
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Đổi tên
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Người khác thấy bạn là { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Đổi
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = Bạn được mời
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Người khác trong phòng thấy bạn là { $name }.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Đặt tên
 
 # Button that shows the season before.
 seasonal-previous = Mùa trước

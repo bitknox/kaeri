@@ -33,3 +33,4 @@ controller-help-title = Manette
 controller-help-buttons = Boutons de la manette
 settings-note-cast-tvs-computer = Ils apparaissent sous Chromecast dans Lire sur la TV. Cet ordinateur leur envoie l’épisode.
 settings-note-torrents-while-casting-computer = Avec ce réglage, une TV avec Chromecast intégré peut lire des torrents. Cet ordinateur envoie l’épisode tant qu’il est en lecture.
+settings-upscaling-natural-plain = Naturel

@@ -7877,6 +7877,51 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>Gast</value>
   </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} heißt jetzt {name}</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>Du heißt jetzt {name}</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Dein Name in Räumen</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Alle im Raum sehen diesen Namen, und deine Einladungslinks enthalten ihn.</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Leer sehen andere {device}.</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Namen ändern…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Sichern</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Namen ändern</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Andere sehen dich als {name}</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Ändern</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>Du bist eingeladen</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Andere im Raum sehen dich als {name}.</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Namen festlegen</value>
+  </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Vorherige Saison</value>
   </data>
