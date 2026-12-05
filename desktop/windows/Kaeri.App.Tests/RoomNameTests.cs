@@ -10,7 +10,7 @@ public class RoomNameTests
     static readonly RoomNameView Unset = new(null, "Windows PC", 24);
     static readonly RoomNameView Ada = new("Ada", "Windows PC", 24);
 
-    static RoomView Room() => new("room", "Windows PC", new RoomConnection.Connected());
+    static RoomView Room(bool named = false) => new("room", named ? "Ada" : "Windows PC", new RoomConnection.Connected(), NameChosen: named);
 
     [Fact]
     public void SettingsShowsTheNameOrTheDeviceDimmed()
@@ -50,9 +50,9 @@ public class RoomNameTests
     [Fact]
     public void TheChatLineShowsOnlyInARoomWithNoName()
     {
-        Assert.Equal("Others in the room see you as Windows PC.", RoomNaming.Hint(Room(), Unset, "Windows PC"));
-        Assert.Null(RoomNaming.Hint(Room(), Ada, "Ada"));
-        Assert.Null(RoomNaming.Hint(null, Unset, "Windows PC"));
+        Assert.Equal("Others in the room see you as Windows PC.", RoomNaming.Hint(Room(), "Windows PC"));
+        Assert.Null(RoomNaming.Hint(Room(named: true), "Ada"));
+        Assert.Null(RoomNaming.Hint(null, "Windows PC"));
     }
 
     [Fact]

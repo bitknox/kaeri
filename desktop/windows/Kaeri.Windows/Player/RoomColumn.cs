@@ -564,7 +564,7 @@ sealed class RoomColumn : Grid
     void ShowHint(RoomScene scene)
     {
         var me = scene.Members.FirstOrDefault(m => m.You)?.Name ?? "";
-        var words = scene.Invited is null ? RoomNaming.Hint(scene.View, scene.Name, me) : null;
+        var words = scene.Invited is null ? RoomNaming.Hint(scene.View, me) : null;
         if (words is null)
         {
             if (hint is { } going && !hintGoing)

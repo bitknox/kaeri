@@ -16,6 +16,13 @@ static class RoomNameUi
     /// </summary>
     public static async Task Ask(Ctx ctx, XamlRoot root, Action<bool>? lit = null, string? typed = null)
     {
+        // The engine says the name only when asked: ask, and give it a moment.
+        if (ctx.Known.RoomName is null)
+        {
+            ctx.Send(RoomNaming.Load());
+            for (var i = 0; i < 20 && ctx.Known.RoomName is null; i++)
+                await Task.Delay(50);
+        }
         lit?.Invoke(true);
         string? text;
         try
@@ -56,16 +63,6 @@ static class RoomNameUi
         var clean = RoomNaming.Clean(text).Trim();
         if (known is not null && clean == (known.Chosen ?? ""))
             return;
-        if (RoomNaming.Save(text) is { } command)
-        {
-            ctx.Send(command);
-            return;
-        }
-        // Stand-in until the engine's Rename: this device's name changes here only.
-        if (known is not null)
-        {
-            ctx.Known.TakeRoomName(known with { Chosen = clean.Length == 0 ? null : clean });
-            ctx.Window.ShowRoomNow();
-        }
+        ctx.Send(RoomNaming.Save(text));
     }
 }

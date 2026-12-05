@@ -34,10 +34,10 @@ public static class RoomNaming
     }
 
     /// <summary>The field's text as the engine cleans it, for the field to clamp as people type or paste.</summary>
-    public static string Clean(string text) => RoomNameStand.Clean(text);
+    public static string Clean(string text) => Kaeri.Engine.Ffi.KaeriFfiMethods.RoomNameClean(text);
 
     /// <summary>A face's initial: the first character, upper-cased where the script has case.</summary>
-    public static string Initial(string name) => RoomNameStand.Initial(name);
+    public static string Initial(string name) => Kaeri.Engine.Ffi.KaeriFfiMethods.RoomNameInitial(name);
 
     /// <summary>Under the field while it is empty: what others see instead.</summary>
     public static string? EmptyLine(string text, RoomNameView? name) =>
@@ -47,15 +47,15 @@ public static class RoomNaming
     public static string InvitedAs(RoomNameView? name) => RoomWords.InvitedAs(Seen(name));
 
     /// <summary>Whether this device has a name of its own in the room it is in.</summary>
-    public static bool Chosen(RoomView room, RoomNameView? name) => name?.Chosen is { Length: > 0 };
+    public static bool Chosen(RoomView room) => room.NameChosen;
 
     /// <summary>The room's local line, "Others in the room see you as …", while no name is chosen.</summary>
-    public static string? Hint(RoomView? room, RoomNameView? name, string me) =>
-        room is not null && !Chosen(room, name) && me.Length > 0 ? RoomWords.SeenAs(me) : null;
+    public static string? Hint(RoomView? room, string me) =>
+        room is not null && !Chosen(room) && me.Length > 0 ? RoomWords.SeenAs(me) : null;
 
     /// <summary>Save: the field's text, which the engine trims. Empty clears the name.</summary>
-    public static Command? Save(string text) => RoomNameStand.Rename(text);
+    public static Command Save(string text) => new Command.Room(new RoomCommand.Rename(text));
 
     /// <summary>Asks the engine for the name, when Settings or an invite opens.</summary>
-    public static Command? Load() => RoomNameStand.LoadName();
+    public static Command Load() => new Command.Room(new RoomCommand.LoadName());
 }

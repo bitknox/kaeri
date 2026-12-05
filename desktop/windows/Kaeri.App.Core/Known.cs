@@ -343,12 +343,8 @@ public sealed class Known
     /// <summary>The relays Settings sets for new rooms, once loaded.</summary>
     public RoomRelaySettings? RoomRelays { get; private set; }
 
-    /// <summary>Your name in rooms, as the engine last said it (Event.RoomName), or null before it has.</summary>
-    public RoomNameView? RoomName { get => roomName ??= RoomNameStand.Seed; private set => roomName = value; }
-    RoomNameView? roomName;
-
-    /// <summary>Stand-in for Event.RoomName until the engine sends it; at the swap a case in Take sets it.</summary>
-    public void TakeRoomName(RoomNameView name) => RoomName = name;
+    /// <summary>Your name in rooms, as the engine last said it, or null before it has (the app asks with LoadName).</summary>
+    public RoomNameView? RoomName { get; private set; }
 
     /// <summary>The AniList account, when signed in.</summary>
     /// <summary>The engine's jobs running now, for the title bar's status.</summary>
@@ -713,6 +709,9 @@ public sealed class Known
                 break;
             case Event.RoomRelays r:
                 RoomRelays = r.V1;
+                break;
+            case Event.RoomName n:
+                RoomName = n.V1;
                 break;
             case Event.RoomLeft l:
                 // The room this device is in, or a join that failed: a look is never left.

@@ -286,7 +286,7 @@ public sealed partial class SettingsPage : Page
         if (batch.Any(e => e is Event.Settings || e is Event.Profiles && pane.Name == "profiles"
             || pane.Name == "devices" && (e is Event.SyncStatus || e is Event.Cards cards && cards.V1.Any(c => notesWaiting.Remove(c.Id)))))
             Show();
-        else if (batch.Any(e => e is Event.RoomRelays))
+        else if (batch.Any(e => e is Event.RoomRelays or Event.RoomName))
             Refresh();
         else if (batch.Any(e => e is Event.TorrentProxy))
             ShowProxyCheck();
@@ -909,8 +909,7 @@ public sealed partial class SettingsPage : Page
         };
         box.Entered += Save;
         refresh.Add(() => box.Show(ctx.Known.RoomName, keepTyping: focused));
-        if (RoomNaming.Load() is { } load)
-            ctx.Send(load);
+        ctx.Send(RoomNaming.Load());
         return card;
     }
 

@@ -102,7 +102,7 @@ public sealed class RoomPlace(bool inRoom)
                     Failures++;
                     touched = true;
                     break;
-                case Event.RoomState or Event.RoomMembers or Event.RoomRecent or Event.RoomGlimpse or Event.RoomLookFailed:
+                case Event.RoomState or Event.RoomMembers or Event.RoomRecent or Event.RoomGlimpse or Event.RoomLookFailed or Event.RoomName:
                     touched = true;
                     break;
             }

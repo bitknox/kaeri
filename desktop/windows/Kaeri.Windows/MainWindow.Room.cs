@@ -129,8 +129,7 @@ public sealed partial class MainWindow
         RoomInvite = target.Link;
         ctx.Send(new Command.Room(new RoomCommand.PeekInvite(target.Link)));
         // The invite says the name the room will see.
-        if (RoomNaming.Load() is { } loadName)
-            ctx.Send(loadName);
+        ctx.Send(RoomNaming.Load());
         if (!Player.Showing)
             Go("together");
     }
@@ -146,6 +145,9 @@ public sealed partial class MainWindow
                 // Known ends the look when the room changes; the same room said again keeps it.
                 case Event.RoomJoined:
                     joined = true;
+                    // The room's name line and editor read the name; the engine says it when asked.
+                    if (ctx.Known.RoomName is null)
+                        ctx.Send(RoomNaming.Load());
                     touched = true;
                     break;
                 case Event.RoomLeft left:
@@ -183,7 +185,7 @@ public sealed partial class MainWindow
                     Player.ShowRoomSources(s.Candidates);
                     break;
                 case Event.RoomState or Event.RoomMembers or Event.RoomChat or Event.RoomGlimpse or Event.RoomNoSource
-                    or Event.RoomMoveOffer or Event.RoomMoveOfferGone:
+                    or Event.RoomMoveOffer or Event.RoomMoveOfferGone or Event.RoomName:
                     touched = true;
                     break;
             }
@@ -326,6 +328,9 @@ public sealed partial class MainWindow
         holdRoom = state == "room-morph";
         var scene = SceneFor(state);
         var fake = fakeRoom = ctx.Session.Engine.StartFakeRoom();
+        // Your name in rooms: this device joins with no name of its own, as a first room does.
+        if (state.StartsWith("room-name", StringComparison.Ordinal))
+            fake.Unnamed(true);
         if (scene is FfiRoomScene.Invited or FfiRoomScene.InvitedFull)
             RoomInvite = fake.Invite(state == "room-name-invited-noname" ? "" : "Mika");
         // The fake blocks while it stages: off the window's thread.
@@ -373,6 +378,11 @@ public sealed partial class MainWindow
             case "room-name-saved":
                 await Task.Delay(2000);
                 RoomNameUi.Save(ctx, "Ada");
+                break;
+            // Someone else renames: their row and face crossfade, and the chat says "Ren is now Ada".
+            case "room-name-others":
+                await Task.Delay(2000);
+                await Task.Run(() => fake.MemberRenames("Ren", "Ada"));
                 break;
             case "room-invite-new":
                 // The flyout open, then New invite at 95 s: the 90 s frame has the old link, 105 s the new.
