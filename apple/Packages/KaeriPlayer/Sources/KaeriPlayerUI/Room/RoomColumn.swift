@@ -411,6 +411,9 @@ struct RoomConversation: View {
     /// in its own slot, keeping its room, so the line that says so fades in above it rather than
     /// over it; the slot goes after. Already held when the name comes, so no pass drops it.
     @State private var hintHeld = false
+    /// "Couldn't send" showed in the last pass: the pass a late echo clears it in, a line still
+    /// fades in where it lands, as one does while the row shows.
+    @State private var unsentWasShown = false
 
     var body: some View {
         let shown = room.showsNameHint
@@ -427,7 +430,7 @@ struct RoomConversation: View {
                             .accessibilityHidden(!shown)
                     }
                 }
-                .transition(arrival(rising: slots.count > 1 && slot.id == slots.last?.id))
+                .transition(arrival(rising: slots.count > 1 && slot.id == slots.last?.id && !unsentShows))
             }
             if room.shownUnsent != nil {
                 unsentRow.transition(.opacity)
@@ -438,6 +441,7 @@ struct RoomConversation: View {
         // under Reduce Motion.
         .animation(motionReduced ? nil : .standard, value: slots.map(\.id))
         .animation(.fadeIn, value: room.shownUnsent)
+        .onChange(of: room.shownUnsent != nil, initial: true) { _, shows in unsentWasShown = shows }
         .onChange(of: shown, initial: true) { _, now in
             if now {
                 hintHeld = true
@@ -450,6 +454,11 @@ struct RoomConversation: View {
         }
     }
 
+    /// "Couldn't send · Try again" is under the last slot, or was until this pass: a line
+    /// arriving rises from below only with nothing there, so it never rises through the row nor
+    /// into its place as the row fades with a late echo.
+    private var unsentShows: Bool { room.shownUnsent != nil || unsentWasShown }
+
     /// Reduce Motion, or a screenshot run that asks for it.
     private var motionReduced: Bool {
         #if FIXTURES
@@ -460,7 +469,8 @@ struct RoomConversation: View {
 
     /// A line arriving at the bottom rises into place with the lines above it, on their spring,
     /// so it never fades in over one still on its way up; any other fades in where it lands (the
-    /// first line, over the local one, and every line under Reduce Motion). One leaving fades out.
+    /// first line, over the local one, one above Couldn't send, and every line under Reduce
+    /// Motion). One leaving fades out.
     private func arrival(rising: Bool) -> AnyTransition {
         let leaving = AnyTransition.opacity.animation(.fadeOut)
         guard rising, !motionReduced else { return .asymmetric(insertion: .opacity.animation(.fadeIn), removal: leaving) }

@@ -28,7 +28,7 @@ final class InviteLanding {
     /// An invitation's identity: its link, or who asked for which episode. Its names and cap
     /// change while it shows and are not part of it.
     static func key(_ invitation: RoomInvitation?) -> String? {
-        invitation.map { $0.link ?? "\($0.by)\u{1F}\($0.title)\u{1F}\($0.episode)" }
+        invitation.map { $0.link ?? "\($0.by ?? "")\u{1F}\($0.title)\u{1F}\($0.episode)" }
     }
 
     /// The invitation shown now (`nil`: none).
