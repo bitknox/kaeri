@@ -119,6 +119,9 @@ pub struct Opener {
     action: RefCell<Option<(glib::GString, Option<glib::Variant>)>>,
     /// Given the keyboard back, and nothing else has taken it since.
     giving: Cell<bool>,
+    /// The close's first give-back has run: GTK's own move of the focus into the page the
+    /// stack shows again is behind it, so a move to another control from here is the person's.
+    given: Cell<bool>,
     /// Tests: the give-backs scheduled and not yet run, so a test waits on them rather than on
     /// a time a loaded machine can outlast (F89).
     #[cfg(test)]
@@ -164,6 +167,7 @@ impl Opener {
         reader: &impl IsA<gtk::Widget>,
     ) {
         self.giving.set(true);
+        self.given.set(false);
         self.later(window.as_ref(), reader.as_ref(), true);
     }
 
@@ -183,7 +187,18 @@ impl Opener {
                     return;
                 }
                 let control = this.control.upgrade();
-                if control.is_some() && focused(window) == control {
+                let focus = focused(window);
+                if control.is_some() && focus == control {
+                    return;
+                }
+                // The person put it on another control while this one is still on show: theirs
+                // now, before the page can draw the control again (the place saved as the reader
+                // closed) and make the move look like the redraw's (F89).
+                if this.given.get()
+                    && control.is_some_and(|control| control.root().is_some())
+                    && focus.as_ref().is_some_and(usable)
+                {
+                    this.giving.set(false);
                     return;
                 }
                 this.later(window, &reader, false);
@@ -203,6 +218,9 @@ impl Opener {
                 #[cfg(test)]
                 this.pending.set(this.pending.get() - 1);
                 this.give(&window, &reader, first);
+                if first {
+                    this.given.set(true);
+                }
             }
         };
         #[cfg(test)]
@@ -522,6 +540,37 @@ mod tests {
     #[test]
     fn the_keyboard_stays_where_the_person_put_it_when_the_give_back_is_late() {
         stays_where_put(100);
+    }
+
+    /// F89: the person moves the keyboard just after the close, and the page draws the
+    /// opener again (the place saved: "Continue chapter 4") before the give-back that heard the
+    /// move has run, as on a loaded machine. The keyboard stays where the person put it.
+    #[test]
+    fn a_redraw_before_the_give_back_runs_leaves_the_keyboard_where_the_person_put_it() {
+        run(|| {
+            let s = scene();
+            let head = openers(&s);
+            let read = opener("Continue chapter 3", "3");
+            head.append(&read);
+            pump(50);
+            let held = Rc::new(Opener::default());
+            held.watch(&s.window, &s.reader);
+            open_and_close(&s, &held, &read);
+            s.behind.grab_focus();
+            // No main loop in between: the redraw lands first.
+            head.remove(&read);
+            head.append(&opener("Continue chapter 4", "4"));
+            pump(50);
+            given(&held);
+            let focus = focused(&s.window);
+            assert_eq!(
+                focus.as_ref(),
+                Some(s.behind.upcast_ref()),
+                "the keyboard went to {:?}",
+                focus.as_ref().and_then(|w| w.downcast_ref::<gtk::Button>()).map(|b| b.label())
+            );
+            s.window.destroy();
+        });
     }
 
     fn stays_where_put(late_ms: u64) {
