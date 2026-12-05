@@ -7874,6 +7874,51 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>Gäst</value>
   </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} heter nu {name}</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>Du heter nu {name}</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Ditt namn i rum</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Alla i rummet ser det här namnet, och dina inbjudningslänkar bär det.</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Lämnas det tomt ser andra {device}.</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Byt namn…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Spara</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Namn</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Byt namn</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Andra ser dig som {name}</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Ändra</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>Du är inbjuden</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Andra i rummet ser dig som {name}.</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Välj ett namn</value>
+  </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Föregående säsong</value>
   </data>

@@ -5744,6 +5744,28 @@ fn with_no_name_set_the_invite_carries_none() {
     engine.shutdown();
 }
 
+/// Room name: Mika starts the room and this device joins by Mika's invite with no name given,
+/// as the suite's members come: the view, the rows, and this device's member id.
+fn in_mikas_room(
+    engine: &Arc<FfiEngine>,
+    room: &kaeri_ffi::FfiFakeRoom,
+) -> (RoomView, Vec<RoomMember>, String) {
+    room.member_starts("Mika".into(), "9".into(), true);
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: None,
+        pick: None,
+        anyway: true,
+    }));
+    let (view, members, _) = until(engine, |_, m, r| {
+        r.iter().any(|e| matches!(e, Event::RoomJoined(_)))
+            && m.iter().any(|m| m.you)
+            && m.iter().any(|m| m.name == "Mika")
+    });
+    let me = members.iter().find(|m| m.you).map(|m| m.id.clone()).unwrap();
+    (view, members, me)
+}
+
 /// Room name: renamed in a room, this device goes by the new name at once, says "You're now
 /// Ada" here, and the others hear it with no rejoin.
 #[test]
@@ -5751,10 +5773,8 @@ fn a_rename_in_a_room_reaches_the_others_at_once() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
     let room = Arc::clone(&engine).start_fake_room();
-    let view = joined_without_a_name(&engine);
+    let (view, _, me) = in_mikas_room(&engine, &room);
     assert_eq!(view.name, "Mac");
-    room.add_member("Mika".into());
-    let me = room.device_member_id().expect("this device is in the room");
 
     engine.send(Command::Room(RoomCommand::Rename { name: "Ada".into() }));
     let (view, _, read) = until_from(&engine, (Some(view), Vec::new()), |v, _, r| {
@@ -5785,9 +5805,7 @@ fn renames_in_a_row_end_on_the_last_name() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
     let room = Arc::clone(&engine).start_fake_room();
-    let view = joined_without_a_name(&engine);
-    room.add_member("Mika".into());
-    let me = room.device_member_id().expect("this device is in the room");
+    let (view, _, me) = in_mikas_room(&engine, &room);
     for name in ["Ad", "Ada", "Adam", "Ada L", "Ada Lo"] {
         engine.send(Command::Room(RoomCommand::Rename { name: name.into() }));
     }
@@ -5809,11 +5827,7 @@ fn someone_else_s_new_name_is_said_and_shown() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let engine = engine_on(&root, Some(FfiPlatform::MacOs), "");
     let room = Arc::clone(&engine).start_fake_room();
-    let view = joined_without_a_name(&engine);
-    room.add_member("Mika".into());
-    let (view, members, _) = until_from(&engine, (Some(view), Vec::new()), |_, m, _| {
-        m.iter().any(|m| m.name == "Mika")
-    });
+    let (view, members, _) = in_mikas_room(&engine, &room);
     room.member_renames("Mika".into(), "Ada".into());
     let (_, members, read) =
         until_from(&engine, (Some(view), members), |_, m, _| m.iter().any(|m| m.name == "Ada"));
