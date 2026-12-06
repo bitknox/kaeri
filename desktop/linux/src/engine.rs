@@ -91,6 +91,7 @@ pub async fn start(paths: Paths, host: Arc<dyn Host>) -> Result<Started, String>
     options.device_kind = Some(kaeri_model::group::SyncDeviceKind::Computer);
     options.app_clients = app_clients();
     options.device_label = kaeri_i18n::t::shell_device_label();
+    options.room_kind = Some(kaeri_engine::options::RoomKind::Linux);
     options.language = Some(kaeri_i18n::language().to_owned());
     let (engine, events) = Engine::start(options, host).await.map_err(|e| e.to_string())?;
     Ok(Started { engine, events, keep: None, rebuilt: None })

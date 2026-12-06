@@ -246,6 +246,12 @@ cause-no-sources = [Ñö šöüŕçéš àŕé šéţ üþ. Åðð öñé öñ �
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = [Ñö çöññéçţîöñ. Ţŕý àĝàîñ ŵĥéñ ýöü'ŕé ƀàçķ öñļîñé.~~~~~~~~~~~~~~~]
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = [Çöüļðñ'ţ ŕéàçĥ ÅñîĻîšţ ţö ļööķ üþ ţĥé ţîţļé. Ţŕý àĝàîñ îñ à ɱöɱéñţ.~~~~~~~~~~~~~~~~~~~~~]
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = [ÅñîĻîšţ ĥàð ţŕöüƀļé ļööķîñĝ üþ ţĥé ţîţļé. Ţŕý àĝàîñ îñ à ɱöɱéñţ.~~~~~~~~~~~~~~~~~~~~]
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = [Éþîšöðé { $episode } àîŕš { $when }.~~~~~~~]
 
@@ -566,6 +572,12 @@ notice-keep-next-full = [Ñöţ éñöüĝĥ ƒŕéé šþàçé ţö ķééþ �
 
 # Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on.
 room-look-unreachable = [Çöüļðñ'ţ ŕéàçĥ ţĥîš ŕööɱ'š ŕéļàýš. Åšķ ƒöŕ à ñéŵ îñṽîţé.~~~~~~~~~~~~~~~~~]
+
+# Why a join ended: a new invite replaced the one used.
+room-look-replaced = [Ţĥîš îñṽîţé ŵàš ŕéþļàçéð ƀý à ñéŵ öñé. Åšķ ŵĥöéṽéŕ šéñţ îţ ƒöŕ à ñéŵ îñṽîţé.~~~~~~~~~~~~~~~~~~~~~~~]
+
+# Why a join ended: no one in the room answered.
+room-look-no-answer = [Ñö öñé îñ ţĥîš ŕööɱ àñšŵéŕéð. Ţĥé îñṽîţé ɱàý ĥàṽé ƀééñ ŕéþļàçéð: àšķ ŵĥöéṽéŕ šéñţ îţ ƒöŕ à ñéŵ öñé.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
 
 # Why a look into a room found nothing: the pasted text is no room's invite.
 room-look-not-an-invite = [Ţĥàţ îšñ'ţ à ŕööɱ'š îñṽîţé.~~~~~~~~~]
@@ -2406,6 +2418,9 @@ settings-note-cast-tvs-computer = [Ţĥéý àþþéàŕ üñðéŕ Çĥŕöɱé
 
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = [Ŵîţĥ ţĥîš öñ, à ŢṼ ŵîţĥ Çĥŕöɱéçàšţ ƀüîļţ îñ çàñ þļàý ţöŕŕéñţš. Ţĥîš çöɱþüţéŕ šéñðš ţĥé éþîšöðé ƒöŕ àš ļöñĝ àš îţ þļàýš.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]
+
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = [Ñàţüŕàļ~~~]
 
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = [Öþéñ þļüĝîñ šţöŕéš~~~~~~]
@@ -11933,6 +11948,9 @@ room-state-paused = [Þàüšéð~~]
 # State word: the slowest player, holding the room back, with the gap in seconds.
 room-state-behind = [Ɓéĥîñð · { $seconds } š~~~~~]
 
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+room-state-catching-up = [Çàţçĥîñĝ üþ~~~~]
+
 # State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person.
 room-state-loading = [Ļöàðîñĝ · { $seconds } š~~~~~]
 
@@ -11968,6 +11986,28 @@ room-you-marker = [(ýöü)~~]
 
 # Your own name under your face on a phone and in the place's room card.
 room-you = [Ýöü~]
+
+room-member-kind-mac = [Ṁàç~]
+
+room-member-kind-iphone = [îÞĥöñé~~]
+
+room-member-kind-ipad = [îÞàð~~]
+
+room-member-kind-android-phone = [Åñðŕöîð þĥöñé~~~~]
+
+room-member-kind-android-tablet = [Åñðŕöîð ţàƀļéţ~~~~~]
+
+room-member-kind-android-tv = [Åñðŕöîð ŢṼ~~~]
+
+room-member-kind-linux = [Ļîñüẋ çöɱþüţéŕ~~~~~]
+
+room-member-kind-windows = [Ŵîñðöŵš ÞÇ~~~]
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = [Çöɱþüţéŕ~~~]
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = [Ĝüéšţ~~]
 
 # You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so.
 room-you-in-list = [ýöü~]
@@ -12116,7 +12156,7 @@ room-open-sources = [Öþéñ šöüŕçéš~~~~]
 # Button that searches titles in your sources.
 room-search-titles = [Šéàŕçĥ ţîţļéš~~~~]
 
-# Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+# Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
 room-header-line = [Éþîšöðé { $episode } · { $count } îñ ţĥé ŕööɱ~~~~~~~~~]
 
 # Button and accessibility label that opens the invite.
@@ -12446,6 +12486,18 @@ room-reacted-clap = [{ $name } çļàþþéð àţ { $at }~~~~~~]
 # Chat line: someone cried, at a place in the episode.
 room-reacted-cry = [{ $name } çŕîéð àţ { $at }~~~~~]
 
+# Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line.
+room-reacted-you-laugh = [Ýöü ļàüĝĥéð àţ { $at }~~~~~~]
+
+# Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line.
+room-reacted-you-gasp = [Ýöü ĝàšþéð àţ { $at }~~~~~~]
+
+# Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line.
+room-reacted-you-clap = [Ýöü çļàþþéð àţ { $at }~~~~~~]
+
+# Chat line: you cried, at a place in the episode. Your own reaction, alone on its line.
+room-reacted-you-cry = [Ýöü çŕîéð àţ { $at }~~~~~]
+
 # Line under the video on the TV rail: what the remote's buttons do.
 room-tv-keys = [ÖĶ ƒöŕ ţĥé çöñţŕöļš · Ɓàçķ çļöšéš ţĥé ŕööɱ~~~~~~~~~~~~~]
 
@@ -12538,6 +12590,12 @@ room-chat-up-next-cancelled = [{ $name } çàñçéļļéð üþ ñéẋţ~~~~~~
 
 # Chat line on your own device: your name was taken, so the room knows you by this one.
 room-chat-renamed = [Ýöü'ŕé { $name } îñ ţĥîš ŕööɱ~~~~~~~]
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = [{ $old } îš ñöŵ { $name }~~~~~]
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = [Ýöü'ŕé ñöŵ { $name }~~~~~]
 
 # Button that shows the room's column again after Hide room.
 room-show = [Šĥöŵ ŕööɱ~~~]
@@ -12643,6 +12701,45 @@ room-sources-found-line =
         [one] [Öñé šöüŕçé ĥàš îţ. Îţ þļàýš ƒöŕ éṽéŕýöñé îñ ţĥé ŕööɱ.~~~~~~~~~~~~~~~~]
        *[other] [{ $count } šöüŕçéš ĥàṽé îţ. Ýöüŕ þîçķ þļàýš ƒöŕ éṽéŕýöñé îñ ţĥé ŕööɱ.~~~~~~~~~~~~~~~~~~~]
     }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = [Ýöüŕ ñàɱé îñ ŕööɱš~~~~~~]
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = [Éṽéŕýöñé îñ ţĥé ŕööɱ šééš ţĥîš ñàɱé, àñð ýöüŕ îñṽîţé ļîñķš çàŕŕý îţ.~~~~~~~~~~~~~~~~~~~~~]
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = [Ļéƒţ éɱþţý, öţĥéŕš šéé { $device }.~~~~~~~~~]
+
+# Character counter under the field: "20 / 24".
+room-name-count = [{ $count } / { $max }~~~]
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = [Çĥàñĝé ýöüŕ ñàɱé…~~~~~~]
+
+# Button that keeps the new name.
+room-name-save = [Šàṽé~~]
+
+# Label of the name field.
+room-name-field = [Ñàɱé~~]
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = [Çĥàñĝé ýöüŕ ñàɱé~~~~~]
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = [Öţĥéŕš šéé ýöü àš { $name }~~~~~~~]
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = [Çĥàñĝé~~]
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = [Ýöü'ŕé îñṽîţéð~~~~~]
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = [Öţĥéŕš îñ ţĥé ŕööɱ šéé ýöü àš { $name }.~~~~~~~~~~~]
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = [Šéţ à ñàɱé~~~]
 
 # Button that shows the season before.
 seasonal-previous = [Þŕéṽîöüš šéàšöñ~~~~~]

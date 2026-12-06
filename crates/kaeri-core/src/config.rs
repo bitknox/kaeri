@@ -497,10 +497,11 @@ pub enum PlayerUi {
 /// A room writes no private history but the episodes it finishes: the room pausing or jumping is
 /// never kept as where you left off. Earlier versions' `[syncplay]` table is read for its `name`
 /// only, then ignored.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RoomConfig {
-    /// The name shown in rooms.
+    /// The name shown in rooms, when the person set one: see [`RoomConfig::chosen_name`]. Empty
+    /// by default, so a room names this device by its kind and never by the app's name (F79).
     pub name: String,
     /// The relays new rooms use, `wss://` URLs. Empty means the built-in set: public relays run
     /// by others.
@@ -513,18 +514,23 @@ pub struct RoomConfig {
     pub hide_chat: bool,
 }
 
-impl Default for RoomConfig {
-    fn default() -> Self {
-        Self { name: "kaeri".into(), relays: Vec::new(), spare_relays: None, hide_chat: false }
+impl RoomConfig {
+    /// The name the person chose for rooms, if they chose one. Empty is none, and so is
+    /// "kaeri", the default earlier versions wrote into config files: the app's name, never a
+    /// person's (F79).
+    pub fn chosen_name(&self) -> Option<&str> {
+        let name = self.name.trim();
+        (!name.is_empty() && !name.eq_ignore_ascii_case(crate::APP_NAME)).then_some(name)
     }
 }
 
 /// Where earlier versions kept the watch party's settings: `[syncplay]`.
 pub const LEGACY_SYNCPLAY_TABLE: &str = "syncplay";
 
-/// The name an earlier version's `[syncplay]` table holds, for a file written before `[room]`.
+/// The name an earlier version's `[syncplay]` table holds, for a file with no `[room]` name yet.
+/// Another room setting written since (Hide chat, the relays) leaves the old name standing.
 pub fn legacy_room_name(table: &toml::Table) -> Option<String> {
-    if table.contains_key("room") {
+    if table.get("room").and_then(|room| room.get("name")).is_some() {
         return None;
     }
     let name = table.get(LEGACY_SYNCPLAY_TABLE)?.get("name")?.as_str()?.trim();
@@ -1731,7 +1737,39 @@ mod tests {
         assert!(unknown_keys(old, &cfg).is_empty());
         let both = "[syncplay]\nname = \"Mika\"\n[room]\nname = \"Ren\"\n";
         assert_eq!(Config::parse(both).unwrap().room.name, "Ren");
-        assert_eq!(Config::parse("").unwrap().room.name, "kaeri");
+        assert_eq!(Config::parse("").unwrap().room.name, "");
+    }
+
+    /// F79: a member who never set a name showed as "kaeri", the app's name as a person.
+    #[test]
+    fn the_app_name_earlier_versions_stored_is_no_chosen_room_name() {
+        assert_eq!(Config::parse("").unwrap().room.chosen_name(), None);
+        for unset in ["", "  ", "kaeri", "Kaeri", " kaeri "] {
+            let cfg = Config::parse(&format!("[room]\nname = \"{unset}\"\n")).unwrap();
+            assert_eq!(cfg.room.chosen_name(), None, "{unset:?} is no name");
+        }
+        let cfg = Config::parse("[room]\nname = \" Mika \"\n").unwrap();
+        assert_eq!(cfg.room.chosen_name(), Some("Mika"));
+    }
+
+    #[test]
+    fn the_old_name_stays_once_another_room_setting_is_written() {
+        // A 0.5 file, then Hide chat: `[room]` gains that key and no name.
+        let dir = std::env::temp_dir().join("kaeri-config-legacy-name");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = paths_in(&dir);
+        std::fs::write(&paths.config_file, "[syncplay]\nname = \"Mika\"\n").unwrap();
+        crate::settings::write_key(
+            &paths,
+            &["room"],
+            "hide_chat",
+            crate::settings::SettingValue::Bool(true),
+        )
+        .unwrap();
+        let cfg = Config::load(&paths).unwrap();
+        assert!(cfg.room.hide_chat);
+        assert_eq!(cfg.room.name, "Mika");
     }
 
     fn paths_in(dir: &std::path::Path) -> Paths {

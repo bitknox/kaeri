@@ -29,7 +29,9 @@ impl Run<'_> {
         let (Some(source), Some(dir)) = (source, &self.settings.shader_dir) else { return };
         let budget =
             shaders::Budget { on_battery: picture.on_battery, eased: picture.governor.eased() };
-        let chain = shaders::choose(self.look, source, picture.display, budget);
+        let refused = picture.renderer.refused();
+        let chain =
+            shaders::choose_avoiding(self.look, source, picture.display, budget, &refused);
         let paths = shaders::paths(&chain, dir);
         if paths != picture.applied && link.shaders(&paths).await.is_ok() {
             tracing::info!(label = chain.label, ?budget, "upscaling chain");
@@ -66,6 +68,9 @@ pub struct PictureState {
     pub(super) battery_checked: Option<tokio::time::Instant>,
     /// The governor's clock: monotonic, so a pause or a seek cannot move it.
     pub(super) clock: std::time::Instant,
+    /// What the renderer refused in earlier windows of this run: the slot's, once the window
+    /// is the session's.
+    pub(super) renderer: crate::playback::slot::RendererMemory,
 }
 
 impl Default for PictureState {
@@ -78,7 +83,19 @@ impl Default for PictureState {
             on_battery: false,
             battery_checked: None,
             clock: std::time::Instant::now(),
+            renderer: Default::default(),
         }
+    }
+}
+
+impl PictureState {
+    /// One second's sample for the governor while a chain runs: mpv's drop count, and the
+    /// position, since a frozen picture drops nothing (see [`Governor::progress`]). Whether
+    /// the chain should be chosen again.
+    pub(super) fn watch(&mut self, time: f64, drops: u64, held: bool, position: f64) -> bool {
+        let dropped = self.governor.sample(time, drops, held).is_some();
+        let stopped = self.governor.progress(time, position, held).is_some();
+        dropped || stopped
     }
 }
 

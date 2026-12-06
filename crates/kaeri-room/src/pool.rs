@@ -43,6 +43,8 @@ use crate::{
 
 /// Event ids remembered for dedupe.
 pub const DEDUPE: usize = 4096;
+/// Our own expendable events remembered (see `Pool::expendable`).
+pub const EXPENDABLE_KEPT: usize = 64;
 /// Per relay: events a minute, and a burst in 10 s.
 pub const CAP_MINUTE: usize = 20;
 pub const CAP_BURST: usize = 12;
@@ -69,6 +71,25 @@ pub const SINCE_S: i64 = 30;
 pub const UNSENT_FOR_MS: i64 = 30_000;
 /// And this many at most, the oldest giving way.
 pub const UNSENT_CAP: usize = 32;
+
+/// What an event of ours says, for one still waiting under a relay's cap: only the latest
+/// playhead and the latest status of this device mean anything once a newer one is said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Playhead,
+    Status,
+    Other,
+}
+
+impl Kind {
+    fn of(m: &Message) -> Self {
+        match m {
+            Message::Playhead(_) => Self::Playhead,
+            Message::Status => Self::Status,
+            _ => Self::Other,
+        }
+    }
+}
 
 /// Events that reached no relay: none was up. They go to the first that comes up, unless they
 /// are too old by then (a relay takes events only near its clock, and the room has moved on).
@@ -122,9 +143,9 @@ struct Slot {
     sent: VecDeque<i64>,
     quiet_until: i64,
     halved_until: i64,
-    /// Waiting for room under the cap, with when each was said. Kept over a reconnect (a
-    /// refresh drops none of it), and let go when older than [`UNSENT_FOR_MS`].
-    queue: VecDeque<(Event, i64)>,
+    /// Waiting for room under the cap, with when each was said and what it says. Kept over a
+    /// reconnect (a refresh drops none of it), and let go when older than [`UNSENT_FOR_MS`].
+    queue: VecDeque<(Event, i64, Kind)>,
 }
 
 impl Slot {
@@ -147,6 +168,31 @@ impl Slot {
         self.sent.len() < minute && recent < burst
     }
 
+    /// Hold `event` for room under the cap. A playhead or status takes the place of the oldest
+    /// of its kind still waiting, and the others of its kind go (session F109: a storm of
+    /// playheads spent the cap, and the one free place sent the oldest of them, 7 s stale, while
+    /// the viewer's fresh seek waited behind it; the others took that for the room's latest and
+    /// never waited for the seek).
+    fn hold(&mut self, event: Event, now: i64, kind: Kind) -> usize {
+        if kind == Kind::Other {
+            self.queue.push_back((event, now, kind));
+            return 0;
+        }
+        let Some(first) = self.queue.iter().position(|(_, _, k)| *k == kind) else {
+            self.queue.push_back((event, now, kind));
+            return 0;
+        };
+        let before = self.queue.len();
+        let mut i = 0;
+        self.queue.retain(|(_, _, k)| {
+            let keep = *k != kind || i == first;
+            i += 1;
+            keep
+        });
+        self.queue[first] = (event, now, kind);
+        before - self.queue.len()
+    }
+
     fn put(&mut self, event: Event, now: i64) {
         self.sent.push_back(now);
         self.awaiting.insert(event.id.to_hex(), (now, event.clone()));
@@ -156,7 +202,7 @@ impl Slot {
 
 struct Pool {
     now: Now,
-    unsent: Unsent<Event>,
+    unsent: Unsent<(Event, Kind)>,
     offset: Arc<AtomicI64>,
     keys: RoomKeys,
     old: Option<(RoomKeys, i64)>,
@@ -169,11 +215,16 @@ struct Pool {
     heard: mpsc::UnboundedSender<Heard>,
     seen: HashSet<String>,
     seen_order: VecDeque<String>,
+    /// Our recent events that are worth nothing late (heartbeats, statuses, sync asks: a later
+    /// one says it, or it's said again once a relay is up), by id: never sent again after a
+    /// socket was lost. Bounded to [`EXPENDABLE_KEPT`].
+    expendable: VecDeque<String>,
     flushing: Option<(HashSet<String>, i64)>,
     tags: Vec<String>,
     told_up: Option<u32>,
     told_relays: Vec<RelayState>,
-    http: reqwest::Client,
+    /// The relays' NIP-11 clock client; none if it could not be built, and then no clock check.
+    http: Option<reqwest::Client>,
     clock_tx: mpsc::UnboundedSender<Vec<i64>>,
 }
 
@@ -302,7 +353,7 @@ async fn run(
     }
     let now = pool.local();
     for slot in &mut pool.slots {
-        while let Some((event, _)) = slot.queue.pop_front() {
+        while let Some((event, _, _)) = slot.queue.pop_front() {
             slot.put(event, now);
         }
     }
@@ -360,13 +411,16 @@ impl Pool {
             reports,
             heard,
             seen: HashSet::new(),
+            expendable: VecDeque::new(),
             seen_order: VecDeque::new(),
             flushing: None,
             unsent: Unsent::default(),
             tags: Vec::new(),
             told_up: None,
             told_relays: Vec::new(),
-            http: reqwest::Client::builder().use_rustls_tls().build().unwrap_or_default(),
+            http: clock_client()
+                .inspect_err(|e| tracing::warn!("no client for the relays' clocks: {e}"))
+                .ok(),
             clock_tx,
         }
     }
@@ -426,7 +480,7 @@ impl Pool {
     }
 
     fn check_clock(&self) {
-        let http = self.http.clone();
+        let Some(http) = self.http.clone() else { return };
         let urls: Vec<String> = self.slots.iter().map(|s| s.url.clone()).collect();
         let now = Arc::clone(&self.now);
         let tx = self.clock_tx.clone();
@@ -436,9 +490,18 @@ impl Pool {
                 let http = http.clone();
                 async move { clock::sample(&http, u, move || now()).await }
             });
-            let samples: Vec<i64> =
-                futures::future::join_all(asks).await.into_iter().flatten().collect();
-            let _ = tx.send(samples);
+            let answers = futures::future::join_all(asks).await;
+            if crate::session_log() {
+                for (url, answer) in urls.iter().zip(&answers) {
+                    let offset = answer.map_or_else(|| "-".to_owned(), |ms| ms.to_string());
+                    let host = relay_host(url);
+                    tracing::info!(
+                        target: crate::SESSION,
+                        "clock sample relay={host} offset_ms={offset}"
+                    );
+                }
+            }
+            let _ = tx.send(answers.into_iter().flatten().collect());
         });
     }
 
@@ -504,9 +567,27 @@ impl Pool {
         // Said again once a relay is up (Status and SyncReq), or worth nothing late: not kept.
         let keep =
             !matches!(body.m, Message::Heartbeat | Message::Status | Message::SyncReq { .. });
-        if keep && !self.slots.iter().any(|s| s.open && !s.unusable) {
+        let up = self.slots.iter().any(|s| s.open && !s.unusable);
+        if keep && !up {
             tracing::debug!(target: relay::WIRE, me = %self.session.pk8(), id = %event.id.to_hex(), "kept: no relay up");
-            self.unsent.push(event.clone(), now);
+            self.unsent.push((event.clone(), Kind::of(&body.m)), now);
+        }
+        if !keep {
+            self.expendable.push_back(event.id.to_hex());
+            if self.expendable.len() > EXPENDABLE_KEPT {
+                self.expendable.pop_front();
+            }
+        }
+        let session = crate::session_log();
+        let kind = || {
+            format!("{:?}", body.m)
+                .split(|c: char| !c.is_alphanumeric())
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        if session && !keep && !up {
+            tracing::info!(target: crate::SESSION, "dropped {} why=no relay up id={}", kind(), event.id.to_hex());
         }
         for slot in &mut self.slots {
             if !slot.open || slot.unusable {
@@ -514,13 +595,23 @@ impl Pool {
             }
             let quiet = now < slot.quiet_until;
             if (heartbeat || chat) && quiet {
+                if session {
+                    tracing::info!(target: crate::SESSION, "dropped {} why=rate-limited relay={} id={}", kind(), slot.url, event.id.to_hex());
+                }
                 continue;
             }
             if slot.room(now) {
                 slot.put(event.clone(), now);
-            } else if !heartbeat {
+            } else if heartbeat {
+                if session {
+                    tracing::info!(target: crate::SESSION, "dropped Heartbeat why=over the cap relay={} id={}", slot.url, event.id.to_hex());
+                }
+            } else {
                 tracing::debug!(target: relay::WIRE, relay = %slot.url, me = %self.session.pk8(), id = %event.id.to_hex(), "held: over the cap");
-                slot.queue.push_back((event.clone(), now));
+                let replaced = slot.hold(event.clone(), now, Kind::of(&body.m));
+                if session && replaced > 0 {
+                    tracing::info!(target: crate::SESSION, "replaced {replaced} older {} waiting under the cap relay={} id={}", kind(), slot.url, event.id.to_hex());
+                }
             }
         }
         vec![event.id.to_hex()]
@@ -576,11 +667,11 @@ impl Pool {
                 slot.open = true;
                 slot.failures = 0;
                 slot.awaiting.clear();
-                for event in self.unsent.take(now) {
+                for (event, kind) in self.unsent.take(now) {
                     if slot.room(now) {
                         slot.put(event, now);
                     } else {
-                        slot.queue.push_back((event, now));
+                        slot.hold(event, now, kind);
                     }
                 }
             }
@@ -590,13 +681,15 @@ impl Pool {
                 // What wasn't echoed may never have left (a refresh, a write that failed): it
                 // goes again once the relay is back, ahead of what waits under the cap. A copy
                 // that did arrive is heard once all the same: every event is deduped by its id.
-                let mut again: Vec<(Event, i64)> = slot
+                let expendable = &self.expendable;
+                let mut again: Vec<(Event, i64, Kind)> = slot
                     .awaiting
                     .drain()
                     .filter(|(_, (at, _))| now - at < UNSENT_FOR_MS)
-                    .map(|(_, (at, event))| (event, at))
+                    .filter(|(id, _)| !expendable.contains(id))
+                    .map(|(_, (at, event))| (event, at, Kind::Other))
                     .collect();
-                again.sort_by_key(|(_, at)| *at);
+                again.sort_by_key(|(_, at, _)| *at);
                 for item in again.into_iter().rev() {
                     slot.queue.push_front(item);
                 }
@@ -614,6 +707,9 @@ impl Pool {
                         self.say(Heard::Flushed);
                     }
                 } else {
+                    if crate::session_log() {
+                        tracing::info!(target: crate::SESSION, "refused relay={} id={id} answer={message}", slot.url);
+                    }
                     slot.awaiting.remove(&id);
                     if !message.starts_with("rate-limited:")
                         && !message.starts_with("duplicate:")
@@ -652,31 +748,58 @@ impl Pool {
 
     fn take(&mut self, event: &Event) {
         let now = self.corrected();
-        let keys: Vec<&RoomKeys> = std::iter::once(&self.keys)
-            .chain(self.old.as_ref().filter(|(_, until)| now < *until).map(|(k, _)| k))
-            .collect();
-        let mut body = match envelope::open(&keys, event, now) {
-            Ok(body) => body,
+        // The current key first; the retired one after a rekey only bridges what members said
+        // before they switched, and is said apart so it admits no one (see `Heard::Retired`).
+        let old = self.old.as_ref().filter(|(_, until)| now < *until).map(|(k, _)| k);
+        let opened = match (envelope::open(&[&self.keys], event, now), old) {
+            (Err(envelope::Dropped::Seal), Some(old)) => {
+                envelope::open(&[old], event, now).map(|body| (body, true))
+            }
+            (opened, _) => opened.map(|body| (body, false)),
+        };
+        let (mut body, retired) = match opened {
+            Ok(opened) => opened,
             Err(why) => {
                 tracing::debug!(?why, me = %self.session.pk8(), id = %event.id.to_hex(), "room: event dropped");
+                if crate::session_log() {
+                    tracing::info!(target: crate::SESSION, "dropped why={why:?} id={}", event.id.to_hex());
+                }
                 return;
             }
         };
         if body.from != self.session.pubkey()
             && let Err(why) = self.gate.admit(&mut body, now)
         {
+            // A rekey on this device's key from a member it never met: the key it came by was
+            // replaced, and it wasn't given the new one.
+            if why == envelope::Dropped::Unbound
+                && !retired
+                && matches!(body.m, Message::Rekey { .. })
+            {
+                self.say(Heard::KeyReplaced);
+            }
             tracing::debug!(?why, me = %self.session.pk8(), id = %event.id.to_hex(), "room: event dropped");
+            if crate::session_log() {
+                let kind = format!("{:?}", body.m);
+                let kind =
+                    kind.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+                tracing::info!(target: crate::SESSION, "dropped {kind} from={} t={} why={why:?} id={}", body.mid, body.t, event.id.to_hex());
+            }
             return;
         }
-        self.say(Heard::Body(Box::new(body)));
+        if retired {
+            self.say(Heard::Retired(Box::new(body)));
+        } else {
+            self.say(Heard::Body(Box::new(body)));
+        }
     }
 
     fn on_tick(&mut self) {
         let now = self.local();
         for slot in &mut self.slots {
-            slot.queue.retain(|(_, at)| now - at < UNSENT_FOR_MS);
+            slot.queue.retain(|(_, at, _)| now - at < UNSENT_FOR_MS);
             while slot.open && !slot.queue.is_empty() && slot.room(now) {
-                let (event, _) = slot.queue.pop_front().expect("not empty");
+                let (event, _, _) = slot.queue.pop_front().expect("not empty");
                 slot.put(event, now);
             }
         }
@@ -696,9 +819,53 @@ impl Pool {
     }
 }
 
+/// A relay's host for the session log: no scheme, path or query.
+fn relay_host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split(['/', '?', '#']).next().unwrap_or(rest)
+}
+
+/// The client that asks each relay's NIP-11 for its clock, on the relay sockets' own TLS
+/// ([`relay::tls_config`]). Never reqwest's default, the platform's verifier: on Android that
+/// reaches the system's trust store through JNI, which nothing hands it here, so the first
+/// request panicked ("Expect rustls-platform-verifier to be initialized"), the clock task died,
+/// and Android's room clock never took the relays' correction.
+fn clock_client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder().tls_backend_preconfigured((*relay::tls_config()).clone()).build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_clock_log_names_a_relay_by_its_host_alone() {
+        assert_eq!(relay_host("wss://relay.example/room?x=1"), "relay.example");
+        assert_eq!(relay_host("ws://127.0.0.1:7000"), "127.0.0.1:7000");
+        assert_eq!(relay_host("relay.example#a"), "relay.example");
+    }
+
+    #[tokio::test]
+    async fn the_clock_client_takes_the_sockets_tls_and_reads_a_relays_clock() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        // reqwest takes a preconfigured rustls config only of its own rustls version and fails
+        // the build otherwise; the pool would then check no clock, so a version split shows here.
+        let client = clock_client().unwrap();
+        // And the client it builds asks a relay's NIP-11 for its clock: a relay 30 s ahead.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut ask = [0u8; 1024];
+            let _ = socket.read(&mut ask).await;
+            let reply = "HTTP/1.1 200 OK\r\nDate: Thu, 01 Jan 1970 00:01:00 GMT\r\n\
+                         Content-Type: application/nostr+json\r\nContent-Length: 2\r\n\r\n{}";
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        });
+        let relay = format!("ws://127.0.0.1:{port}");
+        let offset = clock::sample(&client, &relay, || 30_000).await;
+        assert_eq!(offset, Some(30_500));
+    }
 
     #[tokio::test]
     async fn a_replaced_relays_late_reports_never_reach_the_one_in_its_place() {
@@ -718,6 +885,69 @@ mod tests {
         let spare = pool.slots[0].id;
         assert!(pool.on_report(spare, FromRelay::Up));
         assert!(pool.slots[0].open);
+    }
+
+    /// Session F109 (b): a storm of playheads spent a relay's cap, and the one free place then
+    /// sent the oldest of them, 7 s stale, while the viewer's fresh seek waited behind the rest.
+    /// Held under the cap, a newer playhead takes the place of the oldest waiting, the others
+    /// go, and a line said between them keeps its turn.
+    #[tokio::test]
+    async fn a_newer_playhead_takes_the_place_of_older_ones_waiting_under_the_cap() {
+        use crate::wire::{Cause, Ep, Playhead, Status, Up, VERSION};
+
+        let (reports, _reports_rx) = mpsc::unbounded_channel();
+        let (heard, _heard_rx) = mpsc::unbounded_channel();
+        let (clock, _clock_rx) = mpsc::unbounded_channel();
+        let options = Options { check_clock: false, ..Options::default() };
+        let session = Session::new();
+        let mut pool = Pool::new([5; 16], session.clone(), &options, reports, heard, clock);
+        pool.set_relays(&["ws://127.0.0.1:9/a".into()]);
+        let id = pool.slots[0].id;
+        assert!(pool.on_report(id, FromRelay::Up));
+        let mut ctr = 0;
+        let mut body = |m: Message| {
+            ctr += 1;
+            Body {
+                v: VERSION,
+                from: session.pubkey(),
+                mid: "a".into(),
+                ctr,
+                t: 0,
+                st: Status::default(),
+                m,
+            }
+        };
+        let head = |seq: u64, pos: f64| {
+            Message::Playhead(Playhead {
+                seq,
+                t: 0,
+                pk: session.pubkey(),
+                ep: Ep(4242, "9".into()),
+                next: None,
+                pos,
+                play: false,
+                cause: Cause::Pause,
+                by: "a".into(),
+                wseq: 0,
+                carry: Vec::new(),
+                up: Up::None,
+                paused_by: None,
+            })
+        };
+        // The storm fills the burst, and more of it waits.
+        for seq in 0..CAP_BURST as u64 {
+            pool.send(&body(head(seq, 60.0)));
+        }
+        let waiting = |pool: &Pool| -> Vec<String> {
+            pool.slots[0].queue.iter().map(|q| q.0.id.to_hex()).collect()
+        };
+        assert!(waiting(&pool).is_empty(), "the burst fits");
+        for seq in 12..16 {
+            pool.send(&body(head(seq, 60.0)));
+        }
+        let line = pool.send(&body(Message::Chat { id: "c".into(), text: "hi".into() }));
+        let seek = pool.send(&body(head(16, 60.083)));
+        assert_eq!(waiting(&pool), [seek, line].concat(), "the seek in the oldest's place");
     }
 
     #[test]

@@ -1200,6 +1200,15 @@ const MIGRATIONS: &[(&str, &str)] = &[
     );
     "#,
     ),
+    (
+        "0042_room_recent_alive",
+        r#"
+    -- While this device is in the room, when its room was last alive here (ms, this device's
+    -- clock), stamped every 15 s; NULL once it left. A stamp that stopped short of a Leave is a
+    -- room the system ended the app in, told so at a later launch.
+    ALTER TABLE room_recent ADD COLUMN alive_at INTEGER;
+    "#,
+    ),
 ];
 
 /// How long a statement waits for a lock another connection or process holds before it fails.
@@ -1476,7 +1485,7 @@ mod tests {
             [],
         )
         .unwrap();
-        assert_eq!(migrate(&conn).unwrap(), 3);
+        assert_eq!(migrate(&conn).unwrap(), 4, "0039 to 0042");
         let (status_at, score_at): (i64, i64) = conn
             .query_row("SELECT status_at, score_at FROM read_status", [], |r| {
                 Ok((r.get(0)?, r.get(1)?))
@@ -1500,7 +1509,7 @@ mod tests {
             [],
         )
         .unwrap();
-        assert_eq!(migrate(&conn).unwrap(), 1);
+        assert_eq!(migrate(&conn).unwrap(), 2, "0041 and 0042");
         let party: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_master WHERE name = 'party_room'",

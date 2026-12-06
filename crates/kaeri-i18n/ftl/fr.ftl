@@ -240,6 +240,12 @@ cause-no-sources = Aucune sources n'est configurée. Ajoutez-en une dans l'écra
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = Pas de connexion. Réessayez une fois de nouveau en ligne.
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = Impossible de joindre AniList pour rechercher le titre. Réessayez dans un instant.
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = AniList a rencontré un problème en recherchant le titre. Réessayez dans un instant.
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = L'épisode { $episode } est diffusé { $when }.
 
@@ -2214,6 +2220,9 @@ settings-note-cast-tvs-computer = Ils apparaissent sous Chromecast dans Lire sur
 
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = Avec ce réglage, une TV avec Chromecast intégré peut lire des torrents. Cet ordinateur envoie l’épisode tant qu’il est en lecture.
+
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Naturel
 
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Ouvrir les boutiques
@@ -10987,6 +10996,76 @@ notif-chapter-hidden = Nouveau chapitre
 
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Lire
+
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+room-state-catching-up = Rattrapage en cours
+
+room-member-kind-mac = Mac
+
+room-member-kind-iphone = iPhone
+
+room-member-kind-ipad = iPad
+
+room-member-kind-android-phone = Téléphone Android
+
+room-member-kind-android-tablet = Tablette Android
+
+room-member-kind-android-tv = Android TV
+
+room-member-kind-linux = Ordinateur Linux
+
+room-member-kind-windows = PC Windows
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = Ordinateur
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = Invité
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } s’appelle maintenant { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = Vous êtes maintenant { $name }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Votre nom dans les salons
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Tout le monde dans le salon voit ce nom, et vos liens d’invitation l’incluent.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Laissé vide, les autres voient { $device }.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Changer de nom…
+
+# Button that keeps the new name.
+room-name-save = Enregistrer
+
+# Label of the name field.
+room-name-field = Nom
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Changer de nom
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Les autres vous voient comme { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Changer
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = Vous avez une invitation
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Les autres dans le salon vous voient comme { $name }.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Choisir un nom
 
 # Button that shows the season before.
 seasonal-previous = Saison précédente

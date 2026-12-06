@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Нет подключения. Повторите попытку, когда появится сеть.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>Не удалось связаться с AniList, чтобы найти тайтл. Повторите попытку чуть позже.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>У AniList возникла проблема при поиске тайтла. Повторите попытку чуть позже.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>Эпизод {episode} выходит {when}.</value>
   </data>
@@ -8485,6 +8491,84 @@
   </data>
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Читать</value>
+  </data>
+  <data name="RoomStateCatchingUp" xml:space="preserve">
+    <value>Догоняет</value>
+  </data>
+  <data name="RoomMemberKindMac" xml:space="preserve">
+    <value>Mac</value>
+  </data>
+  <data name="RoomMemberKindIphone" xml:space="preserve">
+    <value>iPhone</value>
+  </data>
+  <data name="RoomMemberKindIpad" xml:space="preserve">
+    <value>iPad</value>
+  </data>
+  <data name="RoomMemberKindAndroidPhone" xml:space="preserve">
+    <value>Android-смартфон</value>
+  </data>
+  <data name="RoomMemberKindAndroidTablet" xml:space="preserve">
+    <value>Android-планшет</value>
+  </data>
+  <data name="RoomMemberKindAndroidTv" xml:space="preserve">
+    <value>Android TV</value>
+  </data>
+  <data name="RoomMemberKindLinux" xml:space="preserve">
+    <value>Компьютер с Linux</value>
+  </data>
+  <data name="RoomMemberKindWindows" xml:space="preserve">
+    <value>ПК с Windows</value>
+  </data>
+  <data name="RoomMemberKindTerminal" xml:space="preserve">
+    <value>Компьютер</value>
+  </data>
+  <data name="RoomGuestName" xml:space="preserve">
+    <value>Гость</value>
+  </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} теперь {name}</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>Теперь вы {name}</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Ваше имя в комнатах</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Все в комнате видят это имя, и ваши ссылки-приглашения его передают.</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Если оставить пустым, другие видят {device}.</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Сменить имя…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Сохранить</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Имя</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Сменить имя</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Другие видят вас как {name}</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Изменить</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>Вас пригласили</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Другие в комнате видят вас как {name}.</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Указать имя</value>
   </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Предыдущий сезон</value>

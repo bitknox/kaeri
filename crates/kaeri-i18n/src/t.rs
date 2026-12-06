@@ -415,6 +415,16 @@ pub fn cause_no_connection() -> String {
     text("cause-no-connection", &[])
 }
 
+/// Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+pub fn cause_title_lookup_unreachable() -> String {
+    text("cause-title-lookup-unreachable", &[])
+}
+
+/// Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+pub fn cause_title_lookup_trouble() -> String {
+    text("cause-title-lookup-trouble", &[])
+}
+
 /// A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 pub fn notice_not_aired(episode: i64, when: &str) -> String {
     text("notice-not-aired", &[("episode", Arg::Plain(episode)), ("when", Arg::Text(when))])
@@ -888,6 +898,16 @@ pub fn notice_keep_next_full() -> String {
 /// Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on.
 pub fn room_look_unreachable() -> String {
     text("room-look-unreachable", &[])
+}
+
+/// Why a join ended: a new invite replaced the one used.
+pub fn room_look_replaced() -> String {
+    text("room-look-replaced", &[])
+}
+
+/// Why a join ended: no one in the room answered.
+pub fn room_look_no_answer() -> String {
+    text("room-look-no-answer", &[])
 }
 
 /// Why a look into a room found nothing: the pasted text is no room's invite.
@@ -3700,6 +3720,11 @@ pub fn settings_note_cast_tvs_computer() -> String {
 /// Note under the Torrents while casting setting, shown while torrents are on.
 pub fn settings_note_torrents_while_casting_computer() -> String {
     text("settings-note-torrents-while-casting-computer", &[])
+}
+
+/// Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+pub fn settings_upscaling_natural_plain() -> String {
+    text("settings-upscaling-natural-plain", &[])
 }
 
 /// Button on a notice that asks to open the plugin stores.
@@ -18870,6 +18895,11 @@ pub fn room_state_behind(seconds: i64) -> String {
     text("room-state-behind", &[("seconds", Arg::Int(seconds))])
 }
 
+/// State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+pub fn room_state_catching_up() -> String {
+    text("room-state-catching-up", &[])
+}
+
 /// State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person.
 pub fn room_state_loading(seconds: i64) -> String {
     text("room-state-loading", &[("seconds", Arg::Int(seconds))])
@@ -18928,6 +18958,48 @@ pub fn room_you_marker() -> String {
 /// Your own name under your face on a phone and in the place's room card.
 pub fn room_you() -> String {
     text("room-you", &[])
+}
+
+pub fn room_member_kind_mac() -> String {
+    text("room-member-kind-mac", &[])
+}
+
+pub fn room_member_kind_iphone() -> String {
+    text("room-member-kind-iphone", &[])
+}
+
+pub fn room_member_kind_ipad() -> String {
+    text("room-member-kind-ipad", &[])
+}
+
+pub fn room_member_kind_android_phone() -> String {
+    text("room-member-kind-android-phone", &[])
+}
+
+pub fn room_member_kind_android_tablet() -> String {
+    text("room-member-kind-android-tablet", &[])
+}
+
+pub fn room_member_kind_android_tv() -> String {
+    text("room-member-kind-android-tv", &[])
+}
+
+pub fn room_member_kind_linux() -> String {
+    text("room-member-kind-linux", &[])
+}
+
+pub fn room_member_kind_windows() -> String {
+    text("room-member-kind-windows", &[])
+}
+
+/// The terminal app, on whatever computer it runs.
+pub fn room_member_kind_terminal() -> String {
+    text("room-member-kind-terminal", &[])
+}
+
+/// Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+pub fn room_guest_name() -> String {
+    text("room-guest-name", &[])
 }
 
 /// You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so.
@@ -19155,7 +19227,7 @@ pub fn room_search_titles() -> String {
     text("room-search-titles", &[])
 }
 
-/// Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+/// Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
 pub fn room_header_line(episode: &str, count: i64) -> String {
     text("room-header-line", &[("episode", Arg::Text(episode)), ("count", Arg::Int(count))])
 }
@@ -19685,6 +19757,26 @@ pub fn room_reacted_cry(name: &str, at: &str) -> String {
     text("room-reacted-cry", &[("name", Arg::Text(name)), ("at", Arg::Text(at))])
 }
 
+/// Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line.
+pub fn room_reacted_you_laugh(at: &str) -> String {
+    text("room-reacted-you-laugh", &[("at", Arg::Text(at))])
+}
+
+/// Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line.
+pub fn room_reacted_you_gasp(at: &str) -> String {
+    text("room-reacted-you-gasp", &[("at", Arg::Text(at))])
+}
+
+/// Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line.
+pub fn room_reacted_you_clap(at: &str) -> String {
+    text("room-reacted-you-clap", &[("at", Arg::Text(at))])
+}
+
+/// Chat line: you cried, at a place in the episode. Your own reaction, alone on its line.
+pub fn room_reacted_you_cry(at: &str) -> String {
+    text("room-reacted-you-cry", &[("at", Arg::Text(at))])
+}
+
 /// Line under the video on the TV rail: what the remote's buttons do.
 pub fn room_tv_keys() -> String {
     text("room-tv-keys", &[])
@@ -19840,6 +19932,16 @@ pub fn room_chat_renamed(name: &str) -> String {
     text("room-chat-renamed", &[("name", Arg::Text(name))])
 }
 
+/// Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+pub fn room_chat_name_changed(old: &str, name: &str) -> String {
+    text("room-chat-name-changed", &[("old", Arg::Text(old)), ("name", Arg::Text(name))])
+}
+
+/// Chat line on your own device after you changed your name.
+pub fn room_chat_you_name_changed(name: &str) -> String {
+    text("room-chat-you-name-changed", &[("name", Arg::Text(name))])
+}
+
 /// Button that shows the room's column again after Hide room.
 pub fn room_show() -> String {
     text("room-show", &[])
@@ -19993,6 +20095,71 @@ pub fn room_tv_join_from_phone() -> String {
 /// Line above the list of sources that have the room's episode, in the Choose a source dialog in a room.
 pub fn room_sources_found_line(count: i64) -> String {
     text("room-sources-found-line", &[("count", Arg::Int(count))])
+}
+
+/// Settings row and the editor's title: the name others see in watch-together rooms.
+pub fn room_name_title() -> String {
+    text("room-name-title", &[])
+}
+
+/// Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+pub fn room_name_line() -> String {
+    text("room-name-line", &[])
+}
+
+/// Under the field while it is empty: what others see instead, this device's kind ("Mac").
+pub fn room_name_empty(device: &str) -> String {
+    text("room-name-empty", &[("device", Arg::Text(device))])
+}
+
+/// Character counter under the field: "20 / 24".
+pub fn room_name_count(count: i64, max: i64) -> String {
+    text("room-name-count", &[("count", Arg::Plain(count)), ("max", Arg::Plain(max))])
+}
+
+/// Menu item on your own row or face in a room, and in the room's More menu on phones.
+pub fn room_name_change() -> String {
+    text("room-name-change", &[])
+}
+
+/// Button that keeps the new name.
+pub fn room_name_save() -> String {
+    text("room-name-save", &[])
+}
+
+/// Label of the name field.
+pub fn room_name_field() -> String {
+    text("room-name-field", &[])
+}
+
+/// Accessibility hint on your own row or face in a room: activating it opens the editor.
+pub fn room_name_own_hint() -> String {
+    text("room-name-own-hint", &[])
+}
+
+/// Invite screen, under Join the room: the name you'll join under.
+pub fn room_invited_as(name: &str) -> String {
+    text("room-invited-as", &[("name", Arg::Text(name))])
+}
+
+/// Link after "Others see you as Mac" on the invite screen.
+pub fn room_invited_as_change() -> String {
+    text("room-invited-as-change", &[])
+}
+
+/// First line of the room when an invite with no sender's name opened it.
+pub fn room_invited() -> String {
+    text("room-invited", &[])
+}
+
+/// Your own device only, under the room's first line, while you have no name set. Never sent.
+pub fn room_chat_seen_as(name: &str) -> String {
+    text("room-chat-seen-as", &[("name", Arg::Text(name))])
+}
+
+/// Button after "Others in the room see you as Mac."
+pub fn room_chat_set_name() -> String {
+    text("room-chat-set-name", &[])
 }
 
 /// Button that shows the season before.

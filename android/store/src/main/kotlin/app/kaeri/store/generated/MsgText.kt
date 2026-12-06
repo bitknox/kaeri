@@ -174,6 +174,8 @@ fun Msg.text(context: Context): String =
         is Msg.NoticeEpisodesQueuedExistingStopped -> Strings.noticeEpisodesQueuedExistingStopped(context, this.count.toInt(), this.existing.text(context), this.reason.text(context))
         is Msg.NoticeKeepNextFull -> Strings.noticeKeepNextFull(context)
         is Msg.RoomLookUnreachable -> Strings.roomLookUnreachable(context)
+        is Msg.RoomLookReplaced -> Strings.roomLookReplaced(context)
+        is Msg.RoomLookNoAnswer -> Strings.roomLookNoAnswer(context)
         is Msg.RoomLookNotAnInvite -> Strings.roomLookNotAnInvite(context)
         is Msg.RoomLookNotKept -> Strings.roomLookNotKept(context)
         is Msg.RoomLookOldInvite -> Strings.roomLookOldInvite(context)
@@ -558,6 +560,8 @@ fun Cause.text(context: Context): String =
     when (this) {
         is Cause.NoSources -> Strings.causeNoSources(context)
         is Cause.NoConnection -> Strings.causeNoConnection(context)
+        is Cause.TitleLookupUnreachable -> Strings.causeTitleLookupUnreachable(context)
+        is Cause.TitleLookupTrouble -> Strings.causeTitleLookupTrouble(context)
         is Cause.AirsToday -> Strings.causeAirsToday(context, this.time)
         is Cause.AirsTomorrow -> Strings.causeAirsTomorrow(context, this.time)
         is Cause.AirsInDays -> Strings.causeAirsInDays(context, this.days.toInt(), this.time)

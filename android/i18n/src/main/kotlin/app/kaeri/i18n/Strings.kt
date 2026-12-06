@@ -337,6 +337,14 @@ object Strings {
     fun causeNoConnection(context: Context): String =
         context.getString(R.string.cause_no_connection)
 
+    /** Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again. */
+    fun causeTitleLookupUnreachable(context: Context): String =
+        context.getString(R.string.cause_title_lookup_unreachable)
+
+    /** Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again. */
+    fun causeTitleLookupTrouble(context: Context): String =
+        context.getString(R.string.cause_title_lookup_trouble)
+
     /** A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date. */
     fun noticeNotAired(context: Context, episode: Int, `when`: String): String =
         context.getString(R.string.notice_not_aired, episode, `when`)
@@ -716,6 +724,14 @@ object Strings {
     /** Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on. */
     fun roomLookUnreachable(context: Context): String =
         context.getString(R.string.room_look_unreachable)
+
+    /** Why a join ended: a new invite replaced the one used. */
+    fun roomLookReplaced(context: Context): String =
+        context.getString(R.string.room_look_replaced)
+
+    /** Why a join ended: no one in the room answered. */
+    fun roomLookNoAnswer(context: Context): String =
+        context.getString(R.string.room_look_no_answer)
 
     /** Why a look into a room found nothing: the pasted text is no room's invite. */
     fun roomLookNotAnInvite(context: Context): String =
@@ -12408,6 +12424,10 @@ object Strings {
     fun roomStateBehind(context: Context, seconds: Int): String =
         context.getString(R.string.room_state_behind, seconds)
 
+    /** State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s". */
+    fun roomStateCatchingUp(context: Context): String =
+        context.getString(R.string.room_state_catching_up)
+
     /** State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person. */
     fun roomStateLoading(context: Context, seconds: Int): String =
         context.getString(R.string.room_state_loading, seconds)
@@ -12455,6 +12475,38 @@ object Strings {
     /** Your own name under your face on a phone and in the place's room card. */
     fun roomYou(context: Context): String =
         context.getString(R.string.room_you)
+
+    fun roomMemberKindMac(context: Context): String =
+        context.getString(R.string.room_member_kind_mac)
+
+    fun roomMemberKindIphone(context: Context): String =
+        context.getString(R.string.room_member_kind_iphone)
+
+    fun roomMemberKindIpad(context: Context): String =
+        context.getString(R.string.room_member_kind_ipad)
+
+    fun roomMemberKindAndroidPhone(context: Context): String =
+        context.getString(R.string.room_member_kind_android_phone)
+
+    fun roomMemberKindAndroidTablet(context: Context): String =
+        context.getString(R.string.room_member_kind_android_tablet)
+
+    fun roomMemberKindAndroidTv(context: Context): String =
+        context.getString(R.string.room_member_kind_android_tv)
+
+    fun roomMemberKindLinux(context: Context): String =
+        context.getString(R.string.room_member_kind_linux)
+
+    fun roomMemberKindWindows(context: Context): String =
+        context.getString(R.string.room_member_kind_windows)
+
+    /** The terminal app, on whatever computer it runs. */
+    fun roomMemberKindTerminal(context: Context): String =
+        context.getString(R.string.room_member_kind_terminal)
+
+    /** Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name. */
+    fun roomGuestName(context: Context): String =
+        context.getString(R.string.room_guest_name)
 
     /** You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so. */
     fun roomYouInList(context: Context): String =
@@ -12636,7 +12688,7 @@ object Strings {
     fun roomSearchTitles(context: Context): String =
         context.getString(R.string.room_search_titles)
 
-    /** Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room. */
+    /** Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s. */
     fun roomHeaderLine(context: Context, episode: String, count: Int): String =
         context.getString(R.string.room_header_line, episode, count)
 
@@ -13060,6 +13112,22 @@ object Strings {
     fun roomReactedCry(context: Context, name: String, at: String): String =
         context.getString(R.string.room_reacted_cry, name, at)
 
+    /** Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line. */
+    fun roomReactedYouLaugh(context: Context, at: String): String =
+        context.getString(R.string.room_reacted_you_laugh, at)
+
+    /** Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line. */
+    fun roomReactedYouGasp(context: Context, at: String): String =
+        context.getString(R.string.room_reacted_you_gasp, at)
+
+    /** Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line. */
+    fun roomReactedYouClap(context: Context, at: String): String =
+        context.getString(R.string.room_reacted_you_clap, at)
+
+    /** Chat line: you cried, at a place in the episode. Your own reaction, alone on its line. */
+    fun roomReactedYouCry(context: Context, at: String): String =
+        context.getString(R.string.room_reacted_you_cry, at)
+
     /** Line under the video on the TV rail: what the remote's buttons do. */
     fun roomTvKeys(context: Context): String =
         context.getString(R.string.room_tv_keys)
@@ -13184,6 +13252,14 @@ object Strings {
     fun roomChatRenamed(context: Context, name: String): String =
         context.getString(R.string.room_chat_renamed, name)
 
+    /** Chat line: someone in the room changed their name. Their earlier lines keep the old one. */
+    fun roomChatNameChanged(context: Context, old: String, name: String): String =
+        context.getString(R.string.room_chat_name_changed, old, name)
+
+    /** Chat line on your own device after you changed your name. */
+    fun roomChatYouNameChanged(context: Context, name: String): String =
+        context.getString(R.string.room_chat_you_name_changed, name)
+
     /** Button that shows the room's column again after Hide room. */
     fun roomShow(context: Context): String =
         context.getString(R.string.room_show)
@@ -13307,6 +13383,58 @@ object Strings {
     /** Line above the list of sources that have the room's episode, in the Choose a source dialog in a room. */
     fun roomSourcesFoundLine(context: Context, count: Int): String =
         context.resources.getQuantityString(R.plurals.room_sources_found_line, count, count)
+
+    /** Settings row and the editor's title: the name others see in watch-together rooms. */
+    fun roomNameTitle(context: Context): String =
+        context.getString(R.string.room_name_title)
+
+    /** Under the name field in Settings and the editor. Plain privacy note, no warning tone. */
+    fun roomNameLine(context: Context): String =
+        context.getString(R.string.room_name_line)
+
+    /** Under the field while it is empty: what others see instead, this device's kind ("Mac"). */
+    fun roomNameEmpty(context: Context, device: String): String =
+        context.getString(R.string.room_name_empty, device)
+
+    /** Character counter under the field: "20 / 24". */
+    fun roomNameCount(context: Context, count: Int, max: Int): String =
+        context.getString(R.string.room_name_count, count, max)
+
+    /** Menu item on your own row or face in a room, and in the room's More menu on phones. */
+    fun roomNameChange(context: Context): String =
+        context.getString(R.string.room_name_change)
+
+    /** Button that keeps the new name. */
+    fun roomNameSave(context: Context): String =
+        context.getString(R.string.room_name_save)
+
+    /** Label of the name field. */
+    fun roomNameField(context: Context): String =
+        context.getString(R.string.room_name_field)
+
+    /** Accessibility hint on your own row or face in a room: activating it opens the editor. */
+    fun roomNameOwnHint(context: Context): String =
+        context.getString(R.string.room_name_own_hint)
+
+    /** Invite screen, under Join the room: the name you'll join under. */
+    fun roomInvitedAs(context: Context, name: String): String =
+        context.getString(R.string.room_invited_as, name)
+
+    /** Link after "Others see you as Mac" on the invite screen. */
+    fun roomInvitedAsChange(context: Context): String =
+        context.getString(R.string.room_invited_as_change)
+
+    /** First line of the room when an invite with no sender's name opened it. */
+    fun roomInvited(context: Context): String =
+        context.getString(R.string.room_invited)
+
+    /** Your own device only, under the room's first line, while you have no name set. Never sent. */
+    fun roomChatSeenAs(context: Context, name: String): String =
+        context.getString(R.string.room_chat_seen_as, name)
+
+    /** Button after "Others in the room see you as Mac." */
+    fun roomChatSetName(context: Context): String =
+        context.getString(R.string.room_chat_set_name)
 
     /** Button that shows the season before. */
     fun seasonalPrevious(context: Context): String =

@@ -182,6 +182,22 @@ pub fn save_hide_chat(
     write_setting(&["room"], "hide_chat", V::Bool(hidden), engine, services, tx);
 }
 
+/// The name this device goes by in every room, cleaned already; empty clears it. Only Settings,
+/// the room's own editor and the invite screen set it: joining a room never does.
+pub fn save_room_name(
+    name: String,
+    engine: &mut EngineState,
+    services: &Services,
+    tx: &Outbox,
+) {
+    use kaeri_core::settings::SettingValue as V;
+    if engine.config.effective().room.name == name {
+        return;
+    }
+    engine.config.effective_mut().room.name.clone_from(&name);
+    write_setting(&["room"], "name", V::Str(name), engine, services, tx);
+}
+
 /// Write a setting the config already has in effect, and say how that went: the settings as
 /// the file then leaves them, the "saved" or "not saved" notice, and the work the write leaves
 /// the engine side.
@@ -282,16 +298,6 @@ pub fn remember(
     tx: impl FnOnce() -> Outbox,
 ) {
     use kaeri_core::settings::SettingValue as V;
-    // The first name given in a room is kept, so the next room doesn't ask again.
-    if let Event::RoomJoined(view) = event {
-        let room = &mut engine.config.effective_mut().room;
-        if room.name.trim().is_empty() && !view.name.trim().is_empty() {
-            room.name.clone_from(&view.name);
-            let name = view.name.clone();
-            write_setting(&["room"], "name", V::Str(name), engine, services, &tx());
-        }
-        return;
-    }
     let playback = &mut engine.config.effective_mut().playback;
     let saved = match event {
         Event::PlaybackSpeed(speed) => {

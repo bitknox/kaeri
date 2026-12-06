@@ -43,6 +43,9 @@ pub struct Player {
     pub picture: crate::playback::PictureState,
     /// Stats for nerds is open in this window: it stays open as the next episode loads.
     pub stats: bool,
+    /// A watch party left the player faster or slower than normal: the player keeps its speed
+    /// into the next file, and past the party.
+    pub room_speed: bool,
 }
 
 impl Player {
@@ -55,18 +58,62 @@ impl Player {
             tracks_for: None,
             picture: Default::default(),
             stats: false,
+            room_speed: false,
         }
     }
 }
 
-/// At most one parked player, shared by every playback the task runner starts.
+/// The shader files the renderer would not run, for as long as the app runs. The chooser
+/// passes over any chain with one of them, on every tier and power source, so a new window
+/// does not compile a shader this GPU has already refused, which stalls the picture for
+/// seconds before it eases again (F78). Only what was refused: the governor's steps for
+/// dropped frames stay the window's own.
+///
+/// Held in memory only. The renderer's refusal belongs to a GPU and its driver, and either can
+/// change while the app runs or between runs (a driver update, another GPU or display), so
+/// picking a look clears it, and the next launch tries every shader once more.
+#[derive(Clone, Default)]
+pub struct RendererMemory(Arc<Mutex<Vec<&'static str>>>);
+
+impl RendererMemory {
+    /// The files refused so far.
+    pub fn refused(&self) -> Vec<&'static str> {
+        self.lock().clone()
+    }
+
+    /// The renderer gave up on `file`.
+    pub fn refuse(&self, file: &'static str) {
+        let mut kept = self.lock();
+        if !kept.contains(&file) {
+            kept.push(file);
+        }
+    }
+
+    /// Try everything again: the viewer picked a look.
+    pub fn clear(&self) {
+        self.lock().clear();
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<&'static str>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// At most one parked player, shared by every playback the task runner starts, and what the
+/// renderer refused in any of them.
 #[derive(Clone, Default)]
 pub struct PlayerSlot {
     parked: Arc<Mutex<Option<(u64, Player)>>>,
     generation: Arc<AtomicU64>,
+    renderer: RendererMemory,
 }
 
 impl PlayerSlot {
+    /// What the renderer refused in this run, for a new window to start from.
+    pub fn renderer(&self) -> RendererMemory {
+        self.renderer.clone()
+    }
+
     /// Keep a player for whichever playback comes next.
     pub fn park(&self, player: Player) {
         let token = self.generation.fetch_add(1, Ordering::Relaxed);
@@ -123,5 +170,26 @@ impl PlayerSlot {
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<(u64, Player)>> {
         // A poisoned lock means a panic mid-swap; the value is still a valid Option.
         self.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_renderer_memory_keeps_each_refused_file_once_for_every_window_until_cleared() {
+        let slot = PlayerSlot::default();
+        let memory = slot.renderer();
+        assert!(memory.refused().is_empty());
+        memory.refuse("AniSD_ArtCNN_C4F32_i4.glsl");
+        memory.refuse("AniSD_ArtCNN_C4F32_i4.glsl");
+        assert_eq!(
+            slot.renderer().refused(),
+            ["AniSD_ArtCNN_C4F32_i4.glsl"],
+            "a later window sees it"
+        );
+        slot.renderer().clear();
+        assert!(memory.refused().is_empty(), "a look picked again tries it again");
     }
 }

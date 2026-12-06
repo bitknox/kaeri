@@ -50,8 +50,9 @@ const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// A seek or a pause the player makes this soon after the room cued one is the room's.
 const CUED_FOR_MS: u64 = 10_000;
-/// A player is still opening until its first room cue has had this long: its own start seeks
-/// (to where it was told to open, or late) are never the viewer's.
+/// A player is still opening until its first room cue has had this long, or, with no cue yet,
+/// until it has played this long since its first frame: its own start seeks (to where it was
+/// told to open, or late) are never the viewer's.
 const OPENING_FOR_MS: u64 = 3_000;
 /// A seek this soon after a place within [`END_SECONDS`] of the file's end is its loop or restart.
 const LOOPED_WITHIN_MS: u64 = 2_000;
@@ -194,7 +195,14 @@ impl Run<'_> {
             seat.report(self.seat_playing(None));
         }
         let mut seat_sent: Option<tokio::time::Instant> = None;
+        // A place held back by the 200 ms between reports, said once they are up: a paused
+        // player says nothing more, and a seek just after a pause would otherwise go unsaid
+        // (session F42).
+        let mut seat_owed = false;
         let mut seat_length = false;
+        // When the player last said its place: a sample said later carries the place it has
+        // played on to since (session F108).
+        let mut placed_at = tokio::time::Instant::now();
 
         // Whether the file has loaded, which a track has to wait for before it can be added.
         let mut loaded = false;
@@ -204,11 +212,20 @@ impl Run<'_> {
         // The room's own seek and pause, when last cued: the player's seek or pause that
         // follows is the room's. Any other is the viewer's, said with the next sample.
         let mut cued_seek: Option<(f64, tokio::time::Instant)> = None;
-        let mut cued_pause: Option<(bool, tokio::time::Instant)> = None;
+        // Where the seek under way was cued to, when it was taken for the room's.
+        let mut seeking_to: Option<f64> = None;
+        // The room's pauses and plays cued and not yet echoed by the player, oldest first: a
+        // pause and a play cued within moments each have an echo to come (session F109).
+        let mut cued_pauses: Vec<(bool, tokio::time::Instant)> = Vec::new();
         let mut viewer_seeked = false;
+        // The viewer's seek came from the app's controls (`PlayerCommand::Seek`/`SeekTo`).
+        let mut viewer_asked = false;
         // When the room's first cue reached this player: before then, and just after, it is
         // still opening.
         let mut first_cue: Option<tokio::time::Instant> = None;
+        // When the player showed its first frame: a seated player the room never had to cue
+        // (opened at the room's place) is done opening this long after it.
+        let mut first_frame: Option<tokio::time::Instant> = None;
         // The room came to a player already playing (Watch together from the player): it has no
         // opening left to wait out.
         let mut seated_playing = false;
@@ -362,7 +379,7 @@ impl Run<'_> {
                     if !picture.applied.is_empty() && ever_played {
                         let time = picture.clock.elapsed().as_secs_f64();
                         let held = tracker.is_paused() || buffering || seeking;
-                        changed |= picture.governor.sample(time, drops, held).is_some();
+                        changed |= picture.watch(time, drops, held, tracker.position());
                     }
                     if changed {
                         self.apply_picture(&mut player.picture, link, source.as_ref(), streams, index, true).await;
@@ -373,6 +390,25 @@ impl Run<'_> {
                         if stats.summary_changed(&said) {
                             let _ = link.overlay(Overlay::Stats(said)).await;
                         }
+                    }
+                    continue;
+                }
+                _ = tokio::time::sleep_until(
+                    seat_sent.map_or_else(tokio::time::Instant::now, |sent| sent + SEAT_REPORTS),
+                ), if seat_owed && !seeking && ever_played =>
+                {
+                    seat_owed = false;
+                    if let Some(seat) = &seat {
+                        seat_sent = Some(tokio::time::Instant::now());
+                        seat.report(SeatReport::Sample {
+                            position: place_now(&tracker, placed_at, buffering || seeking),
+                            paused: tracker.is_paused(),
+                            speed: tracker.speed(),
+                            seeked: std::mem::take(&mut viewer_seeked),
+                            pressed: std::mem::take(&mut viewer_pressed),
+                            asked: std::mem::take(&mut viewer_asked),
+                            last: false,
+                        });
                     }
                     continue;
                 }
@@ -427,20 +463,51 @@ impl Run<'_> {
                 cue = async { seat.as_mut().expect("guarded").cue().await }, if seat.is_some() && (loaded || ever_played) => {
                     match cue {
                         Some(cue) => {
-                            first_cue.get_or_insert_with(tokio::time::Instant::now);
+                            // Only while the player is still opening: a chat line minutes in
+                            // never opens it again.
+                            let opening = first_frame.is_none_or(|at| {
+                                at.elapsed() < Duration::from_millis(OPENING_FOR_MS)
+                            });
+                            if opening {
+                                first_cue.get_or_insert_with(tokio::time::Instant::now);
+                            }
                             if let SeatCue::Seek { to, cue: Some(id) } = &cue {
                                 room_cue = Some((*id, *to));
+                                // Paused at the target already: no frame will come to say it
+                                // (session F51), so it is ready now.
+                                if ever_played
+                                    && !seeking
+                                    && !buffering
+                                    && tracker.is_paused()
+                                    && (tracker.position() - to).abs() <= 1.5
+                                    && let Some(seat) = &seat
+                                {
+                                    room_cue = None;
+                                    seat.report(SeatReport::Ready { cue: Some(*id) });
+                                }
                             }
                             match &cue {
                                 SeatCue::Seek { to, .. } => {
                                     cued_seek = Some((*to, tokio::time::Instant::now()));
                                 }
-                                // A pause the player is already in says nothing back: nothing
-                                // to wait for.
-                                SeatCue::Pause(p) if tracker.is_paused() != *p => {
-                                    cued_pause = Some((*p, tokio::time::Instant::now()));
+                                // A pause the player will already be in says nothing back:
+                                // nothing to wait for. "Already" is after the cues still to be
+                                // echoed, not the player's last word (session F109: the room's
+                                // wait paused and played 33 ms apart; the play found the player
+                                // still playing, forgot the pause, and both echoes went out as
+                                // the viewer's presses, to every seat and back).
+                                SeatCue::Pause(p) => {
+                                    cued_pauses.retain(|(_, at)| {
+                                        at.elapsed() < Duration::from_millis(CUED_FOR_MS)
+                                    });
+                                    let will_be = cued_pauses
+                                        .last()
+                                        .map_or_else(|| tracker.is_paused(), |(q, _)| *q);
+                                    if will_be != *p {
+                                        cued_pauses.push((*p, tokio::time::Instant::now()));
+                                    }
                                 }
-                                SeatCue::Pause(_) => cued_pause = None,
+                                SeatCue::Speed(rate) => player.room_speed = *rate != 1.0,
                                 _ => {}
                             }
                             apply_cue(link, cue).await;
@@ -449,9 +516,13 @@ impl Run<'_> {
                         None => {
                             seat = None;
                             self.in_party = false;
+                            if std::mem::take(&mut player.room_speed) {
+                                let _ = link.set("speed", 1.0.into()).await;
+                            }
                             // Nothing the room cued is waited on any more; a next room starts
                             // afresh.
-                            (room_cue, cued_seek, cued_pause, first_cue) = (None, None, None, None);
+                            (room_cue, cued_seek, seeking_to, first_cue) = (None, None, None, None);
+                            cued_pauses.clear();
                             (viewer_seeked, viewer_pressed) = (false, false);
                         }
                     }
@@ -462,6 +533,13 @@ impl Run<'_> {
                         parties_open = false;
                         continue;
                     }
+                    #[cfg(feature = "testing")]
+                    if let Some(late) = crate::playback::seat::seat_late(
+                        context.anilist_id.get(),
+                        &context.episode,
+                    ) {
+                        tokio::time::sleep(late).await;
+                    }
                     seat = settings.party.seat();
                     self.in_party = seat.is_some();
                     seated_playing = ever_played;
@@ -470,11 +548,13 @@ impl Run<'_> {
                         seat_length = tracker.duration().is_some();
                         if ever_played {
                             seat.report(SeatReport::Sample {
-                                position: tracker.position(),
+                                position: place_now(&tracker, placed_at, buffering || seeking),
                                 paused: tracker.is_paused(),
                                 speed: tracker.speed(),
                                 seeked: false,
                                 pressed: false,
+                                asked: false,
+                                last: false,
                             });
                         }
                     }
@@ -583,6 +663,19 @@ impl Run<'_> {
                                         _ => {}
                                     }
                                 }
+                                // The viewer's own seek, said by the app's controls: the room's,
+                                // whatever the player then says or leaves out. A cued seek the
+                                // player never said `seeking` for would otherwise take it for the
+                                // room's own for 10 s (`CUED_FOR_MS`), and the room would pull
+                                // the player back.
+                                if loaded
+                                    && seat.is_some()
+                                    && matches!(command, PlayerCommand::Seek(_) | PlayerCommand::SeekTo(_))
+                                {
+                                    viewer_seeked = true;
+                                    viewer_asked = true;
+                                    cued_seek = None;
+                                }
                                 if let Some(command) =
                                     aimed(command, loaded, position, tracker.duration())
                                 {
@@ -660,11 +753,20 @@ impl Run<'_> {
                     }
                     continue;
                 }
-                PlaybackEvent::Display { width, height, compute, .. } => {
+                PlaybackEvent::Display {
+                    width,
+                    height,
+                    compute,
+                    software,
+                    older_renderer,
+                    ..
+                } => {
                     player.picture.display = Some(shaders::Display {
                         width: *width,
                         height: *height,
                         compute: *compute,
+                        software: *software,
+                        older_renderer: *older_renderer,
                     });
                     self.apply_picture(
                         &mut player.picture,
@@ -681,10 +783,12 @@ impl Run<'_> {
                     drops = *count;
                     continue;
                 }
-                // The renderer gave up on a hook of the chain: the chain does not run as chosen,
-                // so it steps down as the governor steps it, once for the chain that failed. A
-                // hook of a chain that has been replaced since is late news, and changes nothing;
-                // one no shader here describes cannot be placed in a chain, and eases only once.
+                // The renderer gave up on a hook of the chain: the chain does not run as chosen.
+                // The file the hook belongs to is remembered for the app's run, and the chooser
+                // passes over every chain with it, here and in any later window (F78). A hook no
+                // shader here describes is put down to the chain's lead network, once per
+                // window: it may be late news of a chain already replaced. A hook of a chain
+                // replaced since is late news, and changes nothing.
                 PlaybackEvent::HookDisabled(hook) => {
                     let picture = &mut player.picture;
                     let running = |file: &str| {
@@ -696,9 +800,21 @@ impl Run<'_> {
                         Some(file) => running(file),
                         None => !picture.applied.is_empty() && picture.failed.is_none(),
                     };
-                    let failed = ours && picture.failed.as_ref() != Some(&picture.applied);
-                    if failed && picture.governor.step_down().is_some() {
-                        tracing::warn!(%hook, "the renderer disabled a shader hook; easing");
+                    if !ours || picture.failed.as_ref() == Some(&picture.applied) {
+                        continue;
+                    }
+                    let file = shaders::hook_file(hook)
+                        .or_else(|| shaders::lead_network(&picture.applied));
+                    let eased = match file {
+                        Some(file) => {
+                            picture.renderer.refuse(file);
+                            true
+                        }
+                        // Nothing to name: the window steps down as the governor steps it.
+                        None => picture.governor.step_down().is_some(),
+                    };
+                    if eased {
+                        tracing::warn!(%hook, ?file, "the renderer disabled a shader hook; easing");
                         picture.failed = Some(picture.applied.clone());
                         self.apply_picture(
                             &mut player.picture,
@@ -716,12 +832,17 @@ impl Run<'_> {
                     seeking = *now;
                     // A seek the room cued moments ago is the room's; any other, the viewer's.
                     if *now {
-                        let cued = cued_seek.take().is_some_and(|(_, at)| {
+                        let taken = cued_seek.take().filter(|(_, at)| {
                             at.elapsed() < Duration::from_millis(CUED_FOR_MS)
                         });
+                        let cued = taken.is_some();
+                        seeking_to = taken.map(|(to, _)| to);
+                        // Opening ends with the first cue's window, or, when the room never
+                        // had to cue this player, its first frame's.
+                        let opening_from = first_cue.or(first_frame);
                         let opened = ever_played
                             && (seated_playing
-                                || first_cue.is_some_and(|at| {
+                                || opening_from.is_some_and(|at| {
                                     at.elapsed() >= Duration::from_millis(OPENING_FOR_MS)
                                 }));
                         let looped = near_end.is_some_and(|at| {
@@ -729,6 +850,11 @@ impl Run<'_> {
                         });
                         viewer_seeked |= !cued && opened && !looped;
                     }
+                    if !*now {
+                        seeking_to = None;
+                    }
+                    // The viewer's seek landed: its place is owed even with no tick after it.
+                    seat_owed |= !*now && viewer_seeked && seat.is_some();
                     // The seek landed: ready for the room's wait at its first frame there.
                     if !*now
                         && !buffering
@@ -742,9 +868,12 @@ impl Run<'_> {
                 PlaybackEvent::Script(ScriptEvent::Choose(Choice::Upscaling(id))) => {
                     if let Some(look) = Look::from_id(id) {
                         self.look = look;
-                        // A new look starts at full budget; the governor earns its steps again.
+                        // A look picked starts at full budget and tries every shader again,
+                        // those the renderer refused this run too: the GPU or its driver may
+                        // have changed. The governor earns its steps again.
                         player.picture.governor.reset();
                         player.picture.failed = None;
+                        player.picture.renderer.clear();
                         self.apply_picture(
                             &mut player.picture,
                             link,
@@ -798,6 +927,10 @@ impl Run<'_> {
                         tracing::debug!(error = %e, "could not attach external subtitles");
                     }
                     loaded = true;
+                    // The speed a party left the window at is never this file's.
+                    if std::mem::take(&mut player.room_speed) {
+                        let _ = link.set("speed", 1.0.into()).await;
+                    }
                     for subtitle in waiting.drain(..) {
                         add_subtitle(link, &subtitle).await;
                     }
@@ -839,6 +972,7 @@ impl Run<'_> {
                 // Our own `loadfile` ending the file it replaced; nothing to record.
                 PlaybackEvent::Replaced => continue,
                 PlaybackEvent::Progress { position, duration } => {
+                    placed_at = tokio::time::Instant::now();
                     if duration.is_some_and(|length| *position >= length - END_SECONDS) {
                         near_end = Some(tokio::time::Instant::now());
                     }
@@ -858,6 +992,7 @@ impl Run<'_> {
                     }
                     if !ever_played {
                         ever_played = true;
+                        first_frame = Some(tokio::time::Instant::now());
                         // A switch lands with this frame, or one that failed is back on what
                         // played before.
                         if let Some(switching) = self.switching.take() {
@@ -960,6 +1095,12 @@ impl Run<'_> {
                 _ => {}
             }
 
+            // A pause the player says it is already in changed nothing: no press, and no echo of
+            // a cue (a player may say its state again, unasked: session F109, t1's scrub during a
+            // wait, a play said while playing counted as the viewer's, and its sample ended the
+            // room's wait).
+            let pause_changed =
+                !matches!(event, PlaybackEvent::Paused(p) if p == tracker.is_paused());
             let file_ended = matches!(event, PlaybackEvent::Ended { .. });
             for action in tracker.observe(&event) {
                 match action {
@@ -1022,6 +1163,7 @@ impl Run<'_> {
                     }
                     _ => false,
                 };
+                seat_owed |= !due && matches!(event, PlaybackEvent::Progress { .. });
                 // An in-buffer seek can land without a `seeking` change: a frame at the target is
                 // the room's Ready too.
                 // A frame at the room's seek target with no `seeking`: it landed quietly, and
@@ -1036,8 +1178,13 @@ impl Run<'_> {
                 {
                     cued_seek = None;
                 }
+                // A pause at the target is its last word there too: a paused player sends no
+                // frame (session F51).
                 if let Some((id, to)) = room_cue
-                    && matches!(event, PlaybackEvent::Progress { .. })
+                    && matches!(
+                        event,
+                        PlaybackEvent::Progress { .. } | PlaybackEvent::Paused(true)
+                    )
                     && !seeking
                     && !buffering
                     && (tracker.position() - to).abs() <= 1.5
@@ -1047,18 +1194,21 @@ impl Run<'_> {
                 }
                 // The player's word of the state before a cued pause can still be on its way:
                 // while the cue is fresh, neither that word nor the cued one is the viewer's.
-                if let PlaybackEvent::Paused(p) = &event {
-                    let fresh = cued_pause
-                        .filter(|(_, at)| at.elapsed() < Duration::from_millis(CUED_FOR_MS));
-                    if fresh.is_some_and(|(want, _)| want == *p) {
-                        cued_pause = None;
-                    }
-                    if fresh.is_none() {
-                        cued_pause = None;
+                // An echo of a cued state takes it and any cued before it off the list (the player
+                // may say only the last of a quick pair).
+                if let PlaybackEvent::Paused(p) = &event
+                    && pause_changed
+                {
+                    cued_pauses
+                        .retain(|(_, at)| at.elapsed() < Duration::from_millis(CUED_FOR_MS));
+                    if cued_pauses.is_empty() {
                         viewer_pressed = true;
+                    } else if let Some(i) = cued_pauses.iter().position(|(want, _)| want == p) {
+                        cued_pauses.drain(..=i);
                     }
                 }
                 if due {
+                    seat_owed = false;
                     seat_sent = Some(now);
                     seat.report(SeatReport::Sample {
                         position: tracker.position(),
@@ -1066,6 +1216,8 @@ impl Run<'_> {
                         speed: tracker.speed(),
                         seeked: std::mem::take(&mut viewer_seeked),
                         pressed: std::mem::take(&mut viewer_pressed),
+                        asked: std::mem::take(&mut viewer_asked),
+                        last: false,
                     });
                 }
             }
@@ -1115,6 +1267,33 @@ impl Run<'_> {
             if let PlaybackEvent::Ended { complete } = event
                 && file_ended
             {
+                // In a room, the last word of where the player was: at its file's end. A seek
+                // straight to the end goes from seeking to end-file, and the samples held while
+                // it sought never went (session F71): this one carries the viewer's seek to the
+                // room, and the place the seat ended at.
+                if complete
+                    && ever_played
+                    && let Some(seat) = &seat
+                {
+                    let at = tracker.position();
+                    // A seek taken for the room's that ended the file, cued anywhere but its
+                    // end, was the viewer's to the end (t26 on F71: a drag to the end within
+                    // moments of a pause the room cued a seek for was lost, and the seat read
+                    // Player closed).
+                    let to_the_end = seeking
+                        && seeking_to
+                            .zip(tracker.duration())
+                            .is_some_and(|(to, length)| to < length - END_SECONDS);
+                    seat.report(SeatReport::Sample {
+                        position: tracker.duration().map_or(at, |d| d.max(at)),
+                        paused: tracker.is_paused(),
+                        speed: tracker.speed(),
+                        seeked: std::mem::take(&mut viewer_seeked) || to_the_end,
+                        pressed: std::mem::take(&mut viewer_pressed),
+                        asked: std::mem::take(&mut viewer_asked),
+                        last: true,
+                    });
+                }
                 // `end-file` for a quit arrives before the socket closes, so the window is
                 // already as good as gone when mpv says it is quitting.
                 break FileOutcome::Ended {
@@ -1159,6 +1338,17 @@ impl Run<'_> {
             duration,
         }
     }
+}
+
+/// Where a player that last said its place at `placed_at` is now: that place, and what it has
+/// played since unless paused or `held` (seeking, buffering). A sample sent between the
+/// player's own reports would otherwise give the room a place as old as the last one (session
+/// F108: a room started from the player sat that far behind it for good).
+fn place_now(tracker: &PlaybackTracker, placed_at: tokio::time::Instant, held: bool) -> f64 {
+    if tracker.is_paused() || held {
+        return tracker.position();
+    }
+    tracker.position() + placed_at.elapsed().as_secs_f64() * tracker.speed()
 }
 
 /// Do what the party asks of the player.

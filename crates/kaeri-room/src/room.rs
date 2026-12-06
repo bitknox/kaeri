@@ -35,6 +35,9 @@ pub const ANSWER_STEP_MS: i64 = 400;
 pub const SEQ_JUMP_LIMIT: u64 = 1000;
 /// Mid-episode stalls wait only in rooms this size or smaller.
 pub const STALL_WAIT_LIMIT: usize = 5;
+/// This device's own playhead write with no echo this long after it was sent never reached the
+/// room (its relays were down): ms. An echo comes within a second.
+pub const UNHEARD_AFTER_MS: i64 = 5_000;
 
 /// One person in the room, this device included.
 #[derive(Debug, Clone, PartialEq)]
@@ -108,9 +111,21 @@ pub enum Happening {
     Left {
         mid: Mid,
     },
+    /// A member present already said Hello again under another name: `from` is the one before.
+    Renamed {
+        mid: Mid,
+        from: String,
+    },
     Playhead {
         old: Option<Box<Playhead>>,
         new: Box<Playhead>,
+    },
+    /// This device's own write never reached the room (session F77: Android in Doze rolled on
+    /// to the next episode alone, its relays down): the room's playhead, in the answer to this
+    /// device's own ask, took its place. `lost` is the write given up.
+    Retaken {
+        lost: Box<Playhead>,
+        room: Box<Playhead>,
     },
     Chat {
         mid: Mid,
@@ -167,6 +182,39 @@ pub struct Room {
     before_play: bool,
     /// The cause and writer of the write that started the current wait.
     wait_cause: Option<(Cause, Mid)>,
+    /// The room has played since the write that started the current wait: the wait is over here,
+    /// and only the next such write starts another. A member's status alone never brings a wait
+    /// back (a rejoiner's or a lost Status): the others couldn't know, and would play on.
+    /// It is over only once nobody is still on the episode the write left (see `wait_from`).
+    wait_over: bool,
+    /// The episode the room left with the write that started the current wait. Players still
+    /// on it are on their way to the new one: their loading is still part of the wait.
+    wait_from: Option<Ep>,
+    /// When (on this device's clock) the sync answer whose place this room took was written: an
+    /// older one heard after it moves no place.
+    answer_at: Option<i64>,
+    /// Per member, how long its last few bodies took to arrive by the clocks (now − `t`): the
+    /// least is the delivery plus the two clocks' difference, so a body's lateness is its own
+    /// delay less that, whatever the clocks ([`Room::lateness`]).
+    /// Kept with the session they came from, and begun afresh by any body from another (a new
+    /// launch's clock may not be the old one's), and forgotten when the member goes Left (F90c).
+    delays: std::collections::HashMap<Mid, (String, std::collections::VecDeque<i64>)>,
+    /// Per member the wait held, the wait its Ready was last for and when it was said, on this
+    /// device's clock: a late Ready ends a wait no earlier than any other held member's Ready
+    /// for it (F90c).
+    readied: std::collections::HashMap<Mid, (u64, i64)>,
+    /// A write heard late that plays: when it took effect, on this device's clock, for the run
+    /// to start from rather than from when it was heard.
+    run_from: Option<i64>,
+    /// A Ready for the current wait heard late: when it was said, on this device's clock. Should
+    /// it end the wait, the room plays from then, as the device that said it does (session F90:
+    /// a Ready heard 1.5 s late left a listener 1.5 s behind). Taken at the next settle.
+    ready_from: Option<i64>,
+    /// The zero of the start count the room last played from, until the device has released its
+    /// player for it (see [`Room::take_count_zero`]).
+    count_zero: Option<i64>,
+    /// Members gone Left by silence, not yet taken ([`Room::take_expired`]).
+    expired: Vec<Mid>,
     relays: Vec<String>,
     relays_seq: u64,
     /// Sync requests this device answers when their time comes (`rank × 400 ms`), unless an
@@ -181,12 +229,43 @@ pub struct Room {
     /// The relay list the two timers above were started for. Any change to the list, this
     /// device's or a member's, starts them again.
     relays_judged: Vec<String>,
+    /// The nonces of this device's last few sync requests: only an answer to one of them is
+    /// taken (session F48: a joiner took a replayed answer to someone else's request).
+    /// With when each was sent, on this device's clock, where known (session F92).
+    asked: std::collections::VecDeque<(String, Option<i64>)>,
+    /// The room's place here came from an answer to this device's own request (or this device
+    /// is the room). A joiner isn't placed until its own answer comes: it asks again, and its
+    /// own row never reads in step.
+    placed: bool,
+    /// Joining, and not yet placed by an answer to its own request (session F88): it knows no
+    /// one yet, so it is never the room alone, and answers no one.
+    joining: bool,
+    /// Taking what the relays replayed from before this device came: their delays are how long
+    /// the relays kept them, not how long they took, and judge no member's lateness.
+    replaying: bool,
+    /// This device's last own playhead write not echoed yet: its `(seq, t)` and when it was
+    /// written, on this device's clock ([`Room::echoed`], [`UNHEARD_AFTER_MS`]).
+    unheard: Option<(u64, i64, i64)>,
 }
 
 /// A relay reported unhealthy by a majority this long is swapped out, ms.
 pub const RELAY_SWAP_AFTER: i64 = 60_000;
+/// A write heard later than this says nothing of the room's place now (relays drop events
+/// after 60 s): it isn't aged, and an answer's place is ignored, ms.
+pub const LATE_LIMIT_MS: i64 = 60_000;
+/// A body may seem this early (its member's delays still settling), ms.
+pub const LATE_SLACK_MS: i64 = 2_000;
+/// How many of a member's last delays its lateness is judged against.
+pub const DELAYS_KEPT: usize = 8;
 /// The most relays a room uses after minority adds.
 pub const RELAYS_MOST: usize = 4;
+/// How many of this device's own sync requests an answer may still answer.
+const ASKED_KEPT: usize = 8;
+/// Members watching with the room this far from where this device has it, s: its place is
+/// wrong, and it asks the room again.
+pub const FAR_OFF_S: f64 = 10.0;
+/// A member's status older than this says nothing of where it is now, ms.
+const FAR_OFF_FRESH_MS: i64 = 30_000;
 
 impl Room {
     /// A room with only this device in it.
@@ -217,6 +296,15 @@ impl Room {
             clear_at: None,
             before_play: false,
             wait_cause: None,
+            wait_over: false,
+            wait_from: None,
+            answer_at: None,
+            delays: std::collections::HashMap::new(),
+            readied: std::collections::HashMap::new(),
+            run_from: None,
+            ready_from: None,
+            count_zero: None,
+            expired: Vec::new(),
             relays: Vec::new(),
             relays_seq: 0,
             answers: Vec::new(),
@@ -224,6 +312,11 @@ impl Room {
             relay_bad_since: Vec::new(),
             few_relays_since: None,
             relays_judged: Vec::new(),
+            asked: std::collections::VecDeque::new(),
+            placed: true,
+            joining: false,
+            replaying: false,
+            unheard: None,
         }
     }
 
@@ -354,6 +447,7 @@ impl Room {
         }
     }
 
+    /// This device's name in the room, as its members are listed.
     pub fn rename_me(&mut self, name: &str) {
         if let Some(me) = self.members.get_mut(&self.me) {
             me.name = name.to_owned();
@@ -378,6 +472,13 @@ impl Room {
 
     /// This device's own status changed.
     pub fn set_status(&mut self, status: Status, now: i64) {
+        let wseq = self.playhead.as_ref().map(|h| h.wseq);
+        if let Some(wseq) = wseq.filter(|w| status.rdy == Some(*w))
+            && self.members.get(&self.me).is_some_and(|me| me.status.rdy != Some(wseq))
+            && self.waited(now).iter().any(|w| w.mid == self.me)
+        {
+            self.readied.insert(self.me.clone(), (wseq, now));
+        }
         if let Some(me) = self.members.get_mut(&self.me) {
             me.status = status;
             me.status_at = now;
@@ -414,7 +515,7 @@ impl Room {
         let Some(head) = &self.playhead else { return Vec::new() };
         // A room nobody asked to play waits for no one: before Play it is Not started yet, and
         // a paused room is someone's pause. The wait starts with Play.
-        if head.wseq == 0 || !head.play {
+        if head.wseq == 0 || !head.play || self.wait_over {
             return Vec::new();
         }
         let stall_by = match &self.wait_cause {
@@ -456,6 +557,12 @@ impl Room {
     }
 
     /// Before play, the moment play starts once everyone is ready: "Starting in 3".
+    /// The zero of the start count the room just played from, once: the device releasing its
+    /// player then knows how late it is (session F76).
+    pub fn take_count_zero(&mut self) -> Option<i64> {
+        self.count_zero.take()
+    }
+
     pub fn starts_at(&self) -> Option<i64> {
         (self.before_play && self.run.is_none())
             .then_some(self.clear_at?)
@@ -473,7 +580,11 @@ impl Room {
 
     /// Work out whether the room plays, after any change and on every tick.
     pub fn settle(&mut self, now: i64) {
+        let expired = self.expired.len();
         self.expire(now);
+        // A Ready's date stands only if it is what ended the wait: not when someone went Left
+        // in this same settle (F90b).
+        let ready_from = self.ready_from.take().filter(|_| self.expired.len() == expired);
         let Some(head) = &self.playhead else { return };
         let clear = head.play && self.waited(now).is_empty();
         if !clear {
@@ -485,17 +596,170 @@ impl Room {
             }
             self.run = None;
             self.clear_at = None;
+            self.run_from = None;
             return;
         }
-        let clear_at = *self.clear_at.get_or_insert(now);
+        let late_from = self.run_from.max(ready_from).map(|at| at.min(now));
+        let clear_at = *self.clear_at.get_or_insert(late_from.unwrap_or(now));
         if self.run.is_none() {
             let start = if self.before_play { clear_at + START_COUNT } else { clear_at };
             if now >= start {
                 let from = head.pos;
-                self.run = Some(Run { start: now, from });
+                // A write heard late plays from when it took effect, a wait ended by a Ready
+                // heard late from when it was said (session F90), and a start count from its
+                // zero, however late this device looked (session F76): every device's room
+                // starts at the same moment.
+                let counted = self.before_play;
+                let late_write = self.run_from.take().is_some();
+                let begun =
+                    if late_write || ready_from.is_some() || counted { start } else { now };
+                self.run = Some(Run { start: begun, from });
                 self.before_play = false;
+                if counted {
+                    self.count_zero = Some(start);
+                }
             }
         }
+        if self.run.is_some() && !self.wait_over && !self.arriving(now) {
+            self.wait_over = true;
+        }
+    }
+
+    /// Someone here is still on the episode the room left with the current wait's write: the
+    /// room may play before their player opens the new one (nobody takes part yet), but the
+    /// wait isn't over until they have come.
+    fn arriving(&self, now: i64) -> bool {
+        let Some(from) = &self.wait_from else { return false };
+        self.members.values().any(|m| {
+            self.is_present(m, now)
+                && !m.status.rejoin
+                && !m.status.dw
+                && m.status.ep.as_ref() == Some(from)
+        })
+    }
+
+    /// How late a body from `mid` that took `delay` (now − its `t`) to arrive is: `delay` less
+    /// the least of the member's last few, so a steady clock difference cancels. Below zero:
+    /// faster than any of them (a little: a better estimate; far: the member's clock jumped).
+    /// The first heard from a member, or from its new session (`from`), with nothing to judge
+    /// it by, goes by the clocks.
+    pub fn lateness(&self, mid: &str, from: &str, delay: i64) -> i64 {
+        self.delays
+            .get(mid)
+            .filter(|(session, _)| session == from)
+            .and_then(|(_, w)| w.iter().copied().min())
+            .map_or(delay, |least| delay - least)
+    }
+
+    /// Take a body's delay from `mid` into its window: done on every body heard, and by the
+    /// engine for one it drops before the room hears it (a late heartbeat), so a member whose
+    /// first word reads late still gets a history to be judged by. A body from another session
+    /// (`from`) than the window's begins a new window: a new launch's clock may not be the
+    /// old one's, whichever of its bodies comes first (F90c).
+    pub fn heard_delay(&mut self, mid: &str, from: &str, delay: i64) {
+        if self.replaying {
+            return;
+        }
+        let (session, window) = self.delays.entry(mid.to_owned()).or_default();
+        if session != from {
+            from.clone_into(session);
+            window.clear();
+        }
+        window.push_back(delay);
+        if window.len() > DELAYS_KEPT {
+            window.pop_front();
+        }
+    }
+
+    /// This device sent a sync request with `nonce`: an answer to it is taken.
+    pub fn asking(&mut self, nonce: &str) {
+        self.asked.push_back((nonce.to_owned(), None));
+        if self.asked.len() > ASKED_KEPT {
+            self.asked.pop_front();
+        }
+    }
+
+    /// [`Room::asking`], sent at `now`: an answer to it was written after then, whatever the
+    /// answerer's clock says (session F92).
+    pub fn asking_at(&mut self, nonce: &str, now: i64) {
+        self.asking(nonce);
+        if let Some(last) = self.asked.back_mut() {
+            last.1 = Some(now);
+        }
+    }
+
+    /// This device's place in the room is unknown until an answer to its own request comes:
+    /// a join, or a place the others say is far off ([`Room::far_off`]).
+    pub fn unplace(&mut self) {
+        self.placed = false;
+    }
+
+    /// Joining, and not yet placed (session F88).
+    pub fn is_joining(&self) -> bool {
+        self.joining
+    }
+
+    /// A join begins: unplaced, and silent until an answer to its own request places it
+    /// ([`Room::will_answer`]).
+    pub fn joining(&mut self) {
+        self.placed = false;
+        self.joining = true;
+    }
+
+    /// No one answered and no one else is here: this device is the room, and its place is the
+    /// room's.
+    pub fn place_here(&mut self) {
+        self.placed = true;
+        self.joining = false;
+    }
+
+    /// The room's place here came from an answer to this device's own request, or this device
+    /// is the room.
+    pub fn placed(&self) -> bool {
+        self.placed
+    }
+
+    /// Taking what the relays replayed from before this device came, while `on`: their delays
+    /// judge no member's lateness ([`Room::heard_delay`]).
+    pub fn replaying(&self) -> bool {
+        self.replaying
+    }
+
+    pub fn set_replaying(&mut self, on: bool) {
+        self.replaying = on;
+    }
+
+    /// The room plays, and everyone else watching with it on its episode (two or more) says
+    /// they are more than [`FAR_OFF_S`] from where this device has the room: this device's place is wrong
+    /// (session F48: a seat 100 s behind read in step while every Status said otherwise).
+    pub fn far_off(&self, now: i64) -> bool {
+        let (Some(head), Some(here)) = (&self.playhead, self.position(now)) else {
+            return false;
+        };
+        if !self.playing() {
+            return false;
+        }
+        let theirs: Vec<f64> = self
+            .present(now)
+            .into_iter()
+            .filter(|m| {
+                m.mid != self.me
+                    && m.status.s == StateCode::Watching
+                    && m.status.play
+                    && m.status.ep.as_ref() == Some(&head.ep)
+                    && now - m.status_at < FAR_OFF_FRESH_MS
+            })
+            .filter_map(|m| m.status.pos.map(|pos| pos + (now - m.status_at) as f64 / 1000.0))
+            .collect();
+        // Two at least: one member far off may be the one who is wrong, and asking would take
+        // its place.
+        theirs.len() >= 2 && theirs.iter().all(|there| (there - here).abs() > FAR_OFF_S)
+    }
+
+    /// Members gone Left by silence since the last call: a member who died, or a ghost, is
+    /// said to have left like one who said so.
+    pub fn take_expired(&mut self) -> Vec<Mid> {
+        std::mem::take(&mut self.expired)
     }
 
     /// Mark the silent as Left.
@@ -507,6 +771,8 @@ impl Room {
             let limit = if m.status.bg { LEFT_AFTER_BACKGROUND } else { LEFT_AFTER };
             if now - m.heard_at > limit {
                 m.left_at = Some(m.heard_at + limit);
+                self.delays.remove(&m.mid);
+                self.expired.push(m.mid.clone());
             }
         }
     }
@@ -532,9 +798,20 @@ impl Room {
             StateCode::NoSource => Word::NoSource,
             StateCode::PlayerClosed => Word::PlayerClosed,
             StateCode::Watching | StateCode::Behind => {
-                if head.is_some_and(|h| m.status.ep.as_ref() != Some(&h.ep)) {
+                // Behind only while the room plays and someone else is in it: a paused room has
+                // no one behind (a Behind said before the pause stuck through it, with the
+                // pause's own gap as its seconds), and alone there is no one to be behind.
+                let behind = m.status.s == StateCode::Behind
+                    && self.playing()
+                    && self.present(now).iter().any(|o| o.mid != m.mid);
+                // This device's own row never reads in step while it doesn't know where the
+                // room is: it is still finding it.
+                let lost = m.mid == self.me && (!self.placed || self.far_off(now));
+                if lost {
+                    Word::Reconnecting
+                } else if head.is_some_and(|h| m.status.ep.as_ref() != Some(&h.ep)) {
                     Word::OtherEpisode
-                } else if m.status.s == StateCode::Behind {
+                } else if behind {
                     Word::Behind
                 } else if self.before_play {
                     Word::Ready
@@ -620,35 +897,92 @@ impl Room {
                 wseq: 0,
                 carry: Vec::new(),
                 up: Up::None,
+                paused_by: old.as_ref().and_then(Playhead::pauser).cloned(),
             },
             (None, None) => return None,
         };
+        let pauser = head.pauser().cloned();
         head.pos = pos;
         head.seq = self.seq() + 1;
         head.t = t;
         head.pk = session;
         head.by = self.me.clone();
         change(&mut head);
+        // A pause is this device's; a play clears it; anything else while paused keeps it.
+        head.paused_by = match (head.play, head.cause) {
+            (true, _) => None,
+            (false, Cause::Pause) => Some(self.me.clone()),
+            (false, _) => pauser,
+        };
         if head.cause.starts_wait() {
             head.wseq = head.seq;
             head.carry.clear();
         }
         self.apply(head.clone(), now);
+        self.unheard = Some((head.seq, head.t, now));
         Some(head)
+    }
+
+    /// The relays are back after none since `down_since`: what this device wrote meanwhile was
+    /// kept for a relay (the pool's [`crate::pool::UNSENT_FOR_MS`]) and leaves now, so its echo
+    /// is due from now, not from its writing (F77b: a pause made 20 s offline was given up for
+    /// an answer the room had written before it got the pause, and the room took the pause
+    /// without this device). One kept too long was dropped: still unheard as written.
+    pub fn writes_left(&mut self, now: i64, down_since: i64) {
+        if let Some((seq, t, at)) = self.unheard
+            && at >= down_since
+            && now - at < crate::pool::UNSENT_FOR_MS
+        {
+            self.unheard = Some((seq, t, now));
+        }
+    }
+
+    /// This device's own playhead write came back from a relay: the room has it.
+    pub fn echoed(&mut self, head: &Playhead) {
+        if self.unheard.is_some_and(|(seq, t, _)| head.seq == seq && head.t == t) {
+            self.unheard = None;
+        }
+    }
+
+    /// The playhead held here is this device's own write that no relay echoed in
+    /// [`UNHEARD_AFTER_MS`]: the room never had it.
+    fn lost_write(&self, now: i64) -> bool {
+        self.unheard.is_some_and(|(seq, t, at)| {
+            now - at >= UNHEARD_AFTER_MS
+                && self
+                    .playhead
+                    .as_ref()
+                    .is_some_and(|h| h.seq == seq && h.t == t && h.by == self.me)
+        })
     }
 
     /// Apply a playhead from anyone. Returns the one it replaced, when it won.
     pub fn apply(&mut self, head: Playhead, now: i64) -> Option<Option<Playhead>> {
+        self.apply_at(head, now, now)
+    }
+
+    /// [`Room::apply`] for a write that took effect at `at` (on this device's clock), before it
+    /// was heard: a room that plays on from it plays from then, not from its hearing.
+    pub fn apply_at(&mut self, head: Playhead, now: i64, at: i64) -> Option<Option<Playhead>> {
         if let Some(old) = &self.playhead
             && (head.seq > old.seq + SEQ_JUMP_LIMIT || !head.beats(old))
         {
             return None;
         }
+        Some(self.take(head, now, at))
+    }
+
+    /// `head` is the room's playhead from now, whatever was held here: the one it replaced.
+    fn take(&mut self, head: Playhead, now: i64, at: i64) -> Option<Playhead> {
         let pos_now = self.position(now);
         let old = self.playhead.replace(head.clone());
-        self.effect_at = now;
-        if head.cause.starts_wait() && old.as_ref().is_none_or(|o| o.wseq != head.wseq) {
-            self.wait_cause = Some((head.cause, head.by.clone()));
+        self.effect_at = at;
+        if old.as_ref().is_none_or(|o| o.wseq != head.wseq) {
+            self.wait_over = false;
+            self.wait_from = old.as_ref().filter(|o| o.ep != head.ep).map(|o| o.ep.clone());
+            if head.cause.starts_wait() {
+                self.wait_cause = Some((head.cause, head.by.clone()));
+            }
         }
         if head.cause == Cause::Episode
             && old.as_ref().is_none_or(|o| o.ep != head.ep || o.wseq != head.wseq)
@@ -673,15 +1007,19 @@ impl Room {
         } else {
             self.run = None;
             self.clear_at = None;
+            self.run_from = (at < now).then_some(at);
         }
         self.settle(now);
-        Some(old)
+        old
     }
 
     /// An event from someone else (or this device's own echo, which changes nothing).
     pub fn receive(&mut self, body: Body, now: i64) -> Vec<Happening> {
         let mut out = Vec::new();
         if body.mid == self.me {
+            if let Message::Playhead(head) = &body.m {
+                self.echoed(head);
+            }
             return out;
         }
         // A member's events come by several relays, each in its own time, so one said before
@@ -693,15 +1031,54 @@ impl Room {
             .members
             .get(&body.mid)
             .is_some_and(|m| m.said.0 == body.from && body.ctr <= m.said.1);
+        // When it was written, on this device's clock: its hearing less its lateness, judged
+        // by the member's own delays so the two clocks' difference cancels. A lateness no
+        // relay explains ages nothing.
+        // A member back from a new launch has none: its old delays judge a clock it may no
+        // longer have (F90c: one stepped back 5 s while away read its first Ready as said 5 s
+        // early), whether its Hello or its Ready comes first.
+        let delay = now - body.t;
+        let lateness = self.lateness(&body.mid, &body.from, delay);
+        // With none of the member's delays to judge by, its lateness is the clocks' difference
+        // as much as any relay's (F90b: a member's clock 950 ms behind read as a Ready said a
+        // second early): a write or a Ready isn't dated back by it.
+        let judged = self
+            .delays
+            .get(&body.mid)
+            .is_some_and(|(session, w)| *session == body.from && !w.is_empty());
+        self.heard_delay(&body.mid, &body.from, delay);
+        let plausible = (-LATE_SLACK_MS..=LATE_LIMIT_MS).contains(&lateness);
+        let at = if plausible { now - lateness.max(0) } else { now };
+        let dated = if judged { at } else { now };
         if let Message::SyncAns { nonce, .. } = &body.m {
             self.answers.retain(|(n, _)| n != nonce);
         }
+        // Only an answer to this device's own request is about this device: one to someone
+        // else's, above all one the relays replay from before it came, says nothing of where
+        // the room is now (session F48: its playhead without its place ran 100 s behind).
+        let asked = match &body.m {
+            Message::SyncAns { nonce, .. } => self.asked.iter().find(|(n, _)| n == nonce),
+            _ => None,
+        };
+        let ours = asked.is_some();
+        // An answer to this device's own request was written after the request went (session
+        // F92: an answerer's clock 950 ms behind read as an answer 950 ms old, and the joiner
+        // started that far ahead of the room for good). Dated before it, the clocks are off by
+        // at least that, and it is dated at the request: written a transit after it, within the
+        // round trip of a quick answer, and of one a relay held through an outage too (dated at
+        // the midpoint instead, a 30 s hold put it 15 s off). Dated after, as dated.
+        let at = match asked.and_then(|(_, sent)| *sent) {
+            Some(sent) if at < sent => sent,
+            _ => at,
+        };
         if let Message::SyncAns {
             playhead,
             roster,
             now_pos,
             playing_now,
             started,
+            wait_over,
+            wait_from,
             relays,
             relays_seq,
             epoch,
@@ -713,12 +1090,45 @@ impl Room {
             if *epoch > self.epoch.0 && *epoch <= self.epoch.0 + SEQ_JUMP_LIMIT {
                 self.epoch = (*epoch, i64::MAX, String::new());
             }
-            for entry in roster.iter().filter(|_| !late) {
+            for entry in roster.iter().filter(|_| ours && !late) {
                 self.take_roster(entry, now, &mut out);
             }
-            if let Some(head) = playhead.clone() {
+            if ours && playhead.is_none() {
+                self.placed = true;
+                self.joining = false;
+            }
+            if let Some(head) = playhead.clone().filter(|_| ours) {
                 let (seq, t, by) = (head.seq, head.t, head.by.clone());
-                let won = self.apply(head, now);
+                // Of a write held here already, a seat that knows where the room is knows as much
+                // as the answerer: the answer moves neither its place nor its wait (session F51:
+                // an answer from a phone back from 120 s offline reopened a wait the room had
+                // cleared, from its own place 77 s back, and the Carry on rewound everyone).
+                let doubt = !self.placed;
+                // Lost to nothing but this device's own write that never reached the room
+                // (session F77): the room never moved there, and this device follows the room.
+                let retake = !late
+                    && self.lost_write(now)
+                    && self.playhead.as_ref().is_some_and(|h| h.beats(&head));
+                // The answer says the playhead held here back: the room has it.
+                if self.playhead.as_ref().is_some_and(|h| h.seq == seq && h.t == t) {
+                    self.unheard = None;
+                }
+                // Said as Retaken, not as a playhead that won: no line for a write the room
+                // never moved by. `took` below holds, the answer's playhead now the room's.
+                let won = if retake {
+                    self.unheard = None;
+                    let lost = self.take(head, now, at);
+                    if let (Some(lost), Some(room)) = (lost, self.playhead.clone()) {
+                        out.push(Happening::Retaken {
+                            lost: Box::new(lost),
+                            room: Box::new(room),
+                        });
+                    }
+                    None
+                } else {
+                    self.apply_at(head, now, at)
+                };
+                let fresh = won.is_some() || doubt || retake;
                 // Stale: the answer's playhead lost to a write this device holds, a later one or
                 // one that won a tie. The same write as held here counts.
                 let took = won.is_some()
@@ -736,16 +1146,36 @@ impl Room {
                 if *started && took {
                     self.before_play = false;
                 }
+                // Whether the wait is over is the answerer's, not this seat's guess: a paused
+                // room joined here resumes holding for the same members as there.
+                if took && fresh {
+                    self.wait_over = *wait_over;
+                    self.wait_from.clone_from(wait_from);
+                }
                 // The answer's place counts only with its playhead: one that lost to what this
                 // device holds is from before a write it hasn't heard of yet.
-                if let Some(pos) = now_pos.filter(|_| took) {
+                // Placed as of its writing, not its hearing: an answer a relay held (a joiner's
+                // relays still coming up) is seconds old. One older than the answer already
+                // taken, or of a lateness no relay explains, moves nothing.
+                let newest = self.answer_at.is_none_or(|a| at >= a);
+                let pos = now_pos.filter(|_| took && fresh && plausible && newest);
+                if pos.is_some() {
+                    self.answer_at = Some(at);
+                }
+                // Placed only with the answer's place: a playing room's playhead alone is where
+                // the answerer's run last stopped, maybe minutes back.
+                if took && (pos.is_some() || !*playing_now) {
+                    self.placed = true;
+                    self.joining = false;
+                }
+                if let Some(pos) = pos {
                     if let Some(h) = self.playhead.as_mut() {
                         h.pos = pos;
                     }
                     if *playing_now {
                         self.before_play = false;
                         self.clear_at = Some(now);
-                        self.run = Some(Run { start: now, from: pos });
+                        self.run = Some(Run { start: at, from: pos });
                     }
                 }
             }
@@ -755,9 +1185,24 @@ impl Room {
             }
         }
         let known = self.members.contains_key(&body.mid);
+        // A goodbye's Hello: its session is bound at the gate for the Leave after it, and here it
+        // changes nothing: not who is present, not when they were heard, and no "joined".
+        if let Message::Hello { caps, .. } = &body.m
+            && caps.iter().any(|c| c == crate::wire::CAP_BYE)
+        {
+            return out;
+        }
         match &body.m {
             Message::Hello { name, idpk, idsig, .. } if !late => {
+                let name = crate::name::clean(name);
                 let back = self.members.get(&body.mid).is_some_and(|m| m.left_at.is_some());
+                // A new session is a relaunch, with or without a Leave before it: a new join, as
+                // the device counts it itself (session F88c: killed and back within 180 s, it
+                // counted itself a joiner and the others didn't, and both took a place).
+                let relaunched = self
+                    .members
+                    .get(&body.mid)
+                    .is_some_and(|m| !m.session.is_empty() && m.session != body.from);
                 let member = self.members.entry(body.mid.clone()).or_insert_with(|| Member {
                     mid: body.mid.clone(),
                     name: name.clone(),
@@ -771,13 +1216,20 @@ impl Room {
                     idsig: String::new(),
                     said: (String::new(), 0),
                 });
-                member.name.clone_from(name);
+                let from = std::mem::replace(&mut member.name, name);
                 member.session.clone_from(&body.from);
                 member.idpk.clone_from(idpk);
                 member.idsig.clone_from(idsig);
+                // Back after leaving, or relaunched, they have joined anew: in the turns, a
+                // rejoiner is new (sessions F88b, F88c).
+                if back || relaunched {
+                    member.joined_at = now;
+                }
                 member.left_at = None;
                 if !known || back {
                     out.push(Happening::Joined { mid: body.mid.clone() });
+                } else if from != member.name {
+                    out.push(Happening::Renamed { mid: body.mid.clone(), from });
                 }
             }
             _ if !known => {
@@ -793,10 +1245,47 @@ impl Room {
             }
             _ => {}
         }
+        let wseq = self.playhead.as_ref().map(|h| h.wseq);
+        // Whether this member alone holds the wait, as of when it spoke and now: only then can
+        // its Ready be what ends it (F90b: not one from a member marked left, nor one said
+        // while others still held the wait).
+        let alone_waited = |w: Vec<Waited>| w.len() == 1 && w[0].mid == body.mid;
+        let last_waited = wseq.is_some()
+            && self.members.get(&body.mid).is_some_and(|m| m.left_at.is_none())
+            && alone_waited(self.waited(dated))
+            && alone_waited(self.waited(now));
+        // Whether the wait held this member when it spoke: only a held member's Ready can be
+        // what ended it (F90c: an unheld one readying later dated the start after the room's).
+        let held = wseq.is_some() && self.waited(dated).iter().any(|w| w.mid == body.mid);
+        let wait_began = self.effect_at;
         let Some(member) = self.members.get_mut(&body.mid) else { return out };
-        member.heard_at = now;
+        // A relay's replay of what the member said before is heard as of its writing: a member
+        // gone since stays present no longer than its last word allows (F74 review: stored
+        // heartbeats of a member who left kept it present 40 to 75 s, and stalled the turns).
+        member.heard_at =
+            if self.replaying { member.heard_at.max(body.t.min(now)) } else { now };
         if !late {
             member.said = (body.from.clone(), body.ctr);
+            // A Ready for the current wait, heard late: when it was said (session F90), never
+            // before the wait's own write took effect here (F90b), nor before another held
+            // member's Ready for it was said (F90c: one heard first but said later ended it).
+            let readied = wseq.is_some() && body.st.rdy == wseq && member.status.rdy != wseq;
+            if let Some(wseq) = wseq.filter(|_| readied) {
+                let said = dated.max(wait_began);
+                let others = self
+                    .readied
+                    .iter()
+                    .filter(|(mid, (w, _))| **mid != body.mid && *w == wseq)
+                    .map(|(_, (_, at))| *at)
+                    .max();
+                let said_last = others.map_or(said, |at| said.max(at));
+                if last_waited && said_last < now {
+                    self.ready_from = Some(said_last);
+                }
+                if held {
+                    self.readied.insert(body.mid.clone(), (wseq, said));
+                }
+            }
             if member.status != body.st {
                 member.status = body.st.clone();
                 member.status_at = now;
@@ -808,14 +1297,20 @@ impl Room {
         }
         match body.m {
             Message::Leave if !late => {
+                // Gone already (a goodbye from a later launch after the silence said Left): no
+                // second "left".
+                let was_left = self.members.get(&body.mid).is_some_and(|m| m.left_at.is_some());
                 if let Some(m) = self.members.get_mut(&body.mid) {
-                    m.left_at = Some(now);
+                    m.left_at.get_or_insert(now);
                 }
-                out.push(Happening::Left { mid: body.mid });
+                self.delays.remove(&body.mid);
+                if !was_left {
+                    out.push(Happening::Left { mid: body.mid });
+                }
             }
             Message::Playhead(mut head) => {
                 head.pk = body.from;
-                if let Some(old) = self.apply(head, now) {
+                if let Some(old) = self.apply_at(head, now, dated) {
                     let new = self.playhead.clone().expect("just applied");
                     out.push(Happening::Playhead {
                         old: old.map(Box::new),
@@ -838,7 +1333,11 @@ impl Room {
                 session: body.from,
                 to,
             }),
-            Message::Relays { seq, list } if seq > self.relays_seq => {
+            // A list with no relay a room can use (an older or hostile member's) would cut the
+            // room off: every device keeps the one it has.
+            Message::Relays { seq, list }
+                if seq > self.relays_seq && list.iter().any(|r| crate::relay::usable(r)) =>
+            {
                 self.relays_seq = seq;
                 self.relays.clone_from(&list);
                 out.push(Happening::Relays { list });
@@ -857,7 +1356,7 @@ impl Room {
         let known = self.members.contains_key(&entry.mid);
         let member = self.members.entry(entry.mid.clone()).or_insert_with(|| Member {
             mid: entry.mid.clone(),
-            name: entry.name.clone(),
+            name: crate::name::clean(&entry.name),
             session: entry.pk.clone(),
             status: entry.st.clone(),
             status_at: now,
@@ -909,6 +1408,8 @@ impl Room {
             now_pos: self.position(now),
             playing_now: self.playing(),
             started: !self.before_play,
+            wait_over: self.wait_over,
+            wait_from: self.wait_from.clone(),
             roster,
         }
     }
@@ -916,25 +1417,52 @@ impl Room {
     /// Where this device falls among those who answer a sync request: it answers after
     /// `rank × 400 ms`, unless an answer came first.
     pub fn rank(&self, nonce: &str, now: i64) -> usize {
-        let mut order: Vec<(u64, &str)> = self
+        // Those in the background answer last: only when no one on screen has (session F88b).
+        let mut order: Vec<(bool, u64, &str)> = self
             .present(now)
             .into_iter()
-            .filter(|m| !m.status.bg)
-            .map(|m| (crate::mix(nonce, &m.mid), m.mid.as_str()))
+            .map(|m| (m.status.bg, crate::mix(nonce, &m.mid), m.mid.as_str()))
             .collect();
         order.sort();
-        order.iter().position(|(_, mid)| *mid == self.me).unwrap_or(order.len())
+        order.iter().position(|(_, _, mid)| *mid == self.me).unwrap_or(order.len())
     }
 
     /// A sync request heard: this device answers it after `rank × 400 ms`, unless someone
     /// earlier in the order answers first. A member who can't answer leaves it to the next.
     pub fn will_answer(&mut self, nonce: &str, now: i64) {
-        // In the background, this device leaves answering to the others.
-        if self.my_status().bg {
+        self.will_answer_from(None, nonce, now);
+    }
+
+    /// [`Room::will_answer`], for a request from `from`, who doesn't make this device less
+    /// alone for answering it (F74 review: a newcomer's own request stopped a returning device
+    /// that was alone in its room from answering it).
+    pub fn will_answer_from(&mut self, from: Option<&str>, nonce: &str, now: i64) {
+        // In the background, this device answers last, once no one on screen has (session
+        // F88b: a newcomer whose only company was a phone in the background asked for ever). One
+        // that doesn't know where the room is leaves answering to the others (session F51: a
+        // phone back from 120 s offline answered with its old view, and reopened a wait the room
+        // had cleared). Alone, it is the room:
+        // nobody else can answer, and its own ask never gets an answer (F63: a room's only
+        // member back on a relay after none answered no newcomer, and nobody could join).
+        // A joiner that knows no one yet is not alone, only new (session F88: seated by the
+        // relays' replay before any answer of its own, Linux answered another joiner at once
+        // with no place, and the members who knew the room held their answers back).
+        let alone =
+            self.present(now).iter().all(|m| m.mid == self.me || Some(m.mid.as_str()) == from);
+        if !self.placed && (self.joining || !alone) {
             return;
         }
         let due = now + self.rank(nonce, now) as i64 * ANSWER_STEP_MS;
         self.answers.push((nonce.to_owned(), due));
+    }
+
+    /// A request this device held back while unsure, answered now that it has taken the room's
+    /// place itself: at once, not in the order, so the one who asked takes this place before its
+    /// own turn comes (session F88b).
+    pub fn answer_now(&mut self, nonce: &str, now: i64) {
+        if self.placed && !self.answers.iter().any(|(n, _)| n == nonce) {
+            self.answers.push((nonce.to_owned(), now));
+        }
     }
 
     /// The sync requests whose turn to answer has come here, taken.

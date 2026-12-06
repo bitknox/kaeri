@@ -217,7 +217,7 @@ mod tests {
         );
         let routed = RemoteCommand::Play { id: AnilistId::new(7), episode: "3".into() }.route();
         assert!(
-            matches!(routed, Routed::Engine(Command::Play { id, episode, from_start: false }) if id.get() == 7 && episode == "3")
+            matches!(routed, Routed::Engine(Command::Play { id, episode, from_start: false, .. }) if id.get() == 7 && episode == "3")
         );
     }
 

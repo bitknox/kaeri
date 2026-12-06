@@ -132,6 +132,26 @@ pub struct RoomView {
     /// The room's relay round trip here, in milliseconds, once measured.
     #[cfg_attr(feature = "ffi", uniffi(default))]
     pub latency_ms: Option<u32>,
+    /// Whether `name` is one the person set. While it isn't (the room knows this device by its
+    /// kind, "Mac"), the app shows its own line "Others in the room see you as Mac." with Set
+    /// a name, once per room; it never reaches the others.
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub name_chosen: bool,
+}
+
+/// The name this device goes by in rooms, for Settings, the editor and the invite screen: sent
+/// as [`Event::RoomName`](crate::event::Event::RoomName).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct RoomNameView {
+    /// The name the person set, cleaned; `None` when they set none.
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub chosen: Option<String>,
+    /// What others see with no name set: this device's kind in the app's language ("Mac"),
+    /// for the field's placeholder and "Left empty, others see Mac."
+    pub device: String,
+    /// The most characters (grapheme clusters) a name keeps.
+    pub max: u32,
 }
 
 /// A member the room waits for.
@@ -479,6 +499,10 @@ pub struct RoomChatLine {
     pub body: RoomChatBody,
     /// `from` is muted here: the app shows "Ren is muted" in its place.
     pub muted: bool,
+    /// A reaction line's moment in the episode as every platform says it ([`clock`]): "11:10".
+    /// The `at` argument of its line. `None` for any other line.
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub clock: Option<String>,
 }
 
 /// Where somebody reacted, for a tick on the seek bar.
@@ -488,6 +512,20 @@ pub struct RoomReactionMark {
     pub at: f64,
     pub from: String,
     pub reaction: Reaction,
+    /// `at` as every platform says it ([`clock`]), for the tick's label.
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub clock: String,
+    /// This device's own reaction: its tick names you ("You"), never `from`.
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub you: bool,
+}
+
+/// A moment in the episode as the room says it on every platform: floored to the whole second,
+/// `m:ss`, or `h:mm:ss` past an hour. 670.9 s is 11:10 everywhere.
+pub fn clock(seconds: f64) -> String {
+    let total = if seconds.is_finite() && seconds > 0.0 { seconds as u64 } else { 0 };
+    let (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
 /// The room's conversation, whole, after every change. In memory for the room only.
@@ -629,6 +667,15 @@ pub enum RoomMessageKind {
     Renamed {
         name: String,
     },
+    /// Someone else changed their name: "Mac is now Ada". Their earlier lines keep the old one.
+    NameChanged {
+        old: String,
+        name: String,
+    },
+    /// This device's name changed: "You're now Ada".
+    YouRenamed {
+        name: String,
+    },
 }
 
 /// What the room asks of the engine, sent as
@@ -645,7 +692,8 @@ pub enum RoomCommand {
     Lobby {
         #[cfg_attr(feature = "ffi", uniffi(default))]
         invite: Option<String>,
-        /// The settings' name when `None`; the first name given is kept there.
+        /// The settings' name when `None`. A name given here is for this room only: only
+        /// [`RoomCommand::Rename`] keeps one.
         #[cfg_attr(feature = "ffi", uniffi(default))]
         name: Option<String>,
         #[cfg_attr(feature = "ffi", uniffi(default))]
@@ -739,6 +787,14 @@ pub enum RoomCommand {
     HideChat {
         hidden: bool,
     },
+    /// Set the name others see in every room; empty clears it, and others see this device's
+    /// kind. Cleaned and kept in Settings, and in a room this device is renamed there at once.
+    /// Answered with `Event::RoomName`; in a room `RoomState` follows with the new name.
+    Rename {
+        name: String,
+    },
+    /// The name this device goes by in rooms: answered with `Event::RoomName`.
+    LoadName,
     /// The last ten rooms: answered with `Event::RoomRecent`.
     LoadRecent,
     ForgetRoom {
@@ -1020,8 +1076,9 @@ pub enum NoSourceWhy {
     NoSources,
     /// The sources were asked, and none of them played it.
     NotFound,
-    /// The device stayed offline for the two minutes a start waits for a connection, and no
-    /// source was asked.
+    /// The network failed the start before any source was asked: the device stayed offline for
+    /// the two minutes a start waits for a connection, or the title couldn't be looked up on
+    /// AniList. Try again leads.
     NoConnection,
 }
 

@@ -240,6 +240,12 @@ cause-no-sources = Hiçbir kaynak ayarlanmadı. Kaynaklar ekranını açıp bir 
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = Bağlantı yok. Çevrimiçi olunca tekrar dene.
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = Başlığı aramak için AniList'e ulaşılamadı. Biraz sonra yeniden deneyin.
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = AniList başlığı ararken sorun yaşadı. Biraz sonra yeniden deneyin.
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = Bölüm { $episode }, { $when } yayınlanacak.
 
@@ -2170,6 +2176,9 @@ settings-note-cast-tvs-computer = Bunlar, TV'de oynat grubunda Chromecast altın
 
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = Bu açıkken yerleşik Chromecast'li bir TV torrent oynatabilir. Bölüm oynadığı sürece onu bu bilgisayar gönderir.
+
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Doğal
 
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Eklenti mağazalarını aç
@@ -10854,6 +10863,76 @@ notif-chapter-hidden = Yeni bölüm
 
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Oku
+
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+room-state-catching-up = Yetişiyor
+
+room-member-kind-mac = Mac
+
+room-member-kind-iphone = iPhone
+
+room-member-kind-ipad = iPad
+
+room-member-kind-android-phone = Android telefon
+
+room-member-kind-android-tablet = Android tablet
+
+room-member-kind-android-tv = Android TV
+
+room-member-kind-linux = Linux bilgisayar
+
+room-member-kind-windows = Windows PC
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = Bilgisayar
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = Misafir
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } artık { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = Artık { $name } adındasın
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Odalardaki adın
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Odadaki herkes bu adı görür ve davet bağlantıların onu taşır.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Boş bırakılırsa diğerleri { $device } görür.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Adını değiştir…
+
+# Button that keeps the new name.
+room-name-save = Kaydet
+
+# Label of the name field.
+room-name-field = Ad
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Adını değiştir
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Diğerleri seni { $name } olarak görür
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Değiştir
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = Davet edildin
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Odadaki diğerleri seni { $name } olarak görür.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Bir ad belirle
 
 # Button that shows the season before.
 seasonal-previous = Önceki sezon

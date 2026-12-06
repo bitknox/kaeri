@@ -291,8 +291,10 @@ each left out when empty, `waiting` (the names the room waits for), `can_carry_o
 (the last 20 lines of the conversation without the muted people's, the newest last), `members`
 (the others in the room, each `id` and `name`, for Mute), `muted` (their ids) and `chat_max`. A
 line has `from` (empty for the room's own lines), `you` when the TV said it, and either `text`,
-or `reaction` (`laughs`, `gasps`, `claps` or `cries`) with `at` seconds and `with`, the others
-who reacted at the same moment. The TV's engine keeps the conversation in memory for the room
+or `reaction` (`laughs`, `gasps`, `claps` or `cries`) with `at` seconds, `clock` (that moment
+as the room says it on every platform, "11:10"; a TV from before it leaves it out, and the phone
+then says `at` by the same rule: floored to the whole second, `h:mm:ss` past an hour) and `with`,
+the others who reacted at the same moment. The TV's engine keeps the conversation in memory for the room
 only.
 
 The phone hands the TV the invite link it holds: the TV has no other way into a room. Room

@@ -279,6 +279,7 @@ async fn an_episode_picked_in_the_player_is_asked_for_by_the_title_playing() {
     let picked = Event::PlayerPlayEpisode {
         episode: "6".into(),
         title: Some("Rain over Kiriya Pass".into()),
+        up_next: false,
     };
     h.playback_says(PLAYBACK, FINISHED, "4", picked);
     let updates = h.settle().await;

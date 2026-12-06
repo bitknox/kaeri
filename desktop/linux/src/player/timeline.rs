@@ -666,6 +666,8 @@ mod tests {
             at,
             from: from.into(),
             reaction: kaeri_model::room::Reaction::Laugh,
+            clock: kaeri_model::room::clock(at),
+            you: false,
         };
         // 1440 s over 960 px: 1.5 s a pixel.
         let marks =

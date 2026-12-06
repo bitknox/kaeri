@@ -100,8 +100,9 @@ fn mode_frame(value: &str) -> &'static str {
 /// What the end chip and the note say of a mode.
 pub fn mode_words(value: &str) -> (String, String) {
     match mode_frame(value) {
+        // Linux's renderer runs no ArtCNN (F91): the look alone, no shader named.
         "natural" => {
-            (t::settings_value_upscaling_natural(), t::settings_upscaling_note_natural())
+            (t::settings_upscaling_natural_plain(), t::settings_upscaling_note_natural())
         }
         "sharp" => (t::settings_value_upscaling_sharp(), t::settings_upscaling_note_sharp()),
         _ => (t::value_off(), t::settings_upscaling_note_off()),
@@ -277,7 +278,7 @@ mod tests {
 
     #[test]
     fn modes_read_by_their_setting_value() {
-        assert_eq!(mode_words("natural").0, "Natural · ArtCNN");
+        assert_eq!(mode_words("natural").0, "Natural");
         assert_eq!(mode_words("sharp").0, "Sharp · Anime4K");
         assert_eq!(mode_words("off").0, "Off");
         assert_eq!(topic_of(SettingKey::Upscaling), Some(Topic::Upscaling));

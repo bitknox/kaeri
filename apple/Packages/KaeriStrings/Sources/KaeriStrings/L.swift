@@ -325,6 +325,12 @@ public enum L {
     /// Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
     public static var causeNoConnection: String { string("cause-no-connection", fallback: "No connection. Try again when you're back online.") }
 
+    /// Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+    public static var causeTitleLookupUnreachable: String { string("cause-title-lookup-unreachable", fallback: "Couldn't reach AniList to look up the title. Try again in a moment.") }
+
+    /// Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+    public static var causeTitleLookupTrouble: String { string("cause-title-lookup-trouble", fallback: "AniList had trouble looking up the title. Try again in a moment.") }
+
     /// A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
     public static func noticeNotAired(episode: Int, when: String) -> String {
         Self.format("notice-not-aired", fallback: "Episode %1$@ airs %2$@.", String(episode), when)
@@ -723,6 +729,12 @@ public enum L {
 
     /// Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on.
     public static var roomLookUnreachable: String { string("room-look-unreachable", fallback: "Couldn't reach this room's relays. Ask for a new invite.") }
+
+    /// Why a join ended: a new invite replaced the one used.
+    public static var roomLookReplaced: String { string("room-look-replaced", fallback: "This invite was replaced by a new one. Ask whoever sent it for a new invite.") }
+
+    /// Why a join ended: no one in the room answered.
+    public static var roomLookNoAnswer: String { string("room-look-no-answer", fallback: "No one in this room answered. The invite may have been replaced: ask whoever sent it for a new one.") }
 
     /// Why a look into a room found nothing: the pasted text is no room's invite.
     public static var roomLookNotAnInvite: String { string("room-look-not-an-invite", fallback: "That isn't a room's invite.") }
@@ -11248,6 +11260,9 @@ public enum L {
         Self.format("room-state-behind", fallback: "Behind · %1$lld s", seconds)
     }
 
+    /// State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+    public static var roomStateCatchingUp: String { string("room-state-catching-up", fallback: "Catching up") }
+
     /// State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person.
     public static func roomStateLoading(seconds: Int) -> String {
         Self.format("room-state-loading", fallback: "Loading · %1$lld s", seconds)
@@ -11293,6 +11308,28 @@ public enum L {
 
     /// Your own name under your face on a phone and in the place's room card.
     public static var roomYou: String { string("room-you", fallback: "You") }
+
+    public static var roomMemberKindMac: String { string("room-member-kind-mac", fallback: "Mac") }
+
+    public static var roomMemberKindIphone: String { string("room-member-kind-iphone", fallback: "iPhone") }
+
+    public static var roomMemberKindIpad: String { string("room-member-kind-ipad", fallback: "iPad") }
+
+    public static var roomMemberKindAndroidPhone: String { string("room-member-kind-android-phone", fallback: "Android phone") }
+
+    public static var roomMemberKindAndroidTablet: String { string("room-member-kind-android-tablet", fallback: "Android tablet") }
+
+    public static var roomMemberKindAndroidTv: String { string("room-member-kind-android-tv", fallback: "Android TV") }
+
+    public static var roomMemberKindLinux: String { string("room-member-kind-linux", fallback: "Linux computer") }
+
+    public static var roomMemberKindWindows: String { string("room-member-kind-windows", fallback: "Windows PC") }
+
+    /// The terminal app, on whatever computer it runs.
+    public static var roomMemberKindTerminal: String { string("room-member-kind-terminal", fallback: "Computer") }
+
+    /// Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+    public static var roomGuestName: String { string("room-guest-name", fallback: "Guest") }
 
     /// You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so.
     public static var roomYouInList: String { string("room-you-in-list", fallback: "you") }
@@ -11469,7 +11506,7 @@ public enum L {
     /// Button that searches titles in your sources.
     public static var roomSearchTitles: String { string("room-search-titles", fallback: "Search titles") }
 
-    /// Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+    /// Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
     public static func roomHeaderLine(episode: String, count: Int) -> String {
         Self.format("room-header-line", fallback: "Episode %1$@ · %2$lld in the room", episode, count)
     }
@@ -11863,6 +11900,26 @@ public enum L {
         Self.format("room-reacted-cry", fallback: "%1$@ cried at %2$@", name, at)
     }
 
+    /// Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line.
+    public static func roomReactedYouLaugh(at: String) -> String {
+        Self.format("room-reacted-you-laugh", fallback: "You laughed at %1$@", at)
+    }
+
+    /// Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line.
+    public static func roomReactedYouGasp(at: String) -> String {
+        Self.format("room-reacted-you-gasp", fallback: "You gasped at %1$@", at)
+    }
+
+    /// Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line.
+    public static func roomReactedYouClap(at: String) -> String {
+        Self.format("room-reacted-you-clap", fallback: "You clapped at %1$@", at)
+    }
+
+    /// Chat line: you cried, at a place in the episode. Your own reaction, alone on its line.
+    public static func roomReactedYouCry(at: String) -> String {
+        Self.format("room-reacted-you-cry", fallback: "You cried at %1$@", at)
+    }
+
     /// Line under the video on the TV rail: what the remote's buttons do.
     public static var roomTvKeys: String { string("room-tv-keys", fallback: "OK for the controls · Back closes the room") }
 
@@ -11978,6 +12035,16 @@ public enum L {
     /// Chat line on your own device: your name was taken, so the room knows you by this one.
     public static func roomChatRenamed(name: String) -> String {
         Self.format("room-chat-renamed", fallback: "You're %1$@ in this room", name)
+    }
+
+    /// Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+    public static func roomChatNameChanged(old: String, name: String) -> String {
+        Self.format("room-chat-name-changed", fallback: "%1$@ is now %2$@", old, name)
+    }
+
+    /// Chat line on your own device after you changed your name.
+    public static func roomChatYouNameChanged(name: String) -> String {
+        Self.format("room-chat-you-name-changed", fallback: "You're now %1$@", name)
     }
 
     /// Button that shows the room's column again after Hide room.
@@ -12116,6 +12183,53 @@ public enum L {
     public static func roomSourcesFoundLine(count: Int) -> String {
         Self.format("room-sources-found-line", fallback: "%1$lld sources have it. Your pick plays for everyone in the room.", count)
     }
+
+    /// Settings row and the editor's title: the name others see in watch-together rooms.
+    public static var roomNameTitle: String { string("room-name-title", fallback: "Your name in rooms") }
+
+    /// Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+    public static var roomNameLine: String { string("room-name-line", fallback: "Everyone in the room sees this name, and your invite links carry it.") }
+
+    /// Under the field while it is empty: what others see instead, this device's kind ("Mac").
+    public static func roomNameEmpty(device: String) -> String {
+        Self.format("room-name-empty", fallback: "Left empty, others see %1$@.", device)
+    }
+
+    /// Character counter under the field: "20 / 24".
+    public static func roomNameCount(count: Int, max: Int) -> String {
+        Self.format("room-name-count", fallback: "%1$@ / %2$@", String(count), String(max))
+    }
+
+    /// Menu item on your own row or face in a room, and in the room's More menu on phones.
+    public static var roomNameChange: String { string("room-name-change", fallback: "Change your name…") }
+
+    /// Button that keeps the new name.
+    public static var roomNameSave: String { string("room-name-save", fallback: "Save") }
+
+    /// Label of the name field.
+    public static var roomNameField: String { string("room-name-field", fallback: "Name") }
+
+    /// Accessibility hint on your own row or face in a room: activating it opens the editor.
+    public static var roomNameOwnHint: String { string("room-name-own-hint", fallback: "Change your name") }
+
+    /// Invite screen, under Join the room: the name you'll join under.
+    public static func roomInvitedAs(name: String) -> String {
+        Self.format("room-invited-as", fallback: "Others see you as %1$@", name)
+    }
+
+    /// Link after "Others see you as Mac" on the invite screen.
+    public static var roomInvitedAsChange: String { string("room-invited-as-change", fallback: "Change") }
+
+    /// First line of the room when an invite with no sender's name opened it.
+    public static var roomInvited: String { string("room-invited", fallback: "You're invited") }
+
+    /// Your own device only, under the room's first line, while you have no name set. Never sent.
+    public static func roomChatSeenAs(name: String) -> String {
+        Self.format("room-chat-seen-as", fallback: "Others in the room see you as %1$@.", name)
+    }
+
+    /// Button after "Others in the room see you as Mac."
+    public static var roomChatSetName: String { string("room-chat-set-name", fallback: "Set a name") }
 
     /// Button that shows the season before.
     public static var seasonalPrevious: String { string("seasonal-previous", fallback: "Previous season") }

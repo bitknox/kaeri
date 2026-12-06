@@ -240,6 +240,12 @@ cause-no-sources = Inga källor är inställda. Lägg till en på skärmen Käll
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = Ingen anslutning. Försök igen när du är online.
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = Kunde inte nå AniList för att slå upp titeln. Försök igen om en stund.
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = AniList hade problem att slå upp titeln. Försök igen om en stund.
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = Avsnitt { $episode } sänds { $when }.
 
@@ -2170,6 +2176,9 @@ settings-note-cast-tvs-computer = De visas under Chromecast i Spela på TV. Den 
 
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = När det här är på kan en TV med inbyggd Chromecast spela torrents. Den här datorn skickar avsnittet så länge det spelas.
+
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Naturlig
 
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Öppna tilläggsbutiker
@@ -10854,6 +10863,76 @@ notif-chapter-hidden = Nytt kapitel
 
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Läs
+
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+room-state-catching-up = Kommer ikapp
+
+room-member-kind-mac = Mac
+
+room-member-kind-iphone = iPhone
+
+room-member-kind-ipad = iPad
+
+room-member-kind-android-phone = Android-telefon
+
+room-member-kind-android-tablet = Android-surfplatta
+
+room-member-kind-android-tv = Android TV
+
+room-member-kind-linux = Linuxdator
+
+room-member-kind-windows = Windows-dator
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = Dator
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = Gäst
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } heter nu { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = Du heter nu { $name }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Ditt namn i rum
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Alla i rummet ser det här namnet, och dina inbjudningslänkar bär det.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Lämnas det tomt ser andra { $device }.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Byt namn…
+
+# Button that keeps the new name.
+room-name-save = Spara
+
+# Label of the name field.
+room-name-field = Namn
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Byt namn
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Andra ser dig som { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Ändra
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = Du är inbjuden
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Andra i rummet ser dig som { $name }.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Välj ett namn
 
 # Button that shows the season before.
 seasonal-previous = Föregående säsong

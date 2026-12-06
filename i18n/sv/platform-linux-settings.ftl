@@ -32,3 +32,4 @@ controller-help-title = Handkontroll
 controller-help-buttons = Knappar på handkontrollen
 settings-note-cast-tvs-computer = De visas under Chromecast i Spela på TV. Den här datorn skickar avsnittet till dem.
 settings-note-torrents-while-casting-computer = När det här är på kan en TV med inbyggd Chromecast spela torrents. Den här datorn skickar avsnittet så länge det spelas.
+settings-upscaling-natural-plain = Naturlig

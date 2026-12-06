@@ -171,6 +171,8 @@ public static class MsgText
         Msg.NoticeEpisodesQueuedExistingStopped x => T.NoticeEpisodesQueuedExistingStopped(x.Count, x.Existing.Text(), x.Reason.Text()),
         Msg.NoticeKeepNextFull => T.NoticeKeepNextFull,
         Msg.RoomLookUnreachable => T.RoomLookUnreachable,
+        Msg.RoomLookReplaced => T.RoomLookReplaced,
+        Msg.RoomLookNoAnswer => T.RoomLookNoAnswer,
         Msg.RoomLookNotAnInvite => T.RoomLookNotAnInvite,
         Msg.RoomLookNotKept => T.RoomLookNotKept,
         Msg.RoomLookOldInvite => T.RoomLookOldInvite,
@@ -555,6 +557,8 @@ public static class MsgText
     {
         Cause.NoSources => T.CauseNoSources,
         Cause.NoConnection => T.CauseNoConnection,
+        Cause.TitleLookupUnreachable => T.CauseTitleLookupUnreachable,
+        Cause.TitleLookupTrouble => T.CauseTitleLookupTrouble,
         Cause.AirsToday x => T.CauseAirsToday(x.Time),
         Cause.AirsTomorrow x => T.CauseAirsTomorrow(x.Time),
         Cause.AirsInDays x => T.CauseAirsInDays(x.Days, x.Time),

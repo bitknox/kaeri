@@ -1,6 +1,8 @@
 notice-reason = { $reason }
 cause-no-sources = Chưa thiết lập { -source-pl }. Hãy thêm một { -source } trong mục { -source-cap-pl }.
 cause-no-connection = Không có kết nối. Hãy thử lại khi bạn trực tuyến.
+cause-title-lookup-unreachable = Không thể kết nối AniList để tra cứu tựa phim. Hãy thử lại sau giây lát.
+cause-title-lookup-trouble = AniList gặp sự cố khi tra cứu tựa phim. Hãy thử lại sau giây lát.
 notice-not-aired = Tập { $episode } sẽ phát sóng { $when }.
 notice-not-aired-yet = Tập { $episode } chưa phát sóng. Tập { $next } sẽ phát sóng { $when }.
 cause-airs-today = hôm nay lúc { $time }

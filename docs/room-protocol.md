@@ -64,7 +64,13 @@ receiver's corrected clock.
 **New invite** (anyone can press it) rotates the secret. The new one goes to every member present,
 sealed to each session key, inside one event on the old tag, and everyone moves. It stops links
 nobody has used; it can't shut out someone already in the room. That is what Move to a new room
-is for (below). There is no kick.
+is for (below). There is no kick. The old tag and key are still heard for 2 minutes, for what
+members said before they moved, but they admit no one: only a member present is heard on them,
+never a Hello or a sync ask or answer. Someone who joins by the old link hears no answer: the
+join ends at once when it hears the rekey that replaced its key ("This invite was replaced by a
+new one. Ask whoever sent it for a new invite."), and otherwise once no one has answered for 20 s
+("No one in this room answered…"). Until then it is not seated: it asks again every 5 s. Picking
+up a recent room no one else is in is the room, never ended for it.
 
 ## Events
 
@@ -111,7 +117,8 @@ is `wss://relay.primal.net`, `wss://relay.snort.social` and `wss://nostr.data.ha
 `wss://relay.nostr.net`, `wss://nos.lol` and `wss://relay.ditto.pub`. None of them is Kaeri's;
 Settings calls them "public relays run by others". Settings ▸ Playback ▸ Relays sets the list for
 new rooms; a room's Details ▸ Edit relays changes that room's list for everyone in it. Plain
-`ws://` works only for `localhost` and `.local`.
+`ws://` works only for `localhost` and `.local`. A list with no relay a room can use changes
+nothing: Edit relays keeps the room's list, and a device that hears such a list keeps its own.
 
 - A relay is healthy when its socket is open and the device's own events come back on its
   subscription, and it hasn't refused three of them running (for any reason but `rate-limited:`
@@ -145,11 +152,26 @@ chat says "Ada already paused". A seq more than 1000 ahead is dropped.
 
 ### Position
 
-The room's position is the playhead's anchor moved on by the time the room has played. A device
-that started late moves its start back to match a peer's `pe`, by up to 15 s. Each device also
-takes the median of the Watching members' positions and moves to it when it is more than 1 s off
-on two statuses running. Drift correction then brings its player along: rewind past 4 s ahead,
-fast-forward past 5 s behind, 0.95× past 1.5 s ahead, with a 2 s settle after a change.
+The room's position is the playhead's anchor moved on by the time the room has played. A write
+heard late (a phone back from the background, a relay holding events, a joiner's sync answers)
+counts from when it was written: each device keeps, per member, the least delay of that member's
+last eight events (now − `t`, which is the delivery plus the two clocks' difference), and a body's
+lateness is its own delay less that, so clocks a second or a minute apart cancel. A write or an
+answer's place is anchored at its hearing less its lateness; of several answers the newest
+counts; a lateness over 60 s (or more than 2 s early) ages nothing and moves no answer's place.
+Heartbeats more than 15 s late are dropped by the same measure. Drift
+correction then brings its player along: more than 0.3 s off, behind or ahead (under a second, as
+the mean of its last 5 samples, so one sample's spike or a wobble either side starts nothing), the player runs at
+1.05× or 0.95× until it is within 0.1 s, each change held at most as long as the gap takes to close
+and followed by 3 s at normal speed before the next; more than 5 s off, it seeks to the room. A 2 s
+settle follows any seek. A jump the player makes within 1 s of this device applying someone
+else's write or of its own, is the player settling on it, never the viewer's seek: drift brings
+it in. A seek asked for in the app's own controls after that write is the viewer's. A paused
+room that plays again moves every player more than 0.25 s from its place there first, the
+presser's too. An engine that slept (its 500 ms tick or a player sample more than 3 s after the
+last, as in Android's Doze) puts a player it sped up or slowed down back to normal speed at once
+and asks the room (`SyncReq`). It corrects nothing and seeks nowhere until a body from the room
+arrives no more than 2 s late; correction then goes on as above.
 
 ### Waits
 
@@ -165,6 +187,12 @@ the room plays ⇔ its intent is play ∧ nobody is waited for
 ```
 
 - A peer that hasn't heard the write yet is still waited for.
+- A wait ends once the room plays. Until the next write that starts a wait, nobody is waited for
+  again: a status alone (a rejoiner not ready yet, a Status that never arrived) never pauses the
+  room, since the other devices couldn't know and would play on. After an episode change the
+  wait ends only once nobody is still on the episode the room left: the room can run before any
+  player has the new one open, and their loading is still the wait. A newcomer takes whether the
+  wait is over from its sync answer, so a paused room it joins resumes on its seat as on the others.
 - At an episode's start every device opens it paused and sends `rdy` at its first frame; when the
   last does, everyone plays. Nobody sends play.
 - Before the room has played an episode, it shows the episode with Play for everyone; people read
@@ -195,7 +223,9 @@ who is there before Join the room, and a recent room shows the same before Rejoi
 ### Up next and Skip opening
 
 Both belong to the room; personal auto-next and auto-skip are off in one. Each device sets `ue`
-when its own Up next point arrives. When everyone taking part has, any device writes the count:
+when its own Up next point arrives: its file's end, or its player's own Play now. Picking the next
+episode from Episodes, in the app or the player, puts it on for everyone at once, as any other
+pick does. When everyone taking part has reached the point, any device writes the count:
 10 s from the room's position, the same everywhere. A viewer whose file ends sooner sees "Waiting
 for Ren to finish", with Play next now. Cancel and moving on share one order, so whichever was
 pressed first wins. Skip opening is a seek with its own cause, to the presser's own skip data:
@@ -203,14 +233,34 @@ pressed first wins. Skip opening is a seek with its own cause, to the presser's 
 
 ### Reconnecting and the background
 
-Each relay reconnects on its own after 1, 2, 4, 8 and then every 15 s. Back on any relay the
-device subscribes again, sends its status and always asks for a sync answer. Sockets are opened
-afresh when the app comes to the foreground and on any network change.
+Each relay reconnects on its own after 1, 2, 3 and then 5 s for about a minute, then every 15 s.
+A socket is lost when an event sent on it has no `OK` or a ping no pong within 8 s: a network
+gone without a word (packets dropped) is noticed in seconds, not left to TCP's own retries. Back
+on any relay the device subscribes again, sends its status and always asks for a sync answer;
+heartbeats, statuses and sync asks that weren't answered on the lost socket aren't sent again,
+and a heartbeat heard more than 15 s after it was written is dropped. What was said meanwhile
+comes back as the relays' stored events, newest first, a few ms apart, with sync answers written
+for other members' asks among them. For 1 s after coming back the device holds what it hears and
+then takes it in the order it was written, so each seek, pause and play of the gap is said in the
+feed, and an answer carrying the newest playhead doesn't make the older writes lose without a
+word. Sockets are opened afresh when the app comes to the foreground and on any network change.
 
 Pauses the system makes (a call, going to the background) never reach the room. A phone going to
 the background sends a last status that says Player closed, and the app ends its background task
 on `RoomFlushed`. It reads Reconnecting after 75 s of silence and Left after 10 minutes. With
 Picture in Picture or AirPlay the phone keeps playing in the room as usual.
+
+An app the system ended while in a room (killed from the switcher, or out of memory) says nothing
+then. A later launch does. While a device is in a room it stamps the kept room alive every 15 s.
+At launch, a kept room whose stamp has lapsed (older than a minute, so no other launch on the same
+data is in it) is told after a few seconds, unless it is joined first, by a Hello from the same
+member id carrying the cap `bye` and a Leave. A `bye` Hello only binds the session for the Leave:
+it brings nobody back and says no "joined", and a Leave from a member already Left says nothing.
+The others see Left at once. A stamp older than the 10 minutes above needs no word, since the
+others read Left already; its mark just goes. A room no relay could be told is tried again at
+the next launch. A peer from before `bye` takes such a Hello as the member coming back: for
+someone it already read as Left it says "joined" then "left", which is noise only in a room
+of mixed versions.
 
 ### Move to a new room
 
@@ -244,7 +294,7 @@ Paused, Watching.
 | No source | Their sources check failed (the reason stays on their device) | A source is chosen, or the episode changes |
 | Player closed | Player closed while in the room, or the app in the background | The player opens: Loading |
 | Reconnecting | No event from them for 40 s (75 s at a 30 s heartbeat) | Any event from them |
-| Left | A Leave, or silence for 3 minutes (10 in the background) | A Hello proving the same member id |
+| Left | A Leave (also from the next launch of an app the system ended), or silence for 3 minutes (10 in the background) | A Hello proving the same member id |
 
 Timeouts in one place: heartbeat 15 s (5 s while waited for, 30 s in the background); stall grace
 1.5 s; Behind 3 s for 4 s; a wait shows after 1 s; Carry on at 20 s; the count before play 3 s;

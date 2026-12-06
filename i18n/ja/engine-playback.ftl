@@ -1,6 +1,8 @@
 notice-reason = { $reason }
 cause-no-sources = { -source-pl }が設定されていません。{ -source-cap-pl }の画面で追加してください。
 cause-no-connection = 接続がありません。オンラインに戻ったらもう一度お試しください。
+cause-title-lookup-unreachable = タイトルを調べるためにAniListに接続できませんでした。しばらくしてからもう一度お試しください。
+cause-title-lookup-trouble = AniListでタイトルを調べる際に問題が起きました。しばらくしてからもう一度お試しください。
 notice-not-aired = 第{ $episode }話は{ $when }に放送予定です。
 notice-not-aired-yet = 第{ $episode }話はまだ放送されていません。第{ $next }話は{ $when }に放送予定です。
 cause-airs-today = 今日{ $time }

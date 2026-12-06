@@ -327,6 +327,10 @@ pub enum Msg {
     NoticeKeepNextFull,
     /// Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on.
     RoomLookUnreachable,
+    /// Why a join ended: a new invite replaced the one used.
+    RoomLookReplaced,
+    /// Why a join ended: no one in the room answered.
+    RoomLookNoAnswer,
     /// Why a look into a room found nothing: the pasted text is no room's invite.
     RoomLookNotAnInvite,
     /// Why a look into a recent room found nothing: it's no longer in this device's recent rooms.
@@ -647,6 +651,8 @@ impl Msg {
             Self::NoticeEpisodesQueuedExistingStopped { .. } => "notice-episodes-queued-existing-stopped",
             Self::NoticeKeepNextFull => "notice-keep-next-full",
             Self::RoomLookUnreachable => "room-look-unreachable",
+            Self::RoomLookReplaced => "room-look-replaced",
+            Self::RoomLookNoAnswer => "room-look-no-answer",
             Self::RoomLookNotAnInvite => "room-look-not-an-invite",
             Self::RoomLookNotKept => "room-look-not-kept",
             Self::RoomLookOldInvite => "room-look-old-invite",
@@ -889,6 +895,8 @@ impl Msg {
             Self::NoticeEpisodesQueuedExistingStopped { count, existing, reason } => vec![("count", Value::Int(*count)), ("existing", Value::Cause(existing.clone())), ("reason", Value::Cause(reason.clone()))],
             Self::NoticeKeepNextFull => Vec::new(),
             Self::RoomLookUnreachable => Vec::new(),
+            Self::RoomLookReplaced => Vec::new(),
+            Self::RoomLookNoAnswer => Vec::new(),
             Self::RoomLookNotAnInvite => Vec::new(),
             Self::RoomLookNotKept => Vec::new(),
             Self::RoomLookOldInvite => Vec::new(),
@@ -2187,6 +2195,10 @@ pub enum Cause {
     NoSources,
     /// Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
     NoConnection,
+    /// Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+    TitleLookupUnreachable,
+    /// Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+    TitleLookupTrouble,
     /// Part of an air time: the broadcast is later today. The time is the viewer's local time.
     AirsToday { time: String },
     /// Part of an air time: the broadcast is tomorrow. The time is the viewer's local time.
@@ -2237,6 +2249,8 @@ impl Cause {
         match self {
             Self::NoSources => "cause-no-sources",
             Self::NoConnection => "cause-no-connection",
+            Self::TitleLookupUnreachable => "cause-title-lookup-unreachable",
+            Self::TitleLookupTrouble => "cause-title-lookup-trouble",
             Self::AirsToday { .. } => "cause-airs-today",
             Self::AirsTomorrow { .. } => "cause-airs-tomorrow",
             Self::AirsInDays { .. } => "cause-airs-in-days",
@@ -2266,6 +2280,8 @@ impl Cause {
         match self {
             Self::NoSources => Vec::new(),
             Self::NoConnection => Vec::new(),
+            Self::TitleLookupUnreachable => Vec::new(),
+            Self::TitleLookupTrouble => Vec::new(),
             Self::AirsToday { time } => vec![("time", Value::Text(time.clone()))],
             Self::AirsTomorrow { time } => vec![("time", Value::Text(time.clone()))],
             Self::AirsInDays { days, time } => vec![("days", Value::Int(*days)), ("time", Value::Text(time.clone()))],

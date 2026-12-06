@@ -261,6 +261,12 @@ public static partial class T
     /// <summary>Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.</summary>
     public static string CauseNoConnection => Get("CauseNoConnection");
 
+    /// <summary>Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.</summary>
+    public static string CauseTitleLookupUnreachable => Get("CauseTitleLookupUnreachable");
+
+    /// <summary>Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.</summary>
+    public static string CauseTitleLookupTrouble => Get("CauseTitleLookupTrouble");
+
     /// <summary>A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.</summary>
     public static string NoticeNotAired(long episode, string when) => Fill(Get("NoticeNotAired"), ("episode", episode.ToString(System.Globalization.CultureInfo.CurrentCulture)), ("when", when));
 
@@ -545,6 +551,12 @@ public static partial class T
 
     /// <summary>Why a look into a room (an invite before joining, or a recent room) found nothing. Shown where the look's answer would be; the room this device is in carries on.</summary>
     public static string RoomLookUnreachable => Get("RoomLookUnreachable");
+
+    /// <summary>Why a join ended: a new invite replaced the one used.</summary>
+    public static string RoomLookReplaced => Get("RoomLookReplaced");
+
+    /// <summary>Why a join ended: no one in the room answered.</summary>
+    public static string RoomLookNoAnswer => Get("RoomLookNoAnswer");
 
     /// <summary>Why a look into a room found nothing: the pasted text is no room's invite.</summary>
     public static string RoomLookNotAnInvite => Get("RoomLookNotAnInvite");
@@ -8246,6 +8258,9 @@ public static partial class T
     /// <summary>State word: the slowest player, holding the room back, with the gap in seconds.</summary>
     public static string RoomStateBehind(long seconds) => Fill(Get("RoomStateBehind"), ("seconds", seconds.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
+    /// <summary>State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".</summary>
+    public static string RoomStateCatchingUp => Get("RoomStateCatchingUp");
+
     /// <summary>State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person.</summary>
     public static string RoomStateLoading(long seconds) => Fill(Get("RoomStateLoading"), ("seconds", seconds.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
@@ -8281,6 +8296,28 @@ public static partial class T
 
     /// <summary>Your own name under your face on a phone and in the place's room card.</summary>
     public static string RoomYou => Get("RoomYou");
+
+    public static string RoomMemberKindMac => Get("RoomMemberKindMac");
+
+    public static string RoomMemberKindIphone => Get("RoomMemberKindIphone");
+
+    public static string RoomMemberKindIpad => Get("RoomMemberKindIpad");
+
+    public static string RoomMemberKindAndroidPhone => Get("RoomMemberKindAndroidPhone");
+
+    public static string RoomMemberKindAndroidTablet => Get("RoomMemberKindAndroidTablet");
+
+    public static string RoomMemberKindAndroidTv => Get("RoomMemberKindAndroidTv");
+
+    public static string RoomMemberKindLinux => Get("RoomMemberKindLinux");
+
+    public static string RoomMemberKindWindows => Get("RoomMemberKindWindows");
+
+    /// <summary>The terminal app, on whatever computer it runs.</summary>
+    public static string RoomMemberKindTerminal => Get("RoomMemberKindTerminal");
+
+    /// <summary>Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.</summary>
+    public static string RoomGuestName => Get("RoomGuestName");
 
     /// <summary>You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without you". Lowercase where the language writes it so.</summary>
     public static string RoomYouInList => Get("RoomYouInList");
@@ -8417,7 +8454,7 @@ public static partial class T
     /// <summary>Button that searches titles in your sources.</summary>
     public static string RoomSearchTitles => Get("RoomSearchTitles");
 
-    /// <summary>Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.</summary>
+    /// <summary>Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.</summary>
     public static string RoomHeaderLine(string episode, long count) => Fill(Get("RoomHeaderLine"), ("episode", episode), ("count", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
     /// <summary>Button and accessibility label that opens the invite.</summary>
@@ -8735,6 +8772,18 @@ public static partial class T
     /// <summary>Chat line: someone cried, at a place in the episode.</summary>
     public static string RoomReactedCry(string name, string at) => Fill(Get("RoomReactedCry"), ("name", name), ("at", at));
 
+    /// <summary>Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line.</summary>
+    public static string RoomReactedYouLaugh(string at) => Fill(Get("RoomReactedYouLaugh"), ("at", at));
+
+    /// <summary>Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line.</summary>
+    public static string RoomReactedYouGasp(string at) => Fill(Get("RoomReactedYouGasp"), ("at", at));
+
+    /// <summary>Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line.</summary>
+    public static string RoomReactedYouClap(string at) => Fill(Get("RoomReactedYouClap"), ("at", at));
+
+    /// <summary>Chat line: you cried, at a place in the episode. Your own reaction, alone on its line.</summary>
+    public static string RoomReactedYouCry(string at) => Fill(Get("RoomReactedYouCry"), ("at", at));
+
     /// <summary>Line under the video on the TV rail: what the remote's buttons do.</summary>
     public static string RoomTvKeys => Get("RoomTvKeys");
 
@@ -8828,6 +8877,12 @@ public static partial class T
     /// <summary>Chat line on your own device: your name was taken, so the room knows you by this one.</summary>
     public static string RoomChatRenamed(string name) => Fill(Get("RoomChatRenamed"), ("name", name));
 
+    /// <summary>Chat line: someone in the room changed their name. Their earlier lines keep the old one.</summary>
+    public static string RoomChatNameChanged(string old, string name) => Fill(Get("RoomChatNameChanged"), ("old", old), ("name", name));
+
+    /// <summary>Chat line on your own device after you changed your name.</summary>
+    public static string RoomChatYouNameChanged(string name) => Fill(Get("RoomChatYouNameChanged"), ("name", name));
+
     /// <summary>Button that shows the room's column again after Hide room.</summary>
     public static string RoomShow => Get("RoomShow");
 
@@ -8920,6 +8975,45 @@ public static partial class T
 
     /// <summary>Line above the list of sources that have the room's episode, in the Choose a source dialog in a room.</summary>
     public static string RoomSourcesFoundLine(long count) => Fill(GetPlural("RoomSourcesFoundLine", count), ("count", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
+
+    /// <summary>Settings row and the editor's title: the name others see in watch-together rooms.</summary>
+    public static string RoomNameTitle => Get("RoomNameTitle");
+
+    /// <summary>Under the name field in Settings and the editor. Plain privacy note, no warning tone.</summary>
+    public static string RoomNameLine => Get("RoomNameLine");
+
+    /// <summary>Under the field while it is empty: what others see instead, this device's kind ("Mac").</summary>
+    public static string RoomNameEmpty(string device) => Fill(Get("RoomNameEmpty"), ("device", device));
+
+    /// <summary>Character counter under the field: "20 / 24".</summary>
+    public static string RoomNameCount(long count, long max) => Fill(Get("RoomNameCount"), ("count", count.ToString(System.Globalization.CultureInfo.CurrentCulture)), ("max", max.ToString(System.Globalization.CultureInfo.CurrentCulture)));
+
+    /// <summary>Menu item on your own row or face in a room, and in the room's More menu on phones.</summary>
+    public static string RoomNameChange => Get("RoomNameChange");
+
+    /// <summary>Button that keeps the new name.</summary>
+    public static string RoomNameSave => Get("RoomNameSave");
+
+    /// <summary>Label of the name field.</summary>
+    public static string RoomNameField => Get("RoomNameField");
+
+    /// <summary>Accessibility hint on your own row or face in a room: activating it opens the editor.</summary>
+    public static string RoomNameOwnHint => Get("RoomNameOwnHint");
+
+    /// <summary>Invite screen, under Join the room: the name you'll join under.</summary>
+    public static string RoomInvitedAs(string name) => Fill(Get("RoomInvitedAs"), ("name", name));
+
+    /// <summary>Link after "Others see you as Mac" on the invite screen.</summary>
+    public static string RoomInvitedAsChange => Get("RoomInvitedAsChange");
+
+    /// <summary>First line of the room when an invite with no sender's name opened it.</summary>
+    public static string RoomInvited => Get("RoomInvited");
+
+    /// <summary>Your own device only, under the room's first line, while you have no name set. Never sent.</summary>
+    public static string RoomChatSeenAs(string name) => Fill(Get("RoomChatSeenAs"), ("name", name));
+
+    /// <summary>Button after "Others in the room see you as Mac."</summary>
+    public static string RoomChatSetName => Get("RoomChatSetName");
 
     /// <summary>Button that shows the season before.</summary>
     public static string SeasonalPrevious => Get("SeasonalPrevious");
@@ -13424,6 +13518,8 @@ public static partial class T
         ["NoticeReason"] = "{reason}",
         ["CauseNoSources"] = "No sources are set up. Add one on the Sources screen.",
         ["CauseNoConnection"] = "No connection. Try again when you're back online.",
+        ["CauseTitleLookupUnreachable"] = "Couldn't reach AniList to look up the title. Try again in a moment.",
+        ["CauseTitleLookupTrouble"] = "AniList had trouble looking up the title. Try again in a moment.",
         ["NoticeNotAired"] = "Episode {episode} airs {when}.",
         ["NoticeNotAiredYet"] = "Episode {episode} hasn't aired yet. Episode {next} airs {when}.",
         ["CauseAirsToday"] = "today at {time}",
@@ -13528,6 +13624,8 @@ public static partial class T
         ["NoticeEpisodesQueuedExistingStopped_other"] = "Queued {count} episodes, then it stopped. {existing} {reason}",
         ["NoticeKeepNextFull"] = "Not enough free space to keep the next episodes downloaded. Free up some space to download more.",
         ["RoomLookUnreachable"] = "Couldn't reach this room's relays. Ask for a new invite.",
+        ["RoomLookReplaced"] = "This invite was replaced by a new one. Ask whoever sent it for a new invite.",
+        ["RoomLookNoAnswer"] = "No one in this room answered. The invite may have been replaced: ask whoever sent it for a new one.",
         ["RoomLookNotAnInvite"] = "That isn't a room's invite.",
         ["RoomLookNotKept"] = "That room isn't kept any more.",
         ["RoomLookOldInvite"] = "This invite is from an older version of Kaeri. Ask for a new one.",
@@ -16228,6 +16326,7 @@ public static partial class T
         ["RoomStatePausedIt"] = "Paused it",
         ["RoomStatePaused"] = "Paused",
         ["RoomStateBehind"] = "Behind · {seconds} s",
+        ["RoomStateCatchingUp"] = "Catching up",
         ["RoomStateLoading"] = "Loading · {seconds} s",
         ["RoomStateBuffering"] = "Buffering · {seconds} s",
         ["RoomStateOtherEpisode"] = "On episode {episode}",
@@ -16240,6 +16339,16 @@ public static partial class T
         ["RoomStateAndMuted"] = "{state} · Muted",
         ["RoomYouMarker"] = "(you)",
         ["RoomYou"] = "You",
+        ["RoomMemberKindMac"] = "Mac",
+        ["RoomMemberKindIphone"] = "iPhone",
+        ["RoomMemberKindIpad"] = "iPad",
+        ["RoomMemberKindAndroidPhone"] = "Android phone",
+        ["RoomMemberKindAndroidTablet"] = "Android tablet",
+        ["RoomMemberKindAndroidTv"] = "Android TV",
+        ["RoomMemberKindLinux"] = "Linux computer",
+        ["RoomMemberKindWindows"] = "Windows PC",
+        ["RoomMemberKindTerminal"] = "Computer",
+        ["RoomGuestName"] = "Guest",
         ["RoomYouInList"] = "you",
         ["RoomFaceLabel"] = "{name}, {state}",
         ["RoomMoreFaces"] = "+{count}",
@@ -16397,6 +16506,10 @@ public static partial class T
         ["RoomReactedGasp"] = "{name} gasped at {at}",
         ["RoomReactedClap"] = "{name} clapped at {at}",
         ["RoomReactedCry"] = "{name} cried at {at}",
+        ["RoomReactedYouLaugh"] = "You laughed at {at}",
+        ["RoomReactedYouGasp"] = "You gasped at {at}",
+        ["RoomReactedYouClap"] = "You clapped at {at}",
+        ["RoomReactedYouCry"] = "You cried at {at}",
         ["RoomTvKeys"] = "OK for the controls · Back closes the room",
         ["RoomTvWriteFromPhone"] = "Write from your phone",
         ["RoomPlaceLine"] = "Each of you plays the episode from your own sources; the room keeps you in step. Start a room from any episode with Watch together, in the player or on its page.",
@@ -16428,6 +16541,8 @@ public static partial class T
         ["RoomChatNewInvite"] = "{name} made a new invite",
         ["RoomChatUpNextCancelled"] = "{name} cancelled up next",
         ["RoomChatRenamed"] = "You're {name} in this room",
+        ["RoomChatNameChanged"] = "{old} is now {name}",
+        ["RoomChatYouNameChanged"] = "You're now {name}",
         ["RoomShow"] = "Show room",
         ["RoomSkipOpening"] = "Skip opening",
         ["RoomLinkCopied"] = "Invite link copied",
@@ -16462,6 +16577,19 @@ public static partial class T
         ["RoomTvJoinFromPhone"] = "To join someone's room, open their invite on a paired phone and choose this TV.",
         ["RoomSourcesFoundLine_one"] = "One source has it. It plays for everyone in the room.",
         ["RoomSourcesFoundLine_other"] = "{count} sources have it. Your pick plays for everyone in the room.",
+        ["RoomNameTitle"] = "Your name in rooms",
+        ["RoomNameLine"] = "Everyone in the room sees this name, and your invite links carry it.",
+        ["RoomNameEmpty"] = "Left empty, others see {device}.",
+        ["RoomNameCount"] = "{count} / {max}",
+        ["RoomNameChange"] = "Change your name…",
+        ["RoomNameSave"] = "Save",
+        ["RoomNameField"] = "Name",
+        ["RoomNameOwnHint"] = "Change your name",
+        ["RoomInvitedAs"] = "Others see you as {name}",
+        ["RoomInvitedAsChange"] = "Change",
+        ["RoomInvited"] = "You're invited",
+        ["RoomChatSeenAs"] = "Others in the room see you as {name}.",
+        ["RoomChatSetName"] = "Set a name",
         ["SeasonalPrevious"] = "Previous season",
         ["SeasonalNext"] = "Next season",
         ["SeasonalLoading"] = "Loading this season",

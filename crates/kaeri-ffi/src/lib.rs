@@ -98,6 +98,8 @@ pub use start::{
     FfiBackground, FfiDirs, FfiError, FfiPlatform, FfiStart, SecretsMode, audio_tap_callback,
 };
 pub use sync_network::{FfiSyncAdvert, FfiSyncNetwork, FfiSyncSink, FfiSyncTxt};
+#[cfg(all(feature = "testing", feature = "room"))]
+pub use testing::testing_room_public_relays;
 #[cfg(feature = "testing")]
 pub use testing::{
     testing_still_clock_hold, testing_still_clock_hold_seconds, testing_still_clock_now_ms,
@@ -1114,6 +1116,8 @@ mod tests {
                 refresh_hz: Some(120.0),
                 edr_headroom: Some(16.0),
                 compute: true,
+                software: true,
+                older_renderer: false,
             },
             PlayerReport::HookDisabled { hook: "AniSD (luma)".into() },
             PlayerReport::Power { on_battery: true, low_power: false },

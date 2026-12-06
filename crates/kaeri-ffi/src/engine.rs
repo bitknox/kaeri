@@ -187,6 +187,15 @@ impl FfiEngine {
         }
         std::mem::forget(lock(&self.engine).take());
     }
+
+    /// The engine lets go of its room's task with no quit, as the system ending the app does,
+    /// while everything keeps running (session F62). Not in the bindings.
+    #[cfg(feature = "room")]
+    pub fn lose_room(&self) {
+        if let Some(engine) = lock(&self.engine).as_ref() {
+            engine.lose_room();
+        }
+    }
 }
 
 impl FfiEngine {
@@ -350,6 +359,7 @@ impl Opened {
             options.handheld = platform.handheld();
             options.phone = platform.phone();
             options.device_kind = Some(platform.sync_kind());
+            options.room_kind = Some(platform.room_kind());
         }
         options.language.clone_from(&start.language);
         // Nothing changes the config for one session here, as the terminal's flags can, so the

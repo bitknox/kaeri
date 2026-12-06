@@ -491,6 +491,161 @@ async fn a_rekey_moves_everyone_present_to_the_new_tag() {
 }
 
 #[tokio::test]
+async fn what_is_heard_on_the_retired_key_is_said_apart() {
+    // Session F9: an old invite's joiner was let in on the retired key. The pool says which key
+    // opened an event, so the room can take a member's late word and admit no one. Ren, not yet
+    // moved, says Hello only after Ada's rekey: its proof names the room id before it, which
+    // must still bind (it didn't, and everything Ren said after was dropped as unbound).
+    let relays = start(1).await;
+    let mut ada = Member::new(SECRET, &relays).await;
+    let mut ren = Member::new(SECRET, &relays).await;
+    ada.link.out.send(Out::Rekey([6; 16])).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    ren.hello();
+    ren.say(Message::Chat { id: "c5".into(), text: "still old".into() });
+    let heard = ada
+        .next(|h| matches!(h, Heard::Retired(b) | Heard::Body(b) if matches!(&b.m, Message::Chat { text, .. } if text == "still old")))
+        .await
+        .expect("heard on the retired key");
+    assert!(matches!(heard, Heard::Retired(_)), "{heard:?}");
+}
+
+#[tokio::test]
+async fn a_network_gone_without_a_word_is_noticed_and_found_again_in_seconds() {
+    // Session F10: packets dropped for 30 s, sockets never closed. Nothing noticed (45 s of
+    // silence, checked every 20 s), TCP's own retries delivered the heartbeats sent meanwhile
+    // 12 to 42 s late, all at once, and the member was heard again 24 s after the network was
+    // back. Now: no answer to what was sent within 8 s is a lost socket, attempts come about
+    // every 5 s, and the expendable sends (heartbeats) aren't sent again.
+    let relays = start(1).await;
+    let mut ada = Member::new(SECRET, &relays).await;
+    let mut ren = Member::new(SECRET, &relays).await;
+    ada.hello();
+    ren.next(|h| matches!(h, Heard::Body(b) if matches!(b.m, Message::Hello { .. })))
+        .await
+        .unwrap();
+    relays[0].stall(true);
+    let before = relays[0].events().len();
+    ada.say(Message::Heartbeat);
+    ada.say(Message::Chat { id: "c6".into(), text: "while gone".into() });
+    timeout(Duration::from_secs(12), async {
+        while ada.next(|h| matches!(h, Heard::Up { relays_up: 0 })).await.is_none() {}
+    })
+    .await
+    .expect("the stalled socket noticed within the answer limit");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    relays[0].stall(false);
+    let back = std::time::Instant::now();
+    timeout(Duration::from_secs(10), async {
+        while ren.next(is_chat("while gone")).await.is_none() {}
+    })
+    .await
+    .expect("the chat goes once the network is back");
+    assert!(back.elapsed() < Duration::from_secs(8), "back after {:?}", back.elapsed());
+    // The chat went again on the new socket; the heartbeat didn't.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        relays[0].events().len(),
+        before + 1,
+        "only the chat: {:?}",
+        relays[0].events().len()
+    );
+}
+
+#[tokio::test]
+async fn a_relay_that_echoes_without_ok_is_never_taken_for_a_lost_socket() {
+    // Neon 10: an event counted as answered only on its OK; a relay that echoes our events
+    // without one had the socket taken for lost every 8 s, round and round.
+    let relays = start(1).await;
+    relays[0].no_ok(true);
+    let mut ada = Member::new(SECRET, &relays).await;
+    ada.hello();
+    ada.say(Message::Chat { id: "c7".into(), text: "echoed".into() });
+    let down = timeout(Duration::from_secs(12), async {
+        while ada.next(|h| matches!(h, Heard::Up { relays_up: 0 })).await.is_none() {}
+    })
+    .await;
+    assert!(down.is_err(), "the socket was taken for lost");
+}
+
+/// F57: a public relay that never says OK to our room events, nor echoes them, had its live
+/// socket closed and opened again every 10 s ("1 of 3 relays isn't answering", sends lost in
+/// each gap). Its socket answers (the room's other events come on it): it stays.
+#[tokio::test]
+async fn a_relay_that_never_acknowledges_our_events_is_kept_while_its_socket_answers() {
+    let relays = start(1).await;
+    relays[0].no_ok(true);
+    relays[0].no_echo(true);
+    let mut ada = Member::new(SECRET, &relays).await;
+    let mut ren = Member::new(SECRET, &relays).await;
+    ada.hello();
+    ren.hello();
+    let talk = tokio::spawn(async move {
+        for n in 0..10 {
+            ren.say(Message::Chat { id: format!("r{n}"), text: "still here".into() });
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        ren
+    });
+    ada.say(Message::Chat { id: "a1".into(), text: "unacknowledged".into() });
+    let down = timeout(Duration::from_secs(16), async {
+        while ada.next(|h| matches!(h, Heard::Up { relays_up: 0 })).await.is_none() {}
+    })
+    .await;
+    assert!(down.is_err(), "the live socket was taken for lost");
+    // What Ada said went on: Ren heard it.
+    let mut ren = talk.await.unwrap();
+    assert!(
+        timeout(Duration::from_secs(3), async {
+            while ren.next(is_chat("unacknowledged")).await.is_none() {}
+        })
+        .await
+        .is_ok(),
+        "Ren never heard Ada's chat"
+    );
+}
+
+/// F57, a quiet room: nothing else comes on the socket, so the watchdog asks for a frame (a
+/// ping) half way to the limit; the pong is the socket's answer, and it stays.
+#[tokio::test]
+async fn a_quiet_socket_that_answers_a_ping_is_kept_when_our_events_go_unacknowledged() {
+    let relays = start(1).await;
+    relays[0].no_ok(true);
+    relays[0].no_echo(true);
+    let mut ada = Member::new(SECRET, &relays).await;
+    ada.hello();
+    ada.say(Message::Chat { id: "q1".into(), text: "into the quiet".into() });
+    let down = timeout(Duration::from_secs(16), async {
+        while ada.next(|h| matches!(h, Heard::Up { relays_up: 0 })).await.is_none() {}
+    })
+    .await;
+    assert!(down.is_err(), "the quiet live socket was taken for lost");
+}
+
+/// F57, as t1d's trace has it: a public relay held our events back (no OK, no echo, nothing on
+/// the socket at all) for over 8 s, then answered them late. We took the socket for lost at 8 s,
+/// and what it held from the closed socket was never sent on. Its socket still answers a ping:
+/// it stays, and the room hears what was held.
+#[tokio::test]
+async fn a_relay_that_holds_our_events_back_a_while_is_kept_and_passes_them_on() {
+    let relays = start(1).await;
+    let mut ada = Member::new(SECRET, &relays).await;
+    let mut ren = Member::new(SECRET, &relays).await;
+    ada.hello();
+    ren.next(|h| matches!(h, Heard::Body(b) if matches!(b.m, Message::Hello { .. })))
+        .await
+        .unwrap();
+    relays[0].ingest_after(10_000);
+    ada.say(Message::Chat { id: "h1".into(), text: "held back".into() });
+    let down = timeout(Duration::from_secs(14), async {
+        while ada.next(|h| matches!(h, Heard::Up { relays_up: 0 })).await.is_none() {}
+    })
+    .await;
+    assert!(down.is_err(), "the held-back socket was taken for lost");
+    assert!(ren.next(is_chat("held back")).await.is_some(), "what the relay held never came");
+}
+
+#[tokio::test]
 async fn the_clock_moves_only_when_two_relays_agree() {
     let relays = start(3).await;
     relays[0].date(-90, None);
@@ -511,4 +666,20 @@ async fn the_clock_moves_only_when_two_relays_agree() {
     let link = pool::open_with(SECRET, urls(&lone), Options::default()).await.unwrap();
     tokio::time::sleep(Duration::from_millis(800)).await;
     assert_eq!(link.offset.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn two_bodies_said_in_the_same_millisecond_both_arrive() {
+    // A rejoiner's Hello and Status go out together, with the same t and created_at: each is
+    // its own event, and both are heard.
+    let relays = start(3).await;
+    let mut ada = Member::new(SECRET, &relays).await;
+    let mut ren = Member::new(SECRET, &relays).await;
+    ren.hello();
+    ren.say(Message::Status);
+    let bodies = ada.drain(800).await;
+    let hello = bodies.iter().filter(|b| matches!(b.m, Message::Hello { .. })).count();
+    let status = bodies.iter().filter(|b| matches!(b.m, Message::Status)).count();
+    assert_eq!((hello, status), (1, 1), "{bodies:?}");
+    assert_eq!(bodies[0].t, bodies[1].t);
 }

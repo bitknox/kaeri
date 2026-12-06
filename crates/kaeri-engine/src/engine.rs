@@ -171,6 +171,9 @@ enum Message {
     /// A step that panics, as a bug in one would: see [`Engine::panic_once`].
     #[cfg(feature = "testing")]
     Panic,
+    /// Let go of the room's task as when the system ends the app: see [`Engine::lose_room`].
+    #[cfg(all(feature = "testing", feature = "room"))]
+    LoseRoom,
 }
 
 /// The count jobs are numbered by, from one: shared by [`Engine::send`], which numbers the
@@ -220,6 +223,7 @@ impl Engine {
             phone,
             terminal,
             device_kind,
+            room_kind,
             language,
             sources: given,
             background,
@@ -293,6 +297,7 @@ impl Engine {
         state.config.set_handheld(handheld);
         state.config.set_phone(phone);
         state.config.set_terminal(terminal);
+        state.room_kind = room_kind;
         // Background work reports through this, each piece holding its own sender, and the
         // engine side's messages to itself ride it too, each in its place among the events.
         let mut inbox = Inbox::default();
@@ -821,6 +826,14 @@ impl Engine {
     pub fn panic_once(&self) {
         let _ = self.commands.send(Message::Panic);
     }
+
+    /// Let go of the room's task with no quit, as when the system ends the app, while the
+    /// runtime keeps going: what that task then does is a crash's, without the race of the
+    /// runtime going under it (session F62).
+    #[cfg(all(feature = "testing", feature = "room"))]
+    pub fn lose_room(&self) {
+        let _ = self.commands.send(Message::LoseRoom);
+    }
 }
 
 /// Say whatever the background plugin load concluded, once. A plugin that failed to load must
@@ -1055,6 +1068,9 @@ impl Actor {
     /// it is sent, as the loop dispatched it in the same pass that produced it, and what a
     /// bring-up says on its way up is in the inbox before its arrival is.
     async fn run(mut self) {
+        // The rooms the last launch was ended in without a word hear that this device left.
+        #[cfg(feature = "room")]
+        crate::room::farewell(&mut self.state, &self.services);
         loop {
             // Each pass follows one thing done, so this is said once each time the engine
             // falls idle.
@@ -1103,6 +1119,8 @@ impl Actor {
                         let step = panic::catch_unwind(|| panic!("a step that panics"));
                         self.carry_on("a test's step", step);
                     }
+                    #[cfg(all(feature = "testing", feature = "room"))]
+                    Some(Message::LoseRoom) => crate::room::lose(&mut self.state),
                     // Every handle on the engine has gone.
                     None => return,
                 },
@@ -1366,6 +1384,13 @@ impl Actor {
             prefetch(*id, episode.clone(), &self.state, &self.services);
             return Vec::new();
         }
+        // In a room an episode's end never rolls on here: the seat told the room this device
+        // reached its Up next point, and the room's Up next moves everyone together.
+        #[cfg(feature = "room")]
+        if matches!(event, Event::PlaybackEnded { .. }) && crate::room::is_going(&self.state) {
+            self.services.prefetch.clear();
+            return Vec::new();
+        }
         // As the show that ended has it: a show can skip filler, or not, for itself.
         let effective = self.state.config.effective();
         let skip_filler = match &finished {
@@ -1390,6 +1415,18 @@ impl Actor {
             }
             return said;
         };
+        // In a room an episode the player asks for goes to the room (see `room::play_in_room`):
+        // its own Up next (the countdown's Play now) is this device's Up next point, a pick in it
+        // goes on for everyone as one from the app does. Only the room's own episode, restarted,
+        // plays here.
+        #[cfg(feature = "room")]
+        if let Event::PlayerPlayEpisode { up_next, .. } = event {
+            let how =
+                if *up_next { crate::room::Play::RollOn } else { crate::room::Play::Pick };
+            if crate::room::play_in_room(follow.id, &follow.episode, how, &self.state) {
+                return said;
+            }
+        }
         said.extend(self.roll_on(follow, event));
         said
     }
@@ -1486,6 +1523,10 @@ impl Actor {
     /// for the next launch to join. Only a Stop casting the viewer asked for, as a desktop's
     /// quit question sends ahead of the quit, ends it, and that is waited on as a stop here is.
     async fn stop(&mut self) {
+        // The room is told this device left, while the playback's record is kept beside it:
+        // the only Leave a quit sends (F62).
+        #[cfg(feature = "room")]
+        let left = crate::room::quit(&mut self.state);
         let playing = self.under_way();
         let on_tv = self.on_tv();
         if !on_tv {
@@ -1496,6 +1537,10 @@ impl Actor {
             self.stopped_casting(playing).await;
         }
         self.close_torrents().await;
+        #[cfg(feature = "room")]
+        if let Some(left) = left {
+            let _ = left.await;
+        }
     }
 
     /// Whether a TV is held or what plays is cast: what the exit leaves running.

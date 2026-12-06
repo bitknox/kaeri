@@ -56,10 +56,15 @@ struct State {
     no_echo: bool,
     /// Drop every event silently (no fan-out, but OK true).
     black_hole: bool,
+    /// Take events and pass them on, echo included, without ever saying OK.
+    no_ok: bool,
     /// Take events this long after they arrive, ms.
     ingest_ms: u64,
     /// Subscriptions asked for, `REQ`s, all connections together.
     reqs: usize,
+    /// The network between is gone, packets dropped: open sockets stay open but what they send
+    /// is lost and nothing comes back (no OK, no echo, no pong); a new one hangs until it's back.
+    stalled: bool,
 }
 
 /// A running fake relay. Dropping it stops it.
@@ -151,6 +156,16 @@ impl FakeRelay {
         self.lock().no_echo = no_echo;
     }
 
+    /// Drop every packet both ways, as a network gone without a word: see `State::stalled`.
+    pub fn stall(&self, on: bool) {
+        self.lock().stalled = on;
+    }
+
+    /// Pass events on, echo included, but never say OK.
+    pub fn no_ok(&self, on: bool) {
+        self.lock().no_ok = on;
+    }
+
     /// Say OK to events and pass none on.
     pub fn black_hole(&self, on: bool) {
         self.lock().black_hole = on;
@@ -196,6 +211,10 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, mut hang: watch::Rec
         nip11(stream, &state).await;
         return;
     }
+    // A connection made while the network is gone hangs until it's back.
+    while state.lock().unwrap_or_else(PoisonError::into_inner).stalled {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let Ok(ws) = tokio_tungstenite::accept_async(stream).await else { return };
     let (mut write, mut read) = ws.split();
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -209,16 +228,23 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, mut hang: watch::Rec
         s.conns.insert(id, Conn { tx: Some(tx), challenge, ..Conn::default() });
     }
     hang.borrow_and_update();
+    // A socket the network went from under is gone for good: nothing more is read from it, so
+    // not even the socket library's own pong goes back (which reading would send), and nothing
+    // is written. Its client finds it dead and opens another (F10, F57).
+    let mut cut = false;
     loop {
+        cut |= stalled(&state);
         tokio::select! {
             _ = hang.changed() => break,
             // What a client sent before it went is still read, as a relay does, though a reply
             // to it fails.
             out = rx.recv() => match out {
+                Some(_) if cut || stalled(&state) => {}
                 Some(text) => { let _ = write.send(Ws::text(text)).await; }
                 None => break,
             },
-            frame = read.next() => match frame {
+            frame = read.next(), if !cut => match frame {
+                Some(Ok(Ws::Text(_) | Ws::Ping(_))) if stalled(&state) => {}
                 Some(Ok(Ws::Text(text))) => {
                     let later = state.lock().unwrap_or_else(PoisonError::into_inner).ingest_ms;
                     if later > 0 && text.as_str().starts_with("[\"EVENT\"") {
@@ -239,6 +265,10 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, mut hang: watch::Rec
     }
     let _ = write.close().await;
     state.lock().unwrap_or_else(PoisonError::into_inner).conns.remove(&id);
+}
+
+fn stalled(state: &Arc<Mutex<State>>) -> bool {
+    state.lock().unwrap_or_else(PoisonError::into_inner).stalled
 }
 
 async fn nip11(mut stream: TcpStream, state: &Arc<Mutex<State>>) {
@@ -422,7 +452,9 @@ fn take(id: u64, text: &str, state: &Arc<Mutex<State>>) {
                 send(conn, json!(["OK", eid, false, reason]));
                 return;
             }
-            send(conn, json!(["OK", eid, true, ""]));
+            if !s.no_ok {
+                send(conn, json!(["OK", eid, true, ""]));
+            }
             s.seen.push((event.clone(), now_s()));
             if s.black_hole {
                 return;

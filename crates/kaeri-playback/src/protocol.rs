@@ -492,6 +492,8 @@ impl Reader {
             compute: true,
             refresh_hz: None,
             edr_headroom: None,
+            software: false,
+            older_renderer: false,
         })
     }
 }
@@ -663,6 +665,8 @@ mod tests {
                 compute: true,
                 refresh_hz: None,
                 edr_headroom: None,
+                software: false,
+                older_renderer: false,
             })
         );
         // The companion is its owner's to read.

@@ -1,7 +1,8 @@
 //! One relay connection: it connects, subscribes, sends what the pool gives it and reports what
-//! the relay says. It reconnects after 1, 2, 4, 8 and then every 15 s for as long as the room
-//! lasts, pings every 20 s, and answers NIP-42 AUTH with the session key: after `auth-required:`
-//! it sends the subscription again and the refused event once, if it's under 60 s old.
+//! the relay says. It reconnects after 1, 2, 3 and then 5 s for about a minute ([`BACKOFF_S`]),
+//! then every 15 s for as long as the room lasts, pings every 20 s, and answers NIP-42 AUTH with
+//! the session key: after `auth-required:` it sends the subscription again and the refused event
+//! once, if it's under 60 s old.
 //! `restricted:` after a good AUTH makes the relay unusable for this room, with no reconnect loop.
 //! It never sends a refused event again for any other reason.
 
@@ -18,12 +19,22 @@ use tokio_tungstenite::{Connector, tungstenite::Message as Ws};
 
 use crate::keys::Session;
 
-/// The waits between attempts, then every 15 s.
-pub const BACKOFF_S: [u64; 5] = [1, 2, 4, 8, 15];
+/// The waits between attempts: about every 5 s for the first minute down (a network back after
+/// a short gap is found within seconds), then every 15 s.
+pub const BACKOFF_S: [u64; 10] = [1, 2, 3, 5, 5, 5, 5, 5, 5, 15];
 /// A ping this often in the foreground.
 pub const PING: Duration = Duration::from_secs(20);
 /// No frame at all for this long: the socket is half open.
 pub const SILENT_SOCKET: Duration = Duration::from_secs(45);
+/// Something sent (an event, a subscription, a ping) and no frame back at all for this long: the
+/// network went without closing the socket (packets dropped). Waiting for TCP's own retries
+/// would deliver what was sent tens of seconds late; a fresh socket is found within seconds.
+/// Any frame proves the socket alive: an event a relay never answers (no OK, no echo) while the
+/// socket goes on answering is that relay not acknowledging, never a lost socket (F57). Half way
+/// through, with nothing heard since the event, a ping asks for a frame: a relay holding events
+/// back still answers it at its socket (F57's slow relay), a network dropping packets doesn't
+/// (F10).
+pub const ANSWER_LIMIT: Duration = Duration::from_secs(8);
 /// How long a connect may take.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 /// A refused event older than this isn't sent again after AUTH.
@@ -83,6 +94,12 @@ impl Drop for RelayHandle {
 
 /// Rustls on ring with the web's public roots, as the rest of the app.
 fn tls() -> Connector {
+    Connector::Rustls(tls_config())
+}
+
+/// The relays' TLS: rustls on ring with the web's public roots built into the binary, never the
+/// platform's verifier. The sockets and the NIP-11 clock client ([`crate::pool`]) both take it.
+pub(crate) fn tls_config() -> Arc<rustls::ClientConfig> {
     static CONFIG: std::sync::LazyLock<Arc<rustls::ClientConfig>> =
         std::sync::LazyLock::new(|| {
             let roots =
@@ -96,7 +113,7 @@ fn tls() -> Connector {
             .with_no_client_auth();
             Arc::new(config)
         });
-    Connector::Rustls(Arc::clone(&CONFIG))
+    Arc::clone(&CONFIG)
 }
 
 /// Start relay `i` at `url`; it reports to `reports` as `(i, …)`.
@@ -123,11 +140,16 @@ struct Conn {
     auth_id: Option<String>,
     /// Events sent on this socket and not yet answered, for the AUTH retry.
     sent: HashMap<String, (Event, Instant)>,
+    /// Events sent on this socket with no OK yet, by id: when (see [`ANSWER_LIMIT`]).
+    unanswered: HashMap<String, Instant>,
     /// Refused with auth-required, to send again once AUTH is through.
     after_auth: Vec<Event>,
     resubscribe_after_auth: bool,
     /// Up was reported for this socket.
     announced: bool,
+    /// The relay let one of our events go unanswered (no OK, no echo) while the socket
+    /// answered: said once in the log (F57).
+    unacknowledged: bool,
 }
 
 enum Ended {
@@ -154,9 +176,11 @@ async fn run(
         authed: false,
         auth_id: None,
         sent: HashMap::new(),
+        unanswered: HashMap::new(),
         after_auth: Vec::new(),
         resubscribe_after_auth: false,
         announced: false,
+        unacknowledged: false,
     };
     let mut failures: u32 = 0;
     loop {
@@ -243,6 +267,7 @@ impl Conn {
         self.authed = false;
         self.auth_id = None;
         self.sent.clear();
+        self.unanswered.clear();
         self.after_auth.clear();
         self.resubscribe_after_auth = false;
         self.announced = false;
@@ -270,6 +295,7 @@ impl Conn {
         for event in waiting {
             self.log_send(&event);
             let text = json!(["EVENT", *event]).to_string();
+            self.unanswered.insert(event.id.to_hex(), Instant::now());
             self.sent.insert(event.id.to_hex(), (*event, Instant::now()));
             if write.send(Ws::text(text)).await.is_err() {
                 return Ended::Lost;
@@ -277,10 +303,48 @@ impl Conn {
         }
         let mut ping = tokio::time::interval(PING);
         ping.tick().await;
+        let mut check = tokio::time::interval(Duration::from_secs(1));
         let mut heard_at = Instant::now();
+        // Our last ping with no pong yet: when (see `ANSWER_LIMIT`).
+        let mut ping_at: Option<Instant> = None;
         loop {
             let mut out: Vec<String> = Vec::new();
             tokio::select! {
+                _ = check.tick() => {
+                    let late = |at: &Instant| at.elapsed() > ANSWER_LIMIT;
+                    // Nothing at all heard on the socket in the second half of the limit after
+                    // `at`, when the ping below asks for a frame: one already on its way when the
+                    // event went proves nothing of now.
+                    let unheard = |at: &Instant| heard_at <= *at + ANSWER_LIMIT / 2;
+                    if ping_at.as_ref().is_some_and(late)
+                        || self.unanswered.values().any(|at| late(at) && unheard(at))
+                    {
+                        tracing::debug!(target: WIRE, relay = %self.url, me = %self.session.pk8(), why = "no answer", "lost");
+                        return Ended::Lost;
+                    }
+                    // No OK and no echo, while the socket answers: the relay doesn't acknowledge
+                    // our events, and the socket stays (F57).
+                    let owed = self.unanswered.len();
+                    self.unanswered.retain(|_, at| !late(at));
+                    if self.unanswered.len() < owed && !self.unacknowledged {
+                        self.unacknowledged = true;
+                        tracing::debug!(target: WIRE, relay = %self.url, me = %self.session.pk8(), "unacknowledged");
+                        if crate::session_log() {
+                            tracing::info!(target: crate::SESSION, "unacknowledged relay={}", self.url);
+                        }
+                    }
+                    // Half the limit with nothing heard since an event went: ask for a frame.
+                    let asking = self
+                        .unanswered
+                        .values()
+                        .any(|at| at.elapsed() > ANSWER_LIMIT / 2 && unheard(at));
+                    if asking && ping_at.is_none() {
+                        if write.send(Ws::Ping(Vec::new().into())).await.is_err() {
+                            return Ended::Lost;
+                        }
+                        ping_at = Some(Instant::now());
+                    }
+                }
                 _ = ping.tick() => {
                     if heard_at.elapsed() > SILENT_SOCKET {
                         return Ended::Lost;
@@ -288,6 +352,7 @@ impl Conn {
                     if write.send(Ws::Ping(Vec::new().into())).await.is_err() {
                         return Ended::Lost;
                     }
+                    ping_at.get_or_insert_with(Instant::now);
                 }
                 command = rx.recv() => match command {
                     None | Some(ToRelay::Stop) => {
@@ -306,6 +371,7 @@ impl Conn {
                         self.log_send(&event);
                         out.push(json!(["EVENT", *event]).to_string());
                         self.sent.retain(|_, (_, at)| at.elapsed() < AUTH_RETRY_LIMIT);
+                        self.unanswered.insert(event.id.to_hex(), Instant::now());
                         self.sent.insert(event.id.to_hex(), (*event, Instant::now()));
                     }
                 },
@@ -323,6 +389,7 @@ impl Conn {
                                 return Ended::Lost;
                             }
                         }
+                        Some(Ok(Ws::Pong(_))) => ping_at = None,
                         Some(Ok(Ws::Close(why))) => {
                             let why = why.map(|f| format!("{} {}", f.code, f.reason)).unwrap_or_default();
                             tracing::debug!(target: WIRE, relay = %self.url, me = %self.session.pk8(), %why, "lost");
@@ -370,12 +437,18 @@ impl Conn {
                     parts.get(2).and_then(|e| serde_json::from_value::<Event>(e.clone()).ok())
                 {
                     tracing::debug!(target: WIRE, relay = %self.url, %me, id = %event.id.to_hex(), "heard");
+                    // Our own event back is its answer too: a relay may echo without an OK.
+                    self.unanswered.remove(&event.id.to_hex());
                     self.report(FromRelay::Event(Box::new(event)));
                 }
             }
             Some("EOSE") => self.announce(),
             Some("NOTICE") => {
                 tracing::debug!(target: WIRE, relay = %self.url, %me, answer = %word(1), "notice");
+                // Some relays say a rate limit or a drop here rather than in an OK.
+                if crate::session_log() {
+                    tracing::info!(target: crate::SESSION, "notice relay={} answer={}", self.url, word(1));
+                }
             }
             Some("AUTH") => {
                 tracing::debug!(target: WIRE, relay = %self.url, %me, "auth asked");
@@ -384,6 +457,7 @@ impl Conn {
             }
             Some("OK") => {
                 let id = word(1);
+                self.unanswered.remove(&id);
                 let accepted = parts.get(2).and_then(Value::as_bool).unwrap_or(false);
                 let message = word(3);
                 tracing::debug!(target: WIRE, relay = %self.url, %me, %id, accepted, answer = %message, "ok");
@@ -437,4 +511,31 @@ impl Conn {
         }
         None
     }
+}
+
+/// A relay address a room may use: `wss://`, or plain `ws://` only for `localhost` and `.local`
+/// (and the loopback address, for the test relay). The host has no whitespace and no empty label.
+/// The same rule as `kaeri_model::room::valid_relay`, which the room can't depend on; a test in the
+/// engine holds the two together.
+pub fn usable(url: &str) -> bool {
+    let host_of = |rest: &str| {
+        let host = rest.split(['/', ':']).next().unwrap_or("");
+        let fine =
+            !host.contains(char::is_whitespace) && host.split('.').all(|l| !l.is_empty());
+        fine.then(|| host.to_ascii_lowercase())
+    };
+    let after = |prefix: &str| {
+        url.get(..prefix.len())
+            .filter(|head| head.eq_ignore_ascii_case(prefix))
+            .map(|_| &url[prefix.len()..])
+    };
+    if let Some(rest) = after("wss://") {
+        return host_of(rest).is_some();
+    }
+    if let Some(rest) = after("ws://") {
+        return host_of(rest).is_some_and(|host| {
+            host == "localhost" || host == "127.0.0.1" || host.ends_with(".local")
+        });
+    }
+    false
 }

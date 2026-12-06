@@ -21,8 +21,8 @@ use crate::{
     remote::FrontIntent,
     room::{
         NoSourceWhy, RoomChatRefusal, RoomChatState, RoomConversation, RoomGlimpse,
-        RoomLeftWhy, RoomMember, RoomMessage, RoomMoveOffer, RoomReaction, RoomRecent,
-        RoomRelaySettings, RoomStartKind, RoomView,
+        RoomLeftWhy, RoomMember, RoomMessage, RoomMoveOffer, RoomNameView, RoomReaction,
+        RoomRecent, RoomRelaySettings, RoomStartKind, RoomView,
     },
     search::{BrowseRail, SearchFacets, SearchQuery},
     settings::SettingsView,
@@ -326,6 +326,11 @@ pub enum Event {
     PlayerPlayEpisode {
         episode: String,
         title: Option<String>,
+        /// Up Next's "play now", which a hosted player also sends when its countdown runs out:
+        /// the player rolling on by itself rather than a pick. In a watch party it is this
+        /// device's Up next point, where a pick puts the episode on for everyone.
+        #[cfg_attr(feature = "ffi", uniffi(default))]
+        up_next: bool,
     },
     /// The playback just staged found nothing to play, and the one it was to replace keeps
     /// playing: Now Playing goes back to that one.
@@ -865,6 +870,9 @@ pub enum Event {
     },
     /// The last ten rooms, newest first.
     RoomRecent(Vec<RoomRecent>),
+    /// The name this device goes by in rooms: after `RoomCommand::LoadName`, after every
+    /// `RoomCommand::Rename`, and once as the engine starts.
+    RoomName(RoomNameView),
     /// The room finished the last episode that is out.
     RoomLastOut {
         episode: String,

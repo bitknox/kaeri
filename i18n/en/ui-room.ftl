@@ -142,6 +142,10 @@ room-state-paused = Paused
 # @max 24
 room-state-behind = Behind · { $seconds } s
 
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+# @max 20
+room-state-catching-up = Catching up
+
 # State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person.
 # @arg seconds: int
 # @max 24
@@ -193,6 +197,36 @@ room-you-marker = (you)
 # Your own name under your face on a phone and in the place's room card.
 # @max 12
 room-you = You
+
+## Your name in a room when you never set one (F79): the kind of device you're on, so the others
+## see "Mac" or "Android phone" rather than the app's name. Never the device's own name, which
+## often carries its owner's. These are names for a person in the people list and in chat lines
+## ("Mac paused"), not descriptions: keep them short, and keep product names as they are.
+
+# @max 24
+room-member-kind-mac = Mac
+# @max 24
+room-member-kind-iphone = iPhone
+# @max 24
+room-member-kind-ipad = iPad
+# @max 24
+room-member-kind-android-phone = Android phone
+# @max 24
+room-member-kind-android-tablet = Android tablet
+# @max 24
+room-member-kind-android-tv = Android TV
+# @max 24
+room-member-kind-linux = Linux computer
+# @max 24
+room-member-kind-windows = Windows PC
+# The terminal app, on whatever computer it runs.
+# @max 24
+room-member-kind-terminal = Computer
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it
+# runs on. A neutral word for a person; never the app's name.
+# @max 24
+room-guest-name = Guest
 
 # You, inside a list of names mid-sentence: "Paused for Ren and you", "Mika carried on without
 # you". Lowercase where the language writes it so.
@@ -398,7 +432,7 @@ room-search-titles = Search titles
 
 ## The room's header and buttons.
 
-# Line under the show's title on a phone and in the Linux header bar: the episode and how many people are in the room.
+# Line under the show's title in the room's header on iPhone and Android phones, on Android's people sheet, in the Windows room bar and in the terminal: the episode and how many people are in the room. Someone who left isn't counted, though their dimmed row stays 4 s.
 # @arg episode: text
 # @arg count: int
 room-header-line = Episode { $episode } · { $count } in the room
@@ -826,6 +860,22 @@ room-reacted-clap = { $name } clapped at { $at }
 # @arg at: text
 room-reacted-cry = { $name } cried at { $at }
 
+# Chat line: you laughed, at a place in the episode. Your own reaction, alone on its line.
+# @arg at: text
+room-reacted-you-laugh = You laughed at { $at }
+
+# Chat line: you gasped, at a place in the episode. Your own reaction, alone on its line.
+# @arg at: text
+room-reacted-you-gasp = You gasped at { $at }
+
+# Chat line: you clapped, at a place in the episode. Your own reaction, alone on its line.
+# @arg at: text
+room-reacted-you-clap = You clapped at { $at }
+
+# Chat line: you cried, at a place in the episode. Your own reaction, alone on its line.
+# @arg at: text
+room-reacted-you-cry = You cried at { $at }
+
 ## Full screen strip: the faces in a capsule at the top of the full screen picture. It shows the
 ## room's line (room-line-with-seconds) and Carry on; its faces use room-face-label.
 
@@ -949,6 +999,15 @@ room-chat-up-next-cancelled = { $name } cancelled { -up-next }
 # Chat line on your own device: your name was taken, so the room knows you by this one.
 # @arg name: text
 room-chat-renamed = You're { $name } in this room
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+# @arg old: text
+# @arg name: text
+room-chat-name-changed = { $old } is now { $name }
+
+# Chat line on your own device after you changed your name.
+# @arg name: text
+room-chat-you-name-changed = You're now { $name }
 
 ## Added for the apps' room UI.
 
@@ -1102,3 +1161,61 @@ room-sources-found-line = { $count ->
     [one] One { -source } has it. It plays for everyone in the room.
    *[other] { $count } { -source-pl } have it. Your pick plays for everyone in the room.
 }
+
+## Your name in rooms: Settings, the editor, the invite screen and the room's first line.
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+# @max 32
+room-name-title = Your name in rooms
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+# @max 90
+room-name-line = Everyone in the room sees this name, and your invite links carry it.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+# @arg device: text
+# @max 60
+room-name-empty = Left empty, others see { $device }.
+
+# Character counter under the field: "20 / 24".
+# @arg count: plain
+# @arg max: plain
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+# @max 32
+room-name-change = Change your name…
+
+# Button that keeps the new name.
+# @max 16
+room-name-save = Save
+
+# Label of the name field.
+# @max 24
+room-name-field = Name
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+# @max 40
+room-name-own-hint = Change your name
+
+# Invite screen, under Join the room: the name you'll join under.
+# @arg name: text
+# @max 48
+room-invited-as = Others see you as { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+# @max 16
+room-invited-as-change = Change
+
+# First line of the room when an invite with no sender's name opened it.
+# @max 40
+room-invited = You're invited
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+# @arg name: text
+# @max 80
+room-chat-seen-as = Others in the room see you as { $name }.
+
+# Button after "Others in the room see you as Mac."
+# @max 24
+room-chat-set-name = Set a name

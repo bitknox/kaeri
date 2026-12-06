@@ -195,10 +195,12 @@ fn room_title(room: &RoomView) -> String {
     room.room_episode.as_ref().map_or_else(t::room_place_yours, |e| e.title.clone())
 }
 
-/// "Episode 9 · 3 in the room".
+/// "Episode 9 · 3 in the room": who is in it. A member who left keeps a dimmed row for 4 s, but
+/// is out of the count at once (session F95: Apple read "3 in the room" for 6 s after a Left).
 fn header_line(app: &App, room: &RoomView) -> Option<String> {
     let episode = room.room_episode.as_ref()?;
-    Some(t::room_header_line(number(&episode.episode), app.room_members.len() as i64))
+    let in_room = app.room_members.iter().filter(|m| m.state != MemberState::Left).count();
+    Some(t::room_header_line(number(&episode.episode), in_room as i64))
 }
 
 /// Now, in the epoch milliseconds the room's times are in.
@@ -328,9 +330,11 @@ fn state_word(app: &App, member: &RoomMember) -> String {
         MemberState::Paused => t::room_state_paused(),
         MemberState::Loading => t::room_state_loading(seconds()),
         MemberState::Buffering => t::room_state_buffering(seconds()),
-        MemberState::Behind => {
-            t::room_state_behind(member.behind_s.map_or(0, |s| s.round() as i64))
-        }
+        // Under a second off, the gap is closing: no "Behind · 0 s" (session F114).
+        MemberState::Behind => match member.behind_s {
+            Some(s) if s >= 1.0 => t::room_state_behind(s.round() as i64),
+            _ => t::room_state_catching_up(),
+        },
         MemberState::OtherEpisode => t::room_state_other_episode(number(
             member.episode.as_ref().map_or("", |e| e.episode.as_str()),
         )),
@@ -544,10 +548,20 @@ fn render_detail(buf: &mut Buffer, app: &App, area: Rect) {
 /// A reaction line as the conversation says it: "Ren and Mika laughed at 12:04".
 fn reaction_line(line: &RoomChatLine, who: &str) -> Option<String> {
     let RoomChatBody::Reacted { reaction, at, with } = &line.body else { return None };
+    // The moment as the engine says it, the same on every platform.
+    let at = line.clock.clone().unwrap_or_else(|| kaeri_model::room::clock(*at));
+    // Your own reaction is a line of its own: "You laughed at 12:04".
+    if line.you {
+        return Some(match reaction {
+            Reaction::Laugh => t::room_reacted_you_laugh(&at),
+            Reaction::Gasp => t::room_reacted_you_gasp(&at),
+            Reaction::Clap => t::room_reacted_you_clap(&at),
+            Reaction::Cry => t::room_reacted_you_cry(&at),
+        });
+    }
     let mut list = vec![who];
     list.extend(with.iter().map(String::as_str));
     let who = names(&list);
-    let at = clock(*at);
     Some(match reaction {
         Reaction::Laugh => t::room_reacted_laugh(&who, &at),
         Reaction::Gasp => t::room_reacted_gasp(&who, &at),
@@ -776,6 +790,7 @@ mod tests {
             you: from == "Ada",
             body: RoomChatBody::Said { text: text.into() },
             muted: false,
+            clock: None,
         };
         app.apply(Event::RoomChat(RoomConversation {
             lines: vec![said(1, "Mika", "ok starting"), said(2, "Ada", "back in 2")],
@@ -784,6 +799,32 @@ mod tests {
         }));
         app.apply(Event::RoomRecent(vec![recent("room-2"), recent("room-3")]));
         app
+    }
+
+    /// Session F95: a member who left keeps a dimmed row a moment, but isn't counted in the room.
+    #[test]
+    fn a_member_who_left_is_out_of_the_count_at_once() {
+        let mut app = alone();
+        let left = RoomMember { state: MemberState::Left, ..member("Mika", false) };
+        app.apply(Event::RoomMembers(vec![member("Ada", true), member("Ren", false), left]));
+        let room = app.room.clone().expect("in a room");
+        assert_eq!(header_line(&app, &room), Some(t::room_header_line(number("9"), 2)));
+    }
+
+    /// Session F114: under a second behind, a member is catching up; never "Behind · 0 s".
+    #[test]
+    fn under_a_second_behind_reads_catching_up_not_zero_seconds() {
+        let app = alone();
+        let behind = |s: Option<f32>| RoomMember {
+            state: MemberState::Behind,
+            behind_s: s,
+            ..member("Mika", false)
+        };
+        for s in [Some(0.4), Some(0.6), Some(0.99), None] {
+            assert_eq!(state_word(&app, &behind(s)), t::room_state_catching_up(), "{s:?}");
+        }
+        assert_eq!(state_word(&app, &behind(Some(1.0))), t::room_state_behind(1));
+        assert_eq!(state_word(&app, &behind(Some(4.4))), t::room_state_behind(4));
     }
 
     /// Outside a room, with rooms from before.
