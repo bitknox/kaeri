@@ -1477,7 +1477,8 @@ impl PlayerView {
                 if self.panel_asked.take().is_some() {
                     self.ui.side.listing_dropped();
                 }
-                if self.title_id.replace(Some(*id)) != Some(*id) {
+                let before = self.title_id.replace(Some(*id));
+                if before != Some(*id) {
                     self.has_dub.set(None);
                     self.dub.take();
                     self.table.take();
@@ -1487,12 +1488,18 @@ impl PlayerView {
                         playing_source: found.map(|(_, source)| source),
                         ..side_panel::Data::default()
                     });
-                    if *id != kaeri_model::opened::UNTRACKED {
-                        self.ctx.hub.send(Command::LoadDub(*id));
-                        // The synopses for the Episodes panel, and the show's own protection.
-                        self.ctx.hub.send(Command::LoadEpisodes(*id));
-                        self.ctx.hub.send(Command::LoadShowSettings { id: *id });
-                    }
+                }
+                let asks = start_asks(before, *id);
+                if asks.show {
+                    self.ctx.hub.send(Command::LoadDub(*id));
+                }
+                if asks.episodes {
+                    // The synopses for the Episodes panel, and what's watched.
+                    self.ctx.hub.send(Command::LoadEpisodes(*id));
+                }
+                if asks.show {
+                    // The show's own protection.
+                    self.ctx.hub.send(Command::LoadShowSettings { id: *id });
                 }
                 self.ui.show.set_label(title);
                 self.late.set(false);
@@ -4952,9 +4959,48 @@ fn room_play(id: AnilistId, episode: String) -> Command {
     Command::Play { id, episode, from_start: true, translation: None }
 }
 
+/// What a playback's start asks the engine for.
+#[derive(Debug, PartialEq, Eq)]
+struct StartAsks {
+    /// The show's dub and own settings: once a show.
+    show: bool,
+    /// The episode table, for the Episodes panel and its watched marks.
+    episodes: bool,
+}
+
+/// What a start of `id` asks for, after a start of `before`. The episode table is asked for on
+/// every start, as progress made since (in a room, the episode the room just finished) changes
+/// its watched marks; the table shown stays until the answer replaces it. An opened link played
+/// without tracking has no title behind it to ask about.
+fn start_asks(before: Option<AnilistId>, id: AnilistId) -> StartAsks {
+    let tracked = id != kaeri_model::opened::UNTRACKED;
+    StartAsks { show: tracked && before != Some(id), episodes: tracked }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F118: the episode table was asked for only when the show changed, so in a room the
+    /// next episode, or the same show opened again, kept the table from the first open: an
+    /// episode the room finished never read Watched. Every start asks for it again.
+    #[test]
+    fn every_start_asks_for_the_episode_table_again() {
+        let show = AnilistId::new(900_001);
+        let other = AnilistId::new(900_002);
+        assert_eq!(start_asks(None, show), StartAsks { show: true, episodes: true });
+        assert_eq!(
+            start_asks(Some(show), show),
+            StartAsks { show: false, episodes: true },
+            "the next episode, or the show opened again"
+        );
+        assert_eq!(start_asks(Some(show), other), StartAsks { show: true, episodes: true });
+        let untracked = kaeri_model::opened::UNTRACKED;
+        assert_eq!(
+            start_asks(Some(show), untracked),
+            StartAsks { show: false, episodes: false }
+        );
+    }
 
     #[test]
     fn the_resume_note_waits_for_the_playhead_to_reach_the_resume_point() {
