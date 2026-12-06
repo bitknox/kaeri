@@ -51,6 +51,22 @@ struct RoomTicksTests {
         #expect(room.ticks(duration: 1440, width: 600).map(\.at) == [724])
     }
 
+    /// The same reaction from several people in the same second is one line naming all of them,
+    /// as Linux and Android read it (F117): the engine's `with` joins the names.
+    @Test func aJoinedReactionNamesEveryoneOnItsLine() throws {
+        let room = joined()
+        room.apply(.roomChat(RoomConversation(
+            lines: [RoomChatLine(id: 1, from: "Android", you: false,
+                                 body: .reacted(reaction: .laugh, at: 1155, with: ["Linux"]), muted: false, clock: "19:15")],
+            marks: [], failed: nil)))
+        let line = try #require(room.lines.first)
+        guard case .reaction(let from, let reaction, let at, let you) = line.kind else {
+            Issue.record("not a reaction line: \(line.kind)")
+            return
+        }
+        #expect(RoomCopy.reacted(from, reaction, at, you: you) == "Android and Linux laughed at 19:15")
+    }
+
     /// A reaction's moment is the engine's, the same on every platform (F34): the line says it as
     /// given, and `at` only places the tick. The tick's label takes the pointer's time (F55).
     @Test func aReactionsMomentIsTheEnginesOnTheLine() {

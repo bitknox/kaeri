@@ -81,7 +81,10 @@ public struct RoomLine: Identifiable, Equatable, Sendable {
         id = line.id
         switch line.body {
         case .said(let text): kind = .chat(from: line.from, text: text, you: line.you)
-        case .reacted(let reaction, let at, _): kind = .reaction(from: line.from, reaction: reaction, at: line.clock ?? RoomModel.clock(at), you: line.you)
+        case .reacted(let reaction, let at, let with):
+            // The same reaction in the same second from others is one line naming them all (F117).
+            kind = .reaction(from: RoomCopy.list([line.from] + with), reaction: reaction,
+                             at: line.clock ?? RoomModel.clock(at), you: line.you)
         case .room(let message): kind = .system(message.text)
         }
     }
