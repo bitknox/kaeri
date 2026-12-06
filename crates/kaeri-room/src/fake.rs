@@ -974,6 +974,7 @@ impl FakeRoom {
             let mut head = m.room.playhead()?.clone();
             head.play = play;
             head.cause = if play { Cause::Play } else { Cause::Pause };
+            head.paused_by = (!play).then(|| m.mid.clone());
             head.by = m.mid.clone();
             head.pk = m.session.clone();
             head.t -= 1;
@@ -1886,6 +1887,11 @@ impl FakeRoom {
         self.bus.lock().members.get(name).and_then(|m| m.room.position(now))
     }
 
+    /// Whether `name`'s room plays, by the last write it heard (`None`: no write yet).
+    pub fn member_room_playing(&self, name: &str) -> Option<bool> {
+        self.bus.lock().members.get(name).and_then(|m| m.room.playhead().map(|h| h.play))
+    }
+
     /// What `name`'s room reads for member `mid` now (`None`: not a member there).
     pub fn member_sees(&self, name: &str, mid: &str) -> Option<crate::Word> {
         let now = self.now();
@@ -1910,6 +1916,16 @@ impl FakeRoom {
         let Some(m) = state.members.get(name) else { return };
         for device in state.devices.values() {
             let _ = device.tx.send(Heard::Backdate { mid: m.mid.clone(), ms: 41_000 });
+        }
+    }
+
+    /// The members stop hearing this device: its last word is 41 s old in their rooms, the
+    /// mirror of [`FakeRoom::member_seems_gone`]. A wait open for it ends at their next
+    /// [`FakeRoom::tick`] (session F113).
+    pub fn device_seems_gone(&self) {
+        let Some((mid, _)) = self.bus.device_mid(YOU) else { return };
+        for m in self.bus.lock().members.values_mut() {
+            m.room.backdate(&mid, 41_000);
         }
     }
 

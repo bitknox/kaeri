@@ -7523,6 +7523,9 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Đọc</value>
   </data>
+  <data name="RoomStateCatchingUp" xml:space="preserve">
+    <value>Đang bắt kịp</value>
+  </data>
   <data name="RoomMemberKindMac" xml:space="preserve">
     <value>Mac</value>
   </data>

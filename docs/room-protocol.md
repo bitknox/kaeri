@@ -160,7 +160,8 @@ lateness is its own delay less that, so clocks a second or a minute apart cancel
 answer's place is anchored at its hearing less its lateness; of several answers the newest
 counts; a lateness over 60 s (or more than 2 s early) ages nothing and moves no answer's place.
 Heartbeats more than 15 s late are dropped by the same measure. Drift
-correction then brings its player along: more than 0.5 s off, behind or ahead, the player runs at
+correction then brings its player along: more than 0.3 s off, behind or ahead (under a second, as
+the mean of its last 5 samples, so one sample's spike or a wobble either side starts nothing), the player runs at
 1.05× or 0.95× until it is within 0.1 s, each change held at most as long as the gap takes to close
 and followed by 3 s at normal speed before the next; more than 5 s off, it seeks to the room. A 2 s
 settle follows any seek. A jump the player makes within 1 s of this device applying someone

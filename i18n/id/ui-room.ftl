@@ -1,3 +1,4 @@
+room-state-catching-up = Mengejar
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone
 room-member-kind-ipad = iPad
