@@ -710,7 +710,7 @@ mod tests {
         let mut written: Vec<(&[&str], &str)> = app
             .setting_rows()
             .iter()
-            .filter_map(|row| row.editable.then(|| row.key.path()).flatten())
+            .filter_map(|row| row.key.filter(|_| row.editable).and_then(SettingKey::path))
             .collect();
         written.push((&["providers"], "order"));
         for (table, key) in &written {
