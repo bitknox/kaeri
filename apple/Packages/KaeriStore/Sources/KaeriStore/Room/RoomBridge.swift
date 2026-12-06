@@ -6,8 +6,8 @@ import Foundation
 import KaeriKit
 
 extension RoomView {
-    /// The show the room is watching.
-    public var title: String { roomEpisode?.title ?? name }
+    /// The show the room is watching; empty until the room has an episode, never a member name.
+    public var title: String { roomEpisode?.title ?? "" }
     /// Someone pressed Play for everyone.
     public var started: Bool { !beforePlay }
     /// The room's episode, as a number ("9").
@@ -114,9 +114,10 @@ public struct RecentRoom: Equatable, Sendable, Identifiable {
         self.quiet = quiet
     }
 
-    /// When a room was last open: the time today, the weekday this week, else the date.
-    static func when(_ ms: Int64, now: Date = .now) -> String {
-        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
+    /// When a room was last open: the time today, the weekday this week, else the date. The engine
+    /// keeps the stamp in seconds since the epoch.
+    static func when(_ seconds: Int64, now: Date = .now) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(seconds))
         let calendar = Calendar.current
         if calendar.isDate(date, inSameDayAs: now) { return date.formatted(date: .omitted, time: .shortened) }
         if let days = calendar.dateComponents([.day], from: date, to: now).day, days < 7 {

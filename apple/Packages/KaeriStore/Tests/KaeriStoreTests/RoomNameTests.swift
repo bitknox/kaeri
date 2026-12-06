@@ -99,4 +99,12 @@ struct RoomNameTests {
         room.apply(.roomLeft(why: .left))
         #expect(!room.naming)
     }
+
+    @Test func aMemberNameIsNeverTheShowsTitle() {
+        let (room, _) = listening()
+        joined(room, chosen: true)
+        let view = try! #require(room.view)
+        #expect(view.roomEpisode == nil)
+        #expect(view.title == "", "a room with no episode yet has no title, not Ada")
+    }
 }
