@@ -6370,11 +6370,19 @@ struct ClockPlayer {
     speed: f64,
     seek_ms: u64,
     pending: Option<(f64, std::time::Instant)>,
+    paused: bool,
 }
 
 impl ClockPlayer {
     fn new(from: f64, seek_ms: u64) -> Self {
-        Self { from, since: std::time::Instant::now(), speed: 1.0, seek_ms, pending: None }
+        Self {
+            from,
+            since: std::time::Instant::now(),
+            speed: 1.0,
+            seek_ms,
+            pending: None,
+            paused: false,
+        }
     }
 
     /// Its place now, taking a seek whose time has come.
@@ -6384,7 +6392,15 @@ impl ClockPlayer {
         {
             (self.from, self.since, self.pending) = (to, at, None);
         }
+        if self.paused {
+            return self.from;
+        }
         self.from + self.since.elapsed().as_secs_f64() * self.speed
+    }
+
+    /// Goes to `to` now, as the viewer's own seek.
+    fn jump(&mut self, to: f64) {
+        (self.from, self.since, self.pending) = (to, std::time::Instant::now(), None);
     }
 
     /// Does what the room told it: a seek after its time, a speed at once. Whether it was told
@@ -6407,6 +6423,13 @@ impl ClockPlayer {
                     let here = self.place();
                     (self.from, self.since, self.speed) =
                         (here, std::time::Instant::now(), rate);
+                }
+                PlayerOp::Set { property, value: MpvValue::Flag(paused) }
+                    if property == "pause" =>
+                {
+                    let here = self.place();
+                    (self.from, self.since, self.paused) =
+                        (here, std::time::Instant::now(), *paused);
                 }
                 _ => {}
             }
@@ -6578,6 +6601,136 @@ fn a_room_started_from_a_player_whose_last_sample_is_old_starts_on_its_place_now
     stop.store(true, Ordering::SeqCst);
     reporter.join().unwrap();
     assert!(off.abs() <= 0.1, "the starter's player {off:+.3} s off its own room");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// What a test's player says to the engine: a property and its JSON value.
+type Says = Arc<dyn Fn(&str, String) + Send + Sync>;
+
+/// t1's ask on F109 (R1f step 5): the iPhone scrubbed during the room's wait and seeked on
+/// release; the pause and play the room cued around it came back as the viewer's presses, each a
+/// Playhead, from every seat, and the room split. A scrub released during a wait is one seek:
+/// one line, no pause or play said for anyone's echo, and every seat ends on its place.
+#[test]
+fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_place() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, playback) = watching_with_a_player(&engine);
+    let player =
+        Arc::new(Mutex::new(ClockPlayer::new(view_position(&view).expect("a place"), 0)));
+    let send = {
+        let engine = Arc::clone(&engine);
+        move |name: &str, json: String| {
+            let report = PlayerReport::Property { name: name.into(), json };
+            assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+        }
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (player, stop, send) = (Arc::clone(&player), Arc::clone(&stop), send.clone());
+        thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let at = player.lock().unwrap().place();
+                send("time-pos", format!("{at:.3}"));
+                thread::sleep(Duration::from_millis(200));
+            }
+        })
+    };
+    // The player does as told and says so: a seek lands at once, a pause is echoed.
+    let obeying = |player: Arc<Mutex<ClockPlayer>>, send: Says| {
+        let mut done = 0;
+        move |r: &[Event]| {
+            for e in &r[done..] {
+                let Event::PlayerOps { playback: p, ops } = e else { continue };
+                if *p != playback {
+                    continue;
+                }
+                player.lock().unwrap().obey(ops);
+                for op in ops {
+                    match op {
+                        PlayerOp::Seek { seconds, absolute: true } => {
+                            player.lock().unwrap().jump(*seconds);
+                            send("seeking", "true".into());
+                            send("time-pos", format!("{seconds:.3}"));
+                            send("seeking", "false".into());
+                        }
+                        PlayerOp::Set { property, value: MpvValue::Flag(paused) }
+                            if property == "pause" =>
+                        {
+                            send("pause", paused.to_string());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            done = r.len();
+        }
+    };
+    let send: Says = Arc::new(send);
+    // Ren is still opening: Mika's seek waits for him, with this seat landed and Ready.
+    room.member_loads("Ren".into(), 0.0);
+    room.member_seeks("Mika".into(), 600.0);
+    let obey = Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send)));
+    let (view, members, before) = until_from(&engine, (Some(view), members), move |v, _, r| {
+        obey.lock().unwrap()(r);
+        !v.playing
+            && !v.waiting.is_empty()
+            && v.position.is_some_and(|p| (p - 600.0).abs() < 1.0)
+    });
+    thread::sleep(Duration::from_millis(1_500));
+    // The viewer scrubs and lets go at 700, the room still waiting for Ren.
+    player.lock().unwrap().jump(700.0);
+    send("seeking", "true".into());
+    send("time-pos", "700.000".into());
+    send("seeking", "false".into());
+    let obey = Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send)));
+    let (view, members, during) = until_from(&engine, (Some(view), members), move |v, _, r| {
+        obey.lock().unwrap()(r);
+        v.position.is_some_and(|p| (p - 700.0).abs() < 1.0)
+    });
+    thread::sleep(Duration::from_millis(1_000));
+    room.member_ready("Ren".into());
+    let started = std::time::Instant::now();
+    let obey = Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send)));
+    let (view, _, after) = until_from(&engine, (Some(view), members), move |v, _, r| {
+        obey.lock().unwrap()(r);
+        v.playing && started.elapsed() > Duration::from_secs(5)
+    });
+    let here = view_position(&view).expect("the room's place");
+    let player_at = player.lock().unwrap().place();
+    let theirs: Vec<_> = ["Mika", "Ren"]
+        .iter()
+        .map(|name| room.member_room_position((*name).into()).expect("a place"))
+        .collect();
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    let said: Vec<_> = [before, during, after].iter().flat_map(|r| lines(r)).collect();
+    let seeks: Vec<_> = said
+        .iter()
+        .filter_map(|k| match k {
+            RoomMessageKind::Seeked { to, .. } => Some(*to),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(seeks.iter().filter(|to| (**to - 700.0).abs() < 1.0).count(), 1, "{said:?}");
+    assert!(
+        !said.iter().any(|k| matches!(
+            k,
+            RoomMessageKind::Paused { .. } | RoomMessageKind::Resumed { .. }
+        )),
+        "a pause or play said: {said:?}"
+    );
+    assert!(here > 700.0 && here < 720.0, "the room at {here}");
+    for (name, there) in ["Mika", "Ren"].iter().zip(&theirs) {
+        assert!((there - here).abs() < 0.5, "{name}'s room at {there}, this one at {here}");
+    }
+    assert!((player_at - here).abs() < 0.5, "the player at {player_at}, the room at {here}");
     std::mem::forget(room);
     engine.shutdown();
 }
