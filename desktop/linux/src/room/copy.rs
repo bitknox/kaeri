@@ -192,6 +192,9 @@ pub fn state_paused() -> String {
 pub fn state_behind(secs: i64) -> String {
     t::room_state_behind(secs)
 }
+pub fn state_catching_up() -> String {
+    t::room_state_catching_up()
+}
 pub fn state_loading(secs: i64) -> String {
     t::room_state_loading(secs)
 }
