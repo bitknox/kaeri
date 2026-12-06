@@ -110,9 +110,18 @@ pub(super) fn render_together(buf: &mut Buffer, app: &App, area: Rect) {
             render_chat(buf, app, Rect { y, height: main.bottom() - y, ..main });
             return;
         }
-        if y + 8 < main.bottom() {
-            let room = Rect { y, height: (main.bottom() - y).saturating_sub(6).min(8), ..main };
-            y += render_chat(buf, app, room) + 1;
+        // Up to eight rows, leaving six for Join and the rooms. While the local line is owed,
+        // at least six when there are seven, leaving Join's row: the first line, the local
+        // line, Set a name and the next line fit, and the privacy line waits for room.
+        let rest = main.bottom().saturating_sub(y);
+        let owed = app.room.as_ref().is_some_and(|room| !room.name_chosen);
+        let height = if owed {
+            rest.saturating_sub(6).max(rest.saturating_sub(2).min(6)).min(11)
+        } else {
+            rest.saturating_sub(6).min(8)
+        };
+        if rest > 8 || (owed && rest >= 7) {
+            y += render_chat(buf, app, Rect { y, height, ..main }) + 1;
         }
     }
 
@@ -248,14 +257,14 @@ fn waited_names(list: &[&str]) -> String {
     }
 }
 
-/// The members, this device's first: a mark for how they are, the name, and their word. The
-/// others are rows the cursor walks, so `M` can mute one. Returns the next row.
+/// The members, this device's first: a mark for how they are, the name, and their word. They
+/// are rows the cursor walks: your own opens the name editor, and `M` mutes one of the others.
+/// Returns the next row.
 fn render_members(buf: &mut Buffer, app: &App, area: Rect, mut y: u16, focused: bool) -> u16 {
     let dim = app.palette.style(Role::TextDim);
     let text = app.palette.style(Role::Text);
     let width = area.width as usize;
     let state_x = area.left() + (width.saturating_sub(16).max(16)) as u16;
-    let mut row = 0;
     let members = app
         .room_members
         .iter()
@@ -265,10 +274,11 @@ fn render_members(buf: &mut Buffer, app: &App, area: Rect, mut y: u16, focused: 
         if y >= area.bottom().saturating_sub(5) {
             break;
         }
-        let selected = !member.you && app.cursors.together.selected == row;
-        if !member.you {
-            row += 1;
-        }
+        let selected = if member.you {
+            app.on_own_row()
+        } else {
+            app.selected_member().is_some_and(|m| m.id == member.id)
+        };
         if selected {
             mark_selected(buf, app, area.left(), y, focused);
         }
@@ -573,14 +583,23 @@ fn reaction_line(line: &RoomChatLine, who: &str) -> Option<String> {
 /// One row of the conversation: the name in its column (bold, "You" dim), then the words; or
 /// a whole dim line.
 enum ChatRow {
-    Said { who: String, you: bool, words: String },
+    Said {
+        who: String,
+        you: bool,
+        words: String,
+    },
     Quiet(String),
+    /// Only this device's: the name the others see while none is set.
+    SeenAs(String),
+    /// Only this device's: Set a name, on its own row under SeenAs, never beside it.
+    SetName,
 }
 
 /// The conversation: the newest lines that fit, each name in a column and its words wrapped
 /// under the words, a reaction or the room's own word as a dim line, a muted member's line as
 /// "Ren is muted", "Couldn't send" after a line no relay echoed, and the privacy line when there
-/// is room. With Hide chat on, it says that instead. Returns the rows used.
+/// is room (while the local line is owed, only once every row fits above it). With Hide chat
+/// on, it says that instead. Returns the rows used.
 fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
     let dim = app.palette.style(Role::TextDim);
     let text = app.palette.style(Role::Text);
@@ -605,10 +624,7 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
         quiet(buf, &mut y, &t::tui_together_chat_hidden_line(), dim);
         return y - area.top();
     }
-    // Rows for the lines: what is left after the failure and the privacy line.
     let failed = app.room_chat.failed.is_some();
-    let reserve = u16::from(failed) + if area.height >= 6 { 3 } else { 0 };
-    let budget = area.bottom().saturating_sub(y).saturating_sub(reserve) as usize;
 
     let lines: Vec<(String, &RoomChatLine)> = app
         .room_chat
@@ -625,7 +641,17 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
         .min(NAME_COLUMN);
     let words_width = width.saturating_sub(column + 2).max(8);
     let mut rows: Vec<ChatRow> = Vec::new();
-    for (who, line) in &lines {
+    // Under the room's first line, while no name is set: never sent to the others.
+    let seen_as =
+        app.room.as_ref().filter(|room| !room.name_chosen).map(|room| room.name.clone());
+    let owed = seen_as.is_some();
+    for (i, (who, line)) in lines.iter().enumerate() {
+        if i == 1
+            && let Some(name) = &seen_as
+        {
+            rows.push(ChatRow::SeenAs(name.clone()));
+            rows.push(ChatRow::SetName);
+        }
         if line.muted {
             rows.push(ChatRow::Quiet(t::tui_room_muted_line(&line.from)));
             continue;
@@ -645,6 +671,17 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
             RoomChatBody::Room { message } => rows.push(ChatRow::Quiet(message.text.clone())),
         }
     }
+    if lines.len() < 2
+        && let Some(name) = seen_as
+    {
+        rows.push(ChatRow::SeenAs(name));
+        rows.push(ChatRow::SetName);
+    }
+    // Rows for the lines: what is left after the failure and the privacy line. While the
+    // local line is owed the privacy line waits until every row fits with it.
+    let room_for = area.bottom().saturating_sub(y).saturating_sub(u16::from(failed)) as usize;
+    let privacy = area.height >= 6 && (!owed || room_for >= rows.len() + 3);
+    let budget = room_for.saturating_sub(if privacy { 3 } else { 0 });
     if rows.is_empty() && budget > 0 {
         buf.set_string(area.left(), y, truncate(&t::room_chat_field(), width), dim);
         y += 1;
@@ -660,6 +697,19 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
             ChatRow::Quiet(line) => {
                 buf.set_string(area.left(), y, truncate(&line, width), dim);
             }
+            ChatRow::SeenAs(name) => {
+                let line = truncate(&t::room_chat_seen_as(&name), width);
+                buf.set_string(area.left(), y, line, dim);
+            }
+            ChatRow::SetName => {
+                // With Enter's key while the cursor is on your row, where it works.
+                let set = if app.on_own_row() {
+                    format!("{} {}", app.key_for(Action::Open), t::room_chat_set_name()) // i18n-skip: a key and its label
+                } else {
+                    t::room_chat_set_name()
+                };
+                buf.set_string(area.left(), y, truncate(&set, width), text);
+            }
         }
         y += 1;
     }
@@ -672,7 +722,7 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
         );
         y += 1;
     }
-    if area.height >= 6 && y + 1 < area.bottom() {
+    if privacy && y + 1 < area.bottom() {
         y += 1;
         quiet(buf, &mut y, &t::tui_room_chat_privacy(), dim);
     }
@@ -877,6 +927,55 @@ mod tests {
             Some("Paused for Ren · 4\u{a0}s"),
             "no-break space"
         );
+    }
+
+    /// The local line sits under the room's first line and Set a name under it, never beside
+    /// it, small and large; first when the room has no line yet; and a long conversation
+    /// scrolls both away with that first line.
+    #[test]
+    fn the_local_line_sits_under_the_first_line_and_set_a_name_under_it() {
+        let said = |id: u64, from: &str, text: &str| RoomChatLine {
+            id,
+            from: from.into(),
+            you: from == "Ada",
+            body: RoomChatBody::Said { text: text.into() },
+            muted: false,
+            clock: None,
+        };
+        let chat = |lines: Vec<RoomChatLine>| {
+            Event::RoomChat(RoomConversation { lines, marks: Vec::new(), failed: None })
+        };
+        let rows_of = |app: &mut App, width, height| {
+            let text = text_of(&render_to_buffer(app, width, height));
+            let rows: Vec<String> = text.lines().map(str::to_owned).collect();
+            let seen = rows.iter().position(|row| row.contains(&t::room_chat_seen_as("Ada")));
+            (text, rows, seen)
+        };
+        for (width, height) in [(80, 24), (120, 34)] {
+            // A first room: two of you, two lines.
+            let mut app = alone();
+            app.apply(Event::RoomMembers(vec![member("Ada", true), member("Mika", false)]));
+            app.apply(chat(vec![said(1, "Mika", "ok starting"), said(2, "Ada", "back in 2")]));
+            let (text, rows, seen) = rows_of(&mut app, width, height);
+            let seen = seen.unwrap_or_else(|| panic!("none at {width}x{height}:\n{text}"));
+            assert!(!rows[seen].contains(&t::room_chat_set_name()), "beside it:\n{text}");
+            assert!(rows[seen - 1].contains("ok starting"), "not under line 1:\n{text}");
+            assert!(rows[seen + 1].contains(&t::room_chat_set_name()), "not under it:\n{text}");
+            assert!(rows[seen + 2].contains("back in 2"), "{text}");
+
+            // No line yet: the local line comes first.
+            app.apply(chat(Vec::new()));
+            let (text, rows, seen) = rows_of(&mut app, width, height);
+            let seen = seen.unwrap_or_else(|| panic!("no local line, no chat:\n{text}"));
+            assert!(rows[seen + 1].contains(&t::room_chat_set_name()), "not under it:\n{text}");
+
+            // A long conversation: the first line and the local line have scrolled away.
+            let long = (1..=40).map(|id| said(id, "Mika", &format!("line {id}"))).collect();
+            app.apply(chat(long));
+            let (text, _, seen) = rows_of(&mut app, width, height);
+            assert!(text.contains("line 40"), "{text}");
+            assert!(seen.is_none(), "did not scroll away:\n{text}");
+        }
     }
 
     /// A state to draw, by name.

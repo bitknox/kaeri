@@ -956,6 +956,7 @@ pub fn name(update: &Event) -> &'static str {
         Event::RoomGlimpse(_) => "RoomGlimpse",
         Event::RoomLookFailed { .. } => "RoomLookFailed",
         Event::RoomRecent(_) => "RoomRecent",
+        Event::RoomName(_) => "RoomName",
         Event::RoomLastOut { .. } => "RoomLastOut",
         Event::RoomMoveOffer(_) => "RoomMoveOffer",
         Event::RoomMoveOfferGone { .. } => "RoomMoveOfferGone",
@@ -967,8 +968,8 @@ pub fn name(update: &Event) -> &'static str {
         Event::SetupFrom(_) => "SetupFrom",
         Event::CameIn(_) => "CameIn",
         Event::EpisodeChecked(_) => "EpisodeChecked",
-        // The watch party's events, until the model drops them: the terminal sends nothing
-        // that makes them.
+        // Every event has an arm above; this one is for an event the model adds before the
+        // harness names it.
         #[allow(unreachable_patterns)]
         _ => "Retired",
     }
@@ -1344,6 +1345,7 @@ fn copy(update: &Event) -> Event {
         Event::RoomMoveOfferGone { id } => Event::RoomMoveOfferGone { id: id.clone() },
         Event::RoomFlushed => Event::RoomFlushed,
         Event::RoomRelays(r) => Event::RoomRelays(r.clone()),
+        Event::RoomName(v) => Event::RoomName(v.clone()),
         Event::SyncPairFailed { problem, device } => {
             Event::SyncPairFailed { problem: *problem, device: device.clone() }
         }
@@ -1361,8 +1363,8 @@ fn copy(update: &Event) -> Event {
                 problem: *problem,
             }
         }
-        // The watch party's events, until the model drops them: the terminal sends nothing
-        // that makes them.
+        // Every event has an arm above; this one is for an event the model adds before the
+        // harness keeps a copy of it.
         #[allow(unreachable_patterns)]
         other => panic!("the harness keeps no copy of {}", name(other)),
     }

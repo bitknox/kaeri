@@ -93,7 +93,7 @@ fn preload_row(h: &Harness) -> kaeri_tui::app::SettingLine {
     h.app()
         .setting_rows()
         .into_iter()
-        .find(|row| row.key == SettingKey::PreloadMetered)
+        .find(|row| row.key == Some(SettingKey::PreloadMetered))
         .expect("the Preload row")
 }
 
@@ -113,7 +113,7 @@ async fn preload_on_metered_steps_like_the_other_switches_and_is_kept() {
 
     // The row sits right under Auto-play next.
     let rows = h.app().setting_rows();
-    let at = |key| rows.iter().position(|row| row.key == key).unwrap();
+    let at = |key| rows.iter().position(|row| row.key == Some(key)).unwrap();
     assert_eq!(at(SettingKey::PreloadMetered), at(SettingKey::AutoNext) + 1);
 }
 

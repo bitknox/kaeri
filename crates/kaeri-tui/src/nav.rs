@@ -204,6 +204,8 @@ pub enum Overlay {
     Say,
     /// Leave the room? Asked first, always.
     LeaveRoom,
+    /// Your name in rooms: the one name every room sees.
+    RoomName,
     /// A store action that needs a yes: joining, leaving, removing someone.
     StoreConfirm,
     /// What can be done with one of a store's plugins.
@@ -292,6 +294,7 @@ impl Overlay {
             Self::JoinRoom => t::room_place_join(),
             Self::LeaveRoom => t::room_leave_title(),
             Self::Say => t::keys_hint_say(),
+            Self::RoomName => t::room_name_title(),
             Self::StoreConfirm => t::nav_overlay_store_confirm(),
             Self::PluginAction => t::nav_overlay_plugin_action(),
             Self::InviteName => t::nav_overlay_invite_name(),
@@ -362,6 +365,7 @@ impl Overlay {
                 | Self::JoinStore
                 | Self::JoinRoom
                 | Self::Say
+                | Self::RoomName
                 | Self::InviteName
                 | Self::SyncAddress
                 | Self::SyncUser

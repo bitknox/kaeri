@@ -465,6 +465,14 @@ pub(crate) fn status_hints_paged(
                     (Action::MarkAllPrevious, said(t::keys_hint_unmute()))
                 }
                 Some(_) => (Action::MarkAllPrevious, said(t::keys_hint_mute())),
+                None if app.on_own_row() => (
+                    Action::Open,
+                    said(if app.room.as_ref().is_some_and(|r| r.name_chosen) {
+                        t::room_name_own_hint()
+                    } else {
+                        t::room_chat_set_name()
+                    }),
+                ),
                 None if app.selected_room().is_some() => (Action::Open, said(t::room_rejoin())),
                 None if app.room_full.is_some() => (Action::Open, said(t::room_join_anyway())),
                 None => (Action::Open, hint_open()),
@@ -737,6 +745,7 @@ fn overlay_hints(
                 O::JoinStore => hint_check(),
                 O::JoinRoom => hint_open(),
                 O::Say => said(t::room_chat_send()),
+                O::RoomName => said(t::room_name_save()),
                 O::LeaveRoom => said(t::room_leave_menu_plain()),
                 O::InviteName => hint_make_link(),
                 O::SyncAddress
