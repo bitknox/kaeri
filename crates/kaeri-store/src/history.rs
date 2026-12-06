@@ -152,8 +152,10 @@ impl Store {
             }
 
             let episodes_done: u32 = tx.query_row(
-                "SELECT COUNT(DISTINCT episode) FROM watch_event
-                  WHERE anilist_id = ?1 AND completed = 1",
+                &format!(
+                    "SELECT COUNT(DISTINCT episode) FROM watch_event
+                      WHERE anilist_id = ?1 AND {FINISHED}"
+                ),
                 [event.anilist_id.get()],
                 |r| r.get(0),
             )?;
@@ -216,7 +218,8 @@ impl Store {
             // catch-up can be hundreds of episodes, and the per-episode form spent a
             // round trip on each one.
             let adopted = tx.execute(
-                "INSERT INTO watch_event
+                &format!(
+                    "INSERT INTO watch_event
                    (anilist_id, episode, position_secs, duration_secs, watched_secs,
                     provider_id, translation, completed, at)
                  WITH RECURSIVE series(n) AS (
@@ -226,14 +229,17 @@ impl Store {
                    FROM series
                   WHERE NOT EXISTS (
                      SELECT 1 FROM watch_event
-                      WHERE anilist_id = ?1 AND episode = CAST(n AS TEXT) AND completed = 1
-                  )",
+                      WHERE anilist_id = ?1 AND episode = CAST(n AS TEXT) AND {FINISHED}
+                  )"
+                ),
                 rusqlite::params![anilist_id.get(), upto, at],
             )? as u32;
 
             let episodes_done: u32 = tx.query_row(
-                "SELECT COUNT(DISTINCT episode) FROM watch_event
-                  WHERE anilist_id = ?1 AND completed = 1",
+                &format!(
+                    "SELECT COUNT(DISTINCT episode) FROM watch_event
+                      WHERE anilist_id = ?1 AND {FINISHED}"
+                ),
                 [anilist_id.get()],
                 |r| r.get(0),
             )?;
@@ -448,9 +454,11 @@ impl Store {
     pub fn tracker_progress(&self, anilist_id: AnilistId) -> Result<u32> {
         self.with_personal(|c| {
             let highest: i64 = c.query_row(
-                "SELECT COALESCE(MAX(CAST(episode AS INTEGER)), 0) FROM watch_event
-                  WHERE anilist_id = ?1 AND completed = 1
-                    AND episode <> '' AND episode NOT GLOB '*[^0-9]*'",
+                &format!(
+                    "SELECT COALESCE(MAX(CAST(episode AS INTEGER)), 0) FROM watch_event
+                      WHERE anilist_id = ?1 AND {FINISHED}
+                        AND episode <> '' AND episode NOT GLOB '*[^0-9]*'"
+                ),
                 [anilist_id.get()],
                 |r| r.get(0),
             )?;
@@ -498,8 +506,10 @@ impl Store {
     pub fn completed_episode_count(&self, anilist_id: AnilistId) -> Result<u32> {
         self.with_personal(|c| {
             Ok(c.query_row(
-                "SELECT COUNT(DISTINCT episode) FROM watch_event
-                  WHERE anilist_id = ?1 AND completed = 1",
+                &format!(
+                    "SELECT COUNT(DISTINCT episode) FROM watch_event
+                      WHERE anilist_id = ?1 AND {FINISHED}"
+                ),
                 [anilist_id.get()],
                 |r| r.get(0),
             )?)
@@ -512,10 +522,10 @@ impl Store {
     /// rows — every ten seconds of playback is one — so an early episode drops out of it.
     pub fn completed_episodes(&self, anilist_id: AnilistId) -> Result<Vec<String>> {
         self.with_personal(|c| {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare(&format!(
                 "SELECT DISTINCT episode FROM watch_event
-                  WHERE anilist_id = ?1 AND completed = 1",
-            )?;
+                  WHERE anilist_id = ?1 AND {FINISHED}"
+            ))?;
             let rows = stmt.query_map([anilist_id.get()], |r| r.get(0))?;
             Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
         })
@@ -537,6 +547,48 @@ impl Store {
         })
     }
 }
+
+/// Whether a `watch_event` row finished its episode, read off the outer `watch_event` row: a
+/// completed row, unless a playback took it over from the episode before.
+///
+/// A playback that took over a player window could read the last file's final positions as its
+/// own, before its own file loaded. It wrote the episode as finished at the last one's place
+/// with nothing watched (the carried row), and its tracker, committed by that row, wrote every
+/// row after it as finished too, until the playback ended short of the end and wrote an
+/// unfinished row. Those rows are kept as they were written, since history is synced and never
+/// rewritten, and are not read as a finish: from the carried row up to the next unfinished row
+/// from the same device, unless that run itself reached 85 % (the default threshold) of a known
+/// length. The carried row is one with nothing watched, written within three seconds of a row
+/// from the same device of another episode that was watched, at the same place.
+pub(crate) const FINISHED: &str = "completed = 1 AND NOT EXISTS (
+  SELECT 1 FROM watch_event carry
+   WHERE carry.anilist_id = watch_event.anilist_id AND carry.episode = watch_event.episode
+     AND carry.id <= watch_event.id
+     AND carry.completed = 1 AND carry.watched_secs <= 0 AND carry.position_secs > 0
+     AND substr(carry.uid, 1, instr(carry.uid, ':'))
+         IS substr(watch_event.uid, 1, instr(watch_event.uid, ':'))
+     AND EXISTS (SELECT 1 FROM watch_event other
+          WHERE other.anilist_id = carry.anilist_id AND other.episode <> carry.episode
+            AND other.at BETWEEN carry.at - 3 AND carry.at
+            AND abs(other.position_secs - carry.position_secs) < 1 AND other.watched_secs > 0
+            AND substr(other.uid, 1, instr(other.uid, ':'))
+                IS substr(carry.uid, 1, instr(carry.uid, ':')))
+     AND watch_event.id < COALESCE((SELECT MIN(ended.id) FROM watch_event ended
+          WHERE ended.anilist_id = carry.anilist_id AND ended.episode = carry.episode
+            AND ended.id > carry.id AND ended.completed = 0
+            AND substr(ended.uid, 1, instr(ended.uid, ':'))
+                IS substr(carry.uid, 1, instr(carry.uid, ':'))), 9223372036854775807)
+     AND NOT EXISTS (SELECT 1 FROM watch_event run
+          WHERE run.anilist_id = carry.anilist_id AND run.episode = carry.episode
+            AND run.id > carry.id AND run.duration_secs > 0
+            AND run.position_secs >= 0.85 * run.duration_secs
+            AND substr(run.uid, 1, instr(run.uid, ':'))
+                IS substr(carry.uid, 1, instr(carry.uid, ':'))
+            AND run.id < COALESCE((SELECT MIN(ended.id) FROM watch_event ended
+                 WHERE ended.anilist_id = carry.anilist_id AND ended.episode = carry.episode
+                   AND ended.id > carry.id AND ended.completed = 0
+                   AND substr(ended.uid, 1, instr(ended.uid, ':'))
+                       IS substr(carry.uid, 1, instr(carry.uid, ':'))), 9223372036854775807)))";
 
 /// Whether a `watch_event` row is a mark: an episode counted watched with nothing played, by
 /// hand or adopted from a tracker, rather than a playback's observation.
@@ -572,8 +624,10 @@ fn reproject(tx: &rusqlite::Transaction<'_>, anilist_id: AnilistId) -> Result<()
         return Ok(crate::sync::refresh_title(tx, anilist_id.get())?);
     }
     let episodes_done: u32 = tx.query_row(
-        "SELECT COUNT(DISTINCT episode) FROM watch_event
-          WHERE anilist_id = ?1 AND completed = 1",
+        &format!(
+            "SELECT COUNT(DISTINCT episode) FROM watch_event
+              WHERE anilist_id = ?1 AND {FINISHED}"
+        ),
         [anilist_id.get()],
         |r| r.get(0),
     )?;
@@ -1039,5 +1093,115 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         assert!(store.progress(AnilistId::new(1)).unwrap().is_none());
         assert_eq!(store.completed_episode_count(AnilistId::new(1)).unwrap(), 0);
+    }
+
+    /// Write `rows` as a playback did: `(episode, position, watched, completed, at)`, of a
+    /// 1425-second episode.
+    fn played(store: &Store, rows: &[(&str, f64, f64, bool, i64)]) {
+        for &(episode, position, watched_secs, completed, at) in rows {
+            store
+                .record_event(&WatchEvent {
+                    duration_secs: Some(1425.0),
+                    watched_secs,
+                    completed,
+                    at,
+                    ..WatchEvent::new(HOSHIKUZU, episode, position)
+                })
+                .unwrap();
+        }
+    }
+
+    /// Episode 1 played to its end, and the window rolled on to episode 2: the rows a playback
+    /// that read 1's last positions as 2's wrote.
+    fn carried(store: &Store) {
+        played(
+            store,
+            &[
+                ("1", 1300.0, 400.0, true, 1_000),
+                ("1", 1417.5, 446.0, true, 1_120),
+                // 2's playback, before its file loaded: 1's place, nothing watched.
+                ("2", 1417.5, 0.0, true, 1_120),
+                ("2", 0.0, 0.0, true, 1_121),
+                ("2", 10.0, 10.0, true, 1_131),
+                ("2", 377.0, 377.0, true, 1_500),
+                // Left a quarter in: the playback's end says unfinished.
+                ("2", 377.0, 377.0, false, 9_000),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_episode_finished_only_by_the_last_ones_place_is_not_finished() {
+        let store = Store::open_in_memory().unwrap();
+        carried(&store);
+        assert_eq!(store.completed_episodes(HOSHIKUZU).unwrap(), ["1"]);
+        assert_eq!(store.completed_episode_count(HOSHIKUZU).unwrap(), 1);
+        assert_eq!(store.tracker_progress(HOSHIKUZU).unwrap(), 1);
+        assert_eq!(store.progress(HOSHIKUZU).unwrap().unwrap().episodes_done, 1);
+        assert_eq!(store.stats().unwrap().episodes_completed, 1);
+        // Where it was left is still where it resumes.
+        assert_eq!(store.resume_position(HOSHIKUZU, "2").unwrap(), Some(377.0));
+    }
+
+    #[test]
+    fn an_episode_carried_into_and_then_watched_to_its_end_is_finished() {
+        let store = Store::open_in_memory().unwrap();
+        played(
+            &store,
+            &[
+                ("1", 1417.5, 446.0, true, 1_000),
+                ("2", 1417.5, 0.0, true, 1_000),
+                ("2", 0.0, 0.0, true, 1_001),
+                ("2", 1300.0, 1300.0, true, 2_300),
+                ("2", 1420.0, 1420.0, true, 2_420),
+            ],
+        );
+        let mut done = store.completed_episodes(HOSHIKUZU).unwrap();
+        done.sort();
+        assert_eq!(done, ["1", "2"]);
+    }
+
+    #[test]
+    fn a_carried_episode_watched_again_later_is_finished_by_that_play() {
+        let store = Store::open_in_memory().unwrap();
+        carried(&store);
+        played(
+            &store,
+            &[
+                ("2", 377.0, 0.0, false, 20_000),
+                ("2", 1220.0, 843.0, true, 20_850),
+                ("2", 1400.0, 1023.0, true, 21_030),
+            ],
+        );
+        let mut done = store.completed_episodes(HOSHIKUZU).unwrap();
+        done.sort();
+        assert_eq!(done, ["1", "2"]);
+    }
+
+    #[test]
+    fn a_mark_on_a_carried_episode_finishes_it() {
+        let store = Store::open_in_memory().unwrap();
+        carried(&store);
+        store.record_event(&marked("2", 10_000)).unwrap();
+        let mut done = store.completed_episodes(HOSHIKUZU).unwrap();
+        done.sort();
+        assert_eq!(done, ["1", "2"]);
+    }
+
+    #[test]
+    fn an_episode_finished_at_a_place_another_reached_long_before_is_finished() {
+        // The same place in two episodes is a carry only when written together.
+        let store = Store::open_in_memory().unwrap();
+        played(
+            &store,
+            &[
+                ("1", 1300.0, 446.0, true, 1_000),
+                ("2", 1300.0, 0.0, true, 50_000),
+                ("2", 1300.0, 0.0, false, 50_010),
+            ],
+        );
+        let mut done = store.completed_episodes(HOSHIKUZU).unwrap();
+        done.sort();
+        assert_eq!(done, ["1", "2"]);
     }
 }

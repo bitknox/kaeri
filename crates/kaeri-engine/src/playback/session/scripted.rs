@@ -3840,3 +3840,133 @@ async fn stats_never_name_a_shader_the_renderer_refused() {
     }
     assert!(said.iter().any(|v| v.contains("C4F16")), "{said:?}");
 }
+
+/// The next episode's file as a window that played another reports it: the last positions of
+/// the file it played arrive after the new playback took the window and before the new file
+/// loads, then the new file plays `to` seconds in and is left there.
+fn rolled_into(stale_at: f64, to: u32) -> Vec<PlaybackEvent> {
+    let mut events = vec![
+        PlaybackEvent::Progress { position: stale_at, duration: Some(RUNTIME) },
+        PlaybackEvent::Progress { position: stale_at + 0.04, duration: Some(RUNTIME) },
+        PlaybackEvent::Replaced,
+    ];
+    events.extend(opening(&[]));
+    events.extend(
+        (0..=to).map(|s| PlaybackEvent::Progress {
+            position: f64::from(s),
+            duration: Some(RUNTIME),
+        }),
+    );
+    events.push(PlaybackEvent::Ended { complete: false });
+    events
+}
+
+/// What `episode` of the test show has written down: each row's position and whether it
+/// finished the episode.
+fn rows(rig: &Rig, episode: &str) -> Vec<(f64, bool)> {
+    rig.store
+        .events_for(AnilistId::new(900_001), 1000)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.episode == episode)
+        .map(|e| (e.position_secs, e.completed))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_episode_rolled_on_at_the_end_starts_unwatched_where_its_own_file_starts() {
+    let rig = Rig::new(vec![file(&[], (1920, 1080)), rolled_into(119.5, 40)]);
+    let first = rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings()).await;
+    assert_eq!(ending(&first), Some(Ending::Complete { next: Some("2".into()) }));
+
+    rig.play(stream(StreamKind::Mp4), context("2", None), settings()).await;
+    let completed = rig.store.completed_episodes(AnilistId::new(900_001)).unwrap();
+    assert_eq!(completed, ["1"], "episode 2 was left 40 s in: {:?}", rows(&rig, "2"));
+    let two = rows(&rig, "2");
+    assert!(two.iter().all(|(at, _)| *at <= 40.0), "episode 1's place written as 2's: {two:?}");
+}
+
+#[tokio::test]
+async fn an_episode_picked_in_the_player_starts_unwatched_where_its_own_file_starts() {
+    use kaeri_model::playback::Successor;
+    // Episode 1 plays to 93 % and is left there for 2: Next, Up next, the Episodes panel and a
+    // party's roll all hand the window over the same way.
+    let mut one = opening(&[]);
+    one.extend(
+        (0..=111).map(|s| PlaybackEvent::Progress {
+            position: f64::from(s),
+            duration: Some(RUNTIME),
+        }),
+    );
+    let rig = Rig::new(vec![one, rolled_into(111.0, 40)]);
+    let (controls, commands) = mpsc::unbounded_channel::<PlayerCommand>();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let playing = rig.play_heard(
+        vec![stream(StreamKind::Mp4)],
+        context("1", Some("2")),
+        settings(),
+        commands,
+        tx,
+    );
+    let driving = async {
+        until_called(&rig, |call| *call == Call::Overlay(Overlay::Playing)).await;
+        // Once the tracker has the file where it was left.
+        while let Some(event) = rx.recv().await {
+            if matches!(event, Event::Playback { position, .. } if position >= 111.0) {
+                break;
+            }
+        }
+        controls
+            .send(PlayerCommand::Handover(Successor {
+                id: AnilistId::new(900_001),
+                title: "Stardust Wayfarer".into(),
+                episode: "2".into(),
+                translation: Translation::Sub,
+                cover_url: None,
+                banner_url: None,
+            }))
+            .unwrap();
+    };
+    tokio::join!(playing, driving);
+    assert_eq!(rig.store.completed_episodes(AnilistId::new(900_001)).unwrap(), ["1"]);
+
+    rig.play(stream(StreamKind::Mp4), context("2", None), settings()).await;
+    let calls = rig.opener.calls();
+    assert_eq!(
+        calls.iter().filter(|c| matches!(c, Call::Open { .. })).count(),
+        1,
+        "one window"
+    );
+    let completed = rig.store.completed_episodes(AnilistId::new(900_001)).unwrap();
+    assert_eq!(completed, ["1"], "episode 2 was left 40 s in: {:?}", rows(&rig, "2"));
+    let two = rows(&rig, "2");
+    assert!(two.iter().all(|(at, _)| *at <= 40.0), "episode 1's place written as 2's: {two:?}");
+}
+
+#[tokio::test]
+async fn another_stream_for_the_same_episode_takes_no_position_from_the_one_it_replaced() {
+    // A stream that breaks off at 600 s is replaced in the same window. A report the window
+    // made before the new stream loaded, as a front end's player can still be sending when the
+    // next file is asked for, is the old file's and must not finish the episode.
+    let mut broke = opening(&[]);
+    broke.extend((0..=60).map(|s| at_second(f64::from(s) * 10.0)));
+    broke.push(PlaybackEvent::Ended { complete: false });
+    let mut next = vec![at_second(1400.0)];
+    next.extend(opening(&[]));
+    next.extend((600..=605).map(|s| at_second(f64::from(s))));
+    next.push(PlaybackEvent::Ended { complete: false });
+    let rig = failing_rig(vec![broke, next], &[0]);
+    let streams =
+        vec![from("yamabiko", "cdn-a.example", 1080), from("kodama", "cdn-b.example", 1080)];
+    rig.play_all(streams, context("1", None), settings()).await;
+    assert_eq!(
+        loads(&rig.opener.calls()).len(),
+        2,
+        "the other stream loads in the same window"
+    );
+    assert!(
+        rig.store.completed_episodes(AnilistId::new(900_001)).unwrap().is_empty(),
+        "{:?}",
+        rows(&rig, "1")
+    );
+}

@@ -46,6 +46,9 @@ pub struct Player {
     /// A watch party left the player faster or slower than normal: the player keeps its speed
     /// into the next file, and past the party.
     pub room_speed: bool,
+    /// A file has been loaded in this window before: the next one's playback can hear the last
+    /// of the one before it until its own file has loaded.
+    pub used: bool,
 }
 
 impl Player {
@@ -59,6 +62,7 @@ impl Player {
             picture: Default::default(),
             stats: false,
             room_speed: false,
+            used: false,
         }
     }
 }

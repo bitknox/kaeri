@@ -97,9 +97,12 @@ impl Store {
             )?;
 
             stats.episodes_completed = c.query_row(
-                "SELECT COUNT(*) FROM (
-                     SELECT DISTINCT anilist_id, episode FROM watch_event WHERE completed = 1
-                 )",
+                &format!(
+                    "SELECT COUNT(*) FROM (
+                         SELECT DISTINCT anilist_id, episode FROM watch_event WHERE {}
+                     )",
+                    crate::history::FINISHED
+                ),
                 [],
                 |r| r.get(0),
             )?;
