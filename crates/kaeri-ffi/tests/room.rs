@@ -6581,3 +6581,115 @@ fn a_room_started_from_a_player_whose_last_sample_is_old_starts_on_its_place_now
     std::mem::forget(room);
     engine.shutdown();
 }
+
+/// Session F108, Android's roll to episode 8: the room moved on and played, and this player
+/// opened at the room's place; its seat's two Playing reports cued the room's place twice, seeks
+/// too small to show as jumps, each landing 0.4 s late. It sat 0.356 s behind for minutes. A
+/// player whose seeks take 250 ms (a gap under any threshold, which nothing else would ever
+/// close) is on the room within seconds of the new episode's start.
+#[test]
+fn a_player_whose_seek_takes_250_ms_starts_the_next_episode_on_the_playing_room() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, _) = watching_with_a_player(&engine);
+    // Mika moves the room on; it plays the new episode without this seat, still opening.
+    room.member_moves_on("Mika".into(), "10".into());
+    let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+            && (v.playing || !v.waiting.is_empty())
+    });
+    let (view, members) = if view.playing {
+        (view, members)
+    } else {
+        room.member_carries_on("Mika".into());
+        let (view, members, _) =
+            until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+        (view, members)
+    };
+    let started = read
+        .iter()
+        .position(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+        .expect("episode 10 started");
+    play_like_the_app(&engine, &read[started..]);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    // It opens where the room is, and takes each seek 250 ms.
+    let at = view_position(&view).expect("the room's place");
+    let player = Arc::new(Mutex::new(ClockPlayer::new(at, 250)));
+    let send = {
+        let engine = Arc::clone(&engine);
+        move |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None)
+    };
+    send(PlayerReport::FileLoaded);
+    send(PlayerReport::Property { name: "pause".into(), json: "false".into() });
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (player, stop, send) = (Arc::clone(&player), Arc::clone(&stop), send.clone());
+        thread::spawn(move || {
+            let mut said_length = false;
+            while !stop.load(Ordering::SeqCst) {
+                let at = player.lock().unwrap().place();
+                send(PlayerReport::Property {
+                    name: "time-pos".into(),
+                    json: format!("{at:.3}"),
+                });
+                // Its length comes a moment after its first frame: the second Playing report.
+                if !said_length {
+                    thread::sleep(Duration::from_millis(900));
+                    send(PlayerReport::Property {
+                        name: "duration".into(),
+                        json: "1440.0".into(),
+                    });
+                    said_length = true;
+                }
+                thread::sleep(Duration::from_millis(200));
+            }
+        })
+    };
+    let opened = std::time::Instant::now();
+    let obeying = |player: Arc<Mutex<ClockPlayer>>| {
+        let mut done = 0;
+        move |r: &[Event]| {
+            for e in &r[done..] {
+                if let Event::PlayerOps { playback: p, ops } = e
+                    && *p == playback
+                {
+                    player.lock().unwrap().obey(ops);
+                }
+            }
+            done = r.len();
+        }
+    };
+    let off = || {
+        let here = player.lock().unwrap().place();
+        here - room.member_room_position("Mika".into()).expect("the room's place")
+    };
+    let mut offs = Vec::new();
+    let mut seen = (Some(view), members);
+    for wait in [15, 17] {
+        let obey = Mutex::new(obeying(Arc::clone(&player)));
+        let (view, members, _) = until_from(&engine, seen, move |_, _, r| {
+            obey.lock().unwrap()(r);
+            opened.elapsed() >= Duration::from_secs(wait)
+        });
+        offs.push(off());
+        seen = (Some(view), members);
+    }
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    for (wait, off) in [15, 17].iter().zip(&offs) {
+        assert!(
+            off.abs() <= 0.1,
+            "{off:+.3} s off the room {wait} s into the episode: {offs:?}"
+        );
+    }
+    std::mem::forget(room);
+    engine.shutdown();
+}
