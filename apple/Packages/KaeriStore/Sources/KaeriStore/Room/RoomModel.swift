@@ -307,8 +307,9 @@ public final class RoomModel {
         if case .reconnecting = view.connection {
             return RoomStatus(title: RoomCopy.reconnectingToRoom, detail: RoomCopy.noRelay, action: nil, waits: false)
         }
-        if let me = you, me.state == .behind, let behind = me.behindS {
-            return RoomStatus(title: RoomCopy.watchingTogether, detail: RoomCopy.youreBehind(Int(behind.rounded())), action: nil, waits: false)
+        if let me = you, me.state == .behind {
+            let detail = Self.behindSeconds(me.behindS).map(RoomCopy.youreBehind) ?? RoomCopy.catchingUp
+            return RoomStatus(title: RoomCopy.watchingTogether, detail: detail, action: nil, waits: false)
         }
         let waiting = waitingFor
         let secs = waitSeconds(now)
@@ -377,6 +378,13 @@ public final class RoomModel {
         view?.waiting.contains { $0.id == member.id } ?? false
     }
 
+    /// Whole seconds behind the room, or nil under a second or with none said: then the row and
+    /// your own second line say "Catching up", never "0 s" (F114).
+    static func behindSeconds(_ behind: Float?) -> Int? {
+        guard let behind, behind >= 1 else { return nil }
+        return Int(behind.rounded())
+    }
+
     /// The word under a member's name.
     public func word(_ member: RoomMember, now: Int64) -> String {
         let secs = Self.seconds(since: member.sinceMs, now: now)
@@ -390,7 +398,7 @@ public final class RoomModel {
             let seeking = view?.waiting.contains { $0.id == member.id && $0.reason == .seeking } ?? false
             word = seeking ? RoomCopy.seeking(secs) : RoomCopy.loading(secs)
         case .buffering: word = RoomCopy.buffering(secs)
-        case .behind: word = RoomCopy.behind(Int((member.behindS ?? 0).rounded()))
+        case .behind: word = Self.behindSeconds(member.behindS).map(RoomCopy.behind) ?? RoomCopy.catchingUp
         case .otherEpisode: word = RoomCopy.onEpisode(member.episode?.episode ?? "")
         case .choosing: word = RoomCopy.choosing
         case .noSource: word = RoomCopy.noSourceFor(view?.episodeNumber ?? "")

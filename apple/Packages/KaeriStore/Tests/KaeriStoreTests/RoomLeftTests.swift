@@ -353,4 +353,30 @@ struct RoomLeftTests {
         #expect(RoomRelays.shown("wss://relay.example") == "relay.example")
         #expect(RoomRelays.shown("ws://localhost:8080") == "ws://localhost:8080")
     }
+
+    @Test func underASecondBehindIsCatchingUpNeverZeroSeconds() {
+        // F114: the engine's raw behind under 1 s rounded to "Behind · 0 s" on the row and
+        // "You're 0 s behind" in the heading. Under a second (or none said) is "Catching up".
+        let room = RoomModel()
+        room.apply(.roomJoined(view()))
+        func behind(_ you: Float?, _ mika: Float?) {
+            room.apply(.roomMembers([
+                RoomMember(id: "m-ada", name: "Ada", you: true, state: .behind, behindS: you),
+                RoomMember(id: "m-mika", name: "Mika", you: false, state: .behind, behindS: mika),
+            ]))
+        }
+        behind(0.4, 0.49)
+        #expect(room.status(now: 0).detail == RoomCopy.catchingUp)
+        #expect(room.word(room.people[1], now: 0) == RoomCopy.catchingUp)
+        behind(nil, nil)
+        #expect(room.status(now: 0).detail == RoomCopy.catchingUp)
+        #expect(room.word(room.people[1], now: 0) == RoomCopy.catchingUp)
+        behind(0.999, 0.999)
+        #expect(room.word(room.people[1], now: 0) == RoomCopy.catchingUp)
+        // From 1 s the seconds show.
+        behind(1.0, 2.6)
+        #expect(room.status(now: 0).detail == RoomCopy.youreBehind(1))
+        #expect(room.word(room.people[1], now: 0) == RoomCopy.behind(3))
+        #expect(RoomCopy.catchingUp == "Catching up")
+    }
 }

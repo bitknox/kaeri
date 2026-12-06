@@ -14,6 +14,8 @@ public enum RoomCopy {
     public static var pausedIt: String { L.roomStatePausedIt }
     public static var paused: String { L.roomStatePaused }
     public static func behind(_ s: Int) -> String { L.roomStateBehind(seconds: s) }
+    /// Under a second behind, the row and your own second line: never "0 s" (F114).
+    public static var catchingUp: String { L.roomStateCatchingUp }
     public static func loading(_ s: Int) -> String { L.roomStateLoading(seconds: s) }
     public static func buffering(_ s: Int) -> String { L.roomStateBuffering(seconds: s) }
     public static func seeking(_ s: Int) -> String { L.roomStateSeeking(seconds: s) }
