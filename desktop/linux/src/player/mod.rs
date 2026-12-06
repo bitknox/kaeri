@@ -258,7 +258,7 @@ pub struct PlayerView {
     stall_since: Cell<Option<Instant>>,
     /// The notices the player showed in a room (what members did, what they said): they go
     /// when the room is left, so none is still up in the next room or out of one.
-    room_toasts: RefCell<Vec<glib::WeakRef<adw::Toast>>>,
+    room_toasts: crate::notices::RoomToasts,
     /// An invite opened the player over the main window: when it goes unjoined, so does the
     /// player.
     invite_alone: Cell<bool>,
@@ -561,7 +561,7 @@ impl PlayerView {
             frame: Cell::new(None),
             mini_at: Cell::new(None),
             stall_since: Cell::new(None),
-            room_toasts: RefCell::default(),
+            room_toasts: crate::notices::RoomToasts::default(),
             invite_alone: Cell::new(false),
             room_marks: RefCell::default(),
             stall_tick: RefCell::default(),
@@ -1621,10 +1621,13 @@ impl PlayerView {
                 self.wake();
             }
             PlayerUi::StallCleared => self.stall_over(),
-            PlayerUi::Alert { text, .. } => {
+            PlayerUi::Alert { text, kind } => {
                 let toast = self.ctx.alert_toast(&crate::catalog::shown(text));
                 if self.in_room() {
-                    self.room_toasts.borrow_mut().push(toast.downgrade());
+                    // A room line (a member's act or words) comes as information; an alert of
+                    // the player's own is kept as it is.
+                    let line = *kind == kaeri_model::notice::NoticeKind::Info;
+                    self.room_toasts.add(&self.ctx.notices, &toast, line);
                 }
             }
             PlayerUi::Thumbnails { url } => self.preview.thumbnails(url.as_deref()),
@@ -3417,13 +3420,7 @@ impl PlayerView {
             Event::RoomLeft { why } => {
                 self.room_marks.replace(Vec::new());
                 self.ui.marked.set_reactions(Vec::new());
-                let shown: Vec<adw::Toast> = self
-                    .room_toasts
-                    .take()
-                    .iter()
-                    .filter_map(|toast| toast.upgrade())
-                    .collect();
-                self.ctx.notices.dismiss(shown);
+                self.ctx.notices.dismiss(self.room_toasts.take());
                 // Out of the room, a failed start is the player's own to say again.
                 self.ui.start.quiet(false);
                 use kaeri_model::room::RoomLeftWhy as W;
