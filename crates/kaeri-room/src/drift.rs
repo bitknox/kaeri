@@ -224,7 +224,7 @@ impl Drift {
                 return false;
             }
             let ahead = landing.gaps.iter().sum::<f64>() / landing.gaps.len() as f64;
-            return self.close_landing(&landing, ahead, room_pos, now, out);
+            return self.close_landing(&landing, ahead, true, room_pos, now, out);
         }
         let near = (-LANDING_STEADY..=LANDING_NEAR).contains(&(pos - landing.to));
         // A jump anywhere else is not this seek's: something else moved the player (the viewer, a
@@ -248,15 +248,17 @@ impl Drift {
             self.landing = Some(landing);
             return false;
         }
-        self.close_landing(&landing, pos - room_pos, room_pos, now, out)
+        self.close_landing(&landing, pos - room_pos, false, room_pos, now, out)
     }
 
     /// A landing measured `ahead` of the room: the seat's lead learned from it, and the gap
-    /// closed now. Returns whether it acted.
+    /// closed now. Measured at the window's `end` (no jump showed where it landed), only nudged.
+    /// Returns whether it acted.
     fn close_landing(
         &mut self,
         landing: &Landing,
         ahead: f64,
+        end: bool,
         room_pos: f64,
         now: i64,
         out: &mut Vec<Act>,
@@ -269,7 +271,14 @@ impl Drift {
         if ahead.abs() <= NUDGE_RESET || ahead.abs() > JUMP_THRESHOLD {
             return false;
         }
-        if ahead.abs() < SEEK_THRESHOLD || landing.again {
+        // Measured at the window's end, the gap may be the player's drift since it landed, not
+        // the seek's miss (the gh runner's order of F1's band: a player a second off after a seek
+        // that moved it by nothing was moved again). A second or so is nudged, as F1's band has
+        // it; more is left to drift as for any player.
+        if end && ahead.abs() > LANDED {
+            return false;
+        }
+        if ahead.abs() < SEEK_THRESHOLD || landing.again || end {
             let rate = if ahead > 0.0 { SLOWDOWN_RATE } else { SPEEDUP_RATE };
             self.nudged =
                 Some(Nudge { rate, until: now + Self::hold_ms(ahead.abs()), landing: true });
