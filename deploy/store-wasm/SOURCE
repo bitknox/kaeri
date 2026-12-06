@@ -57,7 +57,7 @@ smallvec v1.15.2 const_generics
 stable_deref_trait v1.2.1 
 subtle v2.6.1 
 syn v2.0.119 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut
-syn v3.0.3 clone-impls,default,derive,full,parsing,printing,proc-macro,visit-mut
+syn v3.0.10 clone-impls,default,derive,full,parsing,printing,proc-macro,visit-mut
 synstructure v0.13.2 default,proc-macro
 thiserror v2.0.21 default,std
 thiserror-impl v2.0.21 (proc-macro) 
