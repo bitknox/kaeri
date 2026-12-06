@@ -19,8 +19,17 @@ use crate::{
 
 /// The local calendar date an offset-from-now lands on. Shared with the renderer, so
 /// where the calendar *opens* and where it *rules* can never disagree.
-pub(crate) fn air_date(clock: &Clock, secs_from_now: i64) -> Option<chrono::NaiveDate> {
-    clock.date_of(clock.now_epoch() + secs_from_now)
+/// Seconds from the clock's now to a calendar row's broadcast, negative once it has aired: from
+/// the row's own instant ([`Entry::airing_at`]). Never from `airing_in`, which counts from when
+/// the engine built the row, so a row kept on screen, or a page loaded later, drifted by however
+/// long ago that was.
+pub(crate) fn airs_in(clock: &Clock, entry: &Entry) -> Option<i64> {
+    entry.airing_at.map(|at| at - clock.now_epoch())
+}
+
+/// The day a calendar row's broadcast falls on, in the clock's zone.
+pub(crate) fn air_day(clock: &Clock, entry: &Entry) -> Option<chrono::NaiveDate> {
+    entry.airing_at.and_then(|at| clock.date_of(at))
 }
 
 /// Idle ticks a rail change waits before fetching. The idle tick is 100 ms, so this is ~300 ms —
@@ -228,14 +237,13 @@ impl App {
     /// terminal's fold allows.
     fn today_cursor(&self) -> Option<Cursor> {
         let ContentList::Entries(entries) = &self.content else { return None };
-        let next = entries.iter().position(|e| e.airing_in.is_some_and(|secs| secs > 0))?;
+        let next = entries
+            .iter()
+            .position(|e| airs_in(&self.clock, e).is_some_and(|secs| secs > 0))?;
         let today = self.clock.today();
         let start_of_today = entries
             .iter()
-            .position(|e| {
-                e.airing_in
-                    .is_some_and(|secs| air_date(&self.clock, secs).is_some_and(|d| d >= today))
-            })
+            .position(|e| air_day(&self.clock, e).is_some_and(|d| d >= today))
             .unwrap_or(next);
         Some(Cursor {
             selected: next,
@@ -258,7 +266,7 @@ impl App {
             return;
         }
         let ContentList::Entries(entries) = &self.content else { return };
-        let day = |entry: &Entry| entry.airing_in.and_then(|s| air_date(&self.clock, s));
+        let day = |entry: &Entry| air_day(&self.clock, entry);
         let here = self.cursors.calendar.selected.min(entries.len().saturating_sub(1));
         let Some(today) = entries.get(here).and_then(day) else { return };
         let target = if action == Action::NextDay {
@@ -1723,6 +1731,7 @@ mod tests {
             .map(|(i, (day, hour))| {
                 let mut entry = Entry::new(AnilistId::new(i as u32 + 1), format!("Title {i}"));
                 entry.airing_in = Some(day * 86_400 + (hour - 12) * 3_600);
+                entry.airing_at = entry.airing_in.map(|secs| CALENDAR_NOON + secs);
                 entry
             })
             .collect();

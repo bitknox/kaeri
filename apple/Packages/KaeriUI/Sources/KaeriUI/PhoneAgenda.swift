@@ -99,8 +99,7 @@ struct PhoneCalendar: View {
         let broadcasts = store.broadcasts(mine: store.calendarMine)
         let byDay = Dictionary(grouping: broadcasts) { calendar.startOfDay(for: $0.airs) }
         let model = store.calendar
-        let anchor = TimeInterval(model.anchor ?? 0)
-        let airs = model.rows.compactMap { $0.airingIn.map { Date(timeIntervalSince1970: anchor + TimeInterval($0)) } }
+        let airs = model.rows.compactMap(\.airs)
         let first = min(airs.first.map { calendar.startOfDay(for: $0) } ?? today, today)
         let last = max(airs.last.map { calendar.startOfDay(for: $0) } ?? today, today)
         // My list with nothing from today on, once every day ahead is loaded: one line.
@@ -545,8 +544,7 @@ struct PhoneCalendar: View {
         holding = nil
         let model = store.calendar
         let calendar = Calendar.current
-        let anchor = TimeInterval(model.anchor ?? 0)
-        let airs = model.rows.compactMap { $0.airingIn.map { Date(timeIntervalSince1970: anchor + TimeInterval($0)) } }
+        let airs = model.rows.compactMap(\.airs)
         let last = airs.last.map { calendar.startOfDay(for: $0) } ?? calendar.startOfDay(for: .now)
         let first = airs.first.map { calendar.startOfDay(for: $0) } ?? calendar.startOfDay(for: .now)
         let end = calendar.date(byAdding: .day, value: 1, to: day)!
@@ -588,8 +586,7 @@ struct PhoneCalendar: View {
         let above = (topDay ?? today) > today
         let model = store.calendar
         let bounds = store.calendarBounds
-        let anchor = TimeInterval(model.anchor ?? 0)
-        let airs = model.rows.compactMap { $0.airingIn.map { Date(timeIntervalSince1970: anchor + TimeInterval($0)) } }
+        let airs = model.rows.compactMap(\.airs)
         let first = max(min(airs.first.map { calendar.startOfDay(for: $0) } ?? today, today), bounds.floor, shownFrom ?? .distantPast)
         let last = min(max(airs.last.map { calendar.startOfDay(for: $0) } ?? today, today), bounds.ceiling)
         let short = min(max(calendar.date(byAdding: .day, value: above ? 2 : -2, to: today)!, first), last)

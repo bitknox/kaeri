@@ -18,7 +18,10 @@ struct ScreenRulesTests {
         let coming = Broadcast(entry: e, episode: 9, airs: now.addingTimeInterval(90 * 60))
         #expect(coming.line(now: now) == "E9 in 1 h 30 min")
         #expect(!coming.isNew(now: now))
-        e.progress = TitleProgress(done: 8, next: 9)
+        // The engine's mark for the row's own episode, not the count of episodes done.
+        e.progress = TitleProgress(done: 9, next: 4)
+        #expect(!Broadcast(entry: e, episode: 8, airs: aired.airs).watched)
+        e.airingWatched = true
         #expect(Broadcast(entry: e, episode: 8, airs: aired.airs).watched)
     }
 

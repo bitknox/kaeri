@@ -10,13 +10,14 @@ use std::{
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use kaeri_core::settings::SettingValue;
+use kaeri_core::{ids::AnilistId, settings::SettingValue};
 use kaeri_i18n::t;
 use kaeri_model::{
     catalog::{ContentFor, ContentList, Entry, LibrarySegment},
     command::Command,
     event::Event,
     present,
+    progress::EpisodeProgress,
     settings::SettingKey,
 };
 
@@ -39,8 +40,23 @@ struct Broadcast {
 }
 
 impl Broadcast {
+    /// A calendar row as a broadcast, dated by its own instant ([`Entry::airing_at`]). Never the
+    /// window's anchor plus `airing_in`: that counts from when the engine built the row, so a
+    /// page loaded later landed early by however long after the anchor it was asked for.
+    fn of(row: &Entry) -> Option<Self> {
+        Some(Broadcast {
+            entry: row.clone(),
+            episode: row.airing_episode?,
+            airs: row.airing_at?,
+            was: row.delayed_from,
+        })
+    }
+
+    /// This episode is watched, as the engine marks the row from history
+    /// ([`Entry::airing_watched`]). Never the title's count of watched episodes, which ran past
+    /// episodes not yet aired once one was watched out of order or outside the numbering.
     fn watched(&self) -> bool {
-        self.entry.progress.as_ref().is_some_and(|p| p.done >= self.episode)
+        self.entry.airing_watched
     }
 
     /// Aired and not watched: the water dot.
@@ -94,6 +110,19 @@ impl Broadcast {
 }
 
 /// Whether a title is yours: under way here, or on your Watching or Planning list, and not dropped.
+/// The rows of title `id` as its episode table now marks their episodes, where the table has
+/// them: an episode watched since the calendar came is ticked at once.
+fn mark_from_table(rows: &mut [Entry], id: AnilistId, table: &[EpisodeProgress]) {
+    for row in rows.iter_mut().filter(|row| row.id == id) {
+        let Some(episode) = row.airing_episode else { continue };
+        if let Some(mark) =
+            table.iter().find(|e| e.number.trim().parse::<u32>().ok() == Some(episode))
+        {
+            row.airing_watched = mark.completed;
+        }
+    }
+}
+
 fn is_mine(entry: &Entry) -> bool {
     entry.list_status != Some(LibrarySegment::Dropped)
         && (entry.progress.is_some()
@@ -485,8 +514,11 @@ impl Page {
             }
             // The pick may have been changed elsewhere, in Settings.
             Event::Settings(_) => self.follow_setting(),
-            // Progress moved: a broadcast may be watched now.
-            Event::Progress { .. } if !self.rows.borrow().is_empty() => self.show(),
+            // Progress moved: a broadcast may be watched now, as the title's table says.
+            Event::Progress { id, episodes, .. } if !self.rows.borrow().is_empty() => {
+                mark_from_table(&mut self.rows.borrow_mut(), *id, episodes);
+                self.show();
+            }
             // Titles are named another way now: the week again, once it has been shown.
             Event::TitlesChanged(_) if self.answered.get() => self.load(),
             _ => {}
@@ -532,7 +564,7 @@ impl Page {
     fn held(&self) -> (i64, i64) {
         let anchor = self.anchor.get().unwrap_or_else(now);
         let rows = self.rows.borrow();
-        let airs = rows.iter().filter_map(|r| r.airing_in).map(|s| anchor + s);
+        let airs = rows.iter().filter_map(|r| r.airing_at);
         let from =
             if self.more_past.get() { airs.clone().min().unwrap_or(anchor) } else { i64::MIN };
         let to = if self.more_ahead.get() { airs.max().unwrap_or(anchor) } else { i64::MAX };
@@ -605,28 +637,22 @@ impl Page {
 
     /// The broadcasts, oldest first, each title as it now stands.
     fn broadcasts(&self, mine: bool) -> Vec<Broadcast> {
-        let anchor = self.anchor.get().unwrap_or_else(now);
         let known = self.ctx.hub.known.borrow();
         let mut broadcasts: Vec<Broadcast> = self
             .rows
             .borrow()
             .iter()
             .filter_map(|row| {
-                let (airing_in, episode) = (row.airing_in?, row.airing_episode?);
-                let mut entry = row.clone();
+                let mut broadcast = Broadcast::of(row)?;
                 if let Some(now) = known.entries.get(&row.id.get()) {
-                    entry.progress.clone_from(&now.progress);
-                    entry.list_status = now.list_status.or(entry.list_status);
+                    broadcast.entry.progress.clone_from(&now.progress);
+                    broadcast.entry.list_status =
+                        now.list_status.or(broadcast.entry.list_status);
                 }
-                if mine && !is_mine(&entry) {
+                if mine && !is_mine(&broadcast.entry) {
                     return None;
                 }
-                Some(Broadcast {
-                    entry,
-                    episode,
-                    airs: anchor + airing_in,
-                    was: row.delayed_from,
-                })
+                Some(broadcast)
             })
             .collect();
         broadcasts.sort_by_key(|b| b.airs);
@@ -1425,9 +1451,56 @@ mod tests {
         assert!(broadcast.spoken().starts_with("Episode 10, "));
         assert!(broadcast.spoken().contains(", Moved from "));
         assert!(broadcast.is_new(at + 1));
+        // Ten episodes watched out of order count to this one, and it is still new: only the
+        // engine's mark for this episode makes it watched.
         broadcast.entry.progress =
-            Some(kaeri_model::progress::TitleProgress { done: 10, next: 11 });
+            Some(kaeri_model::progress::TitleProgress { done: 10, next: 9 });
+        assert!(broadcast.is_new(at + 1), "the count marked an unwatched episode watched");
+        broadcast.entry.airing_watched = true;
         assert!(!broadcast.is_new(at + 1));
+    }
+
+    /// A page loaded a day after the window was made counts down from then, so the anchor plus
+    /// that countdown put the broadcast a day early.
+    #[test]
+    fn a_page_loaded_a_day_later_keeps_its_day() {
+        const DAY: i64 = 86_400;
+        let anchor = day(2026, 10, 19).to_unix();
+        let airs = anchor + 3 * DAY;
+        let mut row = Entry::new(kaeri_core::ids::AnilistId::new(1), "Lantern Harbour");
+        row.airing_episode = Some(8);
+        row.airing_in = Some(airs - (anchor + DAY));
+        row.airing_at = Some(airs);
+        assert_eq!(anchor + row.airing_in.unwrap(), airs - DAY);
+        assert_eq!(Broadcast::of(&row).map(|b| b.airs), Some(airs));
+        row.airing_at = None;
+        assert!(Broadcast::of(&row).is_none(), "a row with no instant is not dated");
+    }
+
+    #[test]
+    fn the_episode_table_ticks_a_broadcast_watched_since() {
+        let id = kaeri_core::ids::AnilistId::new(1);
+        let row = |episode| {
+            let mut row = Entry::new(id, "Lantern Harbour");
+            row.airing_episode = Some(episode);
+            row
+        };
+        let mut other = row(8);
+        other.id = kaeri_core::ids::AnilistId::new(2);
+        let mut rows = vec![row(8), row(9), other];
+        let mark = |number: &str, completed| EpisodeProgress {
+            number: number.into(),
+            watched: if completed { 1.0 } else { 0.0 },
+            completed,
+            spoiler_ahead: false,
+        };
+        mark_from_table(&mut rows, id, &[mark("7", true), mark("8", true), mark("9", false)]);
+        assert!(rows[0].airing_watched);
+        assert!(!rows[1].airing_watched);
+        assert!(!rows[2].airing_watched, "another title's row is left alone");
+        // A table without the episode leaves the engine's mark as it was.
+        mark_from_table(&mut rows, id, &[mark("7", false)]);
+        assert!(rows[0].airing_watched);
     }
 
     #[test]

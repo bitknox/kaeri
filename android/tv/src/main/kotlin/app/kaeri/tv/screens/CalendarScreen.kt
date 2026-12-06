@@ -111,15 +111,16 @@ import androidx.compose.ui.platform.LocalContext
 /** One broadcast: a title, its episode, and when it airs. */
 data class Airing(val entry: Entry, val episode: UInt, val at: Instant)
 
-/** The window's broadcasts, each dated against its anchor, in air order. */
-fun CalendarModel.Window.airings(now: Instant = AppClock.now()): List<Airing> {
-    val from = anchor?.let(Instant::ofEpochSecond) ?: now
-    return rows.mapNotNull { row ->
-        val seconds = row.airingIn ?: return@mapNotNull null
-        val episode = row.airingEpisode ?: return@mapNotNull null
-        Airing(row, episode, from.plusSeconds(seconds))
-    }.sortedBy { it.at }
-}
+/**
+ * The window's broadcasts, each dated by its own instant ([Entry.airingAt]), in air order. Never
+ * the anchor plus `airingIn`, which counts from when the engine built the row, so a page loaded
+ * later landed early.
+ */
+fun CalendarModel.Window.airings(): List<Airing> = rows.mapNotNull { row ->
+    val at = row.airingAt ?: return@mapNotNull null
+    val episode = row.airingEpisode ?: return@mapNotNull null
+    Airing(row, episode, Instant.ofEpochSecond(at))
+}.sortedBy { it.at }
 
 /** "Today", then "Wed 21" and so on; the 1st names its month: "Sun 1 Nov". */
 fun dayLabel(context: Context, day: LocalDate, today: LocalDate): String = when {
@@ -197,7 +198,7 @@ fun CalendarScreen(nav: TvNavigator, memory: FocusMemory, onOpen: (AnilistId) ->
         ?.coerceAtLeast(0) ?: 0
     var offset by rememberSaveable { mutableIntStateOf(store.calendar.opensOn.coerceIn(-floorDays, ceilingDays)) }
     val day = today.plusDays(offset.toLong())
-    val airings = remember(window) { window.airings(now) }
+    val airings = remember(window) { window.airings() }
     val shown = airings.filter { it.at.atZone(zone).toLocalDate() == day && (!onlyMine || it.entry.listStatus != null) }
     // The next airing today leads; on another day, its first.
     val lead = shown.indexOfFirst { it.at >= now }.takeIf { it >= 0 } ?: 0

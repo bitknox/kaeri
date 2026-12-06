@@ -344,13 +344,15 @@ public enum Showcase: String, CaseIterable, Sendable {
     /// Two more broadcasts today, at 16:30 and 21:00, so the iPhone's calendar, which opens on
     /// today, has rows: one at an estimated time, one of the dub's own time.
     static func later(_ rows: [Entry], anchor: Int64, now: Date) -> [Entry] {
-        let shown = Array(rows.filter { $0.airingIn != nil && $0.airingEpisode != nil }.prefix(2))
+        let shown = Array(rows.filter { $0.airingAt != nil && $0.airingEpisode != nil }.prefix(2))
         let times = [(16, 30), (21, 0)].map { hour, minute in
             Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: now) ?? now
         }
         return shown.enumerated().map { index, row in
             var row = row
             row.airingIn = Int64(times[index].timeIntervalSince1970) - anchor
+            row.airingAt = Int64(times[index].timeIntervalSince1970)
+            row.airingWatched = false
             row.airingEpisode = (row.airingEpisode ?? 0) + 1
             row.delayedFrom = nil
             row.airingApproximate = index == 0

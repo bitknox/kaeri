@@ -220,7 +220,7 @@ public sealed class Known
     /// <summary>The search asked last, which a change of title language asks again.</summary>
     ContentFor.Search? lastSearch;
 
-    /// <summary>The calendar's broadcasts count their <c>AiringIn</c> from this Unix time.</summary>
+    /// <summary>The calendar window's anchor, a Unix time, which its earlier and later pages are asked against.</summary>
     public long? CalendarAnchor { get; private set; }
 
     /// <summary>

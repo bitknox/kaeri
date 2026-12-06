@@ -628,9 +628,11 @@ fn timeline(window: &Window, store: &Store) -> Option<Vec<Entry>> {
         return None;
     }
     let boundary = entries.iter().filter(|e| e.airing_in.is_some_and(|t| t <= 0)).count();
-    let guessed = estimated(&entries, now, window.anchor + CALENDAR_FUTURE, |id, episode| {
-        store.airing_time(id, episode).ok().flatten()
-    });
+    let mut guessed =
+        estimated(&entries, now, window.anchor + CALENDAR_FUTURE, |id, episode| {
+            store.airing_time(id, episode).ok().flatten()
+        });
+    data::mark_watched(&mut guessed, store);
     if !guessed.is_empty() {
         tracing::info!(count = guessed.len(), "calendar rows estimated");
         entries.extend(guessed);
@@ -727,6 +729,9 @@ fn estimated(
             (next > now && next <= until).then(|| Entry {
                 airing_episode: Some(episode + 1),
                 airing_in: Some(next - now),
+                airing_at: Some(next),
+                // Another episode's: worked out again for this one by the caller.
+                airing_watched: false,
                 delayed_from: None,
                 airing_approximate: true,
                 ..last.clone()
@@ -804,12 +809,16 @@ mod tests {
 
     #[test]
     fn a_weekly_show_with_no_schedule_left_gets_its_next_episode_a_week_on() {
-        let rows = [row(4, -8 * DAY), row(5, -DAY)];
+        let mut rows = [row(4, -8 * DAY), row(5, -DAY)];
+        // Episode 5 watched: what the guess is about is episode 6, which is not.
+        rows[1].airing_watched = true;
         let guessed = estimated(&rows, NOW, UNTIL, never);
         assert_eq!(guessed.len(), 1);
         let next = &guessed[0];
         assert_eq!(next.airing_episode, Some(6));
         assert_eq!(next.airing_in, Some(6 * DAY));
+        assert_eq!(next.airing_at, Some(NOW + 6 * DAY));
+        assert!(!next.airing_watched);
         assert!(next.airing_approximate);
         assert!(!rows[1].airing_approximate, "AniList's own rows are not estimates");
     }

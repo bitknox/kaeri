@@ -67,7 +67,7 @@ mod text;
 mod title;
 mod together;
 
-pub(crate) use self::lists::air_date;
+pub(crate) use self::lists::{air_day, airs_in};
 pub(crate) use self::notices::LOG_ROW;
 pub use self::room_name::length as room_name_length;
 use self::title::TitleFrame;

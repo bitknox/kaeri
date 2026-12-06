@@ -12,7 +12,7 @@ use kaeri_model::{
 use ratatui::{buffer::Buffer, layout::Rect, style::Modifier, widgets::Widget};
 
 use crate::{
-    app::{App, Field, air_date},
+    app::{App, Field, air_day, airs_in},
     clock::{Clock, month_short},
     layout,
     nav::{Focus, Section},
@@ -152,7 +152,7 @@ pub(super) fn render_list(buf: &mut Buffer, app: &App, area: Rect, section: Sect
                 let episode =
                     shown.clone().map(|e| calendar_episode(e).cells()).max().unwrap_or(0);
                 let time = shown
-                    .filter_map(|e| Some(calendar_when(e, e.airing_in?)))
+                    .filter_map(|e| Some(calendar_when(e, airs_in(&app.clock, e)?)))
                     .map(|when| when.cells())
                     .max()
                     .unwrap_or(0);
@@ -187,8 +187,7 @@ pub(super) fn render_list(buf: &mut Buffer, app: &App, area: Rect, section: Sect
             }
             for (i, entry) in entries.iter().enumerate().skip(start).take(fits) {
                 if section == Section::Calendar
-                    && let Some(secs) = entry.airing_in
-                    && let Some(day) = air_date(&app.clock, secs)
+                    && let Some(day) = air_day(&app.clock, entry)
                     && current_day != Some(day)
                 {
                     // A blank row before each ruling after the first — the separation is
@@ -207,7 +206,14 @@ pub(super) fn render_list(buf: &mut Buffer, app: &App, area: Rect, section: Sect
                 // Trailing text answers the question the *current screen* is about:
                 // how far along you are, when it airs, or how good it is. The bool says
                 // whether it is an actionable fact, which draws in the state role.
-                let trailing = match (entry.progress, section, entry.airing_in) {
+                // The calendar times a row from its own instant; the other lists' countdown is
+                // the title's schedule.
+                let airs = if section == Section::Calendar {
+                    airs_in(&app.clock, entry)
+                } else {
+                    entry.airing_in
+                };
+                let trailing = match (entry.progress, section, airs) {
                     // Search answers what a title is: how many episodes, how far its dub goes,
                     // and how good it is, in columns.
                     _ if counts.is_some() => {
@@ -266,7 +272,7 @@ pub(super) fn render_list(buf: &mut Buffer, app: &App, area: Rect, section: Sect
                         let episode = calendar_episode(entry);
                         Some((
                             format!("{:<ew$}  {:>tw$}", episode, calendar_when(entry, secs)),
-                            secs <= 0 && entry.progress.is_some(),
+                            calendar_actionable(entry, secs),
                         ))
                     }
                     // The same count the preview and the Title page give, rather than a bare
@@ -494,7 +500,7 @@ fn calendar_rows(
     let mut rows = 0;
     let mut day = None;
     for entry in entries.iter().take(through + 1).skip(from) {
-        let this = entry.airing_in.and_then(|secs| air_date(clock, secs));
+        let this = air_day(clock, entry);
         if this.is_some() && this != day {
             rows += if rows == 0 { 1 } else { 2 };
             day = this;
@@ -1041,6 +1047,12 @@ fn episode_text(episode: u32, dubbed: bool) -> String {
 }
 
 /// A calendar row's time column, `secs` from now, "~" before an estimate: "~In 6d 23h".
+/// Whether a calendar row is one to act on, drawn in the state role: out, of a show you follow,
+/// and not watched, as the engine marks the row by its own episode ([`Entry::airing_watched`]).
+fn calendar_actionable(entry: &Entry, secs: i64) -> bool {
+    secs <= 0 && entry.progress.is_some() && !entry.airing_watched
+}
+
 fn calendar_when(entry: &Entry, secs: i64) -> String {
     let time = if secs > 0 {
         t::lists_time_in(&countdown_text(secs))
@@ -1285,18 +1297,19 @@ mod tests {
     fn the_calendar_is_ruled_by_day() {
         let mut app = app_with(ContentList::Empty);
         app.go_to_section(Section::Calendar);
-        let mut aired = entry(1, "Aired Recently");
-        aired.airing_in = Some(-1);
-        let mut upcoming = entry(2, "Airs Later");
-        upcoming.airing_in = Some(26 * 3600);
-        app.apply(app.content_here(ContentList::Entries(vec![aired, upcoming])));
+        let now = app.clock.now_epoch();
+        let aired = Entry { airing_at: Some(now - 1), ..entry(1, "Aired Recently") };
+        let upcoming = Entry { airing_at: Some(now + 26 * 3600), ..entry(2, "Airs Later") };
+        app.apply(
+            app.content_here(ContentList::Entries(vec![aired.clone(), upcoming.clone()])),
+        );
 
         let text = text_of(&render_to_buffer(&mut app, 120, 30));
         // Labels computed by the same helpers the renderer uses, so the assertion holds
         // whatever the wall clock says. 26 hours apart is always two different days.
-        let first = super::day_label(&app.clock, super::air_date(&app.clock, -1).unwrap());
+        let first = super::day_label(&app.clock, super::air_day(&app.clock, &aired).unwrap());
         let second =
-            super::day_label(&app.clock, super::air_date(&app.clock, 26 * 3600).unwrap());
+            super::day_label(&app.clock, super::air_day(&app.clock, &upcoming).unwrap());
         assert_ne!(first, second);
         // Headings are drawn as the day's label is worded.
         assert!(text.contains(&first), "missing the {first} ruling:\n{text}");
@@ -1309,6 +1322,7 @@ mod tests {
         let mut app = app_with(ContentList::Empty);
         app.clock = clock;
         app.go_to_section(Section::Calendar);
+        let entries = dated(&app.clock, entries);
         app.apply(app.content_here(ContentList::Entries(entries)));
         text_of(&render_to_buffer(&mut app, 120, 34))
     }
@@ -1473,8 +1487,49 @@ mod tests {
     fn calendar_with(rows: Vec<Entry>) -> App {
         let mut app = app_with(ContentList::Empty);
         app.go_to_section(Section::Calendar);
+        let rows = dated(&app.clock, rows);
         app.apply(app.content_here(ContentList::Entries(rows)));
         app
+    }
+
+    /// Calendar rows dated as the engine dates them: each at the instant its `airing_in`
+    /// counts to from the clock's now, as if built this moment.
+    fn dated(clock: &Clock, rows: Vec<Entry>) -> Vec<Entry> {
+        let now = clock.now_epoch();
+        rows.into_iter()
+            .map(|row| Entry { airing_at: row.airing_in.map(|secs| now + secs), ..row })
+            .collect()
+    }
+
+    /// A page built a day before it is drawn, as a calendar kept open or a week paged in later
+    /// is: its countdown is a day stale, and the row is ruled and timed from its own instant.
+    #[test]
+    fn a_row_built_a_day_ago_is_ruled_on_the_day_it_airs() {
+        const DAY: i64 = 86_400;
+        let clock = Clock::fixed(NOON_MONDAY, crate::clock::Zone::utc());
+        let row = Entry {
+            // Built a day ago, when it was four days and an hour away.
+            airing_in: Some(4 * DAY + 3_600),
+            airing_at: Some(NOON_MONDAY + 3 * DAY + 3_600),
+            ..airing(1, "Kaze no Tegami", 8, 0)
+        };
+        let mut app = app_with(ContentList::Empty);
+        app.clock = clock;
+        app.go_to_section(Section::Calendar);
+        app.apply(app.content_here(ContentList::Entries(vec![row])));
+        let text = text_of(&render_to_buffer(&mut app, 120, 34)).to_lowercase();
+        assert!(text.contains("thursday · 22 oct") && !text.contains("friday"), "{text}");
+        assert!(text.contains("in 3 d 1 h"), "{text}");
+    }
+
+    /// An aired episode you watched is not one to act on, whatever the title's count says.
+    #[test]
+    fn a_watched_broadcast_is_not_marked_to_act_on() {
+        let mut row = airing(1, "Kaze no Tegami", 4, -3_600);
+        row.progress = Some(TitleProgress { done: 3, next: 4 });
+        assert!(super::calendar_actionable(&row, -3_600));
+        row.airing_watched = true;
+        assert!(!super::calendar_actionable(&row, -3_600), "watched, still drawn to act on");
     }
 
     /// One show, several episodes airing a few minutes apart, under a title long enough to be
@@ -1585,6 +1640,7 @@ mod tests {
         app.clock =
             Clock::fixed(NOON_MONDAY - 1_740, crate::clock::Zone::hours_east(2).unwrap());
         app.go_to_section(Section::Calendar);
+        let rows = dated(&app.clock, rows);
         app.apply(app.content_here(ContentList::Entries(rows)));
         app.nav.focus_stage();
         let visible = visible_rows(Rect::new(0, 0, 120, 30), Section::Calendar);

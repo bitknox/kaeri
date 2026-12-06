@@ -39,14 +39,31 @@ val Entry.genreLine: String?
 /** One broadcast in the calendar: a title, the episode, and when it airs. */
 data class Broadcast(val entry: Entry, val episode: UInt, val airs: Instant)
 
-/** The calendar's broadcasts, each dated against the window's anchor. */
-fun CalendarModel.Window.broadcasts(now: Instant = AppClock.now()): List<Broadcast> {
-    val anchor = anchor?.let(Instant::ofEpochSecond) ?: now
-    return rows.mapNotNull { row ->
-        val airingIn = row.airingIn ?: return@mapNotNull null
-        val episode = row.airingEpisode ?: return@mapNotNull null
-        Broadcast(row, episode, anchor.plusSeconds(airingIn))
-    }
+/**
+ * The calendar's broadcasts, each dated by its own instant ([Entry.airingAt]). Never the window's
+ * anchor plus `airingIn`: that counts from when the engine built the row, so a page loaded later
+ * landed early by however long after the anchor it was asked for.
+ */
+fun CalendarModel.Window.broadcasts(): List<Broadcast> = rows.mapNotNull { row ->
+    val at = row.airingAt ?: return@mapNotNull null
+    val episode = row.airingEpisode ?: return@mapNotNull null
+    Broadcast(row, episode, Instant.ofEpochSecond(at))
+}
+
+/**
+ * Whether this broadcast's own episode is watched, as the engine marks the row from history
+ * ([Entry.airingWatched]). Never the title's count of watched episodes, which ran past episodes
+ * that have not aired once one was watched out of order or outside the numbering.
+ */
+val Broadcast.watched: Boolean get() = entry.airingWatched
+
+/**
+ * This broadcast as the title's episode table now marks its episode, when the table is loaded:
+ * an episode watched since the calendar came is ticked at once, without the count.
+ */
+fun Broadcast.markedBy(table: List<EpisodeRow>?): Broadcast {
+    val mark = table?.firstOrNull { it.number.trim() == episode.toString() }?.completed ?: return this
+    return if (mark == entry.airingWatched) this else copy(entry = entry.copy(airingWatched = mark))
 }
 
 /** The broadcasts that air on [now]'s date where the phone is. */
