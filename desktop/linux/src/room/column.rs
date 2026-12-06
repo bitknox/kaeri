@@ -302,9 +302,9 @@ impl Column {
                     let a = a.clone();
                     let follow = Rc::clone(&follow);
                     glib::idle_add_local_once(move || {
-                        feed_trace("end set before", &a, follow.get());
+                        feed_trace("end set before", &a, follow.get()); // i18n-skip
                         a.set_value(a.upper() - a.page_size());
-                        feed_trace("end set after", &a, follow.get());
+                        feed_trace("end set after", &a, follow.get()); // i18n-skip
                     });
                 }
             }
