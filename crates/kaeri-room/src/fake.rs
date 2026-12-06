@@ -974,6 +974,7 @@ impl FakeRoom {
             let mut head = m.room.playhead()?.clone();
             head.play = play;
             head.cause = if play { Cause::Play } else { Cause::Pause };
+            head.paused_by = (!play).then(|| m.mid.clone());
             head.by = m.mid.clone();
             head.pk = m.session.clone();
             head.t -= 1;
@@ -1884,6 +1885,11 @@ impl FakeRoom {
     pub fn member_room_position(&self, name: &str) -> Option<f64> {
         let now = self.now();
         self.bus.lock().members.get(name).and_then(|m| m.room.position(now))
+    }
+
+    /// Whether `name`'s room plays, by the last write it heard (`None`: no write yet).
+    pub fn member_room_playing(&self, name: &str) -> Option<bool> {
+        self.bus.lock().members.get(name).and_then(|m| m.room.playhead().map(|h| h.play))
     }
 
     /// What `name`'s room reads for member `mid` now (`None`: not a member there).
