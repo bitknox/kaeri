@@ -53,6 +53,12 @@ pub const EXPECT_SEEK_MS: i64 = 5_000;
 pub const TOLD_KEPT: usize = 4;
 /// A jump is the viewer's only this soon after the player said the viewer seeked, ms.
 pub const VIEWER_SEEK_MS: i64 = 5_000;
+/// A cued seek while the room plays has landed once two samples near its place agree with
+/// playing, within this many seconds of each other's time.
+pub const LANDING_STEADY: f64 = 0.1;
+/// The most a seat's seeks are led by, seconds: a measured landing later than this is no seek's
+/// own latency.
+pub const MAX_LEAD: f64 = 1.5;
 /// Behind past this many seconds...
 pub const BEHIND_SECONDS: f64 = 3.0;
 /// ...for this long, ms.
@@ -80,6 +86,9 @@ pub enum Act {
 struct Nudge {
     rate: f64,
     until: i64,
+    /// Closing a landing's measured gap (session F108): held until it is closed, not just
+    /// within [`NUDGE_RESET`], as the gap is known, not one sample's.
+    landing: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -121,6 +130,26 @@ pub struct Drift {
     behind: bool,
     behind_since: Option<i64>,
     near_since: Option<i64>,
+    /// How long this seat's player takes from a seek's cue to playing at its place, seconds,
+    /// learned from its landings (session F108): a cue while the room plays aims this far ahead,
+    /// so the player lands on the room's place, not that far behind it. Kept for the seat, past
+    /// a new file or room.
+    lead: f64,
+    /// A cued seek while the room plays, until its landing is measured.
+    landing: Option<Landing>,
+}
+
+/// A seek cued while the room plays, until where it landed is known.
+#[derive(Debug, Clone, Copy)]
+struct Landing {
+    /// The place the player was told.
+    to: f64,
+    /// How far ahead of the room's place `to` was aimed.
+    lead: f64,
+    /// The first sample at the place, while it plays.
+    first: Option<(f64, i64)>,
+    /// Whether this is already a second seek for the same landing.
+    again: bool,
 }
 
 impl Drift {
@@ -128,8 +157,87 @@ impl Drift {
     /// normal speed on the next sample.
     pub fn reset(&mut self) {
         let owed = self.speed_owed || self.nudged.is_some();
+        let lead = self.lead;
         *self = Self::default();
         self.speed_owed = owed;
+        self.lead = lead;
+    }
+
+    /// How far ahead of the room's place this seat's seeks aim while the room plays, seconds.
+    pub fn lead(&self) -> f64 {
+        self.lead
+    }
+
+    /// The room, playing, told the player to go to its place `place`: aimed [`Drift::lead`] ahead
+    /// so the player lands on the room, and measured once it lands (session F108: Linux's seek
+    /// and first frame took 0.4 s while the room played on, and the player stayed 0.4 s behind
+    /// for good, under every threshold). Returns the place to tell the player.
+    pub fn cued_seek_playing(&mut self, place: f64, now: i64) -> f64 {
+        let to = place + self.lead;
+        self.cued_seek(to, now);
+        self.landing = Some(Landing { to, lead: self.lead, first: None, again: false });
+        to
+    }
+
+    /// A cued seek while the room plays, measured where it landed: once two samples at its place
+    /// agree with playing, the gap to the room is what the seek took that its aim didn't lead
+    /// by. The seat's lead is learned from it, and the gap is closed now, not left under the
+    /// thresholds: a correction of a gap under [`SEEK_THRESHOLD`] (a second seek would be a
+    /// second jump on screen), else the place again, aimed with the new lead. Returns whether
+    /// it acted.
+    fn landed(
+        &mut self,
+        pos: f64,
+        speed: f64,
+        now: i64,
+        fresh: bool,
+        room_pos: f64,
+        out: &mut Vec<Act>,
+    ) -> bool {
+        let Some(mut landing) = self.landing.take() else { return false };
+        // The seek's window ran out unmeasured (a player that never got there): left to drift.
+        if self.expect_seek.is_none() {
+            return false;
+        }
+        let near = (pos - landing.to).abs() <= LANDED;
+        // Only a jump there is the seek's landing: a sample from before it, near already, would
+        // measure where the player was, not where the seek took it.
+        let Some((first, at)) = landing.first else {
+            if near && fresh {
+                landing.first = Some((pos, now));
+            }
+            self.landing = Some(landing);
+            return false;
+        };
+        let played = (now - at) as f64 / 1000.0 * speed;
+        if (pos - (first + played)).abs() > LANDING_STEADY {
+            // Not playing on from there yet (its frame still to come, or it landed only now).
+            landing.first = near.then_some((pos, now));
+            self.landing = Some(landing);
+            return false;
+        }
+        let ahead = pos - room_pos;
+        self.lead = (landing.lead - ahead).clamp(0.0, MAX_LEAD);
+        // Landed: drift judges this player from here, with no seek still awaited.
+        self.expect_seek = None;
+        self.settle_until = now;
+        self.recent.clear();
+        if ahead.abs() <= NUDGE_RESET || ahead.abs() > JUMP_THRESHOLD {
+            return false;
+        }
+        if ahead.abs() < SEEK_THRESHOLD || landing.again {
+            let rate = if ahead > 0.0 { SLOWDOWN_RATE } else { SPEEDUP_RATE };
+            self.nudged =
+                Some(Nudge { rate, until: now + Self::hold_ms(ahead.abs()), landing: true });
+            self.rest_until = now;
+            out.push(Act::Speed(rate));
+            return true;
+        }
+        let to = room_pos + self.lead;
+        self.cued_seek(to, now);
+        self.landing = Some(Landing { to, lead: self.lead, first: None, again: true });
+        out.push(Act::Seek(to));
+        true
     }
 
     /// How long a correction of `gap` seconds holds at most, ms: the time it takes to close at
@@ -159,6 +267,7 @@ impl Drift {
         // Samples from before the sleep say nothing of now.
         self.last = None;
         self.expect_seek = None;
+        self.landing = None;
         self.viewer_seek_at = None;
         self.asked_at = None;
         self.behind_since = None;
@@ -209,6 +318,7 @@ impl Drift {
     /// close: normal speed on the next sample, however small the seek.
     pub fn cued_seek(&mut self, to: f64, now: i64) {
         self.recent.clear();
+        self.landing = None;
         if self.nudged.take().is_some() {
             self.rest_until = now + NUDGE_REST_MS;
             self.speed_owed = true;
@@ -263,10 +373,11 @@ impl Drift {
             self.expect_seek = None;
         }
         // A jump playing doesn't explain: the room's own seek, or the viewer's.
+        let mut jumped = false;
         if let Some(last) = last {
             let played =
                 if last.paused { 0.0 } else { (now - last.at) as f64 / 1000.0 * last.speed };
-            let jumped = (pos - (last.pos + played)).abs() > SEEK_THRESHOLD;
+            jumped = (pos - (last.pos + played)).abs() > SEEK_THRESHOLD;
             if jumped {
                 // The gap a correction was sized for is gone: normal speed again.
                 self.unnudge(now, &mut out);
@@ -298,6 +409,7 @@ impl Drift {
                     self.settle_until = now + SETTLE_MS;
                 }
                 if viewers && (asked || (!told && !rooms && !lagged && !toward)) {
+                    self.landing = None;
                     self.viewer_seek_at = None;
                     self.asked_at = None;
                     out.push(Act::ViewerSeek(pos));
@@ -306,6 +418,11 @@ impl Drift {
             }
         }
         let Some((room_pos, room_playing)) = room else { return out };
+        if !room_playing || paused {
+            self.landing = None;
+        } else if self.landed(pos, speed, now, jumped, room_pos, &mut out) {
+            return out;
+        }
         let ahead = pos - room_pos;
         // Behind, judged whatever the speed, while the room plays.
         if room_playing && !paused {
@@ -345,15 +462,16 @@ impl Drift {
             return out;
         }
         match self.nudged {
-            Some(Nudge { rate, until }) => {
+            Some(Nudge { rate, until, landing }) => {
                 // What is left of the gap in the direction this correction closes it.
                 let left = if rate < 1.0 { ahead } else { -ahead };
-                if left <= NUDGE_RESET {
+                if left <= if landing { 0.0 } else { NUDGE_RESET } {
                     self.unnudge(now, &mut out);
                 } else if now >= until {
                     if left > NUDGE_THRESHOLD {
                         // Took the speed late or lost ground meanwhile: carry on, sized afresh.
-                        self.nudged = Some(Nudge { rate, until: now + Self::hold_ms(left) });
+                        self.nudged =
+                            Some(Nudge { rate, until: now + Self::hold_ms(left), landing });
                     } else {
                         self.unnudge(now, &mut out);
                     }
@@ -366,7 +484,8 @@ impl Drift {
             {
                 let gap = self.gap_to_close(ahead).unwrap_or(ahead);
                 let rate = if gap > 0.0 { SLOWDOWN_RATE } else { SPEEDUP_RATE };
-                self.nudged = Some(Nudge { rate, until: now + Self::hold_ms(gap.abs()) });
+                self.nudged =
+                    Some(Nudge { rate, until: now + Self::hold_ms(gap.abs()), landing: false });
                 out.push(Act::Speed(rate));
             }
             None => {}

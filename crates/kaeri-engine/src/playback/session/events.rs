@@ -200,6 +200,9 @@ impl Run<'_> {
         // (session F42).
         let mut seat_owed = false;
         let mut seat_length = false;
+        // When the player last said its place: a sample said later carries the place it has
+        // played on to since (session F108).
+        let mut placed_at = tokio::time::Instant::now();
 
         // Whether the file has loaded, which a track has to wait for before it can be added.
         let mut loaded = false;
@@ -394,7 +397,7 @@ impl Run<'_> {
                     if let Some(seat) = &seat {
                         seat_sent = Some(tokio::time::Instant::now());
                         seat.report(SeatReport::Sample {
-                            position: tracker.position(),
+                            position: place_now(&tracker, placed_at, buffering || seeking),
                             paused: tracker.is_paused(),
                             speed: tracker.speed(),
                             seeked: std::mem::take(&mut viewer_seeked),
@@ -529,7 +532,7 @@ impl Run<'_> {
                         seat_length = tracker.duration().is_some();
                         if ever_played {
                             seat.report(SeatReport::Sample {
-                                position: tracker.position(),
+                                position: place_now(&tracker, placed_at, buffering || seeking),
                                 paused: tracker.is_paused(),
                                 speed: tracker.speed(),
                                 seeked: false,
@@ -948,6 +951,7 @@ impl Run<'_> {
                 // Our own `loadfile` ending the file it replaced; nothing to record.
                 PlaybackEvent::Replaced => continue,
                 PlaybackEvent::Progress { position, duration } => {
+                    placed_at = tokio::time::Instant::now();
                     if duration.is_some_and(|length| *position >= length - END_SECONDS) {
                         near_end = Some(tokio::time::Instant::now());
                     }
@@ -1297,6 +1301,17 @@ impl Run<'_> {
             duration,
         }
     }
+}
+
+/// Where a player that last said its place at `placed_at` is now: that place, and what it has
+/// played since unless paused or `held` (seeking, buffering). A sample sent between the
+/// player's own reports would otherwise give the room a place as old as the last one (session
+/// F108: a room started from the player sat that far behind it for good).
+fn place_now(tracker: &PlaybackTracker, placed_at: tokio::time::Instant, held: bool) -> f64 {
+    if tracker.is_paused() || held {
+        return tracker.position();
+    }
+    tracker.position() + placed_at.elapsed().as_secs_f64() * tracker.speed()
 }
 
 /// Do what the party asks of the player.

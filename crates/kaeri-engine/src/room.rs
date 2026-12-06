@@ -758,8 +758,9 @@ enum Start {
     Join { anyway: bool, invite: bool },
     /// A new room watching this episode.
     New(RoomEpisode),
-    /// The first member of a moved room: same episode, from here, playing or not.
-    Moved { ep: Ep, pos: f64, playing: bool },
+    /// The first member of a moved room: same episode, from here, playing or not. `at`: when
+    /// the room was at `pos`, before the new room's relays opened.
+    Moved { ep: Ep, pos: f64, playing: bool, at: i64 },
 }
 
 /// After a write heard late, how long the player's cues wait for more of its burst (session
@@ -1251,6 +1252,8 @@ struct Task {
     seat_len: Option<f64>,
     /// When the player's last place ([`Status::pos`]) was sampled.
     sampled_at: Option<i64>,
+    /// The player's speed in that sample.
+    sampled_speed: f64,
     /// When the player said its pause changed with no cue behind it: a press is the viewer's
     /// only then.
     pressed_at: Option<i64>,
@@ -1558,11 +1561,13 @@ impl Task {
         }
     }
 
-    /// Where the player is now: its last sample, and the time since while it plays.
+    /// Where the player is now: its last sample, and how far it has played since at its speed.
     fn player_place(&self) -> Option<f64> {
         let pos = self.status.pos?;
         let moved = match (self.player_paused, self.sampled_at) {
-            (Some(false), Some(at)) => (self.now() - at).max(0) as f64 / 1000.0,
+            (Some(false), Some(at)) => {
+                (self.now() - at).max(0) as f64 / 1000.0 * self.sampled_speed
+            }
             _ => 0.0,
         };
         Some(pos + moved)
@@ -1696,9 +1701,7 @@ impl Task {
             self.cue(SeatCue::Seek { to: new.pos, cue: Some(new.wseq) });
         } else if new.cause == Cause::CarryOn {
             let now = self.now();
-            let to = self.room_place(now).unwrap_or(new.pos);
-            self.drift.cued_seek(to, now);
-            self.cue(SeatCue::Seek { to, cue: None });
+            self.cue_room_place(new.pos, now);
         } else if !new_episode
             && !new.play
             && new.cause == Cause::Pause
@@ -1727,9 +1730,7 @@ impl Task {
             // it would keep it that far off the room for good (nothing corrects under 1.5 s).
             // Heard late, the room has played on since: its place now, not the write's.
             let now = self.now();
-            let to = self.room_place(now).unwrap_or(new.pos);
-            self.drift.cued_seek(to, now);
-            self.cue(SeatCue::Seek { to, cue: None });
+            self.cue_room_place(new.pos, now);
         }
         self.cue_play();
     }
@@ -1746,6 +1747,25 @@ impl Task {
     /// there, not to the write's own place, which a write heard late has long left.
     fn room_place(&self, now: i64) -> Option<f64> {
         self.room.playing().then(|| self.room.position(now)).flatten()
+    }
+
+    /// Cue the player to the room's place now: while the room plays, aimed ahead by this seat's
+    /// seek latency and measured where it lands (session F108), else to `paused_at`.
+    fn cue_room_place(&mut self, paused_at: f64, now: i64) {
+        match self.room_place(now) {
+            Some(place) => self.cue_to_playing_room(place, now),
+            None => {
+                self.drift.cued_seek(paused_at, now);
+                self.cue(SeatCue::Seek { to: paused_at, cue: None });
+            }
+        }
+    }
+
+    /// Cue the player to `place`, the playing room's place now (session F108: a seek and its
+    /// first frame take a while, and the room plays on meanwhile).
+    fn cue_to_playing_room(&mut self, place: f64, now: i64) {
+        let to = self.drift.cued_seek_playing(place, now);
+        self.cue(SeatCue::Seek { to, cue: None });
     }
 
     fn cue(&self, cue: SeatCue) {
@@ -1800,9 +1820,12 @@ impl Task {
         let Some(held) = self.held_cues.borrow_mut().take() else { return };
         if let Some(SeatCue::Seek { to, cue }) = held.seek {
             let now = self.now();
-            let to = if cue.is_none() { self.room_place(now).unwrap_or(to) } else { to };
-            self.drift.cued_seek(to, now);
-            self.cue(SeatCue::Seek { to, cue });
+            if cue.is_none() {
+                self.cue_room_place(to, now);
+            } else {
+                self.drift.cued_seek(to, now);
+                self.cue(SeatCue::Seek { to, cue });
+            }
         }
         if let Some(paused) = held.pause {
             self.cue(SeatCue::Pause(paused));
@@ -1840,10 +1863,9 @@ impl Task {
                         .room
                         .playhead()
                         .is_some_and(|h| self.status.ep.as_ref() == Some(&h.ep))
-                    && let Some(to) = self.room.position(now)
+                    && let Some(place) = self.room.position(now)
                 {
-                    self.drift.cued_seek(to, now);
-                    self.cue(SeatCue::Seek { to, cue: None });
+                    self.cue_to_playing_room(place, now);
                 }
             }
             self.cue(SeatCue::Pause(paused));
@@ -2924,8 +2946,12 @@ impl Task {
                         seat_at(self.room.playing(), self.room.position(self.now()))
                 {
                     let now = self.now();
-                    self.drift.cued_seek(pos, now);
-                    self.cue(SeatCue::Seek { to: pos, cue: None });
+                    if self.room.playing() {
+                        self.cue_to_playing_room(pos, now);
+                    } else {
+                        self.drift.cued_seek(pos, now);
+                        self.cue(SeatCue::Seek { to: pos, cue: None });
+                    }
                 }
             }
             SeatReport::Ready { cue } => {
@@ -2975,6 +3001,7 @@ impl Task {
                 if !held {
                     self.status.pos = Some(position);
                     self.sampled_at = Some(self.now());
+                    self.sampled_speed = speed;
                 }
                 self.player_paused = Some(paused);
                 // Away, a pause is the system's (a call, the lock screen): never the room's.
@@ -3679,7 +3706,7 @@ impl Task {
             by: Some(self.name.clone()),
             title: self.target.title.clone(),
         };
-        self.switch(target, Start::Moved { ep: head.ep, pos, playing }).await
+        self.switch(target, Start::Moved { ep: head.ep, pos, playing, at: now }).await
     }
 
     /// Leave this room with an ordinary Leave and join `target`, keeping the player.
@@ -3927,8 +3954,11 @@ impl Task {
                 let next = next_of(&ep);
                 let on_it = self.status.ep.as_ref() == Some(&ep) && self.status.s.player_open();
                 if on_it {
-                    // Started from the player: it keeps playing, the player becomes the room.
-                    let pos = self.status.pos.unwrap_or(0.0);
+                    // Started from the player: it keeps playing, the player becomes the room. Its
+                    // place now, not its last sample's: the room starts now, and a sample taken
+                    // a while ago left the player that far ahead of its own room for good
+                    // (session F108: the iPad +0.2 s from its start).
+                    let pos = self.player_place().unwrap_or(0.0);
                     let playing = self.player_paused != Some(true);
                     self.write(
                         |h| {
@@ -3952,8 +3982,12 @@ impl Task {
                     );
                 }
             }
-            Start::Moved { ep, pos, playing } => {
+            Start::Moved { ep, pos, playing, at } => {
                 let next = next_of(&ep);
+                // The old room played on while the new one's relays opened (session F108): its
+                // place now, as the others' players, moved too, are there.
+                let pos =
+                    if playing { pos + (self.now() - at).max(0) as f64 / 1000.0 } else { pos };
                 self.write(
                     |h| {
                         h.cause = Cause::Play;
@@ -4124,6 +4158,7 @@ async fn run(
         seat_pos: None,
         seat_len: None,
         sampled_at: None,
+        sampled_speed: 1.0,
         pressed_at: None,
         #[cfg(feature = "testing")]
         held: false,
