@@ -11529,6 +11529,11 @@ public enum L {
     /// Accessibility label of the chevron on a phone that folds the room into the bar over the tabs.
     public static var roomFold: String { string("room-fold", fallback: "Close the room to the bar") }
 
+    /// Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+    public static func roomBarLabel(show: String, names: String) -> String {
+        Self.format("room-bar-label", fallback: "%1$@, watching together with %2$@", show, names)
+    }
+
     /// Accessibility label of the player's button that opens the chat in full screen.
     public static var roomChat: String { string("room-chat", fallback: "Chat") }
 
@@ -12226,6 +12231,9 @@ public enum L {
 
     /// Accessibility hint on your own row or face in a room: activating it opens the editor.
     public static var roomNameOwnHint: String { string("room-name-own-hint", fallback: "Change your name") }
+
+    /// TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+    public static var roomNameTvOkHint: String { string("room-name-tv-ok-hint", fallback: "OK changes your name") }
 
     /// Invite screen, under Join the room: the name you'll join under.
     public static func roomInvitedAs(name: String) -> String {

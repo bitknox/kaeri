@@ -831,6 +831,33 @@ class TvShots {
         compose.onNodeWithText("Paused until", substring = true).assertExists()
     })
 
+    /** Settings, Playback, Watch together: Your name in rooms, the kind of device until one is set. */
+    @Test
+    fun settings_room_name() = shoot("tv-settings-room-name", section = "Playback", then = {
+        shot.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = null, device = "Android TV", max = 24u)))) // i18n-skip
+        settle()
+        press(Key.DirectionRight)
+        var presses = 0
+        while (!focusedText().startsWith("Your name in rooms") && presses++ < 30) press(Key.DirectionDown) // i18n-skip
+        compose.onNodeWithText("Your name in rooms").assertExists() // i18n-skip
+    })
+
+    /** OK on the row: the full-screen entry, its field focused for the TV's keyboard. */
+    @Test
+    fun settings_room_name_entry() = shoot(null, section = "Playback", then = {
+        shot.apply(listOf(Event.RoomName(app.kaeri.engine.model.RoomNameView(chosen = "Ada", device = "Android TV", max = 24u)))) // i18n-skip
+        settle()
+        press(Key.DirectionRight)
+        var presses = 0
+        while (!focusedText().startsWith("Your name in rooms") && presses++ < 30) press(Key.DirectionDown) // i18n-skip
+        // The entry's focused field blinks its cursor while its window has focus: the clock is held.
+        compose.mainClock.autoAdvance = false
+        press(Key.DirectionCenter)
+        settle()
+        // The entry is a window of its own over Settings.
+        captureScreenRoboImage("${roborazziSystemPropertyOutputDirectory()}/tv-settings-room-name-entry.png")
+    })
+
     /** Left walks back along the card's buttons: Yes, Adjust, Don't ask again, then Left to Adjust. */
     @Test
     fun found_prompt_left_walks_back() {
@@ -1670,10 +1697,53 @@ class TvShots {
         settle()
     }
 
+    /** In a room, Leave on the place: it asks first, and the D-pad stays on the question's buttons. */
+    @Test
+    fun together_leave_asks() = shoot("tv-together-leave", start = Destination.Together, before = ::inPlaceRoom) {
+        // Opened in a room, focus starts on Open the player; Leave the room is beside it.
+        press(Key.DirectionRight)
+        assertEquals(listOf("Leave the room"), focusedTexts())
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Leave the room?").assertExists()
+        assertTrue(shot.room.view.value != null)
+        assertEquals(listOf("Leave"), focusedTexts())
+        press(Key.DirectionRight)
+        assertEquals(listOf("Cancel"), focusedTexts())
+        // Nothing behind it is reached.
+        press(Key.DirectionDown)
+        assertEquals(listOf("Cancel"), focusedTexts())
+        press(Key.DirectionLeft)
+        assertEquals(listOf("Leave"), focusedTexts())
+    }
+
+    /** Cancel keeps the room and goes back to Leave; Leave leaves, and focus lands under the room. */
+    @Test
+    fun together_leave_cancel_then_leave() = shoot(null, start = Destination.Together, before = ::inPlaceRoom) {
+        press(Key.DirectionRight)
+        assertEquals(listOf("Leave the room"), focusedTexts())
+        press(Key.DirectionCenter)
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Leave the room?").assertDoesNotExist()
+        assertTrue(shot.room.view.value != null)
+        assertEquals(listOf("Leave the room"), focusedTexts())
+        press(Key.DirectionCenter)
+        press(Key.DirectionCenter)
+        settle()
+        assertEquals(null, shot.room.view.value)
+        assertEquals(1, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size)
+    }
+
     @Test
     fun together_rejoin_failed() = shoot("tv-together-rejoin-failed", start = Destination.Together) {
         compose.runOnUiThread { shot.room.showPlace(recentRooms(), rejoinFailed = "room-1") }
         settle()
+    }
+
+    /** A room this TV is in, with Mika, and the recent rooms under it. */
+    private fun inPlaceRoom(store: AppStore) {
+        store.room.show(placeRoom(), listOf(placeMember("ada", "Ada", you = true), placeMember("mika", "Mika")))
+        store.room.showPlace(recentRooms())
     }
 
     private fun placeRoom() = app.kaeri.engine.model.RoomView(
@@ -1728,6 +1798,8 @@ class TvShots {
         episodes: ((AnilistId, List<app.kaeri.engine.model.EpisodeRow>) -> List<app.kaeri.engine.model.EpisodeRow>)? = null,
         /** Remove animations on, the system's animator duration scale at 0, as a person turns it on. */
         removed: Boolean = false,
+        /** What the store holds before the screen first shows, as a room this TV is already in. */
+        before: ((AppStore) -> Unit)? = null,
         then: (() -> Unit)? = null,
     ) {
         if (removed) {
@@ -1743,6 +1815,7 @@ class TvShots {
         // The proxy check's last word, said once.
         torrents?.let { store.apply(listOf(Event.TorrentProxy(it))) }
         store.apply(events)
+        before?.invoke(store)
         val player = PlayerModel(send = {}, backend = { ScriptedMpv() }, scope = scope, now = { 0L }, hwdec = "no")
         nav = TvNavigator(if (query != null) Destination.Search else start).apply {
             query?.let { typeSearch(it) }

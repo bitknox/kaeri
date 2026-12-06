@@ -460,6 +460,12 @@ room-hide = Hide room
 # Accessibility label of the chevron on a phone that folds the room into the bar over the tabs.
 room-fold = Close the room to the bar
 
+# Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and
+# everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+# @arg show: text
+# @arg names: text
+room-bar-label = { $show }, watching together with { $names }
+
 # Accessibility label of the player's button that opens the chat in full screen.
 # @max 16
 room-chat = Chat
@@ -1221,6 +1227,11 @@ room-name-field = Name
 # Accessibility hint on your own row or face in a room: activating it opens the editor.
 # @max 40
 room-name-own-hint = Change your name
+
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens
+# the name entry.
+# @max 40
+room-name-tv-ok-hint = OK changes your name
 
 # Invite screen, under Join the room: the name you'll join under.
 # @arg name: text

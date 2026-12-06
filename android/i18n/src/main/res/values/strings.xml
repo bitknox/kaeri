@@ -6814,6 +6814,8 @@
     <string name="room_hide">Hide room</string>
     <!-- Accessibility label of the chevron on a phone that folds the room into the bar over the tabs. -->
     <string name="room_fold">Close the room to the bar</string>
+    <!-- Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika". -->
+    <string name="room_bar_label">%1$s, watching together with %2$s</string>
     <!-- Accessibility label of the player's button that opens the chat in full screen. -->
     <string name="room_chat">Chat</string>
     <!-- Line in the invite: anyone with the link can join. -->
@@ -7192,6 +7194,8 @@
     <string name="room_name_field">Name</string>
     <!-- Accessibility hint on your own row or face in a room: activating it opens the editor. -->
     <string name="room_name_own_hint">Change your name</string>
+    <!-- TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry. -->
+    <string name="room_name_tv_ok_hint">OK changes your name</string>
     <!-- Invite screen, under Join the room: the name you'll join under. -->
     <string name="room_invited_as">Others see you as %1$s</string>
     <!-- Link after "Others see you as Mac" on the invite screen. -->

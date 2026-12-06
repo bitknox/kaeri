@@ -53,6 +53,7 @@ import app.kaeri.engine.ffi.FfiHost
 import app.kaeri.engine.ffi.FfiTvBrowser
 import app.kaeri.engine.ffi.FfiTvRemote
 import app.kaeri.engine.model.Command
+import app.kaeri.store.room.roomStartPlay
 import app.kaeri.engine.model.ContentFor
 import app.kaeri.engine.model.ContentList
 import app.kaeri.engine.model.Event
@@ -1421,8 +1422,9 @@ class AppStore(
             if (startAt?.staged(event.id, event.episode) == false) startAt = null
         }
         if (event is Event.PlaybackEnded && !event.rollingOn) playbackFailed = event.ending == app.kaeri.engine.model.Ending.Failed
-        // The room started or moved on: the engine opens the episode, and the player takes it.
-        if (event is Event.RoomStarted) onPlayAsked?.invoke()
+        // The room started, moved on, or was opened again from its bar: the engine waits for this
+        // device's play of the episode (the room's seat then moves it to the room's place).
+        if (event is Event.RoomStarted) send(roomStartPlay(event))
         if (room.apply(event)) return
         when (event) {
             is Event.JobStarted -> jobs.started(event.job, event.activity)

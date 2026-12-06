@@ -40,10 +40,31 @@ object FixtureRoom {
     private fun pictureless(scene: FfiRoomScene) = scene == FfiRoomScene.YOU_NO_SOURCE || scene == FfiRoomScene.YOU_CHOOSING
 
     /**
+     * Your name in rooms, for the room-name board's shots: [unnamed] joins as a device with no name
+     * set (it goes by its kind, and the room shows the local "see you as" line); [inviteBy] is who
+     * an invite says made it, empty for an invite with no name ("You're invited"); [rename] has a
+     * member change their name once the scene is up, as `Mac:Sora`.
+     */
+    data class Names(val unnamed: Boolean = false, val inviteBy: String = "Mika", val rename: Pair<String, String>? = null) {
+        companion object {
+            /** From the extras `roomunnamed=1`, `roomby=none|<name>` and `roomrename=<old>:<new>`. */
+            fun of(unnamed: String?, by: String?, rename: String?) = Names(
+                unnamed = unnamed == "1",
+                inviteBy = when (by) {
+                    null -> "Mika"
+                    "none" -> ""
+                    else -> by
+                },
+                rename = rename?.split(':', limit = 2)?.takeIf { it.size == 2 }?.let { (old, new) -> old to new },
+            )
+        }
+    }
+
+    /**
      * Bring the room to [scene]; true once it is there. [presented] says whether the player is up
      * with a picture. The engine's stage blocks for a few seconds, so it runs off the main thread.
      */
-    suspend fun stage(scene: FfiRoomScene, store: AppStore, presented: () -> Boolean, after: Long? = null): Boolean {
+    suspend fun stage(scene: FfiRoomScene, store: AppStore, presented: () -> Boolean, after: Long? = null, names: Names = Names()): Boolean {
         val engine = withTimeoutOrNull(60_000) {
             while (store.engine == null) delay(50)
             store.engine
@@ -58,7 +79,8 @@ object FixtureRoom {
         val staged = withContext(Dispatchers.IO) {
             try {
                 val fake = engine.startFakeRoom().also { held = it }
-                fake.stage(scene) && (!invited(scene) || store.followRoomLink(fake.invite("Mika")))
+                if (names.unnamed) fake.unnamed(true)
+                fake.stage(scene) && (!invited(scene) || store.followRoomLink(fake.invite(names.inviteBy)))
             } catch (e: FfiException) {
                 Log.w("kaeri", "the fake room did not start: ${e.message}")
                 false
@@ -83,6 +105,12 @@ object FixtureRoom {
             } else if (!waited(60, presented)) {
                 return false.also { log("scene ${scene.name}: no picture") }
             }
+        }
+        names.rename?.let { (old, new) ->
+            withContext(Dispatchers.IO) { held?.memberRenames(old, new) }
+            log("$old is now $new")
+            // The chat line and the crossfades on the faces and rows, done.
+            delay(2_000)
         }
         delay(1_000)
         log("ready ${scene.name.lowercase()}")

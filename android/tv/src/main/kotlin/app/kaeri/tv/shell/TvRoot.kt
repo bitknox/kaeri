@@ -282,6 +282,7 @@ private fun Browse(nav: TvNavigator, play: (AnilistId, UInt) -> Unit, playFromSt
     val rail = remember { RailFocus() }
     val screens = rememberSaveableStateHolder()
     SideEffect { nav.forget = screens::removeState }
+    SideEffect { nav.openRail = { rail.open(nav.destination) } }
     val open = drawer.currentValue == DrawerValue.Open
     var askPrivate by remember { mutableStateOf(false) }
     val actions = remember { ActionsHost() }

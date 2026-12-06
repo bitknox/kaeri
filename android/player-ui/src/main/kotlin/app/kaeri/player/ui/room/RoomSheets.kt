@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,8 +49,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -61,10 +65,10 @@ import app.kaeri.design.RoomFace
 import app.kaeri.design.FaceRing
 import app.kaeri.design.RoomGlyphs
 import app.kaeri.design.tabular
+import app.kaeri.engine.model.MemberState
 import app.kaeri.engine.model.RoomMember
 import app.kaeri.engine.model.RoomView
 import app.kaeri.store.room.RoomModel
-import app.kaeri.store.text
 import app.kaeri.store.room.RoomWords
 import app.kaeri.ui.QrCode
 
@@ -108,15 +112,7 @@ fun RoomAlert(title: String, body: String, onRetry: (() -> Unit)?, onClose: () -
 /** Why the room dropped this device, when it didn't leave or go along: the alert to say so. */
 @Composable
 fun RoomLeftAlert(room: RoomModel, why: app.kaeri.engine.model.RoomLeftWhy, onClose: () -> Unit = room::dismissLeft) {
-    val c = roomCopy()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val (title, body) = when (why) {
-        is app.kaeri.engine.model.RoomLeftWhy.Unreachable -> c.UNREACHABLE_TITLE to c.UNREACHABLE_BODY
-        is app.kaeri.engine.model.RoomLeftWhy.Full -> c.FULL to ""
-        is app.kaeri.engine.model.RoomLeftWhy.OldInvite -> c.OLD_INVITE to ""
-        is app.kaeri.engine.model.RoomLeftWhy.Failed -> c.UNREACHABLE_TITLE to why.reason.text(context)
-        else -> return
-    }
+    val (title, body) = roomCopy().leftAlert(why) ?: return
     RoomAlert(title, body, onRetry = null, onClose = onClose)
 }
 
@@ -355,12 +351,22 @@ fun MoveContent(view: RoomView, positionS: Double, you: String, onMove: (List<St
 private fun MoveRow(name: String, note: String?, on: Boolean, locked: Boolean, initial: String = name, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .let { if (locked) it else it.clickable(role = Role.Checkbox, onClick = onToggle) }
-            .semantics(mergeDescendants = true) { selected = on },
+            // Ticked or not, as TalkBack says a checkbox; You always goes, so its tick can't change.
+            .let {
+                if (locked) {
+                    it.semantics(mergeDescendants = true) {
+                        role = Role.Checkbox
+                        toggleableState = ToggleableState(on)
+                        disabled()
+                    }
+                } else {
+                    it.toggleable(value = on, role = Role.Checkbox, onValueChange = { onToggle() })
+                }
+            },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        RoomFace(initial, 32.dp, FaceRing.Water, ground = ObiSilk.Raised)
+        RoomFace(app.kaeri.store.room.RoomNames.initial(initial), 32.dp, FaceRing.Water, ground = ObiSilk.Raised)
         Column(Modifier.weight(1f)) {
             Text(name, fontSize = 16.sp, color = ObiSilk.Silk)
             if (note != null) Text(note, style = Body.copy(fontSize = 13.sp, lineHeight = 17.sp))
@@ -383,8 +389,10 @@ fun EveryoneSheet(view: RoomView, members: List<RoomMember>, now: Long, onDismis
 @Composable
 fun EveryoneContent(view: RoomView, members: List<RoomMember>, now: Long) {
     val c = roomCopy()
-    val ordered = members.filter { it.you } + members.filterNot { it.you }
-    Text(c.inTheRoom(view.episode?.episode ?: "", members.size), style = Title)
+    // Who is in the room now, as the header counts them: someone who left is in neither.
+    val here = members.filter { it.state != MemberState.LEFT }
+    val ordered = here.filter { it.you } + here.filterNot { it.you }
+    Text(c.inTheRoom(view.episode?.episode ?: "", here.size), style = Title)
     Group(Modifier.padding(top = 16.dp)) {
         ordered.forEachIndexed { i, m ->
             if (i > 0) Rule()

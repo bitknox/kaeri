@@ -127,7 +127,9 @@ internal object Flavour {
         StartReplay.from(context, store, player, intent)
         FixtureRoom.named(intent.getStringExtra("room"))?.let { scene ->
             MainScope().launch {
-                if (!FixtureRoom.stage(scene, store, { player.isPresented && player.hasPicture }, intent.getStringExtra("roomat")?.toLongOrNull())) Log.w(TvApp.TAG, "the room scene did not set up")
+                // roomunnamed=1, roomby=<name>|none, roomrename=<old>:<new>, as on the phone.
+                val names = FixtureRoom.Names.of(intent.getStringExtra("roomunnamed"), intent.getStringExtra("roomby"), intent.getStringExtra("roomrename"))
+                if (!FixtureRoom.stage(scene, store, { player.isPresented && player.hasPicture }, intent.getStringExtra("roomat")?.toLongOrNull(), names)) Log.w(TvApp.TAG, "the room scene did not set up")
             }
         }
         when (intent.getStringExtra("panel")) {

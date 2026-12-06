@@ -7556,6 +7556,9 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>ゲスト</value>
   </data>
+  <data name="RoomBarLabel" xml:space="preserve">
+    <value>{show}、{names} と一緒に視聴中</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} は {name} になりました</value>
   </data>
@@ -7585,6 +7588,9 @@
   </data>
   <data name="RoomNameOwnHint" xml:space="preserve">
     <value>名前を変更</value>
+  </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OKで名前を変更</value>
   </data>
   <data name="RoomInvitedAs" xml:space="preserve">
     <value>ほかの人には {name} と表示されます</value>

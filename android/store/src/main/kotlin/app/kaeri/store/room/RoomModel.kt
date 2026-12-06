@@ -3,6 +3,7 @@
 
 package app.kaeri.store.room
 
+import app.kaeri.engine.model.Command
 import app.kaeri.engine.model.Event
 import app.kaeri.engine.model.RoomChatState
 import app.kaeri.engine.model.RoomCommand
@@ -59,6 +60,13 @@ data class RoomInvited(
         )
     }
 }
+
+/**
+ * The app's answer to the room's start of an episode on this device (a start, a move on, or the
+ * room opened again from its bar): the episode from its start, never this device's own resume
+ * point, as the room's seat moves the player to the room's place. The engine plays nothing itself.
+ */
+fun roomStartPlay(event: Event.RoomStarted): Command = Command.Play(event.id, event.episode, fromStart = true)
 
 class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
     private val _view = MutableStateFlow<RoomView?>(null)
@@ -130,8 +138,38 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
         data class Recent(val roomId: String) : Look
     }
 
+    private val _joining = MutableStateFlow(false)
+
     /** A join or rejoin asked and not yet answered: its RoomLeft is its failure. */
-    private var joining = false
+    val joining: StateFlow<Boolean> = _joining.asStateFlow()
+
+    private val _joiningFor = MutableStateFlow<String?>(null)
+
+    /**
+     * The invite link, pasted link or recent room id the join under way is for: its Join or Rejoin
+     * shows Joining… until the room answers, and the same Join again waits on it.
+     */
+    val joiningFor: StateFlow<String?> = _joiningFor.asStateFlow()
+
+    /**
+     * The room this device was in when it asked for another: the engine leaves it first, and its
+     * Left, which comes at once, is not the new room's answer.
+     */
+    private var leavingFor = false
+
+    /** A join asked of the engine for [target]; false when that same join is already under way. */
+    private fun asking(target: String?): Boolean {
+        if (_joining.value && target != null && target == _joiningFor.value) return false
+        if (_view.value != null) leavingFor = true
+        _joiningFor.value = target
+        _joining.value = true
+        return true
+    }
+
+    private fun answered() {
+        _joining.value = false
+        _joiningFor.value = null
+    }
 
     private val _relays = MutableStateFlow<RoomRelaySettings?>(null)
 
@@ -167,12 +205,17 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
         if (hideRead) return
         hideRead = true
         _hideChat.value = app.kaeri.store.DevicePreferences.of(context).getBoolean(HIDE_CHAT, false)
+        // A room joined before the switch was read hears it now.
+        if (_hideChat.value && inRoom) out(RoomCommand.HideChat(true))
     }
 
     fun setHideChat(context: android.content.Context, on: Boolean) {
         hideRead = true
         _hideChat.value = on
         app.kaeri.store.DevicePreferences.of(context).edit().putBoolean(HIDE_CHAT, on).apply()
+        // The engine keeps it for every room and tells the one going: its chat stops reaching the
+        // seats (a cast, a receiver) too, not only this screen.
+        out(RoomCommand.HideChat(on))
     }
 
     /** Ask for the recent rooms. */
@@ -180,19 +223,19 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
 
     /** Join a room with the invite link pasted into Watch together. */
     fun joinLink(link: String) {
+        if (!asking(link)) return
         _joinFailed.value = null
         placeAsked = PlaceAsk.Join(link)
-        joining = true
         out(RoomCommand.Lobby(link, null, null, false))
     }
 
     /** Rejoin a recent room: its key is kept, so nobody is asked. */
     fun rejoin(roomId: String) {
+        if (!asking(roomId)) return
         _rejoinFailed.value = null
         placeAsked = PlaceAsk.Rejoin(roomId)
         // A room no longer kept answers as a look that failed, under its row.
         looking = Look.Recent(roomId)
-        joining = true
         out(RoomCommand.Rejoin(roomId))
     }
 
@@ -203,6 +246,53 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
         out(RoomCommand.ForgetRoom(roomId))
     }
 
+    private val _name = MutableStateFlow<RoomName?>(null)
+
+    /** Your name in rooms, once the engine said it: at start-up, after [loadName] and after each [rename]. */
+    val name: StateFlow<RoomName?> = _name.asStateFlow()
+
+    /** Ask for the name: Settings and the invite screen do as they open. */
+    fun loadName() = out(RoomCommand.LoadName)
+
+    /**
+     * Set the name for every room; empty clears it, and the others see the kind of device. The
+     * engine trims and cleans it, saves it and, in a room, renames this device there at once.
+     */
+    fun rename(text: String) {
+        val cleaned = RoomNames.clean(text).trim()
+        // Shown at once, so the row, the invite line and the hint follow Save without a wait.
+        _name.value?.let { _name.value = it.copy(chosen = cleaned.ifEmpty { null }) }
+        out(RoomCommand.Rename(text))
+    }
+
+    private val _seenAs = MutableStateFlow<SeenAsLine?>(null)
+
+    /** The room's one local line about the name the others see; `null` when it has none. */
+    val seenAs: StateFlow<SeenAsLine?> = _seenAs.asStateFlow()
+
+    /** The rooms whose line has been placed, so it shows once per room. */
+    private val seenAsRooms = mutableSetOf<String>()
+
+    /** Places the line under the chat as it stands when the room first shows, while no name is chosen. */
+    private fun placeSeenAs() {
+        val view = _view.value ?: return
+        val line = _seenAs.value
+        val first = _conversation.value?.lines?.firstOrNull()?.id
+        if (line != null && line.roomId == view.roomId) {
+            when {
+                line.shows && view.nameChosen -> _seenAs.value = line.copy(shows = false)
+                // Placed before the room said anything: it goes under the first line once there is one.
+                line.after == null && first != null -> _seenAs.value = line.copy(after = first)
+            }
+            return
+        }
+        // A room sends its chat only once someone has said something: the line doesn't wait for it.
+        if (view.nameChosen || view.roomId in seenAsRooms) return
+        seenAsRooms += view.roomId
+        // Under the room's first line, at the room's start: it scrolls away with the chat.
+        _seenAs.value = SeenAsLine(view.roomId, first)
+    }
+
     /** Whether this device is in a room. */
     val inRoom: Boolean get() = _view.value != null
 
@@ -211,12 +301,15 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
             is RoomCommand.AnswerMove -> _offer.value = null
             is RoomCommand.Leave -> {
                 _view.value = null
+                // Leaving gives up a join under way too: its Left is nobody's.
+                answered()
+                placeAsked = null
                 forgetRoom()
             }
             // A join or a start from anywhere (the invite screen's glimpse, the player's Watch
             // together) is this device's: a RoomLeft before RoomJoined is its failure.
             is RoomCommand.Lobby -> {
-                joining = true
+                if (!asking(command.invite)) return
                 placeAsked = null
             }
             else -> Unit
@@ -236,8 +329,8 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
     /** Join the room the invite opened. */
     fun join(anyway: Boolean = false) {
         val invite = _invited.value?.invite ?: return
+        if (!asking(invite)) return
         placeAsked = null
-        joining = true
         out(RoomCommand.Lobby(invite, null, null, anyway))
     }
 
@@ -260,6 +353,7 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
                 // Another room: nothing of the last one's people, chat or offer carries over.
                 if (_view.value?.roomId != event.v1.roomId) forgetRoom()
                 _view.value = event.v1
+                placeSeenAs()
                 _invited.value = null
                 _left.value = null
                 _noSource.value = null
@@ -267,12 +361,21 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
                 _rejoinFailed.value = null
                 placeAsked = null
                 looking = null
-                joining = false
+                answered()
+                // Hide chat on this device: the room hears it from the start.
+                if (hideRead && _hideChat.value) out(RoomCommand.HideChat(true))
             }
             is Event.RoomNoSource -> _noSource.value = event.episode
-            is Event.RoomState -> _view.value = event.v1
+            is Event.RoomState -> {
+                _view.value = event.v1
+                placeSeenAs()
+            }
             is Event.RoomMembers -> _members.value = event.v1
-            is Event.RoomChat -> _conversation.value = event.v1
+            is Event.RoomChat -> {
+                _conversation.value = event.v1
+                placeSeenAs()
+            }
+            is Event.RoomName -> _name.value = RoomName.of(event.v1)
             is Event.RoomChatState -> _chat.value = event.v1
             is Event.RoomRecent -> _recent.value = event.v1
             is Event.RoomLookFailed -> lookFailed(event)
@@ -290,17 +393,31 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
                 )
             }
             is Event.RoomLeft -> {
+                val why = event.why
+                val plain = why is RoomLeftWhy.Left || why is RoomLeftWhy.Moved
+                if (plain && leavingFor) {
+                    // The room this device left for another: gone, while the join it left for goes
+                    // on. Once that room is joined, the last one's late Left changes nothing.
+                    leavingFor = false
+                    if (_joining.value) {
+                        _noSource.value = null
+                        _view.value = null
+                        forgetRoom()
+                    }
+                    return true
+                }
+                if (!plain) leavingFor = false
                 // Only the room this device is in, or the one it asked to join, can be left: a look
-                // never leaves anything.
-                val ours = _view.value != null || joining
-                joining = false
+                // never leaves anything, and a stray Left keeps an invite on screen. A room a phone
+                // handed this TV asks nothing here, so a failure with no invite up is that room's.
+                val ours = _view.value != null || _joining.value || (!plain && _invited.value == null)
+                answered()
                 if (!ours) return true
                 _noSource.value = null
                 _view.value = null
                 forgetRoom()
                 val asked = placeAsked
                 placeAsked = null
-                val why = event.why
                 when {
                     why is RoomLeftWhy.Left || why is RoomLeftWhy.Moved -> Unit
                     // Asked from Watch together: the line shows where it was asked, not as an alert.
@@ -331,7 +448,7 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
             }
             look is Look.Recent && look.roomId == event.roomId -> {
                 looking = null
-                joining = false
+                answered()
                 placeAsked = null
                 _rejoinFailed.value = event.roomId
             }
@@ -344,6 +461,7 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
         _conversation.value = null
         _chat.value = null
         _offer.value = null
+        _seenAs.value = null
     }
 
     /** Sets Watch together's recent rooms and failures: for tests and previews. */
@@ -366,7 +484,23 @@ class RoomModel(private val out: (RoomCommand) -> Unit = {}) {
         _invited.value = invited
         _offer.value = offer
         _conversation.value = conversation
+        placeSeenAs()
     }
+
+    /** Sets your name in rooms as the engine would say it: for tests and previews. */
+    fun showName(name: RoomName?) {
+        _name.value = name
+    }
+
+    /** Whether no source plays for this device in the room: it found none, or is choosing one. */
+    val needsSource: Boolean
+        get() {
+            val view = _view.value ?: return false
+            val none = _noSource.value
+            return (none != null && none == view.episode?.episode) || members.value.firstOrNull { it.you }?.state.let {
+                it == app.kaeri.engine.model.MemberState.NO_SOURCE || it == app.kaeri.engine.model.MemberState.CHOOSING
+            }
+        }
 
     private companion object {
         /** The device's Hide chat; the key kept from before rooms so the choice carries over. */

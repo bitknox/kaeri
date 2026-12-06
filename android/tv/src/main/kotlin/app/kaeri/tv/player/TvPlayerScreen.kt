@@ -198,7 +198,9 @@ fun TvPlayerScreen(
     val starting = model.starting != null || !model.hasPicture && !model.holding || model.failure != null
     // In a room a pause is the room's, and its strip says why: the picture stays full, so Down
     // and Up still reach the rail and Carry on.
-    val chrome = !starting && !rail && (model.paused && !inRoom || panel != null || model.marking != null || headAt != null || model.clock - model.lastInput < CHROME_HIDE || model.assisted)
+    // "Leave the room?" up: the controls stay down behind it, whatever key the question takes.
+    val leaving = inRoom && roomState.mode == app.kaeri.tv.player.room.TvRoomMode.Leave
+    val chrome = !starting && !rail && !leaving && (model.paused && !inRoom || panel != null || model.marking != null || headAt != null || model.clock - model.lastInput < CHROME_HIDE || model.assisted)
     val skip = model.skip?.takeIf { model.corner == PlayerModel.Corner.Skip }
     val skipFresh = skip != null && model.clock - skip.since < SKIP_FRESH
 
@@ -328,6 +330,8 @@ fun TvPlayerScreen(
 
     fun hiddenKey(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
+        // "Leave the room?" up: the D-pad walks its buttons, never the playhead or the chrome.
+        if (leaving) return false
         return when (event.key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                 if (rail) {
@@ -430,21 +434,19 @@ fun TvPlayerScreen(
             .onFocusChanged { onRoot = it.isFocused }
             .focusable(),
     ) {
-        if (inRoom) {
-            app.kaeri.tv.player.room.TvRoom(
-                store.room,
-                positionS = model.position,
-                episodeLine = model.episodeLine(context),
-                durationS = model.duration ?: 0.0,
-                video = video,
-                state = roomState,
-                // Under the clock while the controls are up, and under the player's own alert.
-                stripTop = if (chrome || model.alert != null) 104.dp else 27.dp,
-                onLeft = { model.viewerClosed() },
-            )
-        } else {
-            video(Modifier.fillMaxSize())
-        }
+        // In a room and out of one: the picture keeps one place in the window as a room comes and
+        // goes, so its surface lives on (TvRoom draws only the picture's box with no room).
+        app.kaeri.tv.player.room.TvRoom(
+            store.room,
+            positionS = model.position,
+            episodeLine = model.episodeLine(context),
+            durationS = model.duration ?: 0.0,
+            video = video,
+            state = roomState,
+            // Under the clock while the controls are up, and under the player's own alert.
+            stripTop = if (chrome || model.alert != null) 104.dp else 27.dp,
+            onLeft = { model.viewerClosed() },
+        )
         if (!rail) TvHeldPicture(model, Modifier.fillMaxSize())
         // Closing a failed start in a room keeps the room: the others read "Player closed".
         StartingLayer(model, starting, startFocus, onClose = {

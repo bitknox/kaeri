@@ -152,6 +152,9 @@ class TvNavigator(start: Destination = Destination.Home) {
      */
     var forget: (String) -> Unit = {}
 
+    /** Focus the rail on the current destination, for a screen left with nothing to focus. */
+    var openRail: () -> Boolean = { false }
+
     fun memory(destination: Destination): FocusMemory = memories.getValue(destination)
 
     val top: Page? get() = pages.lastOrNull()

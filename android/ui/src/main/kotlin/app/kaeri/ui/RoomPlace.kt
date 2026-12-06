@@ -105,6 +105,7 @@ internal fun RoomPlaceScreen() {
     val recent by room.recent.collectAsStateWithLifecycle()
     val joinFailed by room.joinFailed.collectAsStateWithLifecycle()
     val rejoinFailed by room.rejoinFailed.collectAsStateWithLifecycle()
+    val joiningFor by room.joiningFor.collectAsStateWithLifecycle()
     var field by rememberSaveable { mutableStateOf("") }
     var leaving by remember { mutableStateOf(false) }
     val clipboard = LocalClipboard.current
@@ -149,7 +150,7 @@ internal fun RoomPlaceScreen() {
                             }
                         }) { Text(Strings.roomPlacePaste(context)) }
                     } else {
-                        TextButton(colors = quiet(), enabled = shape == LinkShape.ROOM, onClick = ::join) { Text(Strings.actionJoin(context)) }
+                        TextButton(colors = quiet(), enabled = shape == LinkShape.ROOM, onClick = ::join) { JoiningLabel(Strings.actionJoin(context), joining = joiningFor != null && joiningFor == field.trim()) }
                     }
                 },
                 supportingText = when {
@@ -170,6 +171,7 @@ internal fun RoomPlaceScreen() {
                         r,
                         line = c.recentLine(r),
                         failed = rejoinFailed == r.roomId,
+                        joining = joiningFor == r.roomId,
                         context = context,
                         onRejoin = { room.rejoin(r.roomId) },
                         onForget = { room.forget(r.roomId) },
@@ -234,7 +236,7 @@ private fun YourRoom(view: RoomView, c: RoomCopy, onLeave: () -> Unit) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecentRow(room: RoomRecent, line: String, failed: Boolean, context: Context, onRejoin: () -> Unit, onForget: () -> Unit) {
+private fun RecentRow(room: RoomRecent, line: String, failed: Boolean, joining: Boolean, context: Context, onRejoin: () -> Unit, onForget: () -> Unit) {
     val store = LocalAppStore.current
     val entry = store.titles[room.id]
     var menu by remember { mutableStateOf(false) }
@@ -259,7 +261,7 @@ private fun RecentRow(room: RoomRecent, line: String, failed: Boolean, context: 
                 Haze(line, maxLines = 1)
                 if (failed) FailureLine(Strings.roomErrorNobodyAnsweredLead(context), Strings.roomErrorNobodyAnsweredLine(context), Modifier.padding(top = 4.dp))
             }
-            TextButton(colors = quiet(), onClick = onRejoin) { Text(if (failed) Strings.actionTryAgain(context) else Strings.roomRejoin(context)) }
+            TextButton(colors = quiet(), onClick = onRejoin) { JoiningLabel(if (failed) Strings.actionTryAgain(context) else Strings.roomRejoin(context), joining) }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text(Strings.roomRejoin(context)) }, onClick = { menu = false; onRejoin() })

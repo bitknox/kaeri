@@ -1,4 +1,4 @@
-// The room's glyphs, from the approved board's own paths: Invite, Leave, Details, Copy, Share,
+// The room's glyphs, from the approved board's own paths: Invite, Leave, Details, Copy, Share, Pen,
 // full screen in and out, the fold-down chevron, and the filled pause for the badge. Stroked at 2
 // on 24 with round caps and joins, as the app's icons are; the pause is filled.
 
@@ -45,6 +45,7 @@ object RoomGlyphs {
     val ExitFull = stroked("ExitFull", "M9 4 V9 H4 M20 9 H15 V4 M15 20 V15 H20 M4 15 H9 V20")
     val ChevronDown = stroked("ChevronDown", "M5 9 L12 16 L19 9")
     val Back = stroked("Back", "M20 12 H4 M10 6 L4 12 L10 18")
+    val Pen = stroked("Pen", "M15.5 4.5 L19.5 8.5 L8.5 19.5 H4.5 V15.5 Z M13 7 L17 11")
     val Close = stroked("Close", "M6 6 L18 18 M18 6 L6 18")
     val Pause = filled("Pause", "M7.2 4.5 H8.8 A1.2 1.2 0 0 1 10 5.7 V18.3 A1.2 1.2 0 0 1 8.8 19.5 H7.2 A1.2 1.2 0 0 1 6 18.3 V5.7 A1.2 1.2 0 0 1 7.2 4.5 Z", "M15.2 4.5 H16.8 A1.2 1.2 0 0 1 18 5.7 V18.3 A1.2 1.2 0 0 1 16.8 19.5 H15.2 A1.2 1.2 0 0 1 14 18.3 V5.7 A1.2 1.2 0 0 1 15.2 4.5 Z")
     val Play = filled("Play", "M7 4.5 L19.5 12 L7 19.5 Z")

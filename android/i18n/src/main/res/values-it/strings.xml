@@ -3238,6 +3238,7 @@
     <string name="room_member_kind_windows">PC Windows</string>
     <string name="room_member_kind_terminal">Computer</string>
     <string name="room_guest_name">Ospite</string>
+    <string name="room_bar_label">%1$s, guardi insieme a %2$s</string>
     <string name="room_chat_name_changed">%1$s ora è %2$s</string>
     <string name="room_chat_you_name_changed">Ora sei %1$s</string>
     <string name="room_name_title">Il tuo nome nelle stanze</string>
@@ -3248,6 +3249,7 @@
     <string name="room_name_save">Salva</string>
     <string name="room_name_field">Nome</string>
     <string name="room_name_own_hint">Cambia nome</string>
+    <string name="room_name_tv_ok_hint">OK per cambiare nome</string>
     <string name="room_invited_as">Gli altri ti vedono come %1$s</string>
     <string name="room_invited_as_change">Cambia</string>
     <string name="room_invited">Hai un invito</string>

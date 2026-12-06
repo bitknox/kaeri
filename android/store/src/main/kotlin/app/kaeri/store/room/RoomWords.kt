@@ -14,6 +14,7 @@ import app.kaeri.engine.model.RoomMember
 import app.kaeri.engine.model.RoomView
 import app.kaeri.engine.model.WaitReason
 import app.kaeri.i18n.Strings
+import app.kaeri.store.text
 
 /** Carry on comes forward when the room has waited this long. */
 const val CARRY_ON_AFTER_S = 20
@@ -96,6 +97,9 @@ class RoomCopy(private val context: Context) {
     val SUBTITLES_AUDIO get() = Strings.playerSubtitlesAndAudio(x)
     val EPISODES get() = Strings.playerEpisodes(x)
     val CLOSE_TO_BAR get() = Strings.roomFold(x)
+    val OPEN_PLAYER get() = Strings.roomOpenPlayer(x)
+    /** The room's bar as one item: "Stardust Wayfarer, watching together with Ren and Mika". */
+    fun barLabel(show: String, names: List<String>) = Strings.roomBarLabel(x, show, list(names))
     val PLAY_IN_ROOM get() = Strings.roomPlayInRoom(x)
     val CHOOSE_BODY get() = Strings.roomChooseSourceLine(x)
     val OPEN_SOURCES get() = Strings.roomOpenSources(x)
@@ -109,6 +113,24 @@ class RoomCopy(private val context: Context) {
     val QUIET_BODY get() = Strings.roomErrorNobodyAnsweredLine(x)
     val FULL get() = Strings.roomErrorFull(x)
     val OLD_INVITE get() = Strings.roomErrorOldInvite(x)
+
+    /**
+     * A join's end as an alert: its title and the line under it ("" for none), or null for an end
+     * that isn't one (Left, Moved). The title goes by the reason: a replaced invite and a room no
+     * one answered have their own, and Couldn't reach is said only when the relays couldn't be
+     * reached. Any other reason the room gives is the title on its own.
+     */
+    fun leftAlert(why: app.kaeri.engine.model.RoomLeftWhy): Pair<String, String>? = when (why) {
+        is app.kaeri.engine.model.RoomLeftWhy.Unreachable -> UNREACHABLE_TITLE to UNREACHABLE_BODY
+        is app.kaeri.engine.model.RoomLeftWhy.Full -> FULL to ""
+        is app.kaeri.engine.model.RoomLeftWhy.OldInvite -> OLD_INVITE to ""
+        is app.kaeri.engine.model.RoomLeftWhy.Failed -> when (why.reason) {
+            is app.kaeri.engine.model.Msg.RoomLookReplaced -> Strings.roomErrorReplacedTitle(x) to Strings.roomErrorReplacedLine(x)
+            is app.kaeri.engine.model.Msg.RoomLookNoAnswer -> Strings.roomErrorNoAnswerTitle(x) to QUIET_BODY
+            else -> why.reason.text(x) to ""
+        }
+        else -> null
+    }
     val TRY_AGAIN get() = Strings.actionTryAgain(x)
     val CLOSE get() = Strings.actionClose(x)
     val UP_NEXT get() = Strings.roomUpNext(x)
@@ -166,9 +188,12 @@ class RoomCopy(private val context: Context) {
     fun upNextCount(s: Int) = Strings.roomUpNextCount(x, s)
     fun upNextEpisode(episode: String, title: String?) = if (title.isNullOrEmpty()) Strings.roomUpNextEpisodePlain(x, ep(episode)) else Strings.roomUpNextEpisode(x, ep(episode), title)
     fun upNextWaiting(name: String) = Strings.roomUpNextWaiting(x, name)
+    val INVITATION get() = Strings.roomInvitation(x)
     fun invited(by: String) = Strings.roomInvitedBy(x, by)
     fun overCap(n: Int) = Strings.roomInvitedOver(x, n)
     fun titleEpisode(title: String, episode: String) = Strings.roomInvitedDetail(x, title, ep(episode))
+    /** The invite card's episode line: "Episode 9 · The Long Leg", or "Episode 9" before the relays name it. */
+    fun invitedEpisode(episode: String, name: String?) = upNextEpisode(episode, name)
     fun carryOn(name: String) = Strings.roomCarryOnWithout(x, name)
     fun startWithout(name: String) = Strings.roomStartWithout(x, name)
     fun relaysAnswering(up: Int, of: Int) = if (up == of) Strings.roomRelaysAnswering(x, up) else Strings.roomRelaysAnsweringOf(x, up, of)
@@ -199,6 +224,7 @@ class RoomCopy(private val context: Context) {
     val RECONNECTING get() = Strings.roomStateReconnecting(x)
     val LEFT get() = Strings.roomStateLeft(x)
     fun behind(s: Int) = Strings.roomStateBehind(x, s)
+    val CATCHING_UP get() = Strings.roomStateCatchingUp(x)
     fun loading(s: Int) = Strings.roomStateLoading(x, s)
     fun buffering(s: Int) = Strings.roomStateBuffering(x, s)
     fun onEpisode(e: String) = Strings.roomStateOtherEpisode(x, ep(e))
@@ -208,6 +234,28 @@ class RoomCopy(private val context: Context) {
 
     val NOT_SENT get() = Strings.roomChatNotSent(x)
 
+    // Your name in rooms.
+    val NAME_TITLE get() = Strings.roomNameTitle(x)
+    val NAME_LINE get() = Strings.roomNameLine(x)
+    val NAME_CHANGE get() = Strings.roomNameChange(x)
+    val NAME_SAVE get() = Strings.roomNameSave(x)
+    val NAME_FIELD get() = Strings.roomNameField(x)
+    val NAME_OWN_HINT get() = Strings.roomNameOwnHint(x)
+
+    /** The line under the TV rail while your own row has focus: "OK changes your name". */
+    val NAME_TV_OK_HINT get() = Strings.roomNameTvOkHint(x)
+    val INVITED get() = Strings.roomInvited(x)
+    val INVITED_AS_CHANGE get() = Strings.roomInvitedAsChange(x)
+    val SET_A_NAME get() = Strings.roomChatSetName(x)
+    val YOU_MARKER get() = Strings.roomYouMarker(x)
+    fun nameEmpty(device: String) = Strings.roomNameEmpty(x, device)
+    fun nameCount(count: Int, max: Int) = Strings.roomNameCount(x, count, max)
+    fun invitedAs(name: String) = Strings.roomInvitedAs(x, name)
+    fun seenAs(name: String) = Strings.roomChatSeenAs(x, name)
+
+    /** Your own face or row, read out: "Android phone, you, Watching". */
+    fun spokenYou(name: String, word: String) = spoken(spoken(name, Strings.roomYouInList(x)), word)
+
     /** "Ren laughed at 12:04", or "Ren and Mika laughed at 12:04". */
     fun reacted(reaction: Reaction, names: String, at: String) = when (reaction) {
         Reaction.LAUGH -> Strings.roomReactedLaugh(x, names, at)
@@ -216,13 +264,26 @@ class RoomCopy(private val context: Context) {
         Reaction.CRY -> Strings.roomReactedCry(x, names, at)
     }
 
+    /** Your own reaction, alone on its line: "You laughed at 12:04". */
+    fun reactedYou(reaction: Reaction, at: String) = when (reaction) {
+        Reaction.LAUGH -> Strings.roomReactedYouLaugh(x, at)
+        Reaction.GASP -> Strings.roomReactedYouGasp(x, at)
+        Reaction.CLAP -> Strings.roomReactedYouClap(x, at)
+        Reaction.CRY -> Strings.roomReactedYouCry(x, at)
+    }
+
     /** A chat line's name: "You" for this device's own. */
     fun chatName(line: RoomChatLine) = if (line.you) YOU else line.from
 
     /** A reaction or the room's own words, as one haze sentence; null for a typed line. */
     fun chatSentence(line: RoomChatLine): String? = when (val body = line.body) {
         is RoomChatBody.Said -> null
-        is RoomChatBody.Reacted -> reacted(body.reaction, list(listOf(chatName(line)) + body.with), RoomWords.clock(body.at))
+        // Your own is never joined with others': the engine gives it a line of its own. The moment
+        // is the engine's, so every platform says it the same; `at` stays the position.
+        is RoomChatBody.Reacted -> {
+            val at = line.clock ?: RoomWords.clock(body.at)
+            if (line.you) reactedYou(body.reaction, at) else reacted(body.reaction, list(listOf(chatName(line)) + body.with), at)
+        }
         is RoomChatBody.Room -> body.message.text
     }
 }
@@ -234,6 +295,12 @@ enum class Ring { Water, Haze, Arc, None }
 data class FaceLook(val ring: Ring, val arc: Float = 0f, val dim: Float = 1f, val badge: Boolean = false, val error: Boolean = false)
 
 object RoomWords {
+    /** Whether [line] is a name changing: "Mac is now Ada", or "You're now Ada". */
+    fun isRename(line: RoomChatLine): Boolean {
+        val kind = (line.body as? RoomChatBody.Room)?.message?.kind ?: return false
+        return kind is app.kaeri.engine.model.RoomMessageKind.NameChanged || kind is app.kaeri.engine.model.RoomMessageKind.YouRenamed
+    }
+
     /** When a recent room was last in: the time today, the weekday this week, else "18 November". */
     fun lastIn(seconds: Long): String {
         val at = java.time.Instant.ofEpochSecond(seconds).atZone(app.kaeri.store.AppClock.zone)
@@ -332,8 +399,10 @@ object RoomWords {
         val up = view.relays.count { it.healthy }
         val you = members.firstOrNull { it.you }
         if (view.connection is RoomConnection.Reconnecting) return RoomLine(c.RECONNECTING_TITLE, c.RECONNECTING_DETAIL)
-        if (waits.any { it.you }) {
+        waits.firstOrNull { it.you }?.let { yours ->
             val others = members.filter { !it.you && it.state != MemberState.LEFT }.map { it.name }
+            // Alone in the room nobody waits on you: the second line is why it waits.
+            if (others.isEmpty()) return RoomLine(c.PAUSED_FOR_YOU, c.reasonFor(yours.reason, s))
             return RoomLine(c.PAUSED_FOR_YOU, c.othersWaiting(c.names(others), others.size, s))
         }
         if (view.beforePlay) {
@@ -350,10 +419,12 @@ object RoomWords {
         view.carriedOn?.takeIf { it.past.isNotEmpty() }?.let { return RoomLine(c.WATCH_TOGETHER, c.carriedOn(if (it.byYou) c.YOU else it.by, it.past)) }
         view.moved?.let { return RoomLine(c.movedAway(it.by), if (it.went.isEmpty()) c.episodeAt(ep, clock(positionS)) else c.wentAlong(it.went)) }
         if (view.relays.isNotEmpty() && up < view.relays.size) return RoomLine(c.WATCH_TOGETHER, c.relaysDown(view.relays.size - up, view.relays.size))
-        if (you?.state == MemberState.BEHIND && you.behindS != null) return RoomLine(c.WATCH_TOGETHER, c.behindYou(you.behindS!!.toInt()))
+        if (you?.state == MemberState.BEHIND && you.behindS != null) return RoomLine(c.WATCH_TOGETHER, behindWords(c, you.behindS!!, c::behindYou))
         if (!view.playing && (view.pausedBy != null || view.pausedByYou)) {
             val by = if (view.pausedByYou) c.YOU_PAUSED else c.pausedBy(view.pausedBy!!)
-            return RoomLine(by, c.at(clock(positionS)))
+            // The moment the room paused, as its chat line says it, not where this player stopped:
+            // the player can be a second behind the room.
+            return RoomLine(by, c.at(clock(view.position ?: positionS)))
         }
         return RoomLine(c.WATCH_TOGETHER, c.episodeAt(ep, clock(positionS)))
     }
@@ -371,14 +442,27 @@ object RoomWords {
     /** Whether the room waits for [member] now. */
     fun waitedFor(view: RoomView, member: RoomMember): Boolean = view.waiting.any { it.id == member.id }
 
+    /**
+     * Behind by [behindS], in words: under a second it is Catching up with no seconds (F114: a jump
+     * that landed on the room still read "0 s behind"), otherwise [counted] with the whole seconds.
+     */
+    fun behindWords(c: RoomCopy, behindS: Float, counted: (Int) -> String): String =
+        if (behindS < 1.0f) c.CATCHING_UP else counted(behindS.toInt())
+
     /** The one word under a face, with its seconds where it counts them. */
     fun word(c: RoomCopy, view: RoomView, member: RoomMember, nowMs: Long): String {
         val base = when (member.state) {
             MemberState.WATCHING -> if (view.beforePlay) c.READY else c.WATCHING
             MemberState.READY -> c.READY
             MemberState.PAUSED -> if (member.pausedRoom) c.PAUSED_IT else c.PAUSED
-            MemberState.BEHIND -> c.behind((member.behindS ?: 0f).toInt())
-            MemberState.LOADING -> c.loading(secs(member.sinceMs, nowMs))
+            MemberState.BEHIND -> behindWords(c, member.behindS ?: 0f, c::behind)
+            // Loading the room's new place after someone sought: the room says why it waits, as
+            // its line does (F70: the line said Seeking, the row Loading, for the same wait).
+            MemberState.LOADING -> if (view.waiting.any { it.id == member.id && it.reason == WaitReason.SEEKING }) {
+                c.reasonFor(WaitReason.SEEKING, secs(member.sinceMs, nowMs))
+            } else {
+                c.loading(secs(member.sinceMs, nowMs))
+            }
             MemberState.BUFFERING -> c.buffering(secs(member.sinceMs, nowMs))
             MemberState.OTHER_EPISODE -> c.onEpisode(member.episode?.episode ?: "")
             MemberState.CHOOSING -> c.CHOOSING

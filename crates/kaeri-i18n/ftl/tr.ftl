@@ -10895,6 +10895,9 @@ room-member-kind-terminal = Bilgisayar
 # Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
 room-guest-name = Misafir
 
+# Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+room-bar-label = { $show }, { $names } ile birlikte izliyorsun
+
 # Chat line: someone in the room changed their name. Their earlier lines keep the old one.
 room-chat-name-changed = { $old } artık { $name }
 
@@ -10924,6 +10927,9 @@ room-name-field = Ad
 
 # Accessibility hint on your own row or face in a room: activating it opens the editor.
 room-name-own-hint = Adını değiştir
+
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+room-name-tv-ok-hint = OK ile adını değiştir
 
 # Invite screen, under Join the room: the name you'll join under.
 room-invited-as = Diğerleri seni { $name } olarak görür

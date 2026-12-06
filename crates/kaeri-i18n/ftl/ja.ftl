@@ -10762,6 +10762,9 @@ room-member-kind-terminal = パソコン
 # Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
 room-guest-name = ゲスト
 
+# Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+room-bar-label = { $show }、{ $names } と一緒に視聴中
+
 # Chat line: someone in the room changed their name. Their earlier lines keep the old one.
 room-chat-name-changed = { $old } は { $name } になりました
 
@@ -10791,6 +10794,9 @@ room-name-field = 名前
 
 # Accessibility hint on your own row or face in a room: activating it opens the editor.
 room-name-own-hint = 名前を変更
+
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+room-name-tv-ok-hint = OKで名前を変更
 
 # Invite screen, under Join the room: the name you'll join under.
 room-invited-as = ほかの人には { $name } と表示されます

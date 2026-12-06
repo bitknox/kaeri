@@ -2992,6 +2992,7 @@
     <string name="room_member_kind_windows">Máy tính Windows</string>
     <string name="room_member_kind_terminal">Máy tính</string>
     <string name="room_guest_name">Khách</string>
+    <string name="room_bar_label">%1$s, đang xem cùng %2$s</string>
     <string name="room_chat_name_changed">%1$s giờ là %2$s</string>
     <string name="room_chat_you_name_changed">Giờ bạn là %1$s</string>
     <string name="room_name_title">Tên của bạn trong phòng</string>
@@ -3002,6 +3003,7 @@
     <string name="room_name_save">Lưu</string>
     <string name="room_name_field">Tên</string>
     <string name="room_name_own_hint">Đổi tên</string>
+    <string name="room_name_tv_ok_hint">OK để đổi tên</string>
     <string name="room_invited_as">Người khác thấy bạn là %1$s</string>
     <string name="room_invited_as_change">Đổi</string>
     <string name="room_invited">Bạn được mời</string>

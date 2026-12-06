@@ -64,6 +64,12 @@
 //   room      the room on the testing engine's fake room (FfiRoomScene, as before-play, watching,
 //             wait-loading, up-next, move-offer, ...): scenes with a player open the room's episode;
 //             roomat=<ms> plays the episode alone first and joins the room that long after
+//   roomlive  true: rooms on the release's public relays and spares, with each sync step in the
+//             engine's log (kaeri_room::session), for the cross-device session; no fake room, the
+//             Fixtures library kept. Pair it with media=<path> so every episode streams one file;
+//             roomname=<name> is the name rooms show (Android by default).
+//   mute      true: the player starts muted inside mpv (mute=yes), with its audio output running;
+//             the device's volume is left alone.
 
 package app.kaeri.app
 
@@ -169,6 +175,15 @@ internal object Flavour {
     fun playerSend(command: app.kaeri.engine.model.Command, send: (app.kaeri.engine.model.Command) -> Unit) =
         app.kaeri.player.PanelDemo.send(command, send)
 
+    /** The launch's `roomlive` switch: rooms on the public relays, and no fake room. */
+    private var roomLive = false
+
+    /** The launch's `mute` switch: the player starts muted, its audio output still running. */
+    private var playerMuted = false
+
+    /** mpv options on top of the player's own: `mute` only mutes mpv, never the device. */
+    fun playerOptions(): List<Pair<String, String>> = if (playerMuted) listOf("mute" to "yes") else emptyList()
+
     fun launch(context: Context, intent: Intent): EngineLaunch {
         launched?.let { return it }
         appContext = context.applicationContext
@@ -188,6 +203,13 @@ internal object Flavour {
             android.system.Os.setenv("KAERI_FIXTURES_CATALOGUE", "1", true)
         }
         intent.getStringExtra("media")?.let { fixtureMedia = it }
+        // roomlive: the session's switch, before the engine starts. An `--ez` true or a string "true"/"1".
+        roomLive = intent.getBooleanExtra("roomlive", false) || intent.getStringExtra("roomlive") in setOf("true", "1")
+        playerMuted = intent.getBooleanExtra("mute", false) || intent.getStringExtra("mute") in setOf("true", "1")
+        if (roomLive) {
+            app.kaeri.engine.ffi.testingRoomPublicRelays()
+            Log.i(KaeriApp.TAG, "KAERI_ROOMLIVE on: public relays")
+        }
         chapterWait = intent.getStringExtra("chapterwait")?.toLongOrNull()?.coerceAtLeast(0) ?: 0L
         openWait = intent.getStringExtra("openwait")?.toLongOrNull()?.coerceAtLeast(0) ?: 0L
         FixtureCasts.scene = CastScene.named(intent.getStringExtra("cast"))
@@ -208,7 +230,25 @@ internal object Flavour {
                 profile = intent.getStringExtra("profile") ?: ProfileChoice.saved(context),
                 language = AppLanguage.showing(context).tag,
             )
+            .also { if (roomLive) roomLiveConfig(it.home.config, intent.getStringExtra("roomname") ?: "Android") }
             .also { launched = it }
+    }
+
+    /**
+     * A live session's config, written before the scene's: the room's name (Android sends none, so
+     * rooms take the config's), and the signed-in trackers the Watching scenes write when there is
+     * no config yet (FfiScene's sign_in_config), which a config already there would skip.
+     */
+    private fun roomLiveConfig(dir: java.io.File, name: String) {
+        val safe = name.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.ifBlank { "Android" }
+        runCatching {
+            dir.mkdirs()
+            dir.resolve("config.toml").writeText(
+                "[trackers]\nenabled = [\"anilist\"]\ntoken_storage = \"file\"\n\n" +
+                    "[trackers.anilist]\nclient_id = \"fixture\"\nclient_secret = \"fixture\"\n\n" +
+                    "[room]\nname = \"$safe\"\n",
+            )
+        }.onFailure { Log.w(KaeriApp.TAG, "the room's name was not written: ${it.message}") }
     }
 
     /**
@@ -317,9 +357,11 @@ internal object Flavour {
     suspend fun reachedTv(intent: Intent, store: AppStore): Boolean {
         if (!StartReplay.held()) return false
         if (!reachedReading(intent, store)) return false
-        FixtureRoom.named(intent.getStringExtra("room"))?.let { scene ->
+        // A live session's room is the real one: no fake room beside it.
+        FixtureRoom.named(intent.getStringExtra("room"))?.takeUnless { roomLive }?.let { scene ->
             val app = appContext as? KaeriApp ?: return false
-            return FixtureRoom.stage(scene, store, { app.player.isPresented && app.player.hasPicture }, intent.getStringExtra("roomat")?.toLongOrNull())
+            val names = FixtureRoom.Names.of(intent.getStringExtra("roomunnamed"), intent.getStringExtra("roomby"), intent.getStringExtra("roomrename"))
+            return FixtureRoom.stage(scene, store, { app.player.isPresented && app.player.hasPicture }, intent.getStringExtra("roomat")?.toLongOrNull(), names)
         }
         intent.getStringExtra("sheet")?.takeIf { it.startsWith("match") }?.let { stageMatch(store, it) }
         intent.getStringExtra("discussion")?.let { value ->
@@ -455,6 +497,21 @@ internal object Flavour {
         app.kaeri.reader.phone.ReaderLauncher.open(
             app.kaeri.reader.phone.ReaderRequest(work, eink = eink),
         )
+    }
+
+    /**
+     * `mpvprops`, sent to the running app (am start with the extra): mpv's word on the properties
+     * named, joined by commas, said in one log line, `KAERI_MPV at=<epoch ms> name=value …`, for the
+     * session driver to read the player's own state (time-pos, pause, paused-for-cache, the
+     * demuxer's cache) while the app is stuck.
+     */
+    fun newIntent(intent: Intent, player: app.kaeri.player.PlayerModel): Boolean {
+        val names = intent.getStringExtra("mpvprops")?.split(',')?.map(String::trim)?.filter(String::isNotEmpty) ?: return false
+        MainScope().launch {
+            val said = player.readMpv(names).joinToString(" ") { (name, value) -> "$name=$value" }
+            Log.i(KaeriApp.TAG, "KAERI_MPV at=${System.currentTimeMillis()} $said")
+        }
+        return true
     }
 
     /** What the extras ask of the engine once it is up, once per process. */

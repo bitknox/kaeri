@@ -348,7 +348,8 @@ private fun LazyListScope.tracks(model: PlayerModel, onMore: () -> Unit) {
     divider("tracks-speed")
     heading(R.string.player_speed)
     items(SPEEDS, key = { "speed-$it" }) { speed ->
-        Choice(speedLabel(speed), checked = kotlin.math.abs(model.speed - speed) < 0.01) { model.playAt(speed) }
+        // The viewer's speed, not the room's nudge to 1.05× or 0.95× while it closes a gap.
+        Choice(speedLabel(speed), checked = kotlin.math.abs(model.chosenSpeed - speed) < 0.01) { model.playAt(speed) }
     }
 }
 

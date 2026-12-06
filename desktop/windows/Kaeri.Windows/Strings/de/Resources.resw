@@ -7880,6 +7880,9 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>Gast</value>
   </data>
+  <data name="RoomBarLabel" xml:space="preserve">
+    <value>{show}, du schaust gemeinsam mit {names}</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} heißt jetzt {name}</value>
   </data>
@@ -7909,6 +7912,9 @@
   </data>
   <data name="RoomNameOwnHint" xml:space="preserve">
     <value>Namen ändern</value>
+  </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OK ändert deinen Namen</value>
   </data>
   <data name="RoomInvitedAs" xml:space="preserve">
     <value>Andere sehen dich als {name}</value>

@@ -687,7 +687,7 @@ private fun LazyListScope.others(
         // No source was asked: why, in place of the rows.
         item(key = "sources-failed") { // i18n-skip
             val context = LocalContext.current
-            Text(why.text(context), style = DetailStyle, color = ObiSilk.Haze, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("panel-sources-failed")) // i18n-skip
+            Text(why.text(context), style = DetailStyle, color = ObiSilk.Haze, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp).testTag("panel-sources-failed")) // i18n-skip
         }
         return
     }

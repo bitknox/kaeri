@@ -12724,6 +12724,10 @@ object Strings {
     fun roomFold(context: Context): String =
         context.getString(R.string.room_fold)
 
+    /** Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika". */
+    fun roomBarLabel(context: Context, show: String, names: String): String =
+        context.getString(R.string.room_bar_label, show, names)
+
     /** Accessibility label of the player's button that opens the chat in full screen. */
     fun roomChat(context: Context): String =
         context.getString(R.string.room_chat)
@@ -13443,6 +13447,10 @@ object Strings {
     /** Accessibility hint on your own row or face in a room: activating it opens the editor. */
     fun roomNameOwnHint(context: Context): String =
         context.getString(R.string.room_name_own_hint)
+
+    /** TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry. */
+    fun roomNameTvOkHint(context: Context): String =
+        context.getString(R.string.room_name_tv_ok_hint)
 
     /** Invite screen, under Join the room: the name you'll join under. */
     fun roomInvitedAs(context: Context, name: String): String =

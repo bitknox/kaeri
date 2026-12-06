@@ -19272,6 +19272,11 @@ pub fn room_fold() -> String {
     text("room-fold", &[])
 }
 
+/// Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+pub fn room_bar_label(show: &str, names: &str) -> String {
+    text("room-bar-label", &[("show", Arg::Text(show)), ("names", Arg::Text(names))])
+}
+
 /// Accessibility label of the player's button that opens the chat in full screen.
 pub fn room_chat() -> String {
     text("room-chat", &[])
@@ -20170,6 +20175,11 @@ pub fn room_name_field() -> String {
 /// Accessibility hint on your own row or face in a room: activating it opens the editor.
 pub fn room_name_own_hint() -> String {
     text("room-name-own-hint", &[])
+}
+
+/// TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+pub fn room_name_tv_ok_hint() -> String {
+    text("room-name-tv-ok-hint", &[])
 }
 
 /// Invite screen, under Join the room: the name you'll join under.

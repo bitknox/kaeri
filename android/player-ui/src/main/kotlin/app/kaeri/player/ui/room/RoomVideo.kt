@@ -165,24 +165,34 @@ fun InvitedPanel(title: String, episodeLine: String, modifier: Modifier = Modifi
     Box(modifier) {
         Scrim(0.5f) {
             Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 14.dp)) {
-                Text(title, style = ShowTitle.page.copy(fontSize = 20.sp, lineHeight = 26.sp), color = ObiSilk.Silk)
-                Text(episodeLine, fontSize = 13.sp, color = ObiSilk.Silk)
+                // A link that names neither leaves the still bare rather than an empty line.
+                if (title.isNotBlank()) Text(title, style = ShowTitle.page.copy(fontSize = 20.sp, lineHeight = 26.sp), color = ObiSilk.Silk)
+                if (episodeLine.isNotBlank()) Text(episodeLine, fontSize = 13.sp, color = ObiSilk.Silk)
             }
         }
     }
 }
 
-/** No source for the room's episode: the words, Open sources and Search titles. */
+/**
+ * No source for the room's episode: the words, Open sources and Search titles. While [quiet], the
+ * player's controls are up over it, and only its ground stays.
+ */
 @Composable
-fun NoSourcePanel(episode: String, modifier: Modifier = Modifier, onSources: () -> Unit = {}, onSearch: () -> Unit = {}) {
+fun NoSourcePanel(episode: String, modifier: Modifier = Modifier, quiet: Boolean = false, onSources: () -> Unit = {}, onSearch: () -> Unit = {}) {
     val c = roomCopy()
     Box(modifier) {
         // Opaque: with no source there is no picture, only the player's own failure to cover.
         Scrim(1f) {
+            androidx.compose.animation.AnimatedVisibility(
+                !quiet,
+                enter = androidx.compose.animation.fadeIn(app.kaeri.design.Motion.fadeIn()),
+                exit = androidx.compose.animation.fadeOut(app.kaeri.design.Motion.fadeOut()),
+            ) {
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 52.dp)) {
                 Text(c.noneHas(episode), fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = ObiSilk.Silk)
                 Text(c.STAY_IN_ROOM, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 4.dp))
                 Box(Modifier.padding(top = 14.dp)) { PairButtons(c.OPEN_SOURCES, c.SEARCH_TITLES, onSources, onSearch) }
+            }
             }
         }
     }
@@ -270,15 +280,23 @@ fun RoomBar(room: RoomModel, positionS: Double, still: @Composable (Modifier) ->
     val v = view ?: return
     val line = RoomWords.line(c, v, members, now, positionS)
     val waiting = RoomWords.shownWaits(v, now).isNotEmpty()
+    val show = v.roomEpisode?.title ?: v.name
+    // One item to a screen reader (F111): the show, everyone else by name (never the faces'
+    // letters), then the line when it says more than Watching together; a tap opens the player.
+    val others = members.filter { !it.you && it.state != MemberState.LEFT }.map { it.name }
+    val head = if (others.isEmpty()) show else c.barLabel(show, others)
+    val spoken = if (others.isEmpty() || line.title != c.WATCH_TOGETHER) "$head. ${line.title}" else head // i18n-skip
     Row(
         modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(16.dp)).background(ObiSilk.RaisedHigh)
-            .clickable(role = Role.Button, onClick = onOpen).padding(horizontal = 8.dp),
+            .clickable(role = Role.Button, onClickLabel = c.OPEN_PLAYER, onClick = onOpen)
+            .clearAndSetSemantics { contentDescription = spoken }
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         still(Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(10.dp)))
         Column(Modifier.weight(1f)) {
-            Text(v.roomEpisode?.title ?: v.name, style = ShowTitle.caption.copy(lineHeight = 18.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(show, style = ShowTitle.caption.copy(lineHeight = 18.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(line.title, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp).tabular(), color = if (waiting) ObiSilk.Silk else ObiSilk.Haze, maxLines = 1)
         }
         Row {
@@ -314,12 +332,29 @@ fun RoomStripOver(room: RoomModel, positionS: Double, controls: Boolean, modifie
     }
 }
 
+/** [RoomModel.needsSource], read so the answer follows this device's state as the room says it. */
+@Composable
+fun rememberNeedsSource(room: RoomModel): Boolean {
+    room.view.collectAsStateWithLifecycle().value
+    room.members.collectAsStateWithLifecycle().value
+    room.noSource.collectAsStateWithLifecycle().value
+    return room.needsSource
+}
+
+/** Whether [RoomPanel] has anything over the video for this device. */
+@Composable
+fun rememberRoomPanelUp(room: RoomModel): Boolean {
+    val needs = rememberNeedsSource(room)
+    val v = room.view.collectAsStateWithLifecycle().value ?: return false
+    return v.beforePlay || needs || v.waiting.any { it.you }
+}
+
 /**
  * What lies over the room's video for this device, if anything: before play, its own No source,
  * or its own loading with Don't wait for me. Choosing a source is the app's source sheet.
  */
 @Composable
-fun RoomPanel(room: RoomModel, modifier: Modifier = Modifier, onSources: () -> Unit = {}, onSearch: () -> Unit = {}) {
+fun RoomPanel(room: RoomModel, modifier: Modifier = Modifier, quiet: Boolean = false, onSources: () -> Unit = {}, onSearch: () -> Unit = {}) {
     val view by room.view.collectAsStateWithLifecycle()
     val members by room.members.collectAsStateWithLifecycle()
     val failed by room.noSource.collectAsStateWithLifecycle()
@@ -328,8 +363,21 @@ fun RoomPanel(room: RoomModel, modifier: Modifier = Modifier, onSources: () -> U
     val you = members.firstOrNull { it.you }
     when {
         v.beforePlay -> BeforePlayPanel(started = v.startsAtMs != null || v.waiting.isNotEmpty(), modifier = modifier) { room.send(RoomCommand.Play(true)) }
-        you?.state == MemberState.NO_SOURCE || (failed != null && failed == v.episode?.episode) -> NoSourcePanel(v.episode?.episode ?: "", modifier, onSources, onSearch)
+        you?.state == MemberState.NO_SOURCE || (failed != null && failed == v.episode?.episode) -> NoSourcePanel(v.episode?.episode ?: "", modifier, quiet, onSources, onSearch)
         v.waiting.any { it.you } -> LoadingPanel(RoomWords.waitSeconds(v, now), v.canDontWait, modifier) { room.send(RoomCommand.DontWait) }
         else -> Unit
     }
+}
+
+/**
+ * Tells the room this device is choosing a source, so the others read "Choosing a source": the
+ * source sheet after a failed start, or the player panel's Sources tab while no source plays for
+ * this device in the room (as on the Apple and Windows apps). Closing either without a pick says
+ * it stopped; after a pick the play has moved the room on, and the engine lets the stop go.
+ */
+@Composable
+fun ReportChoosing(room: RoomModel, sheet: Boolean, sourcesTab: Boolean) {
+    val inRoom = room.view.collectAsStateWithLifecycle().value != null
+    val choosing = inRoom && (sheet || sourcesTab && rememberNeedsSource(room))
+    LaunchedEffect(choosing) { if (inRoom) room.send(app.kaeri.engine.model.RoomCommand.ChoosingSource(choosing)) }
 }

@@ -52,6 +52,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -195,6 +196,8 @@ fun PlayerScreen(
 
     val appRoom = LocalAppStore.current.room
     val roomed = appRoom.view.collectAsStateWithLifecycle().value != null
+    // An invitation opened: its Join screen is upright, over the player too (F86).
+    val invited = appRoom.invited.collectAsStateWithLifecycle().value != null
     // Upright in a room the status bar stays, above the room's video, as the board has it.
     val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     // The room upright, phone or tablet; sideways the room opens beside the picture from the chrome.
@@ -208,13 +211,63 @@ fun PlayerScreen(
     val page = LocalPageAnimation.current
     val settled = page == null || !page.transition.isRunning
     val presented = model.isPresented
+    // Upright in a room, the full screen button turns the phone sideways, which is how full screen
+    // works under the rotation lock; Back or the button again turns it upright. Upright is held
+    // until the phone is held upright too (at once under the lock), then it turns as it is held.
+    var roomFull by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var uprightHeld by remember { mutableStateOf(false) }
+    // In a room with no source here, the room's No source covers the video, and a tap brings the
+    // controls up over it for their 3 s: their Episodes opens the panel on Sources, where one is
+    // chosen (Apple's call 4). Open sources still goes to the app's Sources.
+    val roomNeedsSource = app.kaeri.player.ui.room.rememberNeedsSource(appRoom)
+    var sourcelessControls by remember { mutableStateOf(false) }
+    LaunchedEffect(sourcelessControls, roomNeedsSource) {
+        if (!roomNeedsSource) {
+            sourcelessControls = false
+        } else if (sourcelessControls) {
+            kotlinx.coroutines.delay(app.kaeri.player.PlayerTiming.CONTROLS_HIDE)
+            sourcelessControls = false
+        }
+    }
+    LaunchedEffect(roomed, presented) {
+        if (!roomed || !presented) {
+            roomFull = false
+            uprightHeld = false
+        }
+    }
+    if (uprightHeld) {
+        DisposableEffect(context) {
+            val locked = android.provider.Settings.System.getInt(
+                context.contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0,
+            ) == 0
+            val listener = object : android.view.OrientationEventListener(context) {
+                override fun onOrientationChanged(degrees: Int) {
+                    if (degrees != ORIENTATION_UNKNOWN && (degrees <= 30 || degrees >= 330)) uprightHeld = false
+                }
+            }
+            // Under the rotation lock the hold stays: FULL_USER there keeps the sideways turn the
+            // full screen made (call 4 on the emulator), and nothing but this button turns it back.
+            when {
+                locked -> Unit
+                listener.canDetectOrientation() -> listener.enable()
+                else -> uprightHeld = false
+            }
+            onDispose { listener.disable() }
+        }
+    }
     // In a room the phone turns as it is held: upright is the room, sideways the full picture.
-    LaunchedEffect(settled, phone, presented, roomed) {
+    // An invitation's Join screen turns it upright over any of them, and Not now turns it back as
+    // it was; the video plays on under the Join screen, where it was (F86).
+    LaunchedEffect(settled, phone, presented, roomed, roomFull, uprightHeld, invited) {
         if (!phone) return@LaunchedEffect
-        if (!presented) {
+        if (!presented || invited) {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else if (roomed) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+            activity?.requestedOrientation = when {
+                roomFull -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                uprightHeld -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                else -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+            }
         } else if (settled) {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
@@ -306,7 +359,11 @@ fun PlayerScreen(
             val density = LocalDensity.current
             val pip = model.inPip
             // The panel takes the controls' place while it is open; a switch's held picture keeps them.
-            val chromeVisible = model.controlsVisible && (model.hasPicture || model.holding) && !closing && still.frame == null && !pip && !model.panelOpen
+            // The room's panels over the video (before play, your own loading) cover the controls;
+            // No source makes way for them on a tap.
+            val roomPanelUp = app.kaeri.player.ui.room.rememberRoomPanelUp(appRoom)
+            val controlsUp = if (roomNeedsSource) sourcelessControls else model.controlsVisible && (model.hasPicture || model.holding) && !roomPanelUp
+            val chromeVisible = controlsUp && !closing && still.frame == null && !pip && !model.panelOpen
             // Where the video sits in the window, the hint the window grows from. Said once it has
             // settled: while the player grows (T2), closes (T3) or turns, it changes every frame, and
             // each change would set the window's parameters again across the binder.
@@ -382,8 +439,14 @@ fun PlayerScreen(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .pointerInput(third, chromeVisible) {
-                                val toggle = { if (chromeVisible) model.hideControls() else model.poke() }
+                            .pointerInput(third, chromeVisible, roomNeedsSource) {
+                                val toggle = {
+                                    when {
+                                        roomNeedsSource -> sourcelessControls = !chromeVisible
+                                        chromeVisible -> model.hideControls()
+                                        else -> model.poke()
+                                    }
+                                }
                                 // Each press: held past the long-press time, 2× until it lifts.
                                 val press: suspend androidx.compose.foundation.gestures.PressGestureScope.(androidx.compose.ui.geometry.Offset) -> Unit = {
                                     pressedAt = System.nanoTime() / 1_000_000
@@ -394,8 +457,9 @@ fun PlayerScreen(
                                     }
                                 }
                                 val hold: (androidx.compose.ui.geometry.Offset) -> Unit = {
-                                    if (holding == null && model.speed < HOLD_SPEED) {
-                                        holding = model.speed
+                                    // Back, on release, to the viewer's speed: not a room's nudge.
+                                    if (holding == null && model.chosenSpeed < HOLD_SPEED) {
+                                        holding = model.chosenSpeed
                                         model.playAt(HOLD_SPEED)
                                         haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                                     }
@@ -450,6 +514,21 @@ fun PlayerScreen(
             // never played. Nothing else in it takes a touch, so a drag down still closes the player.
             StartingLayer(model, rect, art = !through) { sheet = PlayerSheet.Sources.also { model.chooseSource() } }
 
+            // In a room, what lies over its video for this device (before play, No source, your own
+            // loading): over the taps, which its empty parts let through, and under the controls.
+            if (!pip && roomed) {
+                // No source for the room's episode: the player folds to the room's bar (you stay in
+                // the room and its chat) and the app opens your sources, or Search.
+                val navigator = app.kaeri.ui.LocalNavigatorOrNull.current
+                app.kaeri.player.ui.room.RoomPanel(
+                    appRoom,
+                    Modifier.fillMaxSize(),
+                    quiet = roomNeedsSource && chromeVisible,
+                    onSources = { close(); navigator?.leavingPlayer()?.openSources() },
+                    onSearch = { close(); navigator?.leavingPlayer()?.go(app.kaeri.ui.Destination.Search) },
+                )
+            }
+
             // The subtitles rise above the controls while they are up, and fall back with them (T4).
             val lift by animateFloatAsState(if (chromeVisible) SUBTITLES_UP else SUBTITLES_DOWN, if (pip) snap() else Motion.standard())
             LaunchedEffect(rect.height) {
@@ -469,6 +548,21 @@ fun PlayerScreen(
             val startRoom = if (!inRoom && roomId != null && roomEpisode != null) ({ store.startRoom(roomId, roomEpisode) }) else null
             // Sideways in a room the same button opens the room beside the picture.
             val openRoom = if (inRoom && landscape) ({ roomOpen = true }) else null
+            // Upright in a room on a phone, Enter full screen at the end of the seek row; sideways after it, Exit.
+            val fullScreen = when {
+                !phone || !inRoom -> null
+                !landscape -> FullScreenButton(on = false) { roomFull = true; uprightHeld = false }
+                roomFull -> FullScreenButton(on = true) { roomFull = false; uprightHeld = true }
+                else -> null
+            }
+            val conversation by appRoom.conversation.collectAsStateWithLifecycle()
+            // Each tick says whose reaction it is, as the conversation does: "You laughed at 10:17" for yours.
+            val roomWords = remember(context) { app.kaeri.store.room.RoomCopy(context) }
+            val reactionTicks = remember(conversation, roomed, roomWords) {
+                if (!roomed) emptyList() else conversation?.marks.orEmpty().map { mark ->
+                    ReactionTick(mark.at, if (mark.you) roomWords.reactedYou(mark.reaction, mark.clock) else roomWords.reacted(mark.reaction, mark.from, mark.clock))
+                }
+            }
             // "Still watching?" is the only thing a screen reader reaches while it shows.
             AnimatedVisibility(
                 chromeVisible,
@@ -480,12 +574,30 @@ fun PlayerScreen(
                     model,
                     onClose = { still.freeze(surfaceView) { close() } },
                     onTracks = { sheet = PlayerSheet.Tracks },
-                    onEpisodes = { model.openPanel(app.kaeri.player.PanelTab.Episodes) },
+                    onEpisodes = {
+                        if (roomNeedsSource) {
+                            // With no source in the room, the panel is where one is chosen; upright
+                            // it turns the phone sideways for it, as full screen does.
+                            sourcelessControls = false
+                            if (phone && !landscape) {
+                                roomFull = true
+                                uprightHeld = false
+                            }
+                            model.openPanel(app.kaeri.player.PanelTab.Sources)
+                        } else {
+                            model.openPanel(app.kaeri.player.PanelTab.Episodes)
+                        }
+                    },
                     onSkipTimes = { sheet = PlayerSheet.SkipTimes },
                     preview = preview.takeIf { previewSource != null && !Device.power(context).lowPower },
                     onPlayOnTv = playOnTv,
                     discussion = discussion,
                     onPeople = startRoom ?: openRoom,
+                    fullScreen = fullScreen,
+                    // Nothing plays to seek in, with no source in the room.
+                    seekable = !roomNeedsSource,
+                    // In a room, where somebody reacted, your own reactions with them.
+                    ticks = reactionTicks,
                 )
             }
 
@@ -589,34 +701,33 @@ fun PlayerScreen(
     // In a room, the player sits in the room: upright under the video's box, sideways full with
     // the strip and the room beside it on a tap. Its place in the tree stays the same through a
     // turn. A tablet does as a phone does, until a tablet layout of its own is drawn.
+    // Back from the room's full screen turns the phone upright again, before it closes anything.
+    androidx.activity.compose.BackHandler(enabled = phone && roomFull && landscape && sheet == null && !model.panelOpen) {
+        roomFull = false
+        uprightHeld = true
+    }
     run {
         val room = LocalAppStore.current.room
         val roomView by room.view.collectAsStateWithLifecycle()
         val inRoom = roomView != null
+        SideEffect { model.inRoom = inRoom }
         val sideways = landscape
-        // The source sheet open in a room reads "Choosing a source" on this device's face.
-        val choosing = inRoom && sheet == PlayerSheet.Sources
-        LaunchedEffect(choosing) { if (inRoom) room.send(app.kaeri.engine.model.RoomCommand.ChoosingSource(choosing)) }
+        app.kaeri.player.ui.room.ReportChoosing(
+            room,
+            sheet = sheet == PlayerSheet.Sources,
+            sourcesTab = model.panelOpen && model.panelTab == app.kaeri.player.PanelTab.Sources,
+        )
         app.kaeri.player.ui.room.RoomAround(
             room,
             inRoom = inRoom,
             sideways = sideways,
             roomOpen = roomOpen,
             onRoomClose = { roomOpen = false },
+            pip = model.inPip,
+            playerPanel = model.panelOpen,
             positionS = model.position,
             controls = model.controlsVisible,
             player = playerBox,
-            panel = { m ->
-                // No source for the room's episode: the player folds to the room's bar (you stay in
-                // the room and its chat) and the app opens your sources, or Search.
-                val navigator = app.kaeri.ui.LocalNavigatorOrNull.current
-                app.kaeri.player.ui.room.RoomPanel(
-                    room,
-                    m,
-                    onSources = { close(); navigator?.leavingPlayer()?.openSources() },
-                    onSearch = { close(); navigator?.leavingPlayer()?.go(app.kaeri.ui.Destination.Search) },
-                )
-            },
             onBack = { still.freeze(surfaceView) { close() } },
             onSubtitles = { sheet = PlayerSheet.Tracks },
             onCopyLink = { roomView?.link?.let { copyToClipboard(context, it) } },

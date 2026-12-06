@@ -421,15 +421,16 @@ class ClosingTest {
     }
 
     @Test
-    fun theOtherTranslationAfterAFailureAsksForTheEpisodeAgain() = runTest {
+    fun theOtherTranslationAfterAFailureAsksForTheEpisodeAgainForThisPlayOnly() = runTest {
         val rig = Rig(this)
         staged(rig, "7")
         rig.model.apply(Event.PlaybackEnded(false, Ending.Failed, false))
         assertNotNull(rig.model.failure)
         rig.sent.clear()
         rig.model.chooseTranslation(app.kaeri.engine.core.Translation.DUB)
+        // The play carries it; the session's translation (Settings) is never set.
         assertEquals(
-            listOf(Command.SetTranslation(app.kaeri.engine.core.Translation.DUB), Command.Play(900_001u, "7", false)),
+            listOf(Command.Play(900_001u, "7", false, app.kaeri.engine.core.Translation.DUB)),
             rig.sent,
         )
     }
@@ -1055,6 +1056,24 @@ class ViewerTest {
     }
 
     @Test
+    fun theRoomsNudgeIsNotASpeedTheViewerChose() = runTest {
+        val rig = Rig(this)
+        rig.opened()
+        rig.emit(MpvEvent.property("speed", MpvValue.Real(1.0)))
+        // The room's drift nudge, to 1.05× and 0.95× and back: the rate plays, the choice stays 1×.
+        for (nudge in listOf(1.05, 0.95)) {
+            rig.emit(MpvEvent.property("speed", MpvValue.Real(nudge)))
+            assertEquals(nudge, rig.model.speed, 0.0)
+            assertEquals(1.0, rig.model.chosenSpeed, 0.0)
+        }
+        rig.emit(MpvEvent.property("speed", MpvValue.Real(1.0)))
+        assertEquals(1.0, rig.model.chosenSpeed, 0.0)
+        // A speed the viewer picks, and one a session opens with, are theirs.
+        rig.emit(MpvEvent.property("speed", MpvValue.Real(1.25)))
+        assertEquals(1.25, rig.model.chosenSpeed, 0.0)
+    }
+
+    @Test
     fun scrubbingSeeksByKeyframesThenExactlyOnRelease() = runTest {
         val rig = Rig(this)
         rig.opened()
@@ -1066,6 +1085,27 @@ class ViewerTest {
         rig.settle()
         assertEquals(listOf(MpvCall.Seek(10.0, SeekMode.Keyframe), MpvCall.Seek(11.0, SeekMode.Keyframe)), rig.mpv.calls.takeLast(2))
         assertEquals(PlayerCommand.SeekTo(11.0), rig.controls.last())
+    }
+
+    @Test
+    fun inARoomTheSeekLineSeeksOnceOnReleaseAndNeverUnderTheFinger() = runTest {
+        // F44b: each keyframe seek under the finger was a seek the room took as the viewer's,
+        // so the room jumped about while the finger moved and again on release.
+        val rig = Rig(this)
+        rig.opened()
+        rig.model.inRoom = true
+        val before = rig.mpv.calls.size
+        rig.model.scrub(10.0)
+        rig.model.scrub(30.0)
+        rig.model.scrub(42.0)
+        rig.settle()
+        assertEquals("the bubble and the time move", 42.0, rig.model.position, 0.0)
+        assertFalse("no seek reaches mpv under the finger", rig.mpv.calls.drop(before).any { it is MpvCall.Seek })
+        assertFalse(rig.controls.any { it is PlayerCommand.SeekTo })
+        rig.model.endScrub()
+        rig.settle()
+        assertEquals("one exact seek, on release", listOf(PlayerCommand.SeekTo(42.0)), rig.controls.filterIsInstance<PlayerCommand.SeekTo>())
+        assertFalse(rig.mpv.calls.drop(before).any { it is MpvCall.Seek && it.mode == SeekMode.Keyframe })
     }
 
     @Test

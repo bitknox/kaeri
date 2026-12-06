@@ -352,7 +352,15 @@ class PlayerModel(
         get() = duration.takeIf { durationChanges <= DURATION_CHANGES_MAX && !passedDuration }
     var paused by mutableStateOf(false)
         private set
+    /** The rate playing now: what mpv says. */
     var speed by mutableStateOf(1.0)
+        private set
+    /**
+     * The speed the viewer chose: what the Speed list checks and a held 2× goes back to. In a room
+     * the drift nudge plays at 1.05× or 0.95× for a few seconds to close a gap, then 1×; that rate
+     * shows in [speed] but nobody chose it, so it never lands here.
+     */
+    var chosenSpeed by mutableStateOf(1.0)
         private set
     var volume by mutableStateOf(100.0)
         private set
@@ -1250,6 +1258,7 @@ class PlayerModel(
             }
             "speed" -> {
                 speed = value.double ?: speed
+                if (!isRoomNudge(speed)) chosenSpeed = speed
                 changed()
             }
             "volume" -> volume = value.double ?: volume
@@ -1920,9 +1929,10 @@ class PlayerModel(
 
     /**
      * Switch to the other translation: the player restarts behind the screen. Before the player
-     * has opened a stream, or after the start failed, there is nothing to restart: the session's
-     * translation is set and the episode asked for again, so the switch is a way out of a start
-     * that found nothing in this translation.
+     * has opened a stream, or after the start failed, there is nothing to restart: the episode is
+     * asked for again in that translation, so the switch is a way out of a start that found
+     * nothing in this translation. It goes for this play and title only, as a pick in the player
+     * does; Settings and every other title keep theirs.
      */
     fun chooseTranslation(translation: app.kaeri.engine.core.Translation) {
         input()
@@ -1932,8 +1942,7 @@ class PlayerModel(
         }
         val id = staged?.id ?: failure?.id ?: return
         val episode = startingEpisode ?: return
-        send(Command.SetTranslation(translation))
-        send(Command.Play(id, episode, fromStart = false))
+        send(Command.Play(id, episode, fromStart = false, translation = translation))
     }
 
     /** Ask for the same episode again, from "Couldn't play episode 7". */
@@ -2011,16 +2020,31 @@ class PlayerModel(
         control(PlayerCommand.SeekTo(seconds))
     }
 
-    /** The finger on the seek line: keyframe seeks while it moves, an exact one on release. */
+    /**
+     * Watching in a room: the room keeps everyone at one place, so the seek line moves only the
+     * bubble and the time while the finger is down, and the room hears one seek, on release
+     * (F44b). Set by the player screen from the room's own view.
+     */
+    var inRoom = false
+
+    /**
+     * The finger on the seek line: keyframe seeks while it moves, an exact one on release. In a
+     * room, the exact one on release alone: each keyframe seek moved the room under the finger.
+     */
     fun scrub(seconds: Double) {
         if (scrubbing == null) hold("scrub", true)
         scrubbing = seconds
         position = seconds
+        if (inRoom) return
         // A keyframe seek each half second of movement: mpv drops the ones it cannot keep up with.
         scrubSent?.let { if (kotlin.math.abs(it - seconds) < 0.5) return }
         scrubSent = seconds
         enqueue(MpvCall.Seek(seconds, SeekMode.Keyframe))
     }
+
+    /** mpv's own word on [names], as JSON, "-" for none or no player: what a test build's check reads. */
+    suspend fun readMpv(names: List<String>): List<Pair<String, String>> =
+        names.map { name -> name to (mpv?.read(name) ?: "-") }
 
     fun endScrub() {
         val seconds = scrubbing ?: return
@@ -2028,6 +2052,19 @@ class PlayerModel(
         scrubSent = null
         hold("scrub", false)
         seekTo(seconds)
+    }
+
+    /**
+     * A drag that ended without the finger letting go: the seek line left the screen under it
+     * (a layout change, the room's side closing). Nothing is sought, so nothing moves, the room
+     * least of all; the line and the time go back to the player's (F64). A release is [endScrub].
+     */
+    fun cancelScrub() {
+        if (scrubbing == null) return
+        scrubbing = null
+        scrubSent = null
+        hold("scrub", false)
+        position = playhead
     }
 
     /**
@@ -2429,3 +2466,11 @@ internal class PendingLoad(val playback: ULong) {
     var entry: Long? = null
     var answered = false
 }
+
+/**
+ * The room's drift nudge: 1× ± kaeri-room's NUDGE_STEP (crates/kaeri-room/src/drift.rs), set as
+ * the speed itself. The Speed list never offers these, and a held 2× is 2×.
+ */
+internal const val ROOM_NUDGE_STEP = 0.05
+
+internal fun isRoomNudge(speed: Double): Boolean = kotlin.math.abs(kotlin.math.abs(speed - 1.0) - ROOM_NUDGE_STEP) < 1e-9

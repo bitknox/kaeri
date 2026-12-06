@@ -7556,6 +7556,9 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>Khách</value>
   </data>
+  <data name="RoomBarLabel" xml:space="preserve">
+    <value>{show}, đang xem cùng {names}</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} giờ là {name}</value>
   </data>
@@ -7585,6 +7588,9 @@
   </data>
   <data name="RoomNameOwnHint" xml:space="preserve">
     <value>Đổi tên</value>
+  </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OK để đổi tên</value>
   </data>
   <data name="RoomInvitedAs" xml:space="preserve">
     <value>Người khác thấy bạn là {name}</value>

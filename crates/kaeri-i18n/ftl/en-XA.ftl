@@ -12183,6 +12183,9 @@ room-hide = [Ĥîðé ŕööɱ~~~]
 # Accessibility label of the chevron on a phone that folds the room into the bar over the tabs.
 room-fold = [Çļöšé ţĥé ŕööɱ ţö ţĥé ƀàŕ~~~~~~~~]
 
+# Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+room-bar-label = [{ $show }, ŵàţçĥîñĝ ţöĝéţĥéŕ ŵîţĥ { $names }~~~~~~~~~~]
+
 # Accessibility label of the player's button that opens the chat in full screen.
 room-chat = [Çĥàţ~~]
 
@@ -12746,6 +12749,9 @@ room-name-field = [Ñàɱé~~]
 
 # Accessibility hint on your own row or face in a room: activating it opens the editor.
 room-name-own-hint = [Çĥàñĝé ýöüŕ ñàɱé~~~~~]
+
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+room-name-tv-ok-hint = [ÖĶ çĥàñĝéš ýöüŕ ñàɱé~~~~~~]
 
 # Invite screen, under Join the room: the name you'll join under.
 room-invited-as = [Öţĥéŕš šéé ýöü àš { $name }~~~~~~~]

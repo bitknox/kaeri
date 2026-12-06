@@ -653,7 +653,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // The redirect a sign-in comes back with is the engine's, and is not kept as the
         // activity's intent.
-        if (signIn.handle(intent) || quietRule(intent) || follow(intent) || invite(intent) || roomInvite(intent) || opened(intent) || remote(intent)) return
+        if (Flavour.newIntent(intent, app.player) || signIn.handle(intent) || quietRule(intent) || follow(intent) || invite(intent) || roomInvite(intent) || opened(intent) || remote(intent)) return
         setIntent(intent)
     }
 

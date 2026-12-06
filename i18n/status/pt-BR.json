@@ -23121,6 +23121,12 @@
     "by": "agent",
     "at": "2026-11-05"
   },
+  "room-bar-label": {
+    "source": "c99118479daf",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-06"
+  },
   "room-chat-name-changed": {
     "source": "8d4ea5331bd0",
     "state": "draft",
@@ -23267,6 +23273,12 @@
   },
   "room-name-title": {
     "source": "c38b729a9d52",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-tv-ok-hint": {
+    "source": "af47f1f05c0a",
     "state": "draft",
     "by": "agent",
     "at": "2026-12-05"
