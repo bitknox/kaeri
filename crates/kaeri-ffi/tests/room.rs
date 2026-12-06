@@ -6983,3 +6983,74 @@ fn a_joiner_answered_after_a_members_line_reads_no_pause() {
         room.member_seeks("Mika".into(), 900.0);
     });
 }
+
+/// Johan's review build (f790e5604): a room rejoined from Recent rooms with no one else in it
+/// and nothing kept on the relays never got a playhead. Its card read "Player closed" under
+/// the member's own name, with no episode and no art, and Open the player did nothing. Alone,
+/// the room starts again on the episode this device kept for it, at 0, written as a new room's
+/// starter writes it; and the card names the show and episode from the start.
+#[test]
+fn a_room_rejoined_alone_starts_again_on_its_kept_episode() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(&engine, |v, m, _| {
+        v.room_episode.as_ref().is_some_and(|e| !e.title.is_empty()) && m.iter().any(|m| m.you)
+    });
+    engine.send(Command::Room(RoomCommand::Leave));
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomLeft { why: RoomLeftWhy::Left }))
+    });
+    // Everyone else is gone: no answer, and nothing on the relays.
+    room.member_drops("Mika".into());
+    room.member_drops("Ren".into());
+    engine.send(Command::Room(RoomCommand::LoadRecent));
+    let room_id = view.room_id.clone();
+    let (_, _, read) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| {
+            matches!(e, Event::RoomRecent(rooms) if rooms.iter().any(|x| x.room_id == room_id))
+        })
+    });
+    let kept = read
+        .iter()
+        .find_map(|e| match e {
+            Event::RoomRecent(rooms) => rooms.first().cloned(),
+            _ => None,
+        })
+        .unwrap();
+    engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id.clone() }));
+    let (view, members, joined) =
+        until(&engine, |_, _, r| r.iter().any(|e| matches!(e, Event::RoomJoined(_))));
+    // The card names the show and the episode, never the member in their place.
+    let first = joined
+        .iter()
+        .find_map(|e| match e {
+            Event::RoomJoined(v) => Some(v.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let shown = first.room_episode.as_ref().expect("the kept room's episode on its card");
+    assert_eq!((shown.id, shown.title.as_str()), (kept.id, kept.title.as_str()), "{first:?}");
+    assert_eq!(shown.episode, kept.episode, "{first:?}");
+    // The room starts again on that episode: said to the app, at 0, before play. It is said
+    // inside the join, before RoomJoined, so it is in the join's read.
+    let (id, episode) = (kept.id, kept.episode.clone());
+    let started = move |r: &[Event]| {
+        r.iter().any(|e| {
+            matches!(e, Event::RoomStarted { id: i, episode: n, .. }
+                if *i == id && *n == episode)
+        })
+    };
+    assert!(started(&joined), "{joined:?}");
+    // The starter head is in place before RoomJoined: read from the join's view, not waited
+    // for (a wait reads only events after it, and none need follow).
+    assert!(view.before_play, "{view:?}");
+    assert!(view.position.is_some_and(|p| p.abs() < 0.5), "{view:?}");
+    assert_eq!(view.room_episode.as_ref().map(|e| e.episode.as_str()), Some(&*kept.episode));
+    // Open the player opens it.
+    engine.send(Command::Room(RoomCommand::OpenPlayer));
+    let _ = until_from(&engine, (Some(view), members), move |_, _, r| started(r));
+    std::mem::forget(room);
+    engine.shutdown();
+}
