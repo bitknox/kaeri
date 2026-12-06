@@ -581,6 +581,11 @@ mod fake {
             self.run(|f| f.member_room_position(&name))
         }
 
+        /// Whether `name`'s room plays, by the last write it heard.
+        pub fn member_room_playing(&self, name: String) -> Option<bool> {
+            self.run(|f| f.member_room_playing(&name))
+        }
+
         /// The device goes offline, or comes back and hears what was said meanwhile, newest
         /// first (see [`FakeRoom::devices_offline`]).
         pub fn device_offline(&self, offline: bool) {
@@ -620,6 +625,11 @@ mod fake {
         /// `name` reads Reconnecting here at once, but keeps talking.
         pub fn member_seems_gone(&self, name: String) {
             self.run(|f| f.member_seems_gone(&name));
+        }
+
+        /// The members stop hearing this device; their waits drop it at the next tick.
+        pub fn device_seems_gone(&self) {
+            self.run(FakeRoom::device_seems_gone);
         }
 
         /// The invite was replaced a moment before the device joins by it: it hears the

@@ -879,13 +879,6 @@ mod remote_switch {
             .collect()
     }
 
-    fn intent(app: &mut App) -> FrontIntent {
-        app.until("an intent", |event| match event {
-            Event::Remote(intent) => Some(intent.clone()),
-            _ => None,
-        })
-    }
-
     #[test]
     fn a_phone_in_the_group_is_refused_while_its_remote_switch_is_off() {
         let mut tv = App::on(FfiPlatform::AndroidTv);
@@ -941,9 +934,12 @@ mod remote_switch {
                 client.request_code().await.unwrap();
                 client
             });
-            let FrontIntent::ShowPairingCode { code, .. } = intent(tv) else {
-                panic!("no pairing code shown")
-            };
+            // The code, past whatever the TV said before it that wasn't read yet: the first
+            // pairing's Paired and the Navigate can come after the drain that would skip them.
+            let code = tv.until("a pairing code", |event| match event {
+                Event::Remote(FrontIntent::ShowPairingCode { code, .. }) => Some(code.clone()),
+                _ => None,
+            });
             runtime.block_on(client.pair(&code)).expect("the code pairs");
             client
         };

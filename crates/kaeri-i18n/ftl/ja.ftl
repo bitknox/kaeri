@@ -10737,6 +10737,9 @@ notif-chapter-hidden = 新しい章
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = 読む
 
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+room-state-catching-up = 追いつき中
+
 room-member-kind-mac = Mac
 
 room-member-kind-iphone = iPhone

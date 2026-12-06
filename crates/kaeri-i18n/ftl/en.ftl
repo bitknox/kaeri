@@ -11954,6 +11954,9 @@ room-state-paused = Paused
 # State word: the slowest player, holding the room back, with the gap in seconds.
 room-state-behind = Behind · { $seconds } s
 
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+room-state-catching-up = Catching up
+
 # State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person.
 room-state-loading = Loading · { $seconds } s
 
