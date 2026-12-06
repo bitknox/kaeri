@@ -6614,6 +6614,19 @@ type Says = Arc<dyn Fn(&str, String) + Send + Sync>;
 /// one line, no pause or play said for anyone's echo, and every seat ends on its place.
 #[test]
 fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_place() {
+    scrub_during_a_wait(false);
+}
+
+/// The same, on a slow machine (t1's GitHub runner, befb71dda): the room's wait and its place
+/// were read before the player was told to seek there, and the test's player took that seek only
+/// after the viewer's scrub, which then read as the room's own. The viewer scrubs only once the
+/// player has done what the room told it.
+#[test]
+fn a_scrub_released_during_a_rooms_wait_waits_for_the_rooms_seek_to_be_done() {
+    scrub_during_a_wait(true);
+}
+
+fn scrub_during_a_wait(slow: bool) {
     use std::sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
@@ -6678,11 +6691,31 @@ fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_p
     room.member_seeks("Mika".into(), 600.0);
     let obey = Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send)));
     let (view, members, before) = until_from(&engine, (Some(view), members), move |v, _, r| {
-        obey.lock().unwrap()(r);
+        // Slow: what the room told the player is read only after the room's state.
+        if !slow {
+            obey.lock().unwrap()(r);
+        }
         !v.playing
             && !v.waiting.is_empty()
             && v.position.is_some_and(|p| (p - 600.0).abs() < 1.0)
     });
+    // The player does what it was told before the viewer touches it: what was read with the
+    // room's state, then what comes after it, until it is there.
+    if slow {
+        obeying(Arc::clone(&player), Arc::clone(&send))(&before);
+    }
+    let landed =
+        |player: &Mutex<ClockPlayer>| (player.lock().unwrap().place() - 600.0).abs() < 1.0;
+    let (view, members, before_too) = if landed(&player) {
+        (view, members, Vec::new())
+    } else {
+        let (at, obey) =
+            (Arc::clone(&player), Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send))));
+        until_from(&engine, (Some(view), members), move |_, _, r| {
+            obey.lock().unwrap()(r);
+            landed(&at)
+        })
+    };
     thread::sleep(Duration::from_millis(1_500));
     // The viewer scrubs and lets go at 700, the room still waiting for Ren.
     player.lock().unwrap().jump(700.0);
@@ -6710,7 +6743,8 @@ fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_p
         .collect();
     stop.store(true, Ordering::SeqCst);
     reporter.join().unwrap();
-    let said: Vec<_> = [before, during, after].iter().flat_map(|r| lines(r)).collect();
+    let said: Vec<_> =
+        [before, before_too, during, after].iter().flat_map(|r| lines(r)).collect();
     let seeks: Vec<_> = said
         .iter()
         .filter_map(|k| match k {
@@ -6879,4 +6913,73 @@ fn back_from_an_outage_a_seek_whose_wait_ended_goes_to_the_playing_room() {
     );
     std::mem::forget(room);
     engine.shutdown();
+}
+
+/// Session F116: a fresh joiner's feed read "Ada jumped from 0:00 to 12:11" in a room playing at
+/// 24:11. Something a member wrote while the join waited (another answer, a line) ended the
+/// wait, and the answer to this seat's own ask came after it, heard as any write: the first
+/// playhead this seat learned, said as a seek from 0:00 to where the answerer had it. What a
+/// seat learns of the room first is where the room is, not something that just happened.
+fn a_joiner_hearing_a_member_before_its_answer(write: impl FnOnce(&kaeri_ffi::FfiFakeRoom)) {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    thread::sleep(Duration::from_millis(500));
+    write(&room);
+    thread::sleep(Duration::from_millis(500));
+    room.answers_late(1_500);
+    let asks = room.sync_asks();
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let device = engine(&root);
+    device.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: Some("Ada".into()),
+        pick: None,
+        anyway: true,
+    }));
+    // The join's own ask is out: Mika says something before its answer.
+    let deadline = std::time::Instant::now() + PATIENCE;
+    while room.sync_asks() < asks + 1 {
+        assert!(std::time::Instant::now() < deadline, "no join ask");
+        thread::sleep(Duration::from_millis(20));
+    }
+    room.member_says("Mika".into(), "hi".into());
+    let (view, members, joined) = until(&device, |v, m, r| {
+        r.iter().any(|e| matches!(e, Event::RoomJoined(_)))
+            && m.iter().any(|m| m.you)
+            && v.position.is_some_and(|p| p > 890.0)
+    });
+    thread::sleep(Duration::from_millis(1_500));
+    device.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&device, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let said: Vec<_> = lines(&joined).into_iter().chain(lines(&later)).collect();
+    assert!(
+        !said.iter().any(|k| matches!(
+            k,
+            RoomMessageKind::Seeked { .. }
+                | RoomMessageKind::Paused { .. }
+                | RoomMessageKind::SkippedOpening { .. }
+        )),
+        "{said:?}"
+    );
+    std::mem::forget(room);
+    device.shutdown();
+    host.shutdown();
+}
+
+#[test]
+fn a_joiner_answered_after_a_members_line_reads_no_jump() {
+    a_joiner_hearing_a_member_before_its_answer(|room| room.member_seeks("Mika".into(), 900.0));
+}
+
+#[test]
+fn a_joiner_answered_after_a_members_line_reads_no_pause() {
+    a_joiner_hearing_a_member_before_its_answer(|room| {
+        room.member_pauses("Mika".into());
+        room.member_seeks("Mika".into(), 900.0);
+    });
 }

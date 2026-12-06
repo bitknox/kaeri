@@ -1583,10 +1583,14 @@ impl Task {
         seek_from: Option<f64>,
     ) -> Option<RoomMessageKind> {
         match new.cause {
+            // The first playhead this seat learns is where the room is, not a change it saw
+            // (session F116: a joiner's own answer, heard after a member's line had ended its
+            // wait, read "Ada jumped from 0:00 to 12:11", from no place to the answerer's).
+            Cause::Pause | Cause::Seek | Cause::SkipOpening if old.is_none() => None,
             // Only a pause of a room that played: a second pause written while paused (a press
             // and the room's own pause at once, another device's word of it) says nothing again.
             Cause::Pause => {
-                old.is_none_or(|o| o.play).then_some(RoomMessageKind::Paused { by, at })
+                old.is_some_and(|o| o.play).then_some(RoomMessageKind::Paused { by, at })
             }
             // Play before the room ever played starts the count, not a resume.
             Cause::Play if self.room.before_play() => None,
