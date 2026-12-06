@@ -308,7 +308,9 @@ struct RoomLeftTests {
         room.showSources = { opened += 1 }
         room.showSearch = { searched.append($0) }
         room.closesPlayer = {}
-        room.apply(.roomJoined(view()))
+        var watching = view()
+        watching.roomEpisode = RoomEpisodeInfo(id: 900_001, episode: "9", title: "Stardust Wayfarer")
+        room.apply(.roomJoined(watching))
         room.playerShown = true
         room.openSources()
         #expect(sent == [.room(.closePlayer)], "the room is kept, not left")
@@ -316,7 +318,7 @@ struct RoomLeftTests {
         room.playerShown = false
         #expect(opened == 1)
         room.searchTitles()
-        #expect(searched == ["Room"])
+        #expect(searched == ["Stardust Wayfarer"], "the show's title, never a member's name")
         #expect(sent.count == 1, "with the player gone, Search titles opens at once")
     }
 
