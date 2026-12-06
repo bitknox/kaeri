@@ -282,7 +282,9 @@ async fn run(shell: &Rc<Shell>, verb: &str, arg: &str) -> Result<String, String>
             Ok(format!("{:.0} {:.0}", f64::from(at.x()) + dx, f64::from(at.y()) + dy)) // i18n-skip
         }
         "link" => p.room.link().ok_or_else(|| "not in a room".into()), // i18n-skip
-        _ => Err("this verb is the script's, or unknown".into()),      // i18n-skip
+        // The room's conversation: its scroll, whether it follows, and its last row (F112).
+        "feed" => Ok(p.room.column.feed_dump().to_string()),
+        _ => Err("this verb is the script's, or unknown".into()), // i18n-skip
     }
 }
 

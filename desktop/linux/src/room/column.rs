@@ -87,6 +87,9 @@ pub struct Column {
     rows: RefCell<HashMap<String, Row>>,
     conv: gtk::Box,
     conv_scroll: gtk::ScrolledWindow,
+    /// Whether the conversation follows new lines: see `Column::new`. Read by the driver's dump.
+    #[cfg(any(feature = "fixtures", test))]
+    follow: Rc<Cell<bool>>,
     /// Send's wait: "Wait 3 s" at the field's end (three lines in five seconds at most).
     send_wait: Rc<SendWait>,
     /// The chat field: away with Hide chat in rooms, and while an invite shows.
@@ -283,7 +286,10 @@ impl Column {
         let adj = conv_scroll.vadjustment();
         adj.connect_value_changed({
             let follow = Rc::clone(&follow);
-            move |a| follow.set(at_end(a.value(), a.page_size(), a.upper()))
+            move |a| {
+                follow.set(at_end(a.value(), a.page_size(), a.upper()));
+                feed_trace("value_changed", a, follow.get());
+            }
         });
         // New lines, or a view resized: while following, the end stays in view. Moved once the
         // allocation that changed the sizes is over: a value set inside it is kept, but the view
@@ -291,9 +297,15 @@ impl Column {
         adj.connect_changed({
             let follow = Rc::clone(&follow);
             move |a| {
+                feed_trace("changed", a, follow.get());
                 if follow.get() {
                     let a = a.clone();
-                    glib::idle_add_local_once(move || a.set_value(a.upper() - a.page_size()));
+                    let follow = Rc::clone(&follow);
+                    glib::idle_add_local_once(move || {
+                        feed_trace("end set before", &a, follow.get());
+                        a.set_value(a.upper() - a.page_size());
+                        feed_trace("end set after", &a, follow.get());
+                    });
                 }
             }
         });
@@ -387,6 +399,8 @@ impl Column {
             rows: RefCell::default(),
             conv,
             conv_scroll,
+            #[cfg(any(feature = "fixtures", test))]
+            follow,
             send_wait,
             field,
             chat_opens,
@@ -816,6 +830,7 @@ impl Column {
             }
             0
         };
+        tracing::debug!(target: FEED, from, count = lines.len(), "show_conversation");
         for line in &lines[from..] {
             let label = conv_label(line);
             // Lines added under the ones shown fade in; a conversation drawn afresh just shows.
@@ -959,6 +974,107 @@ fn new_row() -> Row {
 /// Whether a scrolled view shows its end, within a few pixels.
 fn at_end(value: f64, page: f64, upper: f64) -> bool {
     value + page >= upper - 4.0
+}
+
+/// The feed's debug target, for a capture of a feed that stopped following (F112): off unless
+/// RUST_LOG (the session's SESSION_LOG) names it.
+const FEED: &str = "kaeri_desktop::room::feed";
+
+fn feed_trace(what: &str, a: &gtk::Adjustment, follow: bool) {
+    tracing::debug!(
+        target: FEED,
+        value = a.value(),
+        page = a.page_size(),
+        upper = a.upper(),
+        follow,
+        "{what}"
+    );
+}
+
+/// The conversation's state as the session driver's `feed` verb reports it (F112).
+#[cfg(any(feature = "fixtures", test))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct FeedDump {
+    pub value: f64,
+    pub page: f64,
+    pub upper: f64,
+    pub follow: bool,
+    /// The conversation's rows, a Couldn't send row included.
+    pub rows: usize,
+    /// The last row's text: a line's, or the widget's type for a row of another kind.
+    pub last: String,
+    /// The last row's top and bottom where it is drawn in the scroller, in px; none while it
+    /// has no bounds.
+    pub last_y: Option<(f32, f32)>,
+    /// Its top and bottom where the scroll's value puts them: in the content (a feed shorter
+    /// than the view sits at its bottom), less the value. Apart from `last_y`, the view isn't
+    /// drawn where the value says.
+    pub last_due: Option<(f32, f32)>,
+    pub last_mapped: bool,
+    pub last_opacity: f64,
+}
+
+#[cfg(any(feature = "fixtures", test))]
+impl std::fmt::Display for FeedDump {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let span = |y: Option<(f32, f32)>| {
+            y.map_or_else(|| "none".into(), |(t, b)| format!("{t:.0}..{b:.0}")) // i18n-skip
+        };
+        write!(
+            f,
+            "value={:.1} page={:.1} upper={:.1} follow={} rows={} last={:?} last_y={} last_due={} mapped={} opacity={:.2}", // i18n-skip
+            self.value,
+            self.page,
+            self.upper,
+            self.follow,
+            self.rows,
+            self.last,
+            span(self.last_y),
+            span(self.last_due),
+            self.last_mapped,
+            self.last_opacity
+        )
+    }
+}
+
+#[cfg(any(feature = "fixtures", test))]
+impl Column {
+    /// The conversation as it stands, for the driver's `feed` verb.
+    pub fn feed_dump(&self) -> FeedDump {
+        let adj = self.conv_scroll.vadjustment();
+        let mut rows = 0;
+        let mut child = self.conv.first_child();
+        while let Some(widget) = child {
+            rows += 1;
+            child = widget.next_sibling();
+        }
+        let last = self.conv.last_child();
+        FeedDump {
+            value: adj.value(),
+            page: adj.page_size(),
+            upper: adj.upper(),
+            follow: self.follow.get(),
+            rows,
+            last: last.as_ref().map_or_else(String::new, |w| {
+                match w.downcast_ref::<gtk::Label>() {
+                    Some(label) => label.text().to_string(),
+                    None => w.type_().name().to_owned(),
+                }
+            }),
+            last_y: last
+                .as_ref()
+                .and_then(|w| w.compute_bounds(&self.conv_scroll))
+                .map(|b| (b.y(), b.y() + b.height())),
+            last_due: last.as_ref().and_then(|w| w.compute_bounds(&self.conv)).map(|b| {
+                // The conversation is aligned to the end of a taller view.
+                let low = (adj.page_size() as f32 - self.conv.height() as f32).max(0.0);
+                let value = adj.value() as f32;
+                (low + b.y() - value, low + b.y() + b.height() - value)
+            }),
+            last_mapped: last.as_ref().is_some_and(gtk::prelude::WidgetExt::is_mapped),
+            last_opacity: last.as_ref().map_or(0.0, gtk::prelude::WidgetExt::opacity),
+        }
+    }
 }
 
 /// One line of the conversation.
@@ -1216,6 +1332,50 @@ mod tests {
         assert!(super::at_end(400.0, 200.0, 600.0));
         assert!(super::at_end(397.0, 200.0, 600.0), "a few pixels off is still the end");
         assert!(!super::at_end(100.0, 200.0, 600.0));
+    }
+
+    /// F112's capture: the driver's `feed` dump reads a fed conversation as it is, following at
+    /// the end, and not following once the reader scrolls back.
+    #[test]
+    fn the_feed_dump_reads_a_fed_conversation() {
+        run(|| {
+            let (room, _, window) = room();
+            window.set_default_size(360, 600);
+            window.present();
+            let column = &room.column;
+            // Two lines: the feed sits at the view's end.
+            let short: Vec<ConvLine> =
+                (0..2).map(|n| ConvLine::System(format!("Ada paused at 0:{n:02}"))).collect();
+            column.show_conversation(&short);
+            crate::gtk_test::pump(300);
+            let dump = column.feed_dump();
+            let (_, bottom) = dump.last_due.expect("the last line has bounds");
+            assert!(
+                (bottom - dump.page as f32).abs() <= 0.5,
+                "a short feed at the end: {dump}"
+            );
+            let lines: Vec<ConvLine> =
+                (0..40).map(|n| ConvLine::System(format!("Ada paused at 0:{n:02}"))).collect();
+            column.show_conversation(&lines);
+            crate::gtk_test::pump(300);
+            let dump = column.feed_dump();
+            assert_eq!(dump.rows, 40);
+            assert_eq!(dump.last, "Ada paused at 0:39");
+            assert!(dump.follow, "following: {dump}");
+            assert!(super::at_end(dump.value, dump.page, dump.upper), "at the end: {dump}");
+            let (top, bottom) = dump.last_due.expect("the last line has bounds");
+            assert!(
+                top >= 0.0 && bottom <= dump.page as f32 + 0.5,
+                "the last line in view: {dump}"
+            );
+            assert!(dump.to_string().contains("rows=40 last=\"Ada paused at 0:39\""), "{dump}");
+            column.conv_scroll.vadjustment().set_value(0.0);
+            crate::gtk_test::pump(50);
+            let back = column.feed_dump();
+            assert!(!back.follow, "reading back: {back}");
+            assert_eq!(back.value, 0.0);
+            window.destroy();
+        });
     }
 
     #[test]
