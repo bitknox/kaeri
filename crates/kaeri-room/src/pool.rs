@@ -72,6 +72,25 @@ pub const UNSENT_FOR_MS: i64 = 30_000;
 /// And this many at most, the oldest giving way.
 pub const UNSENT_CAP: usize = 32;
 
+/// What an event of ours says, for one still waiting under a relay's cap: only the latest
+/// playhead and the latest status of this device mean anything once a newer one is said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Playhead,
+    Status,
+    Other,
+}
+
+impl Kind {
+    fn of(m: &Message) -> Self {
+        match m {
+            Message::Playhead(_) => Self::Playhead,
+            Message::Status => Self::Status,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// Events that reached no relay: none was up. They go to the first that comes up, unless they
 /// are too old by then (a relay takes events only near its clock, and the room has moved on).
 struct Unsent<T = Event>(VecDeque<(T, i64)>);
@@ -124,9 +143,9 @@ struct Slot {
     sent: VecDeque<i64>,
     quiet_until: i64,
     halved_until: i64,
-    /// Waiting for room under the cap, with when each was said. Kept over a reconnect (a
-    /// refresh drops none of it), and let go when older than [`UNSENT_FOR_MS`].
-    queue: VecDeque<(Event, i64)>,
+    /// Waiting for room under the cap, with when each was said and what it says. Kept over a
+    /// reconnect (a refresh drops none of it), and let go when older than [`UNSENT_FOR_MS`].
+    queue: VecDeque<(Event, i64, Kind)>,
 }
 
 impl Slot {
@@ -149,6 +168,31 @@ impl Slot {
         self.sent.len() < minute && recent < burst
     }
 
+    /// Hold `event` for room under the cap. A playhead or status takes the place of the oldest
+    /// of its kind still waiting, and the others of its kind go (session F109: a storm of
+    /// playheads spent the cap, and the one free place sent the oldest of them, 7 s stale, while
+    /// the viewer's fresh seek waited behind it; the others took that for the room's latest and
+    /// never waited for the seek).
+    fn hold(&mut self, event: Event, now: i64, kind: Kind) -> usize {
+        if kind == Kind::Other {
+            self.queue.push_back((event, now, kind));
+            return 0;
+        }
+        let Some(first) = self.queue.iter().position(|(_, _, k)| *k == kind) else {
+            self.queue.push_back((event, now, kind));
+            return 0;
+        };
+        let before = self.queue.len();
+        let mut i = 0;
+        self.queue.retain(|(_, _, k)| {
+            let keep = *k != kind || i == first;
+            i += 1;
+            keep
+        });
+        self.queue[first] = (event, now, kind);
+        before - self.queue.len()
+    }
+
     fn put(&mut self, event: Event, now: i64) {
         self.sent.push_back(now);
         self.awaiting.insert(event.id.to_hex(), (now, event.clone()));
@@ -158,7 +202,7 @@ impl Slot {
 
 struct Pool {
     now: Now,
-    unsent: Unsent<Event>,
+    unsent: Unsent<(Event, Kind)>,
     offset: Arc<AtomicI64>,
     keys: RoomKeys,
     old: Option<(RoomKeys, i64)>,
@@ -309,7 +353,7 @@ async fn run(
     }
     let now = pool.local();
     for slot in &mut pool.slots {
-        while let Some((event, _)) = slot.queue.pop_front() {
+        while let Some((event, _, _)) = slot.queue.pop_front() {
             slot.put(event, now);
         }
     }
@@ -526,7 +570,7 @@ impl Pool {
         let up = self.slots.iter().any(|s| s.open && !s.unusable);
         if keep && !up {
             tracing::debug!(target: relay::WIRE, me = %self.session.pk8(), id = %event.id.to_hex(), "kept: no relay up");
-            self.unsent.push(event.clone(), now);
+            self.unsent.push((event.clone(), Kind::of(&body.m)), now);
         }
         if !keep {
             self.expendable.push_back(event.id.to_hex());
@@ -564,7 +608,10 @@ impl Pool {
                 }
             } else {
                 tracing::debug!(target: relay::WIRE, relay = %slot.url, me = %self.session.pk8(), id = %event.id.to_hex(), "held: over the cap");
-                slot.queue.push_back((event.clone(), now));
+                let replaced = slot.hold(event.clone(), now, Kind::of(&body.m));
+                if session && replaced > 0 {
+                    tracing::info!(target: crate::SESSION, "replaced {replaced} older {} waiting under the cap relay={} id={}", kind(), slot.url, event.id.to_hex());
+                }
             }
         }
         vec![event.id.to_hex()]
@@ -620,11 +667,11 @@ impl Pool {
                 slot.open = true;
                 slot.failures = 0;
                 slot.awaiting.clear();
-                for event in self.unsent.take(now) {
+                for (event, kind) in self.unsent.take(now) {
                     if slot.room(now) {
                         slot.put(event, now);
                     } else {
-                        slot.queue.push_back((event, now));
+                        slot.hold(event, now, kind);
                     }
                 }
             }
@@ -635,14 +682,14 @@ impl Pool {
                 // goes again once the relay is back, ahead of what waits under the cap. A copy
                 // that did arrive is heard once all the same: every event is deduped by its id.
                 let expendable = &self.expendable;
-                let mut again: Vec<(Event, i64)> = slot
+                let mut again: Vec<(Event, i64, Kind)> = slot
                     .awaiting
                     .drain()
                     .filter(|(_, (at, _))| now - at < UNSENT_FOR_MS)
                     .filter(|(id, _)| !expendable.contains(id))
-                    .map(|(_, (at, event))| (event, at))
+                    .map(|(_, (at, event))| (event, at, Kind::Other))
                     .collect();
-                again.sort_by_key(|(_, at)| *at);
+                again.sort_by_key(|(_, at, _)| *at);
                 for item in again.into_iter().rev() {
                     slot.queue.push_front(item);
                 }
@@ -750,9 +797,9 @@ impl Pool {
     fn on_tick(&mut self) {
         let now = self.local();
         for slot in &mut self.slots {
-            slot.queue.retain(|(_, at)| now - at < UNSENT_FOR_MS);
+            slot.queue.retain(|(_, at, _)| now - at < UNSENT_FOR_MS);
             while slot.open && !slot.queue.is_empty() && slot.room(now) {
-                let (event, _) = slot.queue.pop_front().expect("not empty");
+                let (event, _, _) = slot.queue.pop_front().expect("not empty");
                 slot.put(event, now);
             }
         }
@@ -838,6 +885,69 @@ mod tests {
         let spare = pool.slots[0].id;
         assert!(pool.on_report(spare, FromRelay::Up));
         assert!(pool.slots[0].open);
+    }
+
+    /// Session F109 (b): a storm of playheads spent a relay's cap, and the one free place then
+    /// sent the oldest of them, 7 s stale, while the viewer's fresh seek waited behind the rest.
+    /// Held under the cap, a newer playhead takes the place of the oldest waiting, the others
+    /// go, and a line said between them keeps its turn.
+    #[tokio::test]
+    async fn a_newer_playhead_takes_the_place_of_older_ones_waiting_under_the_cap() {
+        use crate::wire::{Cause, Ep, Playhead, Status, Up, VERSION};
+
+        let (reports, _reports_rx) = mpsc::unbounded_channel();
+        let (heard, _heard_rx) = mpsc::unbounded_channel();
+        let (clock, _clock_rx) = mpsc::unbounded_channel();
+        let options = Options { check_clock: false, ..Options::default() };
+        let session = Session::new();
+        let mut pool = Pool::new([5; 16], session.clone(), &options, reports, heard, clock);
+        pool.set_relays(&["ws://127.0.0.1:9/a".into()]);
+        let id = pool.slots[0].id;
+        assert!(pool.on_report(id, FromRelay::Up));
+        let mut ctr = 0;
+        let mut body = |m: Message| {
+            ctr += 1;
+            Body {
+                v: VERSION,
+                from: session.pubkey(),
+                mid: "a".into(),
+                ctr,
+                t: 0,
+                st: Status::default(),
+                m,
+            }
+        };
+        let head = |seq: u64, pos: f64| {
+            Message::Playhead(Playhead {
+                seq,
+                t: 0,
+                pk: session.pubkey(),
+                ep: Ep(4242, "9".into()),
+                next: None,
+                pos,
+                play: false,
+                cause: Cause::Pause,
+                by: "a".into(),
+                wseq: 0,
+                carry: Vec::new(),
+                up: Up::None,
+                paused_by: None,
+            })
+        };
+        // The storm fills the burst, and more of it waits.
+        for seq in 0..CAP_BURST as u64 {
+            pool.send(&body(head(seq, 60.0)));
+        }
+        let waiting = |pool: &Pool| -> Vec<String> {
+            pool.slots[0].queue.iter().map(|q| q.0.id.to_hex()).collect()
+        };
+        assert!(waiting(&pool).is_empty(), "the burst fits");
+        for seq in 12..16 {
+            pool.send(&body(head(seq, 60.0)));
+        }
+        let line = pool.send(&body(Message::Chat { id: "c".into(), text: "hi".into() }));
+        let seek = pool.send(&body(head(16, 60.083)));
+        assert_eq!(waiting(&pool), [seek, line].concat(), "the seek in the oldest's place");
     }
 
     #[test]
