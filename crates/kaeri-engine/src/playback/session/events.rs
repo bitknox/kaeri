@@ -212,6 +212,8 @@ impl Run<'_> {
         // The room's own seek and pause, when last cued: the player's seek or pause that
         // follows is the room's. Any other is the viewer's, said with the next sample.
         let mut cued_seek: Option<(f64, tokio::time::Instant)> = None;
+        // Where the seek under way was cued to, when it was taken for the room's.
+        let mut seeking_to: Option<f64> = None;
         // The room's pauses and plays cued and not yet echoed by the player, oldest first: a
         // pause and a play cued within moments each have an echo to come (session F109).
         let mut cued_pauses: Vec<(bool, tokio::time::Instant)> = Vec::new();
@@ -519,7 +521,7 @@ impl Run<'_> {
                             }
                             // Nothing the room cued is waited on any more; a next room starts
                             // afresh.
-                            (room_cue, cued_seek, first_cue) = (None, None, None);
+                            (room_cue, cued_seek, seeking_to, first_cue) = (None, None, None, None);
                             cued_pauses.clear();
                             (viewer_seeked, viewer_pressed) = (false, false);
                         }
@@ -830,9 +832,11 @@ impl Run<'_> {
                     seeking = *now;
                     // A seek the room cued moments ago is the room's; any other, the viewer's.
                     if *now {
-                        let cued = cued_seek.take().is_some_and(|(_, at)| {
+                        let taken = cued_seek.take().filter(|(_, at)| {
                             at.elapsed() < Duration::from_millis(CUED_FOR_MS)
                         });
+                        let cued = taken.is_some();
+                        seeking_to = taken.map(|(to, _)| to);
                         // Opening ends with the first cue's window, or, when the room never
                         // had to cue this player, its first frame's.
                         let opening_from = first_cue.or(first_frame);
@@ -845,6 +849,9 @@ impl Run<'_> {
                             at.elapsed() < Duration::from_millis(LOOPED_WITHIN_MS)
                         });
                         viewer_seeked |= !cued && opened && !looped;
+                    }
+                    if !*now {
+                        seeking_to = None;
                     }
                     // The viewer's seek landed: its place is owed even with no tick after it.
                     seat_owed |= !*now && viewer_seeked && seat.is_some();
@@ -1269,11 +1276,19 @@ impl Run<'_> {
                     && let Some(seat) = &seat
                 {
                     let at = tracker.position();
+                    // A seek taken for the room's that ended the file, cued anywhere but its
+                    // end, was the viewer's to the end (t26 on F71: a drag to the end within
+                    // moments of a pause the room cued a seek for was lost, and the seat read
+                    // Player closed).
+                    let to_the_end = seeking
+                        && seeking_to
+                            .zip(tracker.duration())
+                            .is_some_and(|(to, length)| to < length - END_SECONDS);
                     seat.report(SeatReport::Sample {
                         position: tracker.duration().map_or(at, |d| d.max(at)),
                         paused: tracker.is_paused(),
                         speed: tracker.speed(),
-                        seeked: std::mem::take(&mut viewer_seeked),
+                        seeked: std::mem::take(&mut viewer_seeked) || to_the_end,
                         pressed: std::mem::take(&mut viewer_pressed),
                         asked: std::mem::take(&mut viewer_asked),
                         last: true,
