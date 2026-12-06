@@ -110,6 +110,9 @@ pub struct Drift {
     last: Option<Last>,
     /// A place the room told the player to go to, until when, and where the player was then.
     expect_seek: Option<(f64, i64, Option<f64>)>,
+    /// A sample since the last cued seek reported the player where it was told: the seek is
+    /// done, whatever its window says (session F113b).
+    seek_landed: bool,
     /// The room's last places for this file, newest last: a player reporting one of them is
     /// late or stale, never the viewer.
     told: Vec<f64>,
@@ -369,6 +372,7 @@ impl Drift {
         self.asked_at = None;
         let from = self.last.as_ref().map(|l| l.pos);
         self.expect_seek = Some((to, now + EXPECT_SEEK_MS, from));
+        self.seek_landed = false;
         self.settle_until = now + SETTLE_MS;
     }
 
@@ -413,6 +417,9 @@ impl Drift {
             && now >= until
         {
             self.expect_seek = None;
+        }
+        if self.expect_seek.is_some_and(|(to, _, _)| (pos - to).abs() <= LANDED) {
+            self.seek_landed = true;
         }
         // A jump playing doesn't explain: the room's own seek, or the viewer's.
         let mut jumped = false;
@@ -488,7 +495,14 @@ impl Drift {
                 }
             }
         }
-        if !room_playing || paused || now < self.settle_until || self.expect_seek.is_some() {
+        // A cued seek that landed where it was told, a jump from the playing room: the place it
+        // was told is stale, and its window would keep the gap for 5 s (session F113b).
+        let landed_far = ahead.abs() > JUMP_THRESHOLD && self.seek_landed;
+        if !room_playing
+            || paused
+            || now < self.settle_until
+            || (self.expect_seek.is_some() && !landed_far)
+        {
             self.recent.clear();
             return out;
         }
@@ -601,6 +615,34 @@ mod tests {
         let ahead = pos - room(t).unwrap().0;
         assert!(ahead.abs() <= NUDGE_THRESHOLD, "{ahead} s from the room");
         assert_eq!(rate, 1.0);
+    }
+
+    /// Session F113b: a seek cued to a place the room had left 7.6 s behind (a wait's seek,
+    /// held through a catch-up) landed there at once, and the gap sat uncorrected for the
+    /// rest of the 5 s window of the seat's own seek. Landed, a gap past the jump threshold
+    /// is corrected as soon as the landing settles.
+    #[test]
+    fn a_cued_seek_that_landed_far_from_the_room_jumps_before_its_window_ends() {
+        let mut drift = Drift::default();
+        let room = |t: i64| Some((107.6 + t as f64 / 1000.0, true));
+        drift.heard(-250);
+        assert!(drift.sample(98.0, false, 1.0, -250, room(-250)).is_empty());
+        drift.cued_seek(100.0, 0);
+        let mut seek = None;
+        for t in (250..EXPECT_SEEK_MS).step_by(250) {
+            let acts = drift.sample(100.0 + (t - 250) as f64 / 1000.0, false, 1.0, t, room(t));
+            if let Some(Act::Seek(to)) = acts.iter().find(|a| matches!(a, Act::Seek(_))) {
+                seek = Some((t, *to));
+                break;
+            }
+        }
+        let (at, to) = seek.expect("a jump to the room inside the seek's window");
+        assert!(at <= 250 + SETTLE_MS + 250, "jumped at {at} ms");
+        assert!(
+            (to - room(at).unwrap().0).abs() < 2.0,
+            "to {to} with the room at {:?}",
+            room(at)
+        );
     }
 
     #[test]
