@@ -645,6 +645,30 @@ mod tests {
         );
     }
 
+    /// The gh runner's order of F1's band test (cf8cf9ee2, run 2 of 3): a seek cued while the
+    /// room plays moved a player already on the room by nothing, so no jump showed where it
+    /// landed, and at its window's end the last samples were taken for where it landed. The
+    /// player had drifted a second off after landing; the window's end took that for the seek's
+    /// miss, and moved a player a second off the room instead of nudging it.
+    #[test]
+    fn a_player_off_after_a_seek_that_showed_no_jump_is_nudged_not_moved() {
+        let mut drift = Drift::default();
+        let room = |t: i64| Some((13.0 + t as f64 / 1000.0, true));
+        drift.heard(-250);
+        assert!(drift.sample(12.75, false, 1.0, -250, room(-250)).is_empty());
+        assert_eq!(drift.cued_seek_playing(13.0, 0), 13.0);
+        let mut acts = Vec::new();
+        for t in (250..8_000).step_by(250) {
+            // On the room for 1 s, then drifting ahead with no jump, to 1.2 s by 3 s.
+            let off = ((t - 1_000).max(0) as f64 * 0.0006).min(1.2);
+            for act in drift.sample(13.0 + t as f64 / 1000.0 + off, false, 1.0, t, room(t)) {
+                acts.push((t, act));
+            }
+        }
+        assert!(!acts.iter().any(|(_, a)| matches!(a, Act::Seek(_))), "{acts:?}");
+        assert!(acts.iter().any(|(_, a)| *a == Act::Speed(SLOWDOWN_RATE)), "{acts:?}");
+    }
+
     #[test]
     fn a_player_with_the_room_is_left_alone() {
         let mut drift = Drift::default();
