@@ -340,9 +340,11 @@ fn state_word(app: &App, member: &RoomMember) -> String {
         MemberState::Paused => t::room_state_paused(),
         MemberState::Loading => t::room_state_loading(seconds()),
         MemberState::Buffering => t::room_state_buffering(seconds()),
-        MemberState::Behind => {
-            t::room_state_behind(member.behind_s.map_or(0, |s| s.round() as i64))
-        }
+        // Under a second off, the gap is closing: no "Behind · 0 s" (session F114).
+        MemberState::Behind => match member.behind_s {
+            Some(s) if s >= 1.0 => t::room_state_behind(s.round() as i64),
+            _ => t::room_state_catching_up(),
+        },
         MemberState::OtherEpisode => t::room_state_other_episode(number(
             member.episode.as_ref().map_or("", |e| e.episode.as_str()),
         )),
@@ -857,6 +859,22 @@ mod tests {
         app.apply(Event::RoomMembers(vec![member("Ada", true), member("Ren", false), left]));
         let room = app.room.clone().expect("in a room");
         assert_eq!(header_line(&app, &room), Some(t::room_header_line(number("9"), 2)));
+    }
+
+    /// Session F114: under a second behind, a member is catching up; never "Behind · 0 s".
+    #[test]
+    fn under_a_second_behind_reads_catching_up_not_zero_seconds() {
+        let app = alone();
+        let behind = |s: Option<f32>| RoomMember {
+            state: MemberState::Behind,
+            behind_s: s,
+            ..member("Mika", false)
+        };
+        for s in [Some(0.4), Some(0.6), Some(0.99), None] {
+            assert_eq!(state_word(&app, &behind(s)), t::room_state_catching_up(), "{s:?}");
+        }
+        assert_eq!(state_word(&app, &behind(Some(1.0))), t::room_state_behind(1));
+        assert_eq!(state_word(&app, &behind(Some(4.4))), t::room_state_behind(4));
     }
 
     /// Outside a room, with rooms from before.

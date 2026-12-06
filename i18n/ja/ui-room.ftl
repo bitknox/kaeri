@@ -1,3 +1,4 @@
+room-state-catching-up = 追いつき中
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone
 room-member-kind-ipad = iPad

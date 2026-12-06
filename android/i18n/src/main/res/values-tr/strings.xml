@@ -3103,6 +3103,7 @@
     </plurals>
     <string name="notif_chapter_hidden">Yeni bölüm</string>
     <string name="notif_chapter_read">Oku</string>
+    <string name="room_state_catching_up">Yetişiyor</string>
     <string name="room_member_kind_mac">Mac</string>
     <string name="room_member_kind_iphone">iPhone</string>
     <string name="room_member_kind_ipad">iPad</string>

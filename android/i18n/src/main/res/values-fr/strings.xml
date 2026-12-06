@@ -3227,6 +3227,7 @@
     </plurals>
     <string name="notif_chapter_hidden">Nouveau chapitre</string>
     <string name="notif_chapter_read">Lire</string>
+    <string name="room_state_catching_up">Rattrapage en cours</string>
     <string name="room_member_kind_mac">Mac</string>
     <string name="room_member_kind_iphone">iPhone</string>
     <string name="room_member_kind_ipad">iPad</string>

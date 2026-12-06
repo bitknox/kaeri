@@ -18895,6 +18895,11 @@ pub fn room_state_behind(seconds: i64) -> String {
     text("room-state-behind", &[("seconds", Arg::Int(seconds))])
 }
 
+/// State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+pub fn room_state_catching_up() -> String {
+    text("room-state-catching-up", &[])
+}
+
 /// State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person.
 pub fn room_state_loading(seconds: i64) -> String {
     text("room-state-loading", &[("seconds", Arg::Int(seconds))])

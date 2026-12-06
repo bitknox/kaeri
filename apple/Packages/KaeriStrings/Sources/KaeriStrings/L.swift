@@ -11260,6 +11260,9 @@ public enum L {
         Self.format("room-state-behind", fallback: "Behind · %1$lld s", seconds)
     }
 
+    /// State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+    public static var roomStateCatchingUp: String { string("room-state-catching-up", fallback: "Catching up") }
+
     /// State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person.
     public static func roomStateLoading(seconds: Int) -> String {
         Self.format("room-state-loading", fallback: "Loading · %1$lld s", seconds)

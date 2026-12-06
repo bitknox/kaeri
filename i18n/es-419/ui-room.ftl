@@ -1,3 +1,4 @@
+room-state-catching-up = Poniéndose al día
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone
 room-member-kind-ipad = iPad

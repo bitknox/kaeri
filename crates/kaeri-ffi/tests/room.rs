@@ -1468,6 +1468,192 @@ fn a_seat_that_ended_at_the_end_is_ready_for_anothers_seek_there() {
     engine.shutdown();
 }
 
+/// A fake room watching together, past its start, and the view once it plays.
+fn watching_room(
+    engine: &Arc<FfiEngine>,
+) -> (Arc<kaeri_ffi::FfiFakeRoom>, RoomView, Vec<RoomMember>) {
+    let room = Arc::clone(engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(engine, |v, _, _| v.playing && !v.before_play);
+    (room, view, members)
+}
+
+/// The view once the room's place is `at`, paused.
+fn paused_at(
+    engine: &Arc<FfiEngine>,
+    seen: (Option<RoomView>, Vec<RoomMember>),
+    at: f64,
+) -> (RoomView, Vec<RoomMember>) {
+    let (view, members, _) = until_from(engine, seen, move |v, _, _| {
+        !v.playing && v.position.is_some_and(|p| (p - at).abs() < 1.0)
+    });
+    (view, members)
+}
+
+/// Session F68 (R1 step 4): Ada paused, then Linux seeked to 15:00 while paused, and every
+/// client's header fell from "Ada paused" to "Watching together", the room still paused. A seek
+/// while paused keeps who paused the room; a play clears it.
+#[test]
+fn a_seek_while_paused_keeps_who_paused_the_room() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        !v.playing && v.paused_by.as_deref() == Some("Mika")
+    });
+    // Someone else seeks.
+    room.member_seeks("Ren".into(), 900.0);
+    let (view, members) = paused_at(&engine, (Some(view), members), 900.0);
+    assert_eq!(view.paused_by.as_deref(), Some("Mika"), "after Ren's seek: {view:?}");
+    assert!(!view.paused_by_you);
+    // The one who paused seeks.
+    room.member_seeks("Mika".into(), 950.0);
+    let (view, members) = paused_at(&engine, (Some(view), members), 950.0);
+    assert_eq!(view.paused_by.as_deref(), Some("Mika"), "after Mika's seek: {view:?}");
+    // A play clears it.
+    room.member_plays("Ren".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    assert_eq!(view.paused_by, None, "{view:?}");
+    // Paused here, then a seek by someone else: still paused by you.
+    engine.send(Command::Room(RoomCommand::Play { play: false }));
+    let (view, members, _) =
+        until_from(&engine, (Some(view), members), |v, _, _| !v.playing && v.paused_by_you);
+    room.member_seeks("Ren".into(), 600.0);
+    let (view, _) = paused_at(&engine, (Some(view), members), 600.0);
+    assert!(view.paused_by_you, "after Ren's seek of your pause: {view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F4b (R1 step 3, public relays): Ada paused at 1414.000. The others heard it 0.7 to
+/// 1 s late, played on until it came, and only paused: Linux rested 0.58 s past Ada, Android
+/// 0.38 s. A pause heard late lands every seat on the pauser's place, as the room's own seek:
+/// no jump said, one "paused" line.
+#[test]
+fn a_pause_heard_late_lands_on_the_pausers_place() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    let property = |name: &str, json: String| {
+        let report = PlayerReport::Property { name: name.into(), json };
+        assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+    };
+    assert_eq!(
+        engine.send(Command::PlayerReport { playback, report: PlayerReport::FileLoaded }),
+        None
+    );
+    property("duration", "1440.0".into());
+    property("pause", "false".into());
+    let started = std::time::Instant::now();
+    let base = view.position.unwrap_or(0.0);
+    let room_now = || base + started.elapsed().as_secs_f64();
+    for _ in 0..16 {
+        property("time-pos", format!("{:.2}", room_now()));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // The pause reaches this seat late: its player has played on 0.8 s past where Mika is.
+    for _ in 0..4 {
+        property("time-pos", format!("{:.2}", room_now() + 0.8));
+        thread::sleep(Duration::from_millis(250));
+    }
+    room.member_pauses("Mika".into());
+    let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, r| {
+        !v.playing
+            && r.iter().any(|e| {
+                matches!(e, Event::PlayerOps { ops, .. }
+                    if ops.iter().any(|op| matches!(op, PlayerOp::Set { property, value: MpvValue::Flag(true) } if property == "pause")))
+            })
+    });
+    let paused_at = view.position.expect("a paused room has a place");
+    // The last seek told: the seat's own opening cue came before.
+    let seek = read.iter().rev().find_map(|e| match e {
+        Event::PlayerOps { ops, .. } => ops.iter().rev().find_map(|op| match op {
+            PlayerOp::Seek { seconds, absolute: true } => Some(*seconds),
+            _ => None,
+        }),
+        _ => None,
+    });
+    let seek = seek.unwrap_or_else(|| panic!("rested 0.8 s past Mika's pause: {read:?}"));
+    assert!((seek - paused_at).abs() < 0.01, "sought {seek}, Mika paused at {paused_at}");
+    // The player does as told: it lands there, paused.
+    property("pause", "true".into());
+    property("seeking", "true".into());
+    property("time-pos", format!("{seek:.3}"));
+    property("seeking", "false".into());
+    thread::sleep(Duration::from_millis(1_500));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let said: Vec<_> = lines(&read).into_iter().chain(lines(&later)).collect();
+    let paused = said.iter().filter(|k| matches!(k, RoomMessageKind::Paused { .. })).count();
+    assert_eq!(paused, 1, "{said:?}");
+    assert!(!said.iter().any(|k| matches!(k, RoomMessageKind::Seeked { .. })), "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F68: a new episode while paused stays paused, and keeps who paused it.
+#[test]
+fn an_episode_changed_while_paused_keeps_who_paused_the_room() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        !v.playing && v.paused_by.as_deref() == Some("Mika")
+    });
+    let next = view.next_episode.clone().expect("the room's next episode");
+    let episode = next.episode.clone();
+    engine.send(Command::Room(RoomCommand::ChangeEpisode { id: next.id, episode }));
+    let (view, _, _) = until_from(&engine, (Some(view), members), move |v, _, _| {
+        v.room_episode.as_ref().is_some_and(|e| e.episode == next.episode)
+    });
+    assert!(!view.playing, "{view:?}");
+    assert_eq!(view.paused_by.as_deref(), Some("Mika"), "after the new episode: {view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F68: one who comes in after a seek while paused hears only that seek, and reads who
+/// paused the room all the same.
+#[test]
+fn a_late_joiner_after_a_seek_while_paused_reads_who_paused_the_room() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    engine.send(Command::Room(RoomCommand::Leave));
+    let _ = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomLeft { .. }))
+    });
+    room.member_pauses("Mika".into());
+    room.member_seeks("Ren".into(), 900.0);
+    engine.send(Command::Room(RoomCommand::LoadRecent));
+    let read = before_the_room(&engine, |e| matches!(e, Event::RoomRecent(r) if !r.is_empty()));
+    let kept = read
+        .iter()
+        .find_map(|e| match e {
+            Event::RoomRecent(rooms) => rooms.first().cloned(),
+            _ => None,
+        })
+        .unwrap();
+    engine.send(Command::Room(RoomCommand::Rejoin { room_id: kept.room_id }));
+    let (view, _) = paused_at(&engine, (None, Vec::new()), 900.0);
+    assert_eq!(view.paused_by.as_deref(), Some("Mika"), "the late joiner's view: {view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F30: Linux's player jumped 2.25 s within 0.2 s of applying Ada's resume (a player
 /// bug), said `seeking` for it, and the engine took it for the viewer's seek: a Playhead moved
 /// the whole room. A jump that soon after a room write is the player settling: no seek written.
@@ -2447,6 +2633,15 @@ fn lines(read: &[Event]) -> Vec<RoomMessageKind> {
         .collect()
 }
 
+/// Wait until `name`'s room has heard the room play (or pause), as `playing` says.
+fn member_hears(room: &kaeri_ffi::FfiFakeRoom, name: &str, playing: bool) {
+    let deadline = std::time::Instant::now() + PATIENCE;
+    while room.member_room_playing(name.into()) != Some(playing) {
+        assert!(std::time::Instant::now() < deadline, "{name} never heard play={playing}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Session F14: "Ada already paused" with nobody pressing pause, and lines said twice ("You
 /// paused at 11:04" twice, "carried on" twice). Two writes at the same seq said both: the line
 /// raised for any play that won a tie, and the same change from a second device was said again.
@@ -2463,6 +2658,9 @@ fn a_tie_says_already_paused_only_for_a_play_that_lost_to_a_pause() {
     engine.send(Command::Room(RoomCommand::Play { play: true }));
     let (view, members, mut read) =
         until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    // A tie is with the last write Mika heard: this play, which reaches Mika a moment after
+    // this device shows it.
+    member_hears(&room, "Mika", true);
     room.member_ties("Mika".into(), true);
     thread::sleep(Duration::from_millis(500));
     engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
@@ -2486,6 +2684,7 @@ fn a_tie_says_already_paused_only_for_a_play_that_lost_to_a_pause() {
     engine.send(Command::Room(RoomCommand::Play { play: true }));
     let (view, members, mut read) =
         until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    member_hears(&room, "Mika", true);
     room.member_ties("Mika".into(), false);
     let (_, _, later) = until_from(&engine, (Some(view), members), |v, _, _| !v.playing);
     read.extend(later);
@@ -6161,4 +6360,626 @@ fn someone_else_s_new_name_is_said_and_shown() {
     );
     std::mem::forget(room);
     engine.shutdown();
+}
+
+/// A player whose place runs with the clock: it opens at `from` and plays at its speed, and
+/// takes every seek `seek_ms` after it is told, as a slow decoder does (its first frame there).
+struct ClockPlayer {
+    from: f64,
+    since: std::time::Instant,
+    speed: f64,
+    seek_ms: u64,
+    pending: Option<(f64, std::time::Instant)>,
+    paused: bool,
+}
+
+impl ClockPlayer {
+    fn new(from: f64, seek_ms: u64) -> Self {
+        Self {
+            from,
+            since: std::time::Instant::now(),
+            speed: 1.0,
+            seek_ms,
+            pending: None,
+            paused: false,
+        }
+    }
+
+    /// Its place now, taking a seek whose time has come.
+    fn place(&mut self) -> f64 {
+        if let Some((to, at)) = self.pending
+            && std::time::Instant::now() >= at
+        {
+            (self.from, self.since, self.pending) = (to, at, None);
+        }
+        if self.paused {
+            return self.from;
+        }
+        self.from + self.since.elapsed().as_secs_f64() * self.speed
+    }
+
+    /// Goes to `to` now, as the viewer's own seek.
+    fn jump(&mut self, to: f64) {
+        (self.from, self.since, self.pending) = (to, std::time::Instant::now(), None);
+    }
+
+    /// Does what the room told it: a seek after its time, a speed at once. Whether it was told
+    /// to seek.
+    fn obey(&mut self, ops: &[PlayerOp]) -> bool {
+        let mut sought = false;
+        for op in ops {
+            match op {
+                PlayerOp::Seek { seconds, absolute: true } => {
+                    let at = std::time::Instant::now() + Duration::from_millis(self.seek_ms);
+                    self.pending = Some((*seconds, at));
+                    sought = true;
+                }
+                PlayerOp::Set { property, value } if property == "speed" => {
+                    let rate = match value {
+                        MpvValue::Double(r) => *r,
+                        MpvValue::Int(r) => *r as f64,
+                        _ => continue,
+                    };
+                    let here = self.place();
+                    (self.from, self.since, self.speed) =
+                        (here, std::time::Instant::now(), rate);
+                }
+                PlayerOp::Set { property, value: MpvValue::Flag(paused) }
+                    if property == "pause" =>
+                {
+                    let here = self.place();
+                    (self.from, self.since, self.paused) =
+                        (here, std::time::Instant::now(), *paused);
+                }
+                _ => {}
+            }
+        }
+        sought
+    }
+}
+
+/// Session F108 (b), R1f: Linux joined a playing room. Its seek to the room's place and the
+/// first frame there took 0.4 s (software decode) while the room played on, so it landed 0.4 s
+/// behind; drift took it as landed and left it there, under every threshold, for the whole
+/// step. A player whose seeks take 400 ms is on the room's place within a few seconds of its
+/// join, and stays there.
+#[test]
+fn a_player_whose_seek_takes_400_ms_lands_on_the_playing_room() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, read) = until(&engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(&engine, &read);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    // It opens the file at its start, as Linux did (pos=0.000), and the room moves it on.
+    let player = Arc::new(Mutex::new(ClockPlayer::new(0.0, 400)));
+    for e in &read {
+        if let Event::PlayerOps { playback: p, ops } = e
+            && *p == playback
+        {
+            player.lock().unwrap().obey(ops);
+        }
+    }
+    let send = {
+        let engine = Arc::clone(&engine);
+        move |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None)
+    };
+    send(PlayerReport::FileLoaded);
+    send(PlayerReport::Property { name: "duration".into(), json: "1440.0".into() });
+    send(PlayerReport::Property { name: "pause".into(), json: "false".into() });
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (player, stop, send) = (Arc::clone(&player), Arc::clone(&stop), send.clone());
+        thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let at = player.lock().unwrap().place();
+                send(PlayerReport::Property {
+                    name: "time-pos".into(),
+                    json: format!("{at:.3}"),
+                });
+                thread::sleep(Duration::from_millis(200));
+            }
+        })
+    };
+    // The player does as told, from the events as they come, until 10 s after its join's seek.
+    let joined: Arc<Mutex<Option<std::time::Instant>>> = Arc::default();
+    // Each wait reads its own events from the first: a fresh count of those obeyed.
+    let obeying = |player: Arc<Mutex<ClockPlayer>>,
+                   joined: Arc<Mutex<Option<std::time::Instant>>>| {
+        let mut done = 0;
+        move |r: &[Event]| {
+            for e in &r[done..] {
+                if let Event::PlayerOps { playback: p, ops } = e
+                    && *p == playback
+                    && player.lock().unwrap().obey(ops)
+                {
+                    joined.lock().unwrap().get_or_insert_with(std::time::Instant::now);
+                }
+            }
+            done = r.len();
+        }
+    };
+    let off = || {
+        let here = player.lock().unwrap().place();
+        here - room.member_room_position("Mika".into()).expect("the room's place")
+    };
+    let mut offs = Vec::new();
+    let mut seen = (Some(view), members);
+    for wait in [10, 12] {
+        let obey = Mutex::new(obeying(Arc::clone(&player), Arc::clone(&joined)));
+        let joined = Arc::clone(&joined);
+        let (view, members, _) = until_from(&engine, seen, move |_, _, r| {
+            obey.lock().unwrap()(r);
+            joined.lock().unwrap().is_some_and(|at| at.elapsed() >= Duration::from_secs(wait))
+        });
+        offs.push(off());
+        seen = (Some(view), members);
+    }
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    for (wait, off) in [10, 12].iter().zip(&offs) {
+        assert!(off.abs() <= 0.1, "{off:+.3} s off the room {wait} s after its join: {offs:?}");
+    }
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F108 (a), R1f: the iPad started a room from its playing player and sat +0.2 s ahead
+/// of its own room from the start. The room's first place was the player's last sample, taken
+/// a while before, with the time it started: a player that played on since was ahead of it by
+/// the sample's age. A starter whose last sample is old starts the room on its place now.
+#[test]
+fn a_room_started_from_a_player_whose_last_sample_is_old_starts_on_its_place_now() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    let id = kaeri_core::ids::AnilistId::new(900_001);
+    engine.send(Command::Play {
+        id,
+        episode: "9".into(),
+        from_start: false,
+        translation: None,
+    });
+    let read = before_the_room(&engine, |e| loads(e).is_some());
+    let playback = read.iter().find_map(loads).unwrap();
+    let send = {
+        let engine = Arc::clone(&engine);
+        move |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None)
+    };
+    send(PlayerReport::FileLoaded);
+    send(PlayerReport::Property { name: "duration".into(), json: "1440.0".into() });
+    send(PlayerReport::Property { name: "pause".into(), json: "false".into() });
+    // Plays on from 30 s, its place said every 250 ms, but for a quiet spell around the start:
+    // its last sample by then is 0.8 s old, while it plays on.
+    let player = Arc::new(Mutex::new(ClockPlayer::new(30.0, 0)));
+    let quiet = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (player, quiet, stop, send) =
+            (Arc::clone(&player), Arc::clone(&quiet), Arc::clone(&stop), send.clone());
+        thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let at = player.lock().unwrap().place();
+                if !quiet.load(Ordering::SeqCst) {
+                    send(PlayerReport::Property {
+                        name: "time-pos".into(),
+                        json: format!("{at:.3}"),
+                    });
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
+        })
+    };
+    thread::sleep(Duration::from_millis(1_500));
+    quiet.store(true, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(800));
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode { id, episode: "9".into() }),
+        anyway: false,
+    }));
+    let (view, _, _) = until(&engine, |v, _, _| v.room_episode.is_some() && v.playing);
+    let off = player.lock().unwrap().place() - view_position(&view).expect("the room's place");
+    quiet.store(false, Ordering::SeqCst);
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    assert!(off.abs() <= 0.1, "the starter's player {off:+.3} s off its own room");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// What a test's player says to the engine: a property and its JSON value.
+type Says = Arc<dyn Fn(&str, String) + Send + Sync>;
+
+/// t1's ask on F109 (R1f step 5): the iPhone scrubbed during the room's wait and seeked on
+/// release; the pause and play the room cued around it came back as the viewer's presses, each a
+/// Playhead, from every seat, and the room split. A scrub released during a wait is one seek:
+/// one line, no pause or play said for anyone's echo, and every seat ends on its place.
+#[test]
+fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_place() {
+    scrub_during_a_wait(false);
+}
+
+/// The same, on a slow machine (t1's GitHub runner, befb71dda): the room's wait and its place
+/// were read before the player was told to seek there, and the test's player took that seek only
+/// after the viewer's scrub, which then read as the room's own. The viewer scrubs only once the
+/// player has done what the room told it.
+#[test]
+fn a_scrub_released_during_a_rooms_wait_waits_for_the_rooms_seek_to_be_done() {
+    scrub_during_a_wait(true);
+}
+
+fn scrub_during_a_wait(slow: bool) {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, playback) = watching_with_a_player(&engine);
+    let player =
+        Arc::new(Mutex::new(ClockPlayer::new(view_position(&view).expect("a place"), 0)));
+    let send = {
+        let engine = Arc::clone(&engine);
+        move |name: &str, json: String| {
+            let report = PlayerReport::Property { name: name.into(), json };
+            assert_eq!(engine.send(Command::PlayerReport { playback, report }), None);
+        }
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (player, stop, send) = (Arc::clone(&player), Arc::clone(&stop), send.clone());
+        thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let at = player.lock().unwrap().place();
+                send("time-pos", format!("{at:.3}"));
+                thread::sleep(Duration::from_millis(200));
+            }
+        })
+    };
+    // The player does as told and says so: a seek lands at once, a pause is echoed.
+    let obeying = |player: Arc<Mutex<ClockPlayer>>, send: Says| {
+        let mut done = 0;
+        move |r: &[Event]| {
+            for e in &r[done..] {
+                let Event::PlayerOps { playback: p, ops } = e else { continue };
+                if *p != playback {
+                    continue;
+                }
+                player.lock().unwrap().obey(ops);
+                for op in ops {
+                    match op {
+                        PlayerOp::Seek { seconds, absolute: true } => {
+                            player.lock().unwrap().jump(*seconds);
+                            send("seeking", "true".into());
+                            send("time-pos", format!("{seconds:.3}"));
+                            send("seeking", "false".into());
+                        }
+                        PlayerOp::Set { property, value: MpvValue::Flag(paused) }
+                            if property == "pause" =>
+                        {
+                            send("pause", paused.to_string());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            done = r.len();
+        }
+    };
+    let send: Says = Arc::new(send);
+    // Ren is still opening: Mika's seek waits for him, with this seat landed and Ready.
+    room.member_loads("Ren".into(), 0.0);
+    room.member_seeks("Mika".into(), 600.0);
+    let obey = Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send)));
+    let (view, members, before) = until_from(&engine, (Some(view), members), move |v, _, r| {
+        // Slow: what the room told the player is read only after the room's state.
+        if !slow {
+            obey.lock().unwrap()(r);
+        }
+        !v.playing
+            && !v.waiting.is_empty()
+            && v.position.is_some_and(|p| (p - 600.0).abs() < 1.0)
+    });
+    // The player does what it was told before the viewer touches it: what was read with the
+    // room's state, then what comes after it, until it is there.
+    if slow {
+        obeying(Arc::clone(&player), Arc::clone(&send))(&before);
+    }
+    let landed =
+        |player: &Mutex<ClockPlayer>| (player.lock().unwrap().place() - 600.0).abs() < 1.0;
+    let (view, members, before_too) = if landed(&player) {
+        (view, members, Vec::new())
+    } else {
+        let (at, obey) =
+            (Arc::clone(&player), Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send))));
+        until_from(&engine, (Some(view), members), move |_, _, r| {
+            obey.lock().unwrap()(r);
+            landed(&at)
+        })
+    };
+    thread::sleep(Duration::from_millis(1_500));
+    // The viewer scrubs and lets go at 700, the room still waiting for Ren.
+    player.lock().unwrap().jump(700.0);
+    send("seeking", "true".into());
+    send("time-pos", "700.000".into());
+    send("seeking", "false".into());
+    let obey = Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send)));
+    let (view, members, during) = until_from(&engine, (Some(view), members), move |v, _, r| {
+        obey.lock().unwrap()(r);
+        v.position.is_some_and(|p| (p - 700.0).abs() < 1.0)
+    });
+    thread::sleep(Duration::from_millis(1_000));
+    room.member_ready("Ren".into());
+    let started = std::time::Instant::now();
+    let obey = Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send)));
+    let (view, _, after) = until_from(&engine, (Some(view), members), move |v, _, r| {
+        obey.lock().unwrap()(r);
+        v.playing && started.elapsed() > Duration::from_secs(5)
+    });
+    let here = view_position(&view).expect("the room's place");
+    let player_at = player.lock().unwrap().place();
+    let theirs: Vec<_> = ["Mika", "Ren"]
+        .iter()
+        .map(|name| room.member_room_position((*name).into()).expect("a place"))
+        .collect();
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    let said: Vec<_> =
+        [before, before_too, during, after].iter().flat_map(|r| lines(r)).collect();
+    let seeks: Vec<_> = said
+        .iter()
+        .filter_map(|k| match k {
+            RoomMessageKind::Seeked { to, .. } => Some(*to),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(seeks.iter().filter(|to| (**to - 700.0).abs() < 1.0).count(), 1, "{said:?}");
+    assert!(
+        !said.iter().any(|k| matches!(
+            k,
+            RoomMessageKind::Paused { .. } | RoomMessageKind::Resumed { .. }
+        )),
+        "a pause or play said: {said:?}"
+    );
+    assert!(here > 700.0 && here < 720.0, "the room at {here}");
+    for (name, there) in ["Mika", "Ren"].iter().zip(&theirs) {
+        assert!((there - here).abs() < 0.5, "{name}'s room at {there}, this one at {here}");
+    }
+    assert!((player_at - here).abs() < 0.5, "the player at {player_at}, the room at {here}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F108, Android's roll to episode 8: the room moved on and played, and this player
+/// opened at the room's place; its seat's two Playing reports cued the room's place twice, seeks
+/// too small to show as jumps, each landing 0.4 s late. It sat 0.356 s behind for minutes. A
+/// player whose seeks take 250 ms (a gap under any threshold, which nothing else would ever
+/// close) is on the room within seconds of the new episode's start.
+#[test]
+fn a_player_whose_seek_takes_250_ms_starts_the_next_episode_on_the_playing_room() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, _) = watching_with_a_player(&engine);
+    // Mika moves the room on; it plays the new episode without this seat, still opening.
+    room.member_moves_on("Mika".into(), "10".into());
+    let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+            && (v.playing || !v.waiting.is_empty())
+    });
+    let (view, members) = if view.playing {
+        (view, members)
+    } else {
+        room.member_carries_on("Mika".into());
+        let (view, members, _) =
+            until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+        (view, members)
+    };
+    let started = read
+        .iter()
+        .position(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+        .expect("episode 10 started");
+    play_like_the_app(&engine, &read[started..]);
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    // It opens where the room is, and takes each seek 250 ms.
+    let at = view_position(&view).expect("the room's place");
+    let player = Arc::new(Mutex::new(ClockPlayer::new(at, 250)));
+    let send = {
+        let engine = Arc::clone(&engine);
+        move |report| assert_eq!(engine.send(Command::PlayerReport { playback, report }), None)
+    };
+    send(PlayerReport::FileLoaded);
+    send(PlayerReport::Property { name: "pause".into(), json: "false".into() });
+    let stop = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let (player, stop, send) = (Arc::clone(&player), Arc::clone(&stop), send.clone());
+        thread::spawn(move || {
+            let mut said_length = false;
+            while !stop.load(Ordering::SeqCst) {
+                let at = player.lock().unwrap().place();
+                send(PlayerReport::Property {
+                    name: "time-pos".into(),
+                    json: format!("{at:.3}"),
+                });
+                // Its length comes a moment after its first frame: the second Playing report.
+                if !said_length {
+                    thread::sleep(Duration::from_millis(900));
+                    send(PlayerReport::Property {
+                        name: "duration".into(),
+                        json: "1440.0".into(),
+                    });
+                    said_length = true;
+                }
+                thread::sleep(Duration::from_millis(200));
+            }
+        })
+    };
+    let opened = std::time::Instant::now();
+    let obeying = |player: Arc<Mutex<ClockPlayer>>| {
+        let mut done = 0;
+        move |r: &[Event]| {
+            for e in &r[done..] {
+                if let Event::PlayerOps { playback: p, ops } = e
+                    && *p == playback
+                {
+                    player.lock().unwrap().obey(ops);
+                }
+            }
+            done = r.len();
+        }
+    };
+    let off = || {
+        let here = player.lock().unwrap().place();
+        here - room.member_room_position("Mika".into()).expect("the room's place")
+    };
+    let mut offs = Vec::new();
+    let mut seen = (Some(view), members);
+    for wait in [15, 17] {
+        let obey = Mutex::new(obeying(Arc::clone(&player)));
+        let (view, members, _) = until_from(&engine, seen, move |_, _, r| {
+            obey.lock().unwrap()(r);
+            opened.elapsed() >= Duration::from_secs(wait)
+        });
+        offs.push(off());
+        seen = (Some(view), members);
+    }
+    stop.store(true, Ordering::SeqCst);
+    reporter.join().unwrap();
+    for (wait, off) in [15, 17].iter().zip(&offs) {
+        assert!(
+            off.abs() <= 0.1,
+            "{off:+.3} s off the room {wait} s into the episode: {offs:?}"
+        );
+    }
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F113: Mika seeks while this device is offline, and the others, no longer hearing it,
+/// play on from the seek without it. Back, the seek and the answer placing the room playing
+/// come in one catch-up; the seek's cue, held for it, kept the write's place, and the player
+/// landed the outage behind the room (7.6 s in the log). Its wait is over: the room's place.
+#[test]
+fn back_from_an_outage_a_seek_whose_wait_ended_goes_to_the_playing_room() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, _) = watching_with_a_player(&engine);
+    room.device_offline(true);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    });
+    room.member_seeks("Mika".into(), 900.0);
+    thread::sleep(Duration::from_millis(300));
+    room.device_seems_gone();
+    room.tick();
+    thread::sleep(Duration::from_secs(3));
+    let ahead = room.member_room_position("Mika".into()).expect("Mika's room has a place");
+    assert!(ahead > 902.0, "the others play on without this seat: Mika at {ahead}");
+    room.device_offline(false);
+    let (_, _, read) =
+        until_from(&engine, (Some(view), members), |_, _, r| !seeks(r).is_empty());
+    let mika = room.member_room_position("Mika".into()).unwrap();
+    let seek = *seeks(&read).last().unwrap();
+    assert!(
+        seek > mika - 0.5 && seek < mika + 2.0,
+        "sought {seek} with the room at {mika}: {:?}",
+        seeks(&read)
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F116: a fresh joiner's feed read "Ada jumped from 0:00 to 12:11" in a room playing at
+/// 24:11. Something a member wrote while the join waited (another answer, a line) ended the
+/// wait, and the answer to this seat's own ask came after it, heard as any write: the first
+/// playhead this seat learned, said as a seek from 0:00 to where the answerer had it. What a
+/// seat learns of the room first is where the room is, not something that just happened.
+fn a_joiner_hearing_a_member_before_its_answer(write: impl FnOnce(&kaeri_ffi::FfiFakeRoom)) {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    thread::sleep(Duration::from_millis(500));
+    write(&room);
+    thread::sleep(Duration::from_millis(500));
+    room.answers_late(1_500);
+    let asks = room.sync_asks();
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let device = engine(&root);
+    device.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: Some("Ada".into()),
+        pick: None,
+        anyway: true,
+    }));
+    // The join's own ask is out: Mika says something before its answer.
+    let deadline = std::time::Instant::now() + PATIENCE;
+    while room.sync_asks() < asks + 1 {
+        assert!(std::time::Instant::now() < deadline, "no join ask");
+        thread::sleep(Duration::from_millis(20));
+    }
+    room.member_says("Mika".into(), "hi".into());
+    let (view, members, joined) = until(&device, |v, m, r| {
+        r.iter().any(|e| matches!(e, Event::RoomJoined(_)))
+            && m.iter().any(|m| m.you)
+            && v.position.is_some_and(|p| p > 890.0)
+    });
+    thread::sleep(Duration::from_millis(1_500));
+    device.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&device, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let said: Vec<_> = lines(&joined).into_iter().chain(lines(&later)).collect();
+    assert!(
+        !said.iter().any(|k| matches!(
+            k,
+            RoomMessageKind::Seeked { .. }
+                | RoomMessageKind::Paused { .. }
+                | RoomMessageKind::SkippedOpening { .. }
+        )),
+        "{said:?}"
+    );
+    std::mem::forget(room);
+    device.shutdown();
+    host.shutdown();
+}
+
+#[test]
+fn a_joiner_answered_after_a_members_line_reads_no_jump() {
+    a_joiner_hearing_a_member_before_its_answer(|room| room.member_seeks("Mika".into(), 900.0));
+}
+
+#[test]
+fn a_joiner_answered_after_a_members_line_reads_no_pause() {
+    a_joiner_hearing_a_member_before_its_answer(|room| {
+        room.member_pauses("Mika".into());
+        room.member_seeks("Mika".into(), 900.0);
+    });
 }
