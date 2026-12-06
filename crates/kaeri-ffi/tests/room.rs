@@ -6914,3 +6914,72 @@ fn back_from_an_outage_a_seek_whose_wait_ended_goes_to_the_playing_room() {
     std::mem::forget(room);
     engine.shutdown();
 }
+
+/// Session F116: a fresh joiner's feed read "Ada jumped from 0:00 to 12:11" in a room playing at
+/// 24:11. Something a member wrote while the join waited (another answer, a line) ended the
+/// wait, and the answer to this seat's own ask came after it, heard as any write: the first
+/// playhead this seat learned, said as a seek from 0:00 to where the answerer had it. What a
+/// seat learns of the room first is where the room is, not something that just happened.
+fn a_joiner_hearing_a_member_before_its_answer(write: impl FnOnce(&kaeri_ffi::FfiFakeRoom)) {
+    let host_root = tempfile::tempdir().expect("a temporary directory");
+    let host = engine(&host_root);
+    let room = Arc::clone(&host).start_fake_room();
+    room.add_member("Mika".into());
+    room.member_starts("Mika".into(), "9".into(), true);
+    thread::sleep(Duration::from_millis(500));
+    write(&room);
+    thread::sleep(Duration::from_millis(500));
+    room.answers_late(1_500);
+    let asks = room.sync_asks();
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let device = engine(&root);
+    device.send(Command::Room(RoomCommand::Lobby {
+        invite: Some(room.invite("Mika".into())),
+        name: Some("Ada".into()),
+        pick: None,
+        anyway: true,
+    }));
+    // The join's own ask is out: Mika says something before its answer.
+    let deadline = std::time::Instant::now() + PATIENCE;
+    while room.sync_asks() < asks + 1 {
+        assert!(std::time::Instant::now() < deadline, "no join ask");
+        thread::sleep(Duration::from_millis(20));
+    }
+    room.member_says("Mika".into(), "hi".into());
+    let (view, members, joined) = until(&device, |v, m, r| {
+        r.iter().any(|e| matches!(e, Event::RoomJoined(_)))
+            && m.iter().any(|m| m.you)
+            && v.position.is_some_and(|p| p > 890.0)
+    });
+    thread::sleep(Duration::from_millis(1_500));
+    device.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, _, later) = until_from(&device, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let said: Vec<_> = lines(&joined).into_iter().chain(lines(&later)).collect();
+    assert!(
+        !said.iter().any(|k| matches!(
+            k,
+            RoomMessageKind::Seeked { .. }
+                | RoomMessageKind::Paused { .. }
+                | RoomMessageKind::SkippedOpening { .. }
+        )),
+        "{said:?}"
+    );
+    std::mem::forget(room);
+    device.shutdown();
+    host.shutdown();
+}
+
+#[test]
+fn a_joiner_answered_after_a_members_line_reads_no_jump() {
+    a_joiner_hearing_a_member_before_its_answer(|room| room.member_seeks("Mika".into(), 900.0));
+}
+
+#[test]
+fn a_joiner_answered_after_a_members_line_reads_no_pause() {
+    a_joiner_hearing_a_member_before_its_answer(|room| {
+        room.member_pauses("Mika".into());
+        room.member_seeks("Mika".into(), 900.0);
+    });
+}
