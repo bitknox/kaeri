@@ -8258,6 +8258,9 @@ public static partial class T
     /// <summary>State word: the slowest player, holding the room back, with the gap in seconds.</summary>
     public static string RoomStateBehind(long seconds) => Fill(Get("RoomStateBehind"), ("seconds", seconds.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
+    /// <summary>State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".</summary>
+    public static string RoomStateCatchingUp => Get("RoomStateCatchingUp");
+
     /// <summary>State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person.</summary>
     public static string RoomStateLoading(long seconds) => Fill(Get("RoomStateLoading"), ("seconds", seconds.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
@@ -16323,6 +16326,7 @@ public static partial class T
         ["RoomStatePausedIt"] = "Paused it",
         ["RoomStatePaused"] = "Paused",
         ["RoomStateBehind"] = "Behind · {seconds} s",
+        ["RoomStateCatchingUp"] = "Catching up",
         ["RoomStateLoading"] = "Loading · {seconds} s",
         ["RoomStateBuffering"] = "Buffering · {seconds} s",
         ["RoomStateOtherEpisode"] = "On episode {episode}",

@@ -12424,6 +12424,10 @@ object Strings {
     fun roomStateBehind(context: Context, seconds: Int): String =
         context.getString(R.string.room_state_behind, seconds)
 
+    /** State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s". */
+    fun roomStateCatchingUp(context: Context): String =
+        context.getString(R.string.room_state_catching_up)
+
     /** State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person. */
     fun roomStateLoading(context: Context, seconds: Int): String =
         context.getString(R.string.room_state_loading, seconds)

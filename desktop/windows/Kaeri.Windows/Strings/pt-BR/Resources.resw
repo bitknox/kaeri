@@ -8168,6 +8168,9 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Ler</value>
   </data>
+  <data name="RoomStateCatchingUp" xml:space="preserve">
+    <value>Alcançando</value>
+  </data>
   <data name="RoomMemberKindMac" xml:space="preserve">
     <value>Mac</value>
   </data>

@@ -8492,6 +8492,9 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Czytaj</value>
   </data>
+  <data name="RoomStateCatchingUp" xml:space="preserve">
+    <value>Nadrabia</value>
+  </data>
   <data name="RoomMemberKindMac" xml:space="preserve">
     <value>Mac</value>
   </data>
