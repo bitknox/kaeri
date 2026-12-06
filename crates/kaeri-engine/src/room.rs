@@ -731,6 +731,9 @@ struct Target {
     relays: Vec<String>,
     by: Option<String>,
     title: Option<String>,
+    /// A recent room's episode, as this device last kept it: shown until a playhead comes, and
+    /// started again when nobody is there to say one.
+    kept: Option<Ep>,
 }
 
 fn target(invite: &str) -> Result<Target, RoomLeftWhy> {
@@ -743,7 +746,7 @@ fn target(invite: &str) -> Result<Target, RoomLeftWhy> {
             };
             // The sender's name as any heard name is: cleaned, and none when nothing is left.
             let by = share.by.map(|b| kaeri_room::name::clean(&b)).filter(|b| !b.is_empty());
-            Ok(Target { secret: share.secret, relays, by, title: share.title })
+            Ok(Target { secret: share.secret, relays, by, title: share.title, kept: None })
         }
         Ok(None) => Err(RoomLeftWhy::Failed { reason: Msg::RoomLookNotAnInvite }),
         Err(OldInvite::SyncplayLink | OldInvite::Code) => Err(RoomLeftWhy::OldInvite),
@@ -805,7 +808,8 @@ fn recent(room_id: &str, services: &Services) -> Option<(Target, String)> {
     } else {
         room.relays
     };
-    Some((Target { secret, relays, by: None, title: Some(room.title) }, room.name))
+    let kept = (!room.episode.is_empty()).then(|| Ep(room.anilist_id.get(), room.episode));
+    Some((Target { secret, relays, by: None, title: Some(room.title), kept }, room.name))
 }
 
 fn gone(room_id: String, tx: &Outbox) {
@@ -866,7 +870,7 @@ fn join(
                 &DEFAULT_RELAYS,
             );
             (
-                Target { secret: random_secret(), relays, by: None, title: None },
+                Target { secret: random_secret(), relays, by: None, title: None, kept: None },
                 Start::New(pick),
             )
         }
@@ -1974,7 +1978,19 @@ impl Task {
             name_chosen: self.env.name_chosen,
             connection: self.connection,
             episode: self.status.ep.as_ref().map(episode_of),
-            room_episode: head.and_then(|h| self.infos.get(&h.ep).cloned()),
+            // Before any playhead, a recent room's own record: its show and episode, never the
+            // member's name in their place on the card.
+            room_episode: match head {
+                Some(h) => self.infos.get(&h.ep).cloned(),
+                None => self.target.kept.as_ref().map(|ep| RoomEpisodeInfo {
+                    id: AnilistId::new(ep.0),
+                    episode: ep.1.clone(),
+                    title: self.target.title.clone().unwrap_or_default(),
+                    name: None,
+                    banner_url: None,
+                    cover_url: None,
+                }),
+            },
             next_episode: head
                 .and_then(|h| h.next.as_ref())
                 .and_then(|n| self.infos.get(n).cloned()),
@@ -3594,6 +3610,7 @@ impl Task {
                         relays: offer_held.payload.relays.clone(),
                         by: Some(offer_held.payload.by.clone()),
                         title: self.target.title.clone(),
+                        kept: None,
                     };
                     return self
                         .switch(target, Start::Join { anyway: true, invite: true })
@@ -3716,6 +3733,7 @@ impl Task {
             relays: self.target.relays.clone(),
             by: Some(self.name.clone()),
             title: self.target.title.clone(),
+            kept: None,
         };
         self.switch(target, Start::Moved { ep: head.ep, pos, playing, at: now }).await
     }
@@ -3834,7 +3852,8 @@ impl Task {
         }
         // A recent room no one else is in: this device is the room, with what was replayed as
         // its own history.
-        if self.unanswered_since.is_some() {
+        let alone = self.unanswered_since.is_some();
+        if alone {
             self.answered();
             self.place_self();
         }
@@ -3886,6 +3905,23 @@ impl Task {
             }
         }
         self.hello();
+        // Alone, and nothing replayed held a playhead: the room had none, and sat with no
+        // episode and a player that never opened (Johan's review build, f790e5604). It starts
+        // again from the episode this device kept for it, as a new room's starter does.
+        if alone
+            && self.room.playhead().is_none()
+            && let Some(ep) = self.target.kept.clone()
+        {
+            let next = next_of(&ep);
+            self.write(
+                |h| {
+                    h.cause = Cause::Episode;
+                    h.play = false;
+                    h.next = next;
+                },
+                Some(ep),
+            );
+        }
         false
     }
 
