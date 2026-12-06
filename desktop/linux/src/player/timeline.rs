@@ -215,7 +215,12 @@ pub fn ticks(marks: &[RoomReactionMark], duration: f64, width: f64, near: f64) -
         if joins {
             let last = out.last_mut().expect("checked");
             if !last.names.contains(&name) {
-                last.names.push(name);
+                // You come first, as everywhere the room names you with others.
+                if mark.you {
+                    last.names.insert(0, name);
+                } else {
+                    last.names.push(name);
+                }
             }
         } else {
             out.push(Tick { at: mark.at, names: vec![name] });
@@ -873,6 +878,29 @@ mod tests {
             )
         );
         assert_eq!(preview_at(12.0, None), (12.0, None));
+    }
+
+    /// F115: a merged tick with your own reaction in the middle read "19:15 · Android, You and
+    /// Ada". You come first, as everywhere a room names you with others; the rest keep their order.
+    #[test]
+    fn a_merged_tick_names_you_first() {
+        use super::{RoomReactionMark, ticks};
+        let mark = |at: f64, from: &str, you: bool| RoomReactionMark {
+            at,
+            from: from.into(),
+            reaction: kaeri_model::room::Reaction::Laugh,
+            clock: kaeri_model::room::clock(at),
+            you,
+        };
+        let you = crate::room::copy::you();
+        let marks = [
+            mark(1155.0, "Android", false),
+            mark(1156.0, "Linux", true),
+            mark(1157.0, "Ada", false),
+        ];
+        let found = ticks(&marks, 1440.0, 960.0, 4.0);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].names, [you.as_str(), "Android", "Ada"]);
     }
 
     #[test]
