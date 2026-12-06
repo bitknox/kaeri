@@ -30,7 +30,7 @@ final class NowPlaying {
             MPMediaItemPropertyTitle: model.isPrivate ? L.nowPlayingPrivate : model.episodeLine,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: model.playhead,
-            MPNowPlayingInfoPropertyPlaybackRate: model.paused ? 0.0 : model.speed,
+            MPNowPlayingInfoPropertyPlaybackRate: model.paused ? 0.0 : model.rate,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
         ]
         if !model.isPrivate { info[MPMediaItemPropertyArtist] = model.showTitle }
@@ -51,7 +51,7 @@ final class NowPlaying {
         let episode = model.episode?.number ?? model.staged?.episode ?? model.starting?.episode ?? ""
         return PlaybackActivityFeed.Playing(
             id: id, title: model.showTitle, episode: episode, position: model.playhead,
-            duration: duration, rate: model.speed, paused: model.paused)
+            duration: duration, rate: model.rate, paused: model.paused)
     }
 
     func clear() {

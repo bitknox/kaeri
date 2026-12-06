@@ -11,13 +11,13 @@ import SwiftUI
 struct RoomClock<Content: View>: View {
     @ViewBuilder let content: (Int64) -> Content
 
+    /// One timeline either way: a scene's still moment, set while the room is already on screen,
+    /// only stops the count. Were it a branch of its own, the room under it would be built anew
+    /// the next time it drew, its field and any focus in it lost (a scene's keyboard came up
+    /// one run in two).
     var body: some View {
-        if let still = RoomModel.stillAt {
-            content(still)
-        } else {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                content(Int64((context.date.timeIntervalSince1970 * 1000).rounded()))
-            }
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            content(RoomModel.stillAt ?? Int64((context.date.timeIntervalSince1970 * 1000).rounded()))
         }
     }
 }
@@ -40,7 +40,9 @@ struct RoomFace: View {
         case .waiting(let part): .waiting(part)
         case .none: .none
         }
-        PersonFace(name: name, ring: ring, dim: look.dim, pauseBadge: look.pauseBadge, error: look.error, disc: disc)
+        PersonFace(
+            name: name, initial: RoomModel.initial(name), ring: ring, dim: look.dim, pauseBadge: look.pauseBadge, error: look.error,
+            disc: disc)
     }
 }
 

@@ -376,8 +376,7 @@ struct SeekLine: View {
                     let x = proxy.size.width * time / duration - width / 2
                     ScrubBubble(
                         model: model, time: time,
-                        tick: reactionTicks(duration: duration, width: proxy.size.width)
-                            .first { abs($0.x - proxy.size.width * time / duration) <= 4 }?.label)
+                        tick: Self.tickLabel(store?.room, at: time, duration: duration, width: proxy.size.width))
                         .frame(width: width, alignment: .bottom)
                         .offset(
                             x: min(max(x, -16), proxy.size.width - width + 16),
@@ -388,6 +387,9 @@ struct SeekLine: View {
             }
         }
         .frame(height: metrics.touch ? 44 : 28)
+        .onGeometryChange(for: Double.self, of: { $0.size.width }) { width in
+            if showsPreview { model.seekLineWidth = width }
+        }
         .animation(.quick, value: touched)
         .sensoryFeedback(trigger: markUnderThumb) { old, new in
             guard let old, let new, old != new else { return nil }
@@ -406,6 +408,15 @@ struct SeekLine: View {
         }
     }
 
+
+    /// The bubble's label with the pointer or thumb at `time` on a line `width` wide: that time
+    /// in the room clock's words (F34), and who reacted in the tick within 4 pt of it, or none.
+    static func tickLabel(_ room: RoomModel?, at time: Double, duration: Double, width: Double) -> String? {
+        guard let room, duration > 0 else { return nil }
+        let x = width * time / duration
+        return room.ticks(duration: duration, width: width).first { abs($0.x - x) <= 4 }?
+            .label(at: RoomModel.clock(time))
+    }
 
     /// The ticks of the room's reactions on a line `width` wide.
     private func reactionTicks(duration: Double, width: Double) -> [ReactionTick] {
@@ -475,7 +486,7 @@ struct ScrubBubble: View {
                     PlayerSurface(
                         layer: layer,
                         resized: { [weak model] in model?.preview.resized() },
-                        display: { _ in })
+                        display: { [weak model] display in model?.preview.moved(to: display) })
                         .opacity(model.preview.ready ? 1 : 0)
                 }
                 .frame(width: SeekPreview.size.width, height: SeekPreview.size.height)

@@ -33,7 +33,8 @@ extension RelayHealth: @retroactive Identifiable {
 
 /// An invite opened and not joined yet: the room shows behind its banner, and nobody sees you.
 public struct RoomInvitation: Equatable, Sendable {
-    public var by: String
+    /// Who made the invite; nil when they had no name chosen.
+    public var by: String?
     public var title: String
     public var id: AnilistId?
     public var episode: String
@@ -43,7 +44,7 @@ public struct RoomInvitation: Equatable, Sendable {
     /// The link that was opened, for Join the room.
     public var link: String?
 
-    public init(by: String, title: String, id: AnilistId?, episode: String, names: [String], full: Bool, link: String?) {
+    public init(by: String?, title: String, id: AnilistId?, episode: String, names: [String], full: Bool, link: String?) {
         self.by = by
         self.title = title
         self.id = id
@@ -62,7 +63,8 @@ public struct RoomLine: Identifiable, Equatable, Sendable {
         /// "Ren paused at 3:10": the room says it.
         case system(String)
         case chat(from: String, text: String, you: Bool)
-        case reaction(from: String, reaction: Reaction, at: String)
+        /// "Ren laughed at 11:52", or "You laughed at 11:52" for your own.
+        case reaction(from: String, reaction: Reaction, at: String, you: Bool = false)
     }
 
     public var id: UInt64
@@ -79,7 +81,10 @@ public struct RoomLine: Identifiable, Equatable, Sendable {
         id = line.id
         switch line.body {
         case .said(let text): kind = .chat(from: line.from, text: text, you: line.you)
-        case .reacted(let reaction, let at, _): kind = .reaction(from: line.from, reaction: reaction, at: RoomModel.clock(at))
+        case .reacted(let reaction, let at, let with):
+            // The same reaction in the same second from others is one line naming them all (F117).
+            kind = .reaction(from: RoomCopy.list([line.from] + with), reaction: reaction,
+                             at: line.clock ?? RoomModel.clock(at), you: line.you)
         case .room(let message): kind = .system(message.text)
         }
     }
@@ -127,6 +132,10 @@ public enum RoomJoinFailure: Equatable, Sendable {
     case unreachable
     case full
     case oldInvite
+    /// A new invite replaced the one used.
+    case replaced
+    /// The relays answered and no one in the room did: not a network failure.
+    case noAnswer
     case failed(String)
 }
 
@@ -138,6 +147,8 @@ extension RoomJoinFailure {
         case .unreachable: self = .unreachable
         case .full: self = .full
         case .oldInvite: self = .oldInvite
+        case .failed(.roomLookReplaced): self = .replaced
+        case .failed(.roomLookNoAnswer): self = .noAnswer
         case .failed(let reason): self = .failed(reason.text)
         }
     }

@@ -73,7 +73,12 @@ public struct MacPlayerView: View {
 
     private var visible: Bool {
         (model.controlsVisible || panel != nil || overBar) && !model.stillWatching && model.failure == nil
-            && !curtain && !leavingFullScreen && !model.returning && !sidePanel
+            // In a room with no source the room's panel is up and the controls come with the
+            // pointer: their Episodes and Sources button chooses one.
+            && (!curtain || model.roomNeedsSource) && !leavingFullScreen
+            // The room's other panels (before play, an invite) cover the controls, as they did
+            // when they were drawn over them.
+            && (store.room.videoPanel == nil || model.roomNeedsSource) && !model.returning && !sidePanel
     }
 
     /// Whether the pointer may hide over the video (PlayerPointer).
@@ -96,6 +101,9 @@ public struct MacPlayerView: View {
         store.room.active && store.room.shown && !model.returning
     }
 
+    /// The column is where it can be seen: shown, and not folded away in settled full screen.
+    private var columnOnScreen: Bool { columnShown && !settledFull }
+
     public var body: some View {
         HStack(spacing: 0) {
             playerArea
@@ -107,6 +115,8 @@ public struct MacPlayerView: View {
                     .frame(width: settledFull ? 0 : RoomColumn.width, alignment: .leading)
                     .clipped()
                     .animation(reduceMotion ? .fadeIn : .standard, value: settledFull)
+                    // Folded in full screen it is out of sight, and out of VoiceOver's reach.
+                    .accessibilityHidden(settledFull)
                     .transition(.identity)
             }
         }
@@ -114,9 +124,18 @@ public struct MacPlayerView: View {
         .background(Color(rgb: 0x0B0D18))
         .ignoresSafeArea()
         .onChange(of: columnShown) { _, shown in roomColumn(shown) }
+        // A popover goes with the column: Invite and Details close, having nothing to lose; Edit
+        // relays keeps its edits for when the column comes back.
+        .onChange(of: columnOnScreen) { _, on in
+            if !on, store.room.popoverClosesOutside { store.room.popover = nil }
+        }
         .onChange(of: store.room.changedAt) { freshenStrip() }
         .onChange(of: store.room.chatOff, initial: true) { _, off in model.roomChatOff = off }
+        .onChange(of: store.room.sourceKey, initial: true) { model.followSources(of: store.room) }
+        // A source picked for the room starts: the panel gives way to the starting screen.
+        .onChange(of: model.roomNeedsSource) { _, needs in if !needs, sidePanel { closeSidePanel() } }
         .animation(.fadeIn, value: store.room.leaving)
+        .animation(.fadeIn, value: store.room.failureNotice)
         .animation(.fadeIn, value: store.room.moving)
         .animation(.fadeIn, value: store.room.videoPanel)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { note in
@@ -134,14 +153,6 @@ public struct MacPlayerView: View {
     @ViewBuilder
     private var roomVideoLayer: some View {
         let room = store.room
-        if let panel = room.videoPanel {
-            RoomMacVideoPanel(room: room, panel: panel)
-                .transition(.opacity)
-                .overlay(alignment: .topLeading) {
-                    // The window's own buttons sit on the banner, as on the player's top bar.
-                    Color.clear.frame(height: 52)
-                }
-        }
         if room.popoverClosesOutside {
             // A click on the video, or on the room's panel over it, closes Invite or Details, as
             // one outside any card does. Edit relays keeps its edits until Done or Esc.
@@ -182,6 +193,9 @@ public struct MacPlayerView: View {
         let room = store.room
         if let ask = room.leaving {
             RoomLeaveDialog(room: room, ask: ask)
+        } else if let failure = room.failureNotice {
+            // A Join that failed while the player covers Watch together's page.
+            RoomFailureDialog(room: room, failure: failure)
         }
         if room.moving {
             RoomMoveDialog(room: room)
@@ -206,6 +220,16 @@ public struct MacPlayerView: View {
                 .animation(curtain ? .easeIn(duration: 0.25) : .fadeIn, value: curtain)
                 .allowsHitTesting(curtain)
             BufferingLine(model: model, reduceMotion: reduceMotion)
+            // The room's panel, under the controls: with no source their Episodes and Sources
+            // button chooses one for the room.
+            if let panel = store.room.videoPanel {
+                RoomMacVideoPanel(room: store.room, panel: panel)
+                    .transition(.opacity)
+                    .overlay(alignment: .topLeading) {
+                        // The window's own buttons sit on the banner, as on the player's top bar.
+                        Color.clear.frame(height: 52)
+                    }
+            }
             chrome
                 .opacity(visible ? 1 : 0)
                 .animation(visible ? .fadeIn : .fadeOut, value: visible)
@@ -298,6 +322,8 @@ public struct MacPlayerView: View {
             // From the banner's frame to the window's, on the standard spring.
             withAnimation(.standard) { grown = true }
             store.room.playerShown = true
+            // A failure from before the player came up was said on Watch together's page.
+            store.room.noticeRead()
             store.room.closesPlayer = { back() }
             model.asksBeforeStopping = { store.room.asksBeforeClosing() }
         }
@@ -415,8 +441,11 @@ public struct MacPlayerView: View {
     /// Say something: the room's column opens with its field focused.
     private func sayHello() {
         guard store.room.inRoom, !store.room.chatOff else { return }
+        // In full screen the column is folded away: full screen ends first, as the bar's room
+        // button does, so the field that takes the keys is one that can be seen.
+        if settledFull { model.fullScreen = false }
         store.room.shown = true
-        store.room.chatAsked += 1
+        store.room.chatWanted = true
     }
 
     // MARK: Chrome
@@ -442,8 +471,11 @@ public struct MacPlayerView: View {
                 header
                     .padding(.top, topInset)
                 Spacer(minLength: 0)
-                controlRow
-                    .onHover { overBar = $0 }
+                // Nothing plays to seek in, with no source in the room.
+                if !model.roomNeedsSource {
+                    controlRow
+                        .onHover { overBar = $0 }
+                }
             }
         }
     }
@@ -609,7 +641,8 @@ public struct MacPlayerView: View {
 
     /// The Episodes and Sources panel opens on Episodes.
     private func openSidePanel() {
-        sideTab = .episodes
+        // With no source in the room, the panel is where one is chosen.
+        sideTab = model.roomNeedsSource ? .sources : .episodes
         sidePanel = true
         model.poke()
     }
@@ -781,7 +814,9 @@ public struct MacPlayerView: View {
         let option = press.modifiers.contains(.option)
         if model.skipMark != nil || model.skipTimesOpen, let result = markKey(press, shift: shift) { return result }
         let room = store.room
-        if room.holdsKeys {
+        // A popover out of sight (Edit relays, with the column hidden) holds nothing: only what can
+        // be seen keeps the keys.
+        if room.holdsKeys, room.leaving != nil || room.moving || columnOnScreen {
             // A question or popover over the player has the keys: Esc closes it, Return is its
             // own button's, and nothing plays, seeks or skips behind it.
             guard press.key == .escape else { return .ignored }

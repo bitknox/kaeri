@@ -16,6 +16,8 @@ public enum FaceRing: Equatable, Sendable {
 /// badge and the error dot.
 public struct PersonFace: View {
     let name: String
+    /// The letter on the disc: the engine's `roomNameInitial`, else the name's first character.
+    let initial: String?
     let ring: FaceRing
     let dim: Double
     let pauseBadge: Bool
@@ -23,8 +25,12 @@ public struct PersonFace: View {
     let disc: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(name: String, ring: FaceRing, dim: Double = 1, pauseBadge: Bool = false, error: Bool = false, disc: CGFloat) {
+    public init(
+        name: String, initial: String? = nil, ring: FaceRing, dim: Double = 1, pauseBadge: Bool = false, error: Bool = false,
+        disc: CGFloat
+    ) {
         self.name = name
+        self.initial = initial
         self.ring = ring
         self.dim = dim
         self.pauseBadge = pauseBadge
@@ -35,17 +41,21 @@ public struct PersonFace: View {
     private var stroke: CGFloat { disc >= 48 ? 3 : disc >= 30 ? 2 : 1.75 }
     private var gap: CGFloat { disc >= 48 ? 3 : 2 }
     var size: CGFloat { disc + 2 * (stroke + gap) }
+    private var letter: String { initial ?? String(name.prefix(1)) }
 
     public var body: some View {
         ZStack {
             ringView
-            Text(String(name.prefix(1)))
-                .font(.system(size: (disc * 0.42).rounded(), weight: .semibold))
-                .foregroundStyle(.silk)
-                .frame(width: disc, height: disc)
-                .background(Palette.raisedSelected, in: .circle)
-                .opacity(dim)
-                .animation(.fadeIn, value: dim)
+            // A rename crossfades the letter in place (the room name board).
+            Crossfade(letter, alignment: .center) {
+                Text(letter)
+                    .font(.system(size: (disc * 0.42).rounded(), weight: .semibold))
+                    .foregroundStyle(.silk)
+            }
+            .frame(width: disc, height: disc)
+            .background(Palette.raisedSelected, in: .circle)
+            .opacity(dim)
+            .animation(.fadeIn, value: dim)
         }
         .frame(width: size, height: size)
         .overlay(alignment: .bottomTrailing) {

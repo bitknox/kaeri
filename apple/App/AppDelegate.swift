@@ -335,6 +335,8 @@ final class AppDelegate: NSObject {
         if let scene = CastScene.named() {
             ready = await store.tv.cast.reached(scene, tv: store.tv) && ready
         }
+        // A name chosen first, for Settings' set state and the rooms after it.
+        await RoomNameStage.apply(store)
         // A screenshot of the room: its scene around a Fixtures episode.
         if let scene = RoomScene.named() {
             ready = await player.stage(scene, store: store) && ready
@@ -346,6 +348,13 @@ final class AppDelegate: NSObject {
             print("KAERI_READY")
             fflush(stdout)
         }
+        #if FIXTURES
+        // `-KaeriDrive <folder>`: the cross-device room session's verbs (apple/scripts/session-drive.sh).
+        let engineHome = EngineHome.overrideRoot(
+            environment: ProcessInfo.processInfo.environment, arguments: ProcessInfo.processInfo.arguments
+        ) ?? temporary
+        SessionDrive.start(store: store, player: player, home: engineHome)
+        #endif
         #if FIXTURES
         // `-KaeriSkipPauseFlip`: Low Power Mode on at 0.8 s and off at 3.8 s, from 1.5 s after the
         // scene is ready, for the recording of the paused line (motion E).

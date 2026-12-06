@@ -22,11 +22,20 @@ public struct PhonePlayerView: View {
     @State private var panelTab: PanelTab = .episodes
     /// The phone is held sideways: the room's reactions stand at the trailing edge.
     @State private var sideways = false
+    /// An invitation opened over the video has landed (F83): on an iPad its hero has crossfaded
+    /// over the whole video, so the column may come in; on a phone the player has turned upright,
+    /// so its hero may come in. Until then the video's surface never resizes under a fade.
+    @State private var landing = InviteLanding()
+    private var inviteLanded: Bool { landing.landed }
     /// The sideways strip's 8 s after any change in the room, as on the Mac's full screen.
     @State private var stripFresh = false
     @State private var stripTask: Task<Void, Never>?
     /// Held upright in a room: the room's own chevron folds it, so the header's is hidden.
     @State private var roomUpright = false
+    /// The status bar's height where it stays over the player: an iPad keeps it, as the room's
+    /// column is beside the video, while a phone sideways has none. The top of the controls
+    /// starts under it.
+    @State private var statusInset: CGFloat = 0
     @GestureState private var drag: CGFloat = 0
     @GestureState private var held = false
     @State private var heldSpeed: Double?
@@ -83,7 +92,13 @@ public struct PhonePlayerView: View {
     }
 
     private var visible: Bool {
-        (model.controlsVisible || sheet != nil) && !model.stillWatching && model.failure == nil && !curtain && !episodesPanel
+        (model.controlsVisible || sheet != nil) && !model.stillWatching && model.failure == nil
+            // In a room with no source the room's panel is up and the controls come with a tap:
+            // their Episodes and Sources button chooses one.
+            && (!curtain || model.roomNeedsSource) && !episodesPanel
+            // The room's other panels (before play, an invite) cover the controls, as they did
+            // when they were drawn over them.
+            && (store.room.videoPanel == nil || model.roomNeedsSource)
     }
     /// Up from the playback staged to its first frame, and a roll-on's starting screen its 0.6 s.
     /// A switch to another release holds the old picture instead (`PlayerModel.holding`).
@@ -108,47 +123,78 @@ public struct PhonePlayerView: View {
     public var body: some View {
         GeometryReader { outer in
             let upright = roomUpright(outer.size)
-            let beside = roomBeside(outer.size)
+            // The Mac's panel from the start on an iPad, even while its column waits: the panel
+            // never swaps under the column's arrival.
+            let macPanel = roomBeside(outer.size)
+            let beside = macPanel && (store.room.invitation == nil || inviteLanded)
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     // Upright, the video sits under the status bar: the padding takes the top
                     // inset, so the player's own ignoresSafeArea has none left to grow into.
-                    playerBody
+                    playerBody(macPanel: macPanel)
                         .overlay { roomLayer(upright: upright, beside: beside) }
                         .frame(height: upright ? (outer.size.width * 220 / 390).rounded() : nil)
                         .clipped()
                         .padding(.top, upright ? outer.safeAreaInsets.top : 0)
                     if upright {
-                        PhoneRoomUpright(room: store.room, tracks: { sheet = .tracks }, episodes: { sheet = .episodes })
+                        PhoneRoomUpright(room: store.room, tracks: { sheet = .tracks }, episodes: uprightEpisodes)
                             .ignoresSafeArea(.container, edges: .bottom)
                             .transition(.opacity)
                     }
                 }
-                .ignoresSafeArea(.container, edges: upright ? .top : [])
+                // Sideways the video and its controls take the whole width, as outside a room:
+                // the clip above is for the upright video and would cut them at the insets.
+                .ignoresSafeArea(.container, edges: upright ? .top : .horizontal)
                 if beside {
                     RoomColumn(room: store.room, height: outer.size.height)
-                        .ignoresSafeArea()
+                        // The container's insets only: the keyboard's region still shortens the
+                        // column, so its field stays above the keyboard.
+                        .ignoresSafeArea(.container)
                         .transition(.opacity)
                 }
             }
             .animation(reduceMotion ? .fadeIn : .standard, value: upright)
             .animation(reduceMotion ? .fadeIn : .standard, value: beside)
             .statusBarHidden(!upright)
-            .onChange(of: upright, initial: true) { _, on in roomUpright = on }
+            .onChange(of: upright ? 0 : outer.safeAreaInsets.top, initial: true) { _, inset in statusInset = inset }
+            .onChange(of: upright, initial: true) { _, on in
+                roomUpright = on
+                if on { landing.turnedUpright() }
+            }
+            .onChange(of: InviteLanding.key(store.room.invitation), initial: true) { _, key in
+                landing.see(key, pad: UIDevice.current.userInterfaceIdiom == .pad, upright: roomUpright)
+            }
+            .onDisappear { landing.stop() }
             // Leave the room?, over the whole player: drawn here, as an alert's presentation
             // takes the player's cover down with it.
             .overlay {
                 if let ask = store.room.leaving {
                     RoomLeaveDialog(room: store.room, ask: ask, touch: true)
+                } else if let failure = store.room.failureNotice {
+                    // A Join that failed while the player covers Watch together's page.
+                    RoomFailureDialog(room: store.room, failure: failure, touch: true)
+                } else if beside, store.room.moving {
+                    // Move to a new room, with the Mac's column beside the video: the Mac's
+                    // dialog, as the column is the Mac's (upright, the room's own sheet).
+                    RoomMoveDialog(room: store.room)
                 }
             }
             .animation(.fadeIn, value: store.room.leaving)
+            .animation(.fadeIn, value: store.room.failureNotice)
+            .animation(.fadeIn, value: store.room.moving)
+            // Your name in rooms, over the player as Leave is; iPad's column has its popover.
+            .overlay {
+                if store.room.naming, !beside { RoomNameDialog(room: store.room) }
+            }
+            .animation(.fadeIn, value: store.room.naming)
         }
         // Measured on the whole screen: the upright room's video is wider than tall too.
         .onGeometryChange(for: Bool.self, of: Self.isSideways) { sideways = $0 }
         .onChange(of: store.room.active, initial: true) { _, active in PhoneOrientation.room(active) }
         .onAppear {
             store.room.playerShown = true
+            // A failure from before the player came up was said on Watch together's page.
+            store.room.noticeRead()
             store.room.closesPlayer = { [model] in model.viewerClosed() }
         }
         .onChange(of: store.room.changedAt) { freshenStrip() }
@@ -167,20 +213,10 @@ public struct PhonePlayerView: View {
     @ViewBuilder
     private func roomLayer(upright: Bool, beside: Bool) -> some View {
         let room = store.room
-        if let panel = room.videoPanel {
-            // An iPad with the Mac's column beside the video takes the Mac's panel too.
-            if beside {
-                RoomMacVideoPanel(room: room, panel: panel)
-                    .transition(.opacity)
-            } else {
-                PhoneRoomVideoPanel(room: room, panel: panel)
-                    .transition(.opacity)
-            }
-        }
         if room.inRoom, !upright, sideways || !room.shown {
             let shown = stripShown
             RoomStrip(room: room, disc: 26, touch: true)
-                .padding(.top, visible ? 76 : 14)
+                .padding(.top, (visible ? 76 : 14) + statusInset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .opacity(shown ? 1 : 0)
                 .animation(shown ? .fadeIn : .fadeOut, value: shown)
@@ -213,22 +249,28 @@ public struct PhonePlayerView: View {
     /// Sideways in a room: the chat field over the video's foot.
     private var roomField: some View {
         let room = store.room
+        let waits = room.sendWaitsUntil != nil
         return HStack(spacing: 8) {
-            TextField("", text: Binding(get: { room.draft }, set: { room.draft = $0 }), prompt: Text(RoomCopy.saySomething).foregroundStyle(.haze))
-                .font(.system(size: 16))
-                .focused($roomFieldFocus)
-                .submitLabel(.send)
-                .onSubmit { room.say(); room.writing = false }
-                .padding(.horizontal, 16)
-                .frame(height: 44)
-                .glassEffect(.regular, in: .capsule)
-            Button { room.say(); room.writing = false } label: {
+            HStack(spacing: 6) {
+                TextField("", text: Binding(get: { room.draft }, set: { room.draft = $0 }), prompt: Text(RoomCopy.saySomething).foregroundStyle(.haze))
+                    .font(.system(size: 16))
+                    .focused($roomFieldFocus)
+                    .submitLabel(.send)
+                    // While Send waits the field stays open with its line.
+                    .onSubmit { if room.say() { room.writing = false } }
+                RoomSendWait(room: room, size: 15)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 44)
+            .glassEffect(.regular, in: .capsule)
+            Button { if room.say() { room.writing = false } } label: {
                 Image(systemName: "arrow.up").font(.system(size: 18, weight: .bold))
                     .frame(width: 44, height: 44)
-                    .background(Palette.amber, in: .circle)
-                    .foregroundStyle(Palette.ground)
+                    .background(waits ? Palette.silk.opacity(0.10) : Palette.amber, in: .circle)
+                    .foregroundStyle(waits ? Palette.haze : Palette.ground)
             }
             .buttonStyle(.plain)
+            .disabled(waits)
             .accessibilityLabel(RoomCopy.send)
         }
         .padding(.horizontal, 56)
@@ -238,7 +280,45 @@ public struct PhonePlayerView: View {
         .onChange(of: roomFieldFocus) { _, focused in if !focused, room.draft.isEmpty { room.writing = false } }
     }
 
-    private var playerBody: some View {
+    /// The room's panel over the video, under the player's controls. With no source a tap on it
+    /// brings the controls up, as one on the video does, and their Episodes and Sources button
+    /// chooses a source for the room.
+    @ViewBuilder
+    private func roomPanel(beside: Bool) -> some View {
+        let room = store.room
+        if let panel = room.videoPanel,
+           !(UIDevice.current.userInterfaceIdiom == .phone && room.invitation != nil && !inviteLanded) {
+            Group {
+                // An iPad with the Mac's column beside the video takes the Mac's panel too.
+                if beside {
+                    RoomMacVideoPanel(room: room, panel: panel)
+                } else {
+                    PhoneRoomVideoPanel(room: room, panel: panel)
+                }
+            }
+            .contentShape(.rect)
+            .onTapGesture { toggleControls() }
+            // A crossfade with the video under it, on its own curve: it comes and goes whatever
+            // else changes with it.
+            .transition(.asymmetric(
+                insertion: .opacity.animation(.fadeIn),
+                removal: .opacity.animation(.fadeOut)
+            ))
+        }
+    }
+
+    /// The upright room's Episodes: with no source in the room, the Episodes and Sources panel
+    /// on its Sources tab, turned sideways where it has room; otherwise the episodes' list.
+    private func uprightEpisodes() {
+        guard model.roomNeedsSource else {
+            sheet = .episodes
+            return
+        }
+        PhoneOrientation.turnSideways()
+        openEpisodesPanel()
+    }
+
+    private func playerBody(macPanel: Bool) -> some View {
         GeometryReader { proxy in
             ZStack {
                 Color.black
@@ -268,6 +348,8 @@ public struct PhonePlayerView: View {
                     .onTapGesture { toggleControls() }
                     .accessibilityHidden(true)
 
+                roomPanel(beside: macPanel)
+
                 Group {
                     PlayerScrim().allowsHitTesting(false)
                     chrome
@@ -280,7 +362,7 @@ public struct PhonePlayerView: View {
                     .padding(metrics.cornerInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 ResumeNoteView(model: model, metrics: metrics)
-                    .padding(.top, 72)
+                    .padding(.top, 72 + statusInset)
                     .padding(.leading, 56)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .animation(.standard, value: model.resume)
@@ -344,11 +426,14 @@ public struct PhonePlayerView: View {
         }
         .onChange(of: sheet) { _, open in if open != nil { episodesPanel = false } }
         .onChange(of: store.room.inRoom, initial: true) { _, inRoom in roomChanged(inRoom) }
+        .onChange(of: store.room.sourceKey, initial: true) { model.followSources(of: store.room) }
+        // A source picked for the room starts: the panel gives way to the starting screen.
+        .onChange(of: model.roomNeedsSource) { _, needs in if !needs, episodesPanel { closeEpisodesPanel() } }
         .onChange(of: model.chatRequests) {
             guard store.room.inRoom, !store.room.chatOff else { return }
             // Sideways the field opens over the video; with the column beside, or upright under
             // the player, the room's own field takes the keys.
-            if sideways { store.room.writing = true } else { store.room.chatAsked += 1 }
+            if sideways { store.room.writing = true } else { store.room.chatWanted = true }
         }
         .background {
             // A hardware keyboard's C opens the room's field, as on the Mac (iPad).
@@ -377,9 +462,14 @@ public struct PhonePlayerView: View {
     private var chrome: some View {
         ZStack {
             VStack(spacing: 0) {
-                header
+                // Upright in a room on a phone the header sits under the status bar, past the
+                // video's clip, and the room's own chevron and rows stand in for it (the room
+                // board). Out of the layout there, as its buttons are wider than the screen and
+                // would push the bar past the trailing edge.
+                if !uprightRoomBar { header }
                 Spacer(minLength: 0)
-                bottomBar
+                // Nothing plays to seek in, with no source in the room.
+                if !model.roomNeedsSource { bottomBar }
             }
             reactionColumn
         }
@@ -432,28 +522,31 @@ public struct PhonePlayerView: View {
                         }
                     }
                 }
-                headerButton("captions.bubble", L.playerSubtitlesAndAudio) { sheet = .tracks }
-                headerButton("slider.horizontal.3", L.playerPictureAndSound) { sheet = .picture }
-                if model.pictureInPictureToggle != nil {
-                    // The Mac's button, until the PhonePlayer board draws one.
-                    headerButton("pip.enter", L.playerPictureInPicture) { model.togglePictureInPicture() }
-                        .disabled(!model.pictureInPictureAvailable)
-                        .opacity(model.pictureInPictureAvailable ? 1 : 0.4)
-                }
-                if model.playOnTVAvailable {
-                    headerButton("tv", L.tvPlayOn) { model.playOnTV() }
+                if !foldsHeader {
+                    headerButton("captions.bubble", L.playerSubtitlesAndAudio) { sheet = .tracks }
+                    headerButton("slider.horizontal.3", L.playerPictureAndSound) { sheet = .picture }
+                    if model.pictureInPictureToggle != nil {
+                        // The Mac's button, until the PhonePlayer board draws one.
+                        headerButton("pip.enter", L.playerPictureInPicture) { model.togglePictureInPicture() }
+                            .disabled(!model.pictureInPictureAvailable)
+                            .opacity(model.pictureInPictureAvailable ? 1 : 0.4)
+                    }
+                    if model.playOnTVAvailable {
+                        headerButton("tv", L.tvPlayOn) { model.playOnTV() }
+                    }
                 }
                 AirPlayButton()
                     .frame(width: 44, height: 44)
                     .accessibilityLabel("AirPlay") // i18n-skip
+                if foldsHeader { headerMenu }
                 headerButton("list.bullet", L.playerEpisodes) { openEpisodesPanel() }
             }
             .background(.overVideo(0.62), in: .capsule)
             .overlay(Capsule().strokeBorder(Palette.glassOverArtEdge, lineWidth: 1))
         }
         .frame(height: 44)
-        .padding(.horizontal, 56)
-        .padding(.top, 16)
+        .padding(.horizontal, foldsHeader ? 16 : 56)
+        .padding(.top, 16 + statusInset)
     }
 
     /// In a room or out of one: marking is off, and the player's Skip opening skips for the
@@ -501,6 +594,16 @@ public struct PhonePlayerView: View {
 
 
 
+    /// The bar upright in a room on a phone: the full screen button at its end.
+    private var uprightRoomBar: Bool {
+        store.room.inRoom && roomUpright && UIDevice.current.userInterfaceIdiom == .phone
+    }
+
+    /// Sideways in a room on a phone: full screen, with the button that turns it back upright.
+    private var sidewaysRoomBar: Bool {
+        store.room.inRoom && sideways && UIDevice.current.userInterfaceIdiom == .phone
+    }
+
     private var bottomBar: some View {
         HStack(spacing: 4) {
             barButton("gobackward.10", L.playerBack10) { model.seek(by: -10) }
@@ -508,21 +611,77 @@ public struct PhonePlayerView: View {
                 model.togglePause()
             }
             barButton("goforward.10", L.playerForward10) { model.seek(by: 10) }
-            PlayerTime(seconds: model.position, metrics: metrics)
-                .frame(width: 40, alignment: .leading)
-                .padding(.leading, 8)
-            SeekLine(model: model, metrics: metrics)
-                .padding(.horizontal, 8)
-            PlayerTime(seconds: max(0, (model.duration ?? 0) - model.position), remaining: true, metrics: metrics)
-                .frame(width: 52, alignment: .trailing)
+            if uprightRoomBar {
+                // Upright on a phone the row is narrow: the two times hang under the seek line,
+                // which keeps the row's width and stays level with the buttons.
+                SeekLine(model: model, metrics: metrics)
+                    .overlay {
+                        HStack {
+                            PlayerTime(seconds: model.position, metrics: metrics)
+                            Spacer(minLength: 8)
+                            PlayerTime(seconds: max(0, (model.duration ?? 0) - model.position), remaining: true, metrics: metrics)
+                        }
+                        .offset(y: 18)
+                    }
+                    .padding(.horizontal, 8)
+            } else {
+                PlayerTime(seconds: model.position, metrics: metrics)
+                    .frame(width: 40, alignment: .leading)
+                    .padding(.leading, 8)
+                SeekLine(model: model, metrics: metrics)
+                    .padding(.horizontal, 8)
+                PlayerTime(seconds: max(0, (model.duration ?? 0) - model.position), remaining: true, metrics: metrics)
+                    .frame(width: 52, alignment: .trailing)
+            }
+            // In a room on a phone, turning it is full screen; under the rotation lock these
+            // buttons turn it, sideways and back upright (the room board).
+            if uprightRoomBar {
+                barButton("arrow.up.left.and.arrow.down.right", L.playerEnterFullScreen) {
+                    PhoneOrientation.turnSideways()
+                }
+            } else if sidewaysRoomBar {
+                barButton("arrow.down.right.and.arrow.up.left", L.playerExitFullScreen) {
+                    PhoneOrientation.turnUpright()
+                }
+            }
         }
         .frame(height: 44)
-        .padding(.leading, 56)
+        // Upright in a room the video has no rounded corners beside it: the row takes more of the
+        // width, so the seek line keeps its length beside the full screen button.
+        .padding(.leading, uprightRoomBar ? 16 : 56)
         // The iPhone's marking panel takes the trailing edge: the seek row stops short of it, so
         // the marked stretch stays in view.
-        .padding(.trailing, model.skipMark != nil && !(width >= 700 && height >= 600) ? 56 + 320 + 16 : 56)
+        .padding(.trailing, model.skipMark != nil && !(width >= 700 && height >= 600) ? 56 + 320 + 16 : uprightRoomBar ? 16 : 56)
         .animation(.standard, value: model.skipMark != nil)
         .padding(.bottom, 26)
+    }
+
+    /// A narrow player (an iPad upright with the room's column beside it) keeps Chat, AirPlay and
+    /// Episodes in its header and folds the rest into a menu, so the title keeps its room and the
+    /// header stays inside the video.
+    private var foldsHeader: Bool { width > 0 && width < 560 }
+
+    private var headerMenu: some View {
+        Menu {
+            Button(L.playerSubtitlesAndAudio, systemImage: "captions.bubble") { sheet = .tracks }
+            Button(L.playerPictureAndSound, systemImage: "slider.horizontal.3") { sheet = .picture }
+            if model.pictureInPictureToggle != nil {
+                Button(L.playerPictureInPicture, systemImage: "pip.enter") { model.togglePictureInPicture() }
+                    .disabled(!model.pictureInPictureAvailable)
+            }
+            if model.playOnTVAvailable {
+                Button(L.tvPlayOn, systemImage: "tv") { model.playOnTV() }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 17))
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel(L.actionMore)
+        .voiceControlLabels(L.actionMore)
     }
 
     private func headerButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -658,9 +817,9 @@ public struct PhonePlayerView: View {
                 EdgeInsets(top: picture.maxY + 16, leading: 16, bottom: 32, trailing: 16)
             } else if short {
                 // The subtitles' two lines from 18 pt above the bottom, lifted with the controls.
-                EdgeInsets(top: visible ? 72 : 16, leading: 0, bottom: 90 + (visible ? metrics.subtitleLift : 0), trailing: 56)
+                EdgeInsets(top: (visible ? 72 : 16) + statusInset, leading: 0, bottom: 90 + (visible ? metrics.subtitleLift : 0), trailing: 56)
             } else {
-                EdgeInsets(top: 72, leading: 0, bottom: 84, trailing: 56)
+                EdgeInsets(top: 72 + statusInset, leading: 0, bottom: 84, trailing: 56)
             }
         return StatsPanel(
             model: model, metrics: metrics, width: upright ? size.width - 32 : StatsPanel.width, compact: short && !upright
@@ -698,7 +857,8 @@ public struct PhonePlayerView: View {
     /// The Episodes and Sources panel opens on Episodes (player panel board).
     private func openEpisodesPanel() {
         sheet = nil
-        panelTab = .episodes
+        // With no source in the room, the panel is where one is chosen.
+        panelTab = model.roomNeedsSource ? .sources : .episodes
         episodesPanel = true
     }
 

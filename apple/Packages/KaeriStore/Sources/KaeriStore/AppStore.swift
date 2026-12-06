@@ -322,8 +322,10 @@ public final class AppStore {
 
     /// A room on fake relays beside the engine, with scripted members a screenshot run stages
     /// (`startFakeRoom`); rooms this engine starts go there too. The Fixtures app only.
+    /// None in the live room session (`-KaeriRoomLive 1`), whose rooms are on the public relays.
     public func startFakeRoom() -> FfiFakeRoom? {
-        client?.engine.startFakeRoom()
+        guard !EngineLaunch.roomLive() else { return nil }
+        return client?.engine.startFakeRoom()
     }
     #else
     public var fixtureStoreInvite: String? { nil }
@@ -442,7 +444,7 @@ public final class AppStore {
             return nil
         }
         switch command {
-        case .play(let id, let episode, _):
+        case .play(let id, let episode, _, _):
             // While a TV is held the engine plays it there: the controller opens as it starts.
             tv.cast.playing(TVPlayRequest(id: id, title: titles[id]?.title ?? "", episode: episode, from: nil))
             playSent = .now
@@ -1244,7 +1246,7 @@ public final class AppStore {
             onPlayback?(event)
 
         case .roomJoined, .roomState, .roomMembers, .roomMessage, .roomChat, .roomChatState, .roomLeft, .roomStarted,
-             .roomGlimpse, .roomLookFailed, .roomRecent, .roomMoveOffer, .roomMoveOfferGone, .roomRelays:
+             .roomGlimpse, .roomLookFailed, .roomRecent, .roomMoveOffer, .roomMoveOfferGone, .roomRelays, .roomName:
             room.apply(event)
         case .roomNoSource:
             // The room's view says no source; the player steps aside for its panel.

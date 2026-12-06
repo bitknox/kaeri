@@ -73,7 +73,8 @@ struct TitleMoreItems: View {
         Button(RoomCopy.columnTitle) {
             store.room.start(id: entry.id, episode: String(action.episode))
         }
-        .disabled(!action.playable || store.titles.unlisted(entry.id))
+        // One room at a time: from a room, its own Leave comes first.
+        .disabled(!action.playable || store.titles.unlisted(entry.id) || store.room.active)
         Button(L.titlePlayTrailer) { navigator.playTrailer(entry, store: store) }
         .disabled(entry.trailerUrl == nil)
         ForEach(store.licensed.availability[entry.id]?.yours ?? [], id: \.service) { link in

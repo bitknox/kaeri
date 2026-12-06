@@ -93,10 +93,10 @@ struct PhoneList<Content: View>: View {
                 .environment(\.defaultMinListRowHeight, 48)
                 .task {
                     // A launch scroll brings the find row into view, for the Fixtures shots;
-                    // `-KaeriScroll 2` the Picture in Picture row.
+                    // `-KaeriScroll 2` the Picture in Picture row, 3 Your name in rooms.
                     guard let scroll = navigator.launchScroll else { return }
                     try? await Task.sleep(for: .milliseconds(800))
-                    proxy.scrollTo(scroll == 2 ? "pictureInPictureOnLeave" : "findSkips", anchor: .center)
+                    proxy.scrollTo(scroll == 3 ? "roomName" : scroll == 2 ? "pictureInPictureOnLeave" : "findSkips", anchor: .center)
                 }
         }
     }
@@ -450,6 +450,19 @@ struct PhonePlaybackPage: View {
             } footer: {
                 Text(L.settingsPictureInPictureOnLeaveIos)
             }
+            // Your name in rooms: its own section, the privacy line as its footer.
+            Section {
+                HStack(spacing: 16) {
+                    Text(RoomCopy.nameTitle).layoutPriority(1)
+                    RoomNameSettingField(phone: true)
+                }
+                .listRowBackground(Palette.raised)
+                .id("roomName")
+            } header: {
+                PhoneSectionHeader(L.roomSettingsGroup)
+            } footer: {
+                Text(RoomCopy.nameLine)
+            }
             Section {
                 Toggle(isOn: Binding(
                     get: { store.room.hidesChat }, set: { store.room.hidesChat = $0 })
@@ -465,8 +478,6 @@ struct PhonePlaybackPage: View {
                 }
                 .listRowBackground(Palette.raised)
                 .task { if store.room.relaySettings == nil { store.room.loadRelays() } }
-            } header: {
-                PhoneSectionHeader(L.roomSettingsGroup)
             } footer: {
                 Text(L.roomSettingsGroupLine)
             }

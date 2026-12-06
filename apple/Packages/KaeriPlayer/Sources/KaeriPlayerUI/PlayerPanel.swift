@@ -122,6 +122,9 @@ struct PlayerPanelLayer: View {
         .animation(open ? (reduceMotion ? .fadeIn : .standard) : (reduceMotion ? .fadeOut : .quick), value: open)
         .onChange(of: open, initial: true) { _, now in
             model.panelOpen = now
+            // In a room with no source, the panel is where this device chooses one: the room
+            // says "choosing a source" while it is open.
+            if model.roomNeedsSource { model.roomChoosing?(now) }
             if now { model.loadPanelReleases() }
             if now, let shot = model.panelShot { tab = shot.tab }
         }

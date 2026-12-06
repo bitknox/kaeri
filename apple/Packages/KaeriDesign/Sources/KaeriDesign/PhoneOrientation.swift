@@ -36,6 +36,30 @@ public struct PhoneOrientation: Equatable, Sendable {
     }
 }
 
+extension PhoneOrientation {
+    /// Asks for a turn until the system takes it. The system reads the new answers to which way
+    /// the screen may face a while after it is told, and refuses a turn asked for before then
+    /// against the old ones (a room's turn upright, asked for just after leaving a room turned
+    /// the player sideways, was refused as "Supported: landscapeRight" for up to a second). A
+    /// refused turn is asked again after `pause`, while it is still `wanted`, `tries` times in
+    /// all. `request` asks once and calls `refused` if the system says no.
+    @MainActor
+    static func ask(
+        tries: Int = 20, pause: Duration = .milliseconds(100),
+        wanted: @escaping @MainActor () -> Bool,
+        request: @escaping @MainActor (_ refused: @escaping @MainActor () -> Void) -> Void
+    ) {
+        request {
+            guard tries > 1 else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: pause)
+                guard wanted() else { return }
+                ask(tries: tries - 1, pause: pause, wanted: wanted, request: request)
+            }
+        }
+    }
+}
+
 #if os(iOS)
 @MainActor
 extension PhoneOrientation {
@@ -68,7 +92,25 @@ extension PhoneOrientation {
         guard entering, UIDevice.current.userInterfaceIdiom == .phone,
               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
         else { return }
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
+        turn(scene, to: .portrait) { now.room && now.player }
+    }
+
+    /// The room's full screen button, upright on a phone: the player turns to landscape, which
+    /// is how full screen works under the rotation lock (native-ux, iPhone).
+    public static func turnSideways() {
+        guard now.player, now.room, UIDevice.current.userInterfaceIdiom == .phone,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+        else { return }
+        turn(scene, to: .landscapeRight) { now.room && now.player }
+    }
+
+    /// The room's exit full screen button, sideways on a phone: the player turns back upright,
+    /// to the room under the video, which is how full screen ends under the rotation lock.
+    public static func turnUpright() {
+        guard now.player, now.room, UIDevice.current.userInterfaceIdiom == .phone,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+        else { return }
+        turn(scene, to: .portrait) { now.room && now.player }
     }
 
     /// The reader opened or closed.
@@ -84,9 +126,6 @@ extension PhoneOrientation {
         guard after != before, UIDevice.current.userInterfaceIdiom == .phone,
             let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
         else { return }
-        for window in scene.windows {
-            window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-        }
         let turn: UIInterfaceOrientationMask? = switch after {
         case .portrait: .portrait
         case .landscape: .landscape
@@ -94,7 +133,34 @@ extension PhoneOrientation {
         case .either: nil
         }
         if let turn {
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: turn)) { _ in }
+            self.turn(scene, to: turn) { now.allowed == after }
+        } else {
+            refresh(scene)
+        }
+    }
+
+    /// Every controller that answers for the screen's way round is told to ask again: the
+    /// window's root and each one presented over it, as the player's full screen cover is.
+    private static func refresh(_ scene: UIWindowScene) {
+        for window in scene.windows {
+            var controller = window.rootViewController
+            while let current = controller {
+                current.setNeedsUpdateOfSupportedInterfaceOrientations()
+                controller = current.presentedViewController
+            }
+        }
+    }
+
+    /// One turn, asked for again while UIKit still refuses it against old answers (`ask`).
+    private static func turn(
+        _ scene: UIWindowScene, to orientations: UIInterfaceOrientationMask,
+        while wanted: @escaping @MainActor () -> Bool
+    ) {
+        ask(wanted: wanted) { refused in
+            refresh(scene)
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations)) { _ in
+                Task { @MainActor in refused() }
+            }
         }
     }
 }

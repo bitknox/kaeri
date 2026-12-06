@@ -81,6 +81,10 @@ struct SettingsRow<Accessory: View>: View {
     var selected = false
     /// A state's dot before the note, as an account row has it.
     var dot: SyncSummary.State?
+    /// The row holds a control that speaks for itself, such as a text field: its parts stay
+    /// apart, so the control keeps its own label and hint, where a combined row would take
+    /// them over and leave the field only its placeholder.
+    var contains = false
     @ViewBuilder let accessory: Accessory
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -121,7 +125,7 @@ struct SettingsRow<Accessory: View>: View {
         .background(selected ? Palette.selection : .clear, in: .rect(cornerRadius: 8))
         .contentShape(.rect)
         .padding(.horizontal, 4)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: contains ? .contain : .combine)
     }
 }
 

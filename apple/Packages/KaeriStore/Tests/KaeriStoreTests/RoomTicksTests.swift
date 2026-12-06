@@ -2,6 +2,7 @@
 
 @testable import KaeriStore
 import KaeriKit
+import KaeriStrings
 import Testing
 
 @MainActor
@@ -16,7 +17,7 @@ struct RoomTicksTests {
 
     private func reacted(_ room: RoomModel, _ marks: [(Double, String)]) {
         room.apply(.roomChat(RoomConversation(
-            lines: [], marks: marks.map { RoomReactionMark(at: $0.0, from: $0.1, reaction: .laugh) }, failed: nil)))
+            lines: [], marks: marks.map { RoomReactionMark(at: $0.0, from: $0.1, reaction: .laugh, clock: RoomModel.clock($0.0)) }, failed: nil)))
     }
 
     @Test func reactionsCloseTogetherShareATick() {
@@ -27,6 +28,76 @@ struct RoomTicksTests {
         #expect(ticks.map(\.at) == [8, 31, 47])
         #expect(ticks[0].names == ["Mika", "Ren"])
         #expect(ticks[0].x == 80)
+    }
+
+    /// Your own reaction, once a relay echoes it: "You laughed at 12:04" in your chat, someone
+    /// else's in theirs, and a tick for each on the seek bar (call 11).
+    @Test func yourOwnReactionIsAYouLineAndATick() {
+        let room = joined()
+        room.apply(.roomChat(RoomConversation(
+            lines: [
+                RoomChatLine(id: 1, from: "Ada", you: true,
+                             body: .reacted(reaction: .laugh, at: 724, with: []), muted: false, clock: "12:04"),
+                RoomChatLine(id: 2, from: "Mika", you: false,
+                             body: .reacted(reaction: .gasp, at: 730, with: []), muted: false, clock: "12:10"),
+            ],
+            marks: [RoomReactionMark(at: 724, from: "Ada", reaction: .laugh, clock: "12:04")], failed: nil)))
+        #expect(room.lines.map(\.kind) == [
+            .reaction(from: "Ada", reaction: .laugh, at: "12:04", you: true),
+            .reaction(from: "Mika", reaction: .gasp, at: "12:10", you: false),
+        ])
+        #expect(RoomCopy.reacted("Ada", .laugh, "12:04", you: true) == "You laughed at 12:04")
+        #expect(RoomCopy.reacted("Mika", .gasp, "12:10") == "Mika gasped at 12:10")
+        #expect(room.ticks(duration: 1440, width: 600).map(\.at) == [724])
+    }
+
+    /// The same reaction from several people in the same second is one line naming all of them,
+    /// as Linux and Android read it (F117): the engine's `with` joins the names.
+    @Test func aJoinedReactionNamesEveryoneOnItsLine() throws {
+        let room = joined()
+        room.apply(.roomChat(RoomConversation(
+            lines: [RoomChatLine(id: 1, from: "Android", you: false,
+                                 body: .reacted(reaction: .laugh, at: 1155, with: ["Linux"]), muted: false, clock: "19:15")],
+            marks: [], failed: nil)))
+        let line = try #require(room.lines.first)
+        guard case .reaction(let from, let reaction, let at, let you) = line.kind else {
+            Issue.record("not a reaction line: \(line.kind)")
+            return
+        }
+        #expect(RoomCopy.reacted(from, reaction, at, you: you) == "Android and Linux laughed at 19:15")
+    }
+
+    /// A reaction's moment is the engine's, the same on every platform (F34): the line says it as
+    /// given, and `at` only places the tick. The tick's label takes the pointer's time (F55).
+    @Test func aReactionsMomentIsTheEnginesOnTheLine() {
+        let room = joined()
+        room.apply(.roomChat(RoomConversation(
+            lines: [RoomChatLine(id: 1, from: "Mika", you: false,
+                                 body: .reacted(reaction: .clap, at: 670.9, with: []), muted: false, clock: "11:10")],
+            marks: [RoomReactionMark(at: 670.9, from: "Mika", reaction: .clap, clock: "11:10")], failed: nil)))
+        #expect(room.lines.map(\.kind) == [.reaction(from: "Mika", reaction: .clap, at: "11:10")])
+        let ticks = room.ticks(duration: 1440, width: 1440)
+        #expect(ticks.first?.label(at: "11:12").hasPrefix("11:12") == true)
+        #expect(ticks.first?.x == 670.9)
+    }
+
+    /// Your own reaction's tick names you "You", first, whoever reacted before you in the same
+    /// tick (call 19): "12:04 · You", "12:04 · You and Ren".
+    @Test func yourOwnTickNamesYouFirst() {
+        let room = joined()
+        room.apply(.roomChat(RoomConversation(
+            lines: [],
+            marks: [
+                RoomReactionMark(at: 724, from: "Ada", reaction: .laugh, clock: "12:04", you: true),
+                RoomReactionMark(at: 900, from: "Ren", reaction: .gasp, clock: "15:00"),
+                RoomReactionMark(at: 900.2, from: "Ada", reaction: .clap, clock: "15:00", you: true),
+            ],
+            failed: nil)))
+        let ticks = room.ticks(duration: 1440, width: 1440)
+        #expect(ticks.map(\.names) == [[RoomCopy.you], [RoomCopy.you, "Ren"]])
+        #expect(ticks[0].label(at: "12:04") == L.roomTickLabel(time: "12:04", names: RoomCopy.you))
+        #expect(!ticks[0].label(at: "12:04").contains("Ada"))
+        #expect(ticks[1].label(at: "15:00").contains("You") && ticks[1].label(at: "15:00").contains("Ren"))
     }
 
     @Test func noTicksWithChatHiddenOrOutsideARoom() {
@@ -52,7 +123,7 @@ struct RoomTicksTests {
         #expect(RoomCopy.reactors(["Ren", "Mika"]).contains("Mika"))
         #expect(RoomCopy.reactors(["Ren", "Mika", "Sora", "Noa"]).contains("2"))
         let tick = ReactionTick(at: 724, x: 0, names: ["Ren", "Mika"])
-        #expect(tick.label.hasPrefix("12:04"))
+        #expect(tick.label(at: "12:06").hasPrefix("12:06"))
     }
 
     @Test func anInviteCardNamesItsShowOnce() {
@@ -62,9 +133,37 @@ struct RoomTicksTests {
             by: "Mika", roomEpisode: RoomEpisodeInfo(id: 900_001, episode: "9", title: "Stardust Wayfarer"),
             invite: "kaeri://room#invite.example")))
         let status = room.status(now: 0)
-        #expect(status.detail.contains("Stardust Wayfarer"), "the player's panel has no title above it")
+        #expect(status.title == RoomCopy.invitedBy("Mika"))
+        #expect(status.detail.isEmpty, "the card over the video names the show and episode, once (call 17)")
+        #expect(RoomCopy.invitation == "Invitation", "the room's heading while invited, in place of the show")
         #expect(room.cardDetail(status) == room.episodeName("9"))
         #expect(!room.cardDetail(status).contains("Stardust Wayfarer"))
+    }
+
+    @Test func anInviteToARoomNoOneAnsweredInTakesTheLinksOwnEpisode() {
+        // The look heard no one, so it has no episode: the link's show and episode stand in,
+        // nobody is listed, and Join ends with No one answered over the player.
+        let link = "kaeri://room#v=3&k=key.example&by=Ren&n=Stardust%20Wayfarer&e=7"
+        let room = RoomModel()
+        room.open(invite: link)
+        room.apply(.roomGlimpse(RoomGlimpse(by: "Ren", invite: link)))
+        let invitation = try! #require(room.invitation)
+        #expect(invitation.title == "Stardust Wayfarer")
+        #expect(invitation.episode == "7")
+        #expect(invitation.names.isEmpty)
+        room.accept()
+        room.apply(.roomLeft(why: .failed(reason: .roomLookNoAnswer)))
+        #expect(room.failureNotice == .noAnswer)
+        // A room that answered tells its own, whatever the link was written with.
+        let answered = RoomModel()
+        answered.open(invite: link)
+        answered.apply(.roomGlimpse(RoomGlimpse(
+            by: "Ren", roomEpisode: RoomEpisodeInfo(id: 900_001, episode: "9", title: "Summer Wind"),
+            invite: link)))
+        #expect(answered.invitation?.title == "Summer Wind")
+        #expect(answered.invitation?.episode == "9")
+        // A link with neither leaves them empty.
+        #expect(RoomModel.linkEpisode("kaeri://room#invite.example") == (nil, nil))
     }
 
     // MARK: Settings ▸ Relays
@@ -152,6 +251,26 @@ struct RoomTicksTests {
         room.apply(.roomGlimpse(RoomGlimpse(by: "Mika", invite: invite)))
         #expect(room.invitation?.by == "Mika")
         #expect(room.invitation?.link == invite)
+    }
+
+    @Test func anInvitationNeverShowsOverARoomSoItsPageHasNoLeave() {
+        // The header's Invite, Details and Leave stand on `inRoom` (PhoneRoom's title row,
+        // RoomColumn's header), so the invite page offers none of them (F39) as long as no
+        // invitation shows over a joined room, and a join puts the invitation away.
+        let invited = RoomModel()
+        invited.open(invite: invite)
+        invited.apply(.roomGlimpse(RoomGlimpse(by: "Mika", invite: invite)))
+        #expect(invited.invitation != nil)
+        #expect(!invited.inRoom, "the invite page: no Leave")
+
+        let room = joined()
+        room.open(invite: invite)
+        room.apply(.roomGlimpse(RoomGlimpse(by: "Mika", invite: invite)))
+        #expect(room.invitation == nil, "no invite page over the room this device is in")
+        #expect(room.inRoom)
+
+        invited.apply(.roomJoined(room.view!))
+        #expect(invited.invitation == nil, "joined: the room's page, with its Leave")
     }
 
     @Test func anInviteLookThatFailsSaysWhy() {

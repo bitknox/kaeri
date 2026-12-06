@@ -67,6 +67,12 @@ public enum RoomLeaveAsk: Equatable, Sendable {
     case quit
 }
 
+/// A Join or Rejoin pressed in Watch together while in a room: it waits on Leave the room?.
+public enum RoomAfterLeaving: Equatable, Sendable {
+    case join
+    case rejoin(RecentRoom)
+}
+
 /// Which of the column's popovers is open.
 public enum RoomPopover: Equatable, Sendable {
     case invite
@@ -93,7 +99,7 @@ public final class RoomModel {
     public var chatOff: Bool { chatHidden || hidesChat }
     /// A question or popover is over the player: it has the keys, and nothing plays, seeks or
     /// skips behind it.
-    public var holdsKeys: Bool { leaving != nil || moving || popover != nil }
+    public var holdsKeys: Bool { leaving != nil || moving || popover != nil || naming }
     /// The popover open closes on a click outside: Invite and Details, which have nothing to
     /// lose. Edit relays holds edits not yet saved.
     public var popoverClosesOutside: Bool { popover.map { $0 != .editRelays } ?? false }
@@ -102,6 +108,11 @@ public final class RoomModel {
         guard chatOff else { return lines }
         return lines.filter { if case .system = $0.kind { true } else { false } }
     }
+    /// Your line no relay echoed: the conversation ends "Couldn't send · Try again" until it goes
+    /// or a late echo puts it in the conversation after all (F60, F59).
+    public internal(set) var unsent: String?
+    /// The unsent line's row, not with the chat off.
+    public var shownUnsent: String? { chatOff ? nil : unsent }
     /// An invite opened and not joined yet.
     public internal(set) var invitation: RoomInvitation?
     /// Someone moved the room and ticked this member.
@@ -111,6 +122,12 @@ public final class RoomModel {
     /// A pasted link that led nowhere, and why.
     public internal(set) var joinFailed: String?
     public internal(set) var joinFailure: RoomJoinFailure?
+    /// That failure again, to say over the player while it covers Watch together's page: set
+    /// when a Join or an opened invite fails, and gone once read or when the next one starts.
+    public internal(set) var failureNotice: RoomJoinFailure?
+
+    /// The failure said over the player was read (Done), or the player opened after it.
+    public func noticeRead() { failureNotice = nil }
     /// How many sources this device looked in for the room's episode.
     public var sourceCount: Int { countSources() }
     /// The room is in the episode's opening: Skip opening shows for everyone, and skips to here.
@@ -143,14 +160,24 @@ public final class RoomModel {
     public var staged = false
     public var popover: RoomPopover?
     public var leaving: RoomLeaveAsk?
+    /// Watch together's Join or Rejoin, asked Leave the room? first.
+    public var afterLeaving: RoomAfterLeaving?
     public var moving = false
     /// Who Move to a new room takes, by member id.
     public var moveTicks: Set<String> = []
     /// The phone's room folded into the bar over the tabs.
     public var folded = false
     public var draft = ""
-    /// Say something (the menus, or C): the column's field takes the keyboard (Mac and iPad).
-    public var chatAsked = 0
+    /// Send waits until then: three messages in five seconds is the most, and the line stays in
+    /// the field meanwhile. Nil once Send may go again.
+    public private(set) var sendWaitsUntil: Date?
+    /// The line Send gave the engine, until the engine says what became of it: a refusal puts it
+    /// back in the field.
+    public private(set) var sending: String?
+    @ObservationIgnored private var sendWaitEnds: Task<Void, Never>?
+    /// Say something (the menus, or C): the room's field takes the keyboard once it is on screen.
+    /// The field that takes it clears it, so a column that appears with the ask still gets it.
+    public var chatWanted = false
     /// Sideways on iPhone: the chat field is open over the video.
     public var writing = false
     /// The Join field on the place.
@@ -158,12 +185,31 @@ public final class RoomModel {
     /// The last change anyone made, for the full screen strip's 8 s.
     public private(set) var changedAt: Date = .distantPast
 
+    // MARK: Your name in rooms
+
+    /// The name this device goes by in every room, once the engine has said (`Event.roomName`).
+    public internal(set) var name: RoomNameView?
+    /// The name editor is open: from your own row or face, its menu, More, Set a name or the
+    /// invite's Change.
+    public var naming = false
+    /// The editor's field, cleaned as it is typed.
+    public var nameDraft = ""
+
     /// Rooms Rejoin found quiet, by room id.
     private var quiet: Set<String> = []
     private var kept: [KaeriKit.RoomRecent] = []
     /// What a Join or a Rejoin is waiting on: a failure is about it.
     private var joining: String?
     private var rejoining: String?
+
+    /// A Join from Watch together is under way: its button says Joining… until the room answers.
+    public var joiningNow: Bool { joining != nil }
+
+    /// A Rejoin of `roomId` is under way: its row's button says Joining… until the room answers.
+    public func rejoiningNow(_ roomId: String) -> Bool { rejoining == roomId }
+    /// The invite this room was joined by: a join no one answered ends after RoomJoined, and
+    /// says why where a failed join does.
+    private var joinedBy: String?
     /// A recent room looked into from Watch together: its glimpse isn't an invitation.
     private var lookingIn: String?
     /// The invite looked into: only its glimpse or failure is answered.
@@ -199,10 +245,18 @@ public final class RoomModel {
     public var active: Bool { view != nil || invitation != nil }
     public var you: RoomMember? { members.first(where: \.you) }
 
-    /// The members, you first, the rest in join order; nobody who left.
+    /// The members, you first, the rest in join order. Someone who left stays for the few seconds
+    /// the engine keeps them, for their dimmed Left row.
     public var people: [RoomMember] {
         members.filter(\.you) + members.filter { !$0.you }
     }
+
+    /// How many are in the room: someone who left no longer counts, while their Left row still
+    /// shows (F95).
+    public var here: Int { members.count { $0.state != .left } }
+
+    /// The phone's header: the episode and how many are in the room.
+    public var headerLine: String { RoomCopy.inTheRoom(view?.episodeNumber ?? "", here) }
 
     // MARK: Words
 
@@ -232,13 +286,14 @@ public final class RoomModel {
     /// The room's line.
     public func status(now: Int64) -> RoomStatus {
         if let invitation {
+            // An invite made with no name chosen carries none: "You're invited".
+            let title = invitation.by.map(RoomCopy.invitedBy) ?? RoomCopy.invited
             return invitation.over
                 ? RoomStatus(
-                    title: RoomCopy.invitedBy(invitation.by), detail: RoomCopy.overCap(invitation.names.count),
+                    title: title, detail: RoomCopy.overCap(invitation.names.count),
                     action: .join(over: true), waits: false)
-                : RoomStatus(
-                    title: RoomCopy.invitedBy(invitation.by), detail: RoomCopy.invitedDetail(invitation.title, invitation.episode),
-                    action: .join(over: false), waits: false)
+                // The show and episode are the card's to say, once (call 17): no line under it.
+                : RoomStatus(title: title, detail: "", action: .join(over: false), waits: false)
         }
         guard let view else { return RoomStatus(title: "", detail: "", action: nil, waits: false) }
         if let offer {
@@ -252,14 +307,17 @@ public final class RoomModel {
         if case .reconnecting = view.connection {
             return RoomStatus(title: RoomCopy.reconnectingToRoom, detail: RoomCopy.noRelay, action: nil, waits: false)
         }
-        if let me = you, me.state == .behind, let behind = me.behindS {
-            return RoomStatus(title: RoomCopy.watchingTogether, detail: RoomCopy.youreBehind(Int(behind.rounded())), action: nil, waits: false)
+        if let me = you, me.state == .behind {
+            let detail = Self.behindSeconds(me.behindS).map(RoomCopy.youreBehind) ?? RoomCopy.catchingUp
+            return RoomStatus(title: RoomCopy.watchingTogether, detail: detail, action: nil, waits: false)
         }
         let waiting = waitingFor
         let secs = waitSeconds(now)
-        if view.waiting.contains(where: \.you) {
+        if let yours = view.waiting.first(where: \.you) {
             let others = members.filter { !$0.you && $0.state != .left }.map(\.name)
-            return RoomStatus(title: RoomCopy.pausedForYou, detail: RoomCopy.areWaiting(others, secs), action: nil, waits: true)
+            // Alone in the room nobody waits on you: the second line is why it waits.
+            let detail = others.isEmpty ? Self.reason(yours.reason, secs) : RoomCopy.areWaiting(others, secs)
+            return RoomStatus(title: RoomCopy.pausedForYou, detail: detail, action: nil, waits: true)
         }
         if !view.started {
             if let n = view.startingIn(now: now) {
@@ -283,11 +341,7 @@ public final class RoomModel {
                 return RoomStatus(title: RoomCopy.stillLoading(waiting), detail: RoomCopy.waited(secs), action: .carryOn(waiting), waits: true)
             }
             // One person waited for says what they're doing; more than one are loading.
-            let detail = switch view.waiting.count == 1 ? view.waiting[0].reason : .loading {
-            case .buffering: RoomCopy.buffering(secs)
-            case .seeking: RoomCopy.seeking(secs)
-            default: RoomCopy.loading(secs)
-            }
+            let detail = Self.reason(view.waiting.count == 1 ? view.waiting[0].reason : .loading, secs)
             return RoomStatus(title: RoomCopy.pausedFor(waiting), detail: detail, action: nil, waits: true)
         }
         if let carried = view.carriedOn, !carried.past.isEmpty {
@@ -310,9 +364,25 @@ public final class RoomModel {
             action: nil, waits: false)
     }
 
+    /// Why the room waits, with how long: "Loading · 4 s".
+    private static func reason(_ reason: WaitReason, _ secs: Int) -> String {
+        switch reason {
+        case .buffering: RoomCopy.buffering(secs)
+        case .seeking: RoomCopy.seeking(secs)
+        default: RoomCopy.loading(secs)
+        }
+    }
+
     /// Whether the room waits for this member.
     public func waits(for member: RoomMember) -> Bool {
         view?.waiting.contains { $0.id == member.id } ?? false
+    }
+
+    /// Whole seconds behind the room, or nil under a second or with none said: then the row and
+    /// your own second line say "Catching up", never "0 s" (F114).
+    static func behindSeconds(_ behind: Float?) -> Int? {
+        guard let behind, behind >= 1 else { return nil }
+        return Int(behind.rounded())
     }
 
     /// The word under a member's name.
@@ -328,7 +398,7 @@ public final class RoomModel {
             let seeking = view?.waiting.contains { $0.id == member.id && $0.reason == .seeking } ?? false
             word = seeking ? RoomCopy.seeking(secs) : RoomCopy.loading(secs)
         case .buffering: word = RoomCopy.buffering(secs)
-        case .behind: word = RoomCopy.behind(Int((member.behindS ?? 0).rounded()))
+        case .behind: word = Self.behindSeconds(member.behindS).map(RoomCopy.behind) ?? RoomCopy.catchingUp
         case .otherEpisode: word = RoomCopy.onEpisode(member.episode?.episode ?? "")
         case .choosing: word = RoomCopy.choosing
         case .noSource: word = RoomCopy.noSourceFor(view?.episodeNumber ?? "")
@@ -369,6 +439,19 @@ public final class RoomModel {
     }
 
     /// "Episode 9"
+    /// The show and episode an invite link was written with (`n` and `e` after its `#`), for a
+    /// room whose look found no one to say them.
+    static func linkEpisode(_ link: String) -> (title: String?, episode: String?) {
+        guard let hash = link.firstIndex(of: "#") else { return (nil, nil) }
+        var parts = URLComponents()
+        parts.percentEncodedQuery = String(link[link.index(after: hash)...])
+        let items = parts.queryItems ?? []
+        func value(_ name: String) -> String? {
+            items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        return (value("n"), value("e"))
+    }
+
     public func episodeName(_ episode: String) -> String { RoomCopy.upNextEpisode(episode, nil) }
 
     /// The detail line on Watch together's room card, whose title already names the show: an
@@ -402,11 +485,12 @@ public final class RoomModel {
     public func setPlaying(_ playing: Bool) { act(.play(play: playing)) }
     public func newInvite() { act(.newInvite) }
 
-    /// Join the room, from an invite opened.
-    public func accept() {
+    /// Join the room, from an invite opened. `name` is the name shown in the room this time, the
+    /// settings' name when nil (the cross-device session names each device).
+    public func accept(name: String? = nil) {
         guard let invitation else { return }
         joining = invitation.link
-        act(.lobby(invite: invitation.link, name: nil, pick: nil, anyway: invitation.full))
+        act(.lobby(invite: invitation.link, name: name, pick: nil, anyway: invitation.full))
     }
 
     /// Not now, from an invite opened: nothing was joined, so nothing is left.
@@ -421,19 +505,54 @@ public final class RoomModel {
         self.offer = nil
     }
 
-    public func say() {
+    /// Send the field's line: false, and the line kept, when there is nothing to send or Send
+    /// waits.
+    @discardableResult
+    public func say(at now: Date = .now) -> Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, sendWait(at: now) == 0 else { return false }
         draft = ""
+        sending = text
         act(.say(text: text))
+        return true
+    }
+
+    /// Try again on the line no relay echoed: it goes again as it was. The row stays until the
+    /// engine says how it went; a refusal to wait brings the line back to the field, as Send's.
+    public func sayAgain() {
+        guard let unsent else { return }
+        sending = unsent
+        act(.say(text: unsent))
+    }
+
+    /// Whole seconds before Send may go again, 0 when it may: the field's "Wait 3 s".
+    public func sendWait(at now: Date = .now) -> Int {
+        guard let until = sendWaitsUntil else { return 0 }
+        return max(0, Int(until.timeIntervalSince(now).rounded(.up)))
+    }
+
+    /// The engine counts the wait in whole seconds from now; the field counts it down itself.
+    private func sendWaits(_ seconds: UInt32) {
+        sendWaitEnds?.cancel()
+        guard seconds > 0 else {
+            sendWaitsUntil = nil
+            return
+        }
+        let until = Date.now.addingTimeInterval(TimeInterval(seconds))
+        sendWaitsUntil = until
+        sendWaitEnds = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Double(seconds)))
+            guard !Task.isCancelled, let self, self.sendWaitsUntil == until else { return }
+            self.sendWaitsUntil = nil
+        }
     }
 
     public func react(_ reaction: Reaction) { act(.react(reaction: reaction)) }
 
     /// Watch together: a room starts from the episode playing, never empty.
-    public func start(id: AnilistId, episode: String) {
+    public func start(id: AnilistId, episode: String, name: String? = nil) {
         shown = true
-        act(.lobby(invite: nil, name: nil, pick: RoomEpisode(id: id, episode: episode), anyway: false))
+        act(.lobby(invite: nil, name: name, pick: RoomEpisode(id: id, episode: episode), anyway: false))
     }
 
     public func mute(_ member: RoomMember, _ on: Bool) {
@@ -498,23 +617,111 @@ public final class RoomModel {
     /// ⌘Q in a room kept with the player closed: nothing of the room is on screen to ask in.
     public var asksInAlertBeforeQuitting: Bool { inRoom && !playerShown && !leftToQuit }
 
+    /// Join or Rejoin from Watch together: in a room, Leave the room? is asked first.
+    public func leavingFirst(_ then: RoomAfterLeaving) {
+        guard inRoom else { return go(then) }
+        afterLeaving = then
+    }
+
+    /// Leave, answered to Leave the room? before a Join or Rejoin: the room is left, and the
+    /// other tried.
+    public func leaveAndGo() {
+        guard let then = afterLeaving else { return }
+        afterLeaving = nil
+        go(then)
+    }
+
+    private func go(_ then: RoomAfterLeaving) {
+        switch then {
+        case .join: join()
+        case .rejoin(let recent): rejoin(recent)
+        }
+    }
+
     /// Join, on Watch together's page: the pasted link.
     public func join() {
         let link = joinText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !link.isEmpty else { return }
         joinFailed = nil
         joinFailure = nil
+        failureNotice = nil
+        // Asked first (Leave the room?): the room is left even when the link turns out to be
+        // no room's, so the engine and the screen agree.
+        if inRoom { act(.leave) }
         joining = link
         act(.lobby(invite: link, name: nil, pick: nil, anyway: false))
     }
 
     /// An invite link opened from outside the app: the room shows behind its banner first.
     public func open(invite link: String) {
+        // In a room, the link waits in Join a room's field, where Join asks to leave first.
+        if inRoom {
+            joinText = link
+            joinFailed = nil
+            joinFailure = nil
+            failureNotice = nil
+            return
+        }
         peeked = link
         joinFailed = nil
         joinFailure = nil
+        failureNotice = nil
         send(.room(.peekInvite(invite: link)))
     }
+
+    // MARK: Your name in rooms
+
+    /// The name others see this device as: in a room, the room's own (a clash there gives "Ren
+    /// 2"); elsewhere the chosen name, or the device's word ("Mac") while none is chosen.
+    public var seenAs: String {
+        if let me = you, inRoom { return me.name }
+        return name?.chosen ?? name?.device ?? ""
+    }
+
+    /// The device's word, which others see while no name is chosen.
+    public var deviceWord: String { name?.device ?? "" }
+    /// The longest a name can be, in characters as people see them.
+    public var nameMax: Int { Int(name?.max ?? 24) }
+
+    /// The one local chat line, "Others in the room see you as Mac." with Set a name: in a room
+    /// while no name is chosen. It never reaches the others.
+    public var showsNameHint: Bool { view?.nameChosen == false }
+
+    /// Asks the engine for the name: Settings and the invite screen opening.
+    public func loadName() { send(.room(.loadName)) }
+
+    /// Opens the editor on the name as it is.
+    public func editName() {
+        if name == nil { loadName() }
+        nameDraft = name?.chosen ?? ""
+        naming = true
+    }
+
+    /// The editor's field took `text`: cleaned and clamped as the engine will, so a paste is cut
+    /// at the limit and a line break never gets in. A trailing space stays while typing.
+    public func typeName(_ text: String) {
+        nameDraft = Self.cleanName(text)
+    }
+
+    /// Save: the field's text, which the engine trims. Empty clears the name.
+    public func saveName() {
+        naming = false
+        rename(nameDraft)
+    }
+
+    public func cancelName() { naming = false }
+
+    /// Sets the name for every room, and for the room this device is in at once.
+    public func rename(_ text: String) {
+        let cleaned = Self.cleanName(text)
+        send(.room(.rename(name: cleaned)))
+    }
+
+    /// The engine's cleaning (`room_name_clean`).
+    nonisolated public static func cleanName(_ text: String) -> String { roomNameClean(name: text) }
+
+    /// A face's letter: the name's first character, upper-cased where the script has case.
+    nonisolated public static func initial(_ name: String) -> String { roomNameInitial(name: name) }
 
     // MARK: Settings ▸ Relays
 
@@ -608,6 +815,23 @@ public final class RoomModel {
         send(.playSource(id: id, episode: view.episodeNumber, providerId: choice.providerId, sourceId: choice.id))
     }
 
+    /// The player's Episodes and Sources panel, opened (true) or closed (false) with no source
+    /// playing in the room: the others see this device choosing a source meanwhile.
+    public func choosingSource(_ open: Bool) {
+        act(.choosingSource(open: open))
+    }
+
+    /// A release picked in the player's Sources tab, with no source playing in the room: it
+    /// plays at the room's place.
+    public func playSource(_ candidate: SourceCandidate) {
+        guard let view, let id = view.episodeId else { return }
+        asked = nil
+        send(.playSource(id: id, episode: view.episodeNumber, providerId: candidate.providerId, sourceId: candidate.id))
+    }
+
+    /// No source plays for this device in the room: it found none, or is choosing one.
+    public var needsSource: Bool { inRoom && (you?.state == .noSource || you?.state == .choosing) }
+
     /// Not now, from choosing a source: back to before.
     public func stopChoosing() {
         asked = nil
@@ -618,6 +842,8 @@ public final class RoomModel {
         quiet.remove(room.roomId)
         rejoining = room.roomId
         recent = rows()
+        // Asked first, as Join is: the room this device is in is left before the other is tried.
+        if inRoom { act(.leave) }
         act(.rejoin(roomId: room.roomId))
     }
 
@@ -652,10 +878,12 @@ public final class RoomModel {
             invitation = nil
             peeked = nil
             leftToQuit = false
+            if let joining { joinedBy = joining }
             joining = nil
             rejoining = nil
             joinFailed = nil
             joinFailure = nil
+            failureNotice = nil
             joinText = ""
             changed()
         case .roomState(let view):
@@ -667,11 +895,25 @@ public final class RoomModel {
             changed()
         case .roomRelays(let settings):
             relaySettings = settings
+        case .roomName(let name):
+            self.name = name
         case .roomChat(let conversation):
             lines = conversation.lines.compactMap(RoomLine.init)
             marks = conversation.marks
+            unsent = conversation.failed
         case .roomChatState(let state):
             chatHidden = state.hidden
+            sendWaits(state.waitSeconds)
+            // Every Say ends with the chat's state: the line went, or its refusal came first.
+            sending = nil
+        case .roomChatRefused(.wait(let seconds)):
+            // Sent before the last wait reached this device: the line goes back in the field,
+            // ahead of anything typed since, and Send waits. A reaction's refusal (its own
+            // two-second gap) leaves Send alone; the state after it says Send's wait.
+            guard let sending else { return }
+            draft = draft.isEmpty ? sending : sending + " " + draft
+            self.sending = nil
+            sendWaits(seconds)
         case .roomLeft(let why):
             // Only the room this device is in, or the one it is joining, is left: a stray
             // leave keeps an invite on screen.
@@ -688,13 +930,19 @@ public final class RoomModel {
                 return
             }
             // Only the invite this device is looking into becomes an invitation.
-            guard let link = glimpse.invite, link == peeked, view == nil, let by = glimpse.by else { return }
+            // An invite made with no name chosen has no `by`: "You're invited".
+            guard let link = glimpse.invite, link == peeked, view == nil else { return }
             let episode = glimpse.roomEpisode
+            // A room no one answered in has no episode to tell: the link's own show and episode
+            // stand in, as written when it was made.
+            let written = Self.linkEpisode(link)
             invitation = RoomInvitation(
-                by: by, title: episode?.title ?? "", id: episode?.id, episode: episode?.episode ?? "",
+                by: glimpse.by, title: episode?.title ?? written.title ?? "", id: episode?.id,
+                episode: episode?.episode ?? written.episode ?? "",
                 names: glimpse.members.map(\.name), full: glimpse.full, link: link)
             members = glimpse.members
             lines = []
+            unsent = nil
         case .roomLookFailed(let roomId, _, let invite, let why):
             if let invite {
                 // The invite looked into found nothing: Watch together says why, as a join
@@ -705,6 +953,7 @@ public final class RoomModel {
                 joinFailed = invite
                 joinText = invite
                 joinFailure = why.flatMap(RoomJoinFailure.init) ?? .unreachable
+                failureNotice = joinFailure
             } else {
                 guard roomId == rejoining || roomId == lookingIn else { return }
                 quiet.insert(roomId)
@@ -736,24 +985,33 @@ public final class RoomModel {
 
     private func left(_ why: RoomLeftWhy) {
         let failed = RoomJoinFailure(why)
+        // The room left for a Join or Rejoin from it: the attempt goes on, and its failure still
+        // has a place to show.
+        var attempt: (String?, String?) = (nil, nil)
+        if view != nil, case .left = why { attempt = (joining, rejoining) }
         if let rejoining, failed != nil {
             quiet.insert(rejoining)
-        } else if let joining, let failed {
-            joinFailed = joining
+        } else if let link = joining ?? joinedBy, let failed {
+            joinFailed = link
             joinFailure = failed
-            joinText = joining
+            failureNotice = failed
+            joinText = link
         }
-        joining = nil
-        rejoining = nil
+        joining = attempt.0
+        rejoining = attempt.1
+        joinedBy = nil
         view = nil
         members = []
         lines = []
+        unsent = nil
         marks = []
         offer = nil
         popover = nil
         leaving = nil
+        afterLeaving = nil
         moving = false
         writing = false
+        naming = false
         // Nothing of this room carries into the next: its opening, its invitation, the sources
         // listed for its episode, a line not sent, its chat setting.
         invitation = nil
@@ -763,6 +1021,8 @@ public final class RoomModel {
         chosen = nil
         asked = nil
         draft = ""
+        sending = nil
+        sendWaits(0)
         chatHidden = false
         recent = rows()
     }

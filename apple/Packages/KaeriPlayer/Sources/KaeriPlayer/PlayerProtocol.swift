@@ -75,6 +75,17 @@ public struct DisplayInfo: Sendable, Equatable, Codable {
         self.name = name
     }
 
+    /// Whether this tells mpv and the engine anything `told` did not: another screen, size, rate
+    /// or name, or the EDR headroom moved by a tenth or more (the stats show it to a tenth).
+    /// While the headroom ramps, macOS posts a screen change for each small step, many a second.
+    public func differs(from told: DisplayInfo?) -> Bool {
+        guard let told else { return true }
+        var mine = self, theirs = told
+        mine.edrHeadroom = 0
+        theirs.edrHeadroom = 0
+        return mine != theirs || abs(edrHeadroom - told.edrHeadroom) >= 0.1
+    }
+
     #if os(macOS)
     @MainActor
     public init(screen: NSScreen) {

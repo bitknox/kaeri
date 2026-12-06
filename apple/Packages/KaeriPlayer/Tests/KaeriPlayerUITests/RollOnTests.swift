@@ -35,6 +35,36 @@ struct RollOnTests {
         try await until("the next picture") { rig.model.hasPicture }
     }
 
+    /// A roll starts the next playback from nothing of the last one's place: mpv plays the old
+    /// file until the next starts, and the old episode's end must not read as the new one's
+    /// (F56: Up next for episode 10 came from episode 8's last seconds as 9 started).
+    @Test func theNextPlaybackStartsFromNothingOfTheLastOnesPlace() async throws {
+        let rig = Rig()
+        try await playing(rig)
+        rig.mpv.emit(.property(name: "duration", value: .double(1500)))
+        rig.mpv.emit(.property(name: "time-pos", value: .double(1490)))
+        try await until("near the end") { rig.model.position == 1490 && rig.model.duration == 1500 }
+        rig.model.apply(.playbackStaged(id: 900_001, title: "Stardust Wayfarer", episode: "8", episodeTitle: nil, speed: 1))
+        rig.ui(2, .starting(id: 900_001, title: "Stardust Wayfarer", episode: "8", episodeTitle: nil, coverUrl: nil, bannerUrl: nil))
+        #expect(rig.model.position == 0)
+        #expect(rig.model.duration == nil)
+        // The old file's reports, still coming, leave it there.
+        rig.mpv.emit(.property(name: "time-pos", value: .double(1490.5)))
+        rig.mpv.emit(.property(name: "duration", value: .double(1500)))
+        rig.mpv.emit(.property(name: "pause", value: .flag(true)))
+        try await until("the reports read") { rig.model.paused }
+        #expect(rig.model.position == 0, "not the old file's place")
+        #expect(rig.model.duration == nil, "not the old file's length")
+        // The next file's own are its place.
+        rig.ops(1, [.stop])
+        rig.ops(2, [.load(url: "/media/8.mkv", options: [])])
+        await rig.handedOver()
+        rig.mpv.startFile()
+        rig.mpv.emit(.property(name: "duration", value: .double(1440)))
+        rig.mpv.emit(.property(name: "time-pos", value: .double(0.5)))
+        try await until("the next file's place") { rig.model.position == 0.5 && rig.model.duration == 1440 }
+    }
+
     @Test func aWarmedRollOnGoesFromTheGroundStraightToThePicture() async throws {
         let rig = Rig()
         try await playing(rig)
