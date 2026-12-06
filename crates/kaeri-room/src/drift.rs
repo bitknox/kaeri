@@ -3,7 +3,7 @@
 //! this device is Behind. Pure and clocked by the caller, in milliseconds, like [`crate::room`].
 //!
 //! The thresholds are ours, no longer the Syncplay client's (which left a player up to 1.5 s
-//! ahead and 5 s behind alone). A player more than 0.5 s from the room plays 5 % faster or
+//! ahead and 5 s behind alone). A player more than 0.3 s from the room plays 5 % faster or
 //! slower until it is within 0.1 s; it is moved only past 5 s either side (landing a quarter
 //! second on when behind). Each correction is held at most as long as the gap it saw takes to
 //! close at that rate, so a player that takes the new rate late, or reports its place late,
@@ -20,8 +20,17 @@ pub const LANDED: f64 = SEEK_THRESHOLD + 0.5;
 pub const JUMP_THRESHOLD: f64 = 5.0;
 /// How far past the room a player that fell behind is moved.
 pub const FASTFORWARD_EXTRA: f64 = 0.25;
-/// Further than this from the room, the player plays faster or slower until it is back, seconds.
-pub const NUDGE_THRESHOLD: f64 = 0.5;
+/// Further than this from the room, the player plays faster or slower until it is back, seconds:
+/// the session's bar (F1, a median within ±0.3 s of the room). At 0.5 a player sat 0.37 s off for
+/// minutes untouched, and two viewers could rest up to a second apart (F69). A player steady at
+/// 0.25 with its samples' ±0.03 of jitter stays under it, and one nudged ends at 0.1, so it never
+/// flips between correcting and resting.
+pub const NUDGE_THRESHOLD: f64 = 0.3;
+/// How many samples running a gap under a second must hold past [`NUDGE_THRESHOLD`] before a
+/// correction starts: their mean, so neither one outlier sample (players' reports spike up to
+/// ~0.27 s) nor reports wobbling either side of the room ever starts one. A gap of a second or
+/// more is no sample's jitter, and starts one at once.
+pub const NUDGE_CONFIRM: usize = 5;
 /// Within this of the room (or past it), a sped-up or slowed player goes back to normal speed.
 pub const NUDGE_RESET: f64 = 0.1;
 /// How much faster or slower a player that drifted plays: 5 %, hardly heard with the players'
@@ -103,6 +112,9 @@ pub struct Drift {
     rest_until: i64,
     /// The player was left at another speed by a reset: normal speed is owed on the next sample.
     speed_owed: bool,
+    /// The last gaps judged for a correction, newest last (at most [`NUDGE_CONFIRM`]); emptied
+    /// whenever nothing is judged (paused, settling, a seek awaited).
+    recent: Vec<f64>,
     /// The engine slept (its tick came late): the player was put to normal speed, and nothing
     /// is corrected until the room is heard again.
     held: bool,
@@ -142,6 +154,7 @@ impl Drift {
         let off = self.nudged.take().is_some()
             || std::mem::take(&mut self.speed_owed)
             || self.last.is_some_and(|l| l.speed != 1.0);
+        self.recent.clear();
         self.held = true;
         // Samples from before the sleep say nothing of now.
         self.last = None;
@@ -163,6 +176,21 @@ impl Drift {
         }
     }
 
+    /// The gap a correction would close: this sample's when it is a second or more, else the
+    /// one the last [`NUDGE_CONFIRM`] agree on (see [`Self::held_gap`]).
+    fn gap_to_close(&self, ahead: f64) -> Option<f64> {
+        if ahead.abs() >= SEEK_THRESHOLD { Some(ahead) } else { self.held_gap() }
+    }
+
+    /// The gap the last [`NUDGE_CONFIRM`] samples hold, their mean; `None` until there are that
+    /// many.
+    fn held_gap(&self) -> Option<f64> {
+        if self.recent.len() < NUDGE_CONFIRM {
+            return None;
+        }
+        Some(self.recent.iter().sum::<f64>() / self.recent.len() as f64)
+    }
+
     pub fn behind(&self) -> bool {
         self.behind
     }
@@ -180,6 +208,7 @@ impl Drift {
     /// It moves the player to the room's place, so a correction under way has nothing left to
     /// close: normal speed on the next sample, however small the seek.
     pub fn cued_seek(&mut self, to: f64, now: i64) {
+        self.recent.clear();
         if self.nudged.take().is_some() {
             self.rest_until = now + NUDGE_REST_MS;
             self.speed_owed = true;
@@ -301,7 +330,12 @@ impl Drift {
             }
         }
         if !room_playing || paused || now < self.settle_until || self.expect_seek.is_some() {
+            self.recent.clear();
             return out;
+        }
+        self.recent.push(ahead);
+        if self.recent.len() > NUDGE_CONFIRM {
+            self.recent.remove(0);
         }
         if ahead.abs() > JUMP_THRESHOLD {
             let to = if ahead > 0.0 { room_pos } else { room_pos + FASTFORWARD_EXTRA };
@@ -325,9 +359,14 @@ impl Drift {
                     }
                 }
             }
-            None if now >= self.rest_until && ahead.abs() > NUDGE_THRESHOLD => {
-                let rate = if ahead > 0.0 { SLOWDOWN_RATE } else { SPEEDUP_RATE };
-                self.nudged = Some(Nudge { rate, until: now + Self::hold_ms(ahead.abs()) });
+            // Started only on a gap that held: the mean of the last few samples, unless the gap
+            // is past any sample's jitter (F69).
+            None if now >= self.rest_until
+                && self.gap_to_close(ahead).is_some_and(|gap| gap.abs() > NUDGE_THRESHOLD) =>
+            {
+                let gap = self.gap_to_close(ahead).unwrap_or(ahead);
+                let rate = if gap > 0.0 { SLOWDOWN_RATE } else { SPEEDUP_RATE };
+                self.nudged = Some(Nudge { rate, until: now + Self::hold_ms(gap.abs()) });
                 out.push(Act::Speed(rate));
             }
             None => {}
@@ -548,9 +587,19 @@ mod tests {
         // Reports a few tenths either side of the room, as players' samples wobble: no act.
         let (acts, _) = converge(0.2, 120, 0.25);
         assert!(acts.is_empty(), "{acts:?}");
-        // Nudged back from 0.8 s behind, then wobbling: once, and then left alone.
+        // Nudged back from 0.8 s behind, then wobbling: only ever sped up, never slowed (a
+        // wobbling sample can end the first correction short, and with the bar at 0.3 a second
+        // finishes it, F69), and then left alone.
         let (acts, _) = converge(-0.8, 120, 0.2);
-        assert_eq!(acts.len(), 2, "{acts:?}");
+        let speeds: Vec<f64> = acts
+            .iter()
+            .filter_map(|(_, a)| if let Act::Speed(r) = a { Some(*r) } else { None })
+            .collect();
+        assert!(speeds.iter().all(|r| *r != SLOWDOWN_RATE), "back and forth: {acts:?}");
+        assert!(speeds.len() <= 4, "{acts:?}");
+        assert_eq!(speeds.last(), Some(&1.0), "{acts:?}");
+        let last = acts.last().map_or(0, |(at, _)| *at);
+        assert!(last < 60_000, "still acting after a minute: {acts:?}");
     }
 
     #[test]
@@ -561,11 +610,18 @@ mod tests {
         let mut acts = drift.sample(11.7, false, 1.0, 0, room(0));
         assert_eq!(acts, [Act::Speed(SLOWDOWN_RATE)]);
         let mut pos = 10.8;
+        let mut rate = SLOWDOWN_RATE;
         for at in (1_000..=6_000).step_by(1_000) {
-            acts.extend(drift.sample(pos, false, SLOWDOWN_RATE, at, room(at)));
-            pos += SLOWDOWN_RATE;
+            for act in drift.sample(pos, false, rate, at, room(at)) {
+                if let Act::Speed(r) = act {
+                    rate = r;
+                }
+                acts.push(act);
+            }
+            pos += rate;
         }
         assert_eq!(acts.last(), Some(&Act::Speed(1.0)), "{acts:?}");
+        assert_eq!(rate, 1.0, "back at normal speed: {acts:?}");
     }
 
     #[test]
@@ -908,10 +964,40 @@ mod tests {
 
     #[test]
     fn a_player_a_little_off_is_left_alone() {
-        for gap in [0.3, -0.3, 0.45, -0.45] {
+        // Linux sat steady at -0.25 for 12 minutes (R1, all-12), its samples ±0.03 about it.
+        for gap in [0.25, -0.25, 0.28, -0.28] {
             let (acts, _) = follow(gap, 0, 60);
             assert!(acts.is_empty(), "{gap}: {acts:?}");
         }
+    }
+
+    /// Session F69: after a carry-on restart Android sat 0.33 to 0.37 s behind the room for
+    /// minutes, never nudged, outside the session's ±0.3 s bar. A gap that holds is brought back
+    /// inside 0.1 s, by speed alone, in one correction.
+    #[test]
+    fn a_player_steadily_a_third_of_a_second_off_is_brought_back() {
+        for gap in [-0.37_f64, 0.37] {
+            let (acts, gaps) = follow(gap, 0, 60);
+            let rate = if gap < 0.0 { SPEEDUP_RATE } else { SLOWDOWN_RATE };
+            assert_eq!(speeds(&acts), vec![rate, 1.0], "{gap}: {acts:?}");
+            assert!(!acts.iter().any(|(_, a)| matches!(a, Act::Seek(_))), "{acts:?}");
+            let end = gaps.last().unwrap().1;
+            assert!(end.abs() <= NUDGE_RESET, "{gap} ends {end:.3}: {gaps:?}");
+        }
+    }
+
+    /// F69: one sample's spike past the bar (players' reports jump up to ~0.27 s) starts no
+    /// correction: only a gap the last few samples hold does.
+    #[test]
+    fn one_outlier_sample_past_the_bar_starts_no_nudge() {
+        let mut drift = Drift::default();
+        let mut acts = Vec::new();
+        for s in 0..60_i64 {
+            let room = 100.0 + s as f64;
+            let off = if s == 30 { -0.4 } else { -0.1 };
+            acts.extend(drift.sample(room + off, false, 1.0, s * 1_000, Some((room, true))));
+        }
+        assert!(acts.is_empty(), "{acts:?}");
     }
 
     #[test]
