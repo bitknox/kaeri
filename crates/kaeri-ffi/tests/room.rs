@@ -6614,6 +6614,19 @@ type Says = Arc<dyn Fn(&str, String) + Send + Sync>;
 /// one line, no pause or play said for anyone's echo, and every seat ends on its place.
 #[test]
 fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_place() {
+    scrub_during_a_wait(false);
+}
+
+/// The same, on a slow machine (t1's GitHub runner, befb71dda): the room's wait and its place
+/// were read before the player was told to seek there, and the test's player took that seek only
+/// after the viewer's scrub, which then read as the room's own. The viewer scrubs only once the
+/// player has done what the room told it.
+#[test]
+fn a_scrub_released_during_a_rooms_wait_waits_for_the_rooms_seek_to_be_done() {
+    scrub_during_a_wait(true);
+}
+
+fn scrub_during_a_wait(slow: bool) {
     use std::sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
@@ -6678,11 +6691,31 @@ fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_p
     room.member_seeks("Mika".into(), 600.0);
     let obey = Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send)));
     let (view, members, before) = until_from(&engine, (Some(view), members), move |v, _, r| {
-        obey.lock().unwrap()(r);
+        // Slow: what the room told the player is read only after the room's state.
+        if !slow {
+            obey.lock().unwrap()(r);
+        }
         !v.playing
             && !v.waiting.is_empty()
             && v.position.is_some_and(|p| (p - 600.0).abs() < 1.0)
     });
+    // The player does what it was told before the viewer touches it: what was read with the
+    // room's state, then what comes after it, until it is there.
+    if slow {
+        obeying(Arc::clone(&player), Arc::clone(&send))(&before);
+    }
+    let landed =
+        |player: &Mutex<ClockPlayer>| (player.lock().unwrap().place() - 600.0).abs() < 1.0;
+    let (view, members, before_too) = if landed(&player) {
+        (view, members, Vec::new())
+    } else {
+        let (at, obey) =
+            (Arc::clone(&player), Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send))));
+        until_from(&engine, (Some(view), members), move |_, _, r| {
+            obey.lock().unwrap()(r);
+            landed(&at)
+        })
+    };
     thread::sleep(Duration::from_millis(1_500));
     // The viewer scrubs and lets go at 700, the room still waiting for Ren.
     player.lock().unwrap().jump(700.0);
@@ -6710,7 +6743,8 @@ fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_p
         .collect();
     stop.store(true, Ordering::SeqCst);
     reporter.join().unwrap();
-    let said: Vec<_> = [before, during, after].iter().flat_map(|r| lines(r)).collect();
+    let said: Vec<_> =
+        [before, before_too, during, after].iter().flat_map(|r| lines(r)).collect();
     let seeks: Vec<_> = said
         .iter()
         .filter_map(|k| match k {
