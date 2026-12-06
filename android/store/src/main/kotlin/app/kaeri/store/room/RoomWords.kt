@@ -224,6 +224,7 @@ class RoomCopy(private val context: Context) {
     val RECONNECTING get() = Strings.roomStateReconnecting(x)
     val LEFT get() = Strings.roomStateLeft(x)
     fun behind(s: Int) = Strings.roomStateBehind(x, s)
+    val CATCHING_UP get() = Strings.roomStateCatchingUp(x)
     fun loading(s: Int) = Strings.roomStateLoading(x, s)
     fun buffering(s: Int) = Strings.roomStateBuffering(x, s)
     fun onEpisode(e: String) = Strings.roomStateOtherEpisode(x, ep(e))
@@ -418,7 +419,7 @@ object RoomWords {
         view.carriedOn?.takeIf { it.past.isNotEmpty() }?.let { return RoomLine(c.WATCH_TOGETHER, c.carriedOn(if (it.byYou) c.YOU else it.by, it.past)) }
         view.moved?.let { return RoomLine(c.movedAway(it.by), if (it.went.isEmpty()) c.episodeAt(ep, clock(positionS)) else c.wentAlong(it.went)) }
         if (view.relays.isNotEmpty() && up < view.relays.size) return RoomLine(c.WATCH_TOGETHER, c.relaysDown(view.relays.size - up, view.relays.size))
-        if (you?.state == MemberState.BEHIND && you.behindS != null) return RoomLine(c.WATCH_TOGETHER, c.behindYou(you.behindS!!.toInt()))
+        if (you?.state == MemberState.BEHIND && you.behindS != null) return RoomLine(c.WATCH_TOGETHER, behindWords(c, you.behindS!!, c::behindYou))
         if (!view.playing && (view.pausedBy != null || view.pausedByYou)) {
             val by = if (view.pausedByYou) c.YOU_PAUSED else c.pausedBy(view.pausedBy!!)
             // The moment the room paused, as its chat line says it, not where this player stopped:
@@ -441,13 +442,20 @@ object RoomWords {
     /** Whether the room waits for [member] now. */
     fun waitedFor(view: RoomView, member: RoomMember): Boolean = view.waiting.any { it.id == member.id }
 
+    /**
+     * Behind by [behindS], in words: under a second it is Catching up with no seconds (F114: a jump
+     * that landed on the room still read "0 s behind"), otherwise [counted] with the whole seconds.
+     */
+    fun behindWords(c: RoomCopy, behindS: Float, counted: (Int) -> String): String =
+        if (behindS < 1.0f) c.CATCHING_UP else counted(behindS.toInt())
+
     /** The one word under a face, with its seconds where it counts them. */
     fun word(c: RoomCopy, view: RoomView, member: RoomMember, nowMs: Long): String {
         val base = when (member.state) {
             MemberState.WATCHING -> if (view.beforePlay) c.READY else c.WATCHING
             MemberState.READY -> c.READY
             MemberState.PAUSED -> if (member.pausedRoom) c.PAUSED_IT else c.PAUSED
-            MemberState.BEHIND -> c.behind((member.behindS ?: 0f).toInt())
+            MemberState.BEHIND -> behindWords(c, member.behindS ?: 0f, c::behind)
             // Loading the room's new place after someone sought: the room says why it waits, as
             // its line does (F70: the line said Seeking, the row Loading, for the same wait).
             MemberState.LOADING -> if (view.waiting.any { it.id == member.id && it.reason == WaitReason.SEEKING }) {
