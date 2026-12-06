@@ -7033,7 +7033,8 @@ fn a_room_rejoined_alone_starts_again_on_its_kept_episode() {
     let shown = first.room_episode.as_ref().expect("the kept room's episode on its card");
     assert_eq!((shown.id, shown.title.as_str()), (kept.id, kept.title.as_str()), "{first:?}");
     assert_eq!(shown.episode, kept.episode, "{first:?}");
-    // The room starts again on that episode: said to the app, at 0, before play.
+    // The room starts again on that episode: said to the app, at 0, before play. It is said
+    // inside the join, before RoomJoined, so it is in the join's read.
     let (id, episode) = (kept.id, kept.episode.clone());
     let started = move |r: &[Event]| {
         r.iter().any(|e| {
@@ -7041,10 +7042,11 @@ fn a_room_rejoined_alone_starts_again_on_its_kept_episode() {
                 if *i == id && *n == episode)
         })
     };
-    let starts = started.clone();
-    let (view, members, _) = until_from(&engine, (Some(view), members), move |v, _, r| {
-        starts(r) && v.before_play && v.position.is_some_and(|p| p.abs() < 0.5)
-    });
+    assert!(started(&joined), "{joined:?}");
+    // The starter head is in place before RoomJoined: read from the join's view, not waited
+    // for (a wait reads only events after it, and none need follow).
+    assert!(view.before_play, "{view:?}");
+    assert!(view.position.is_some_and(|p| p.abs() < 0.5), "{view:?}");
     assert_eq!(view.room_episode.as_ref().map(|e| e.episode.as_str()), Some(&*kept.episode));
     // Open the player opens it.
     engine.send(Command::Room(RoomCommand::OpenPlayer));
