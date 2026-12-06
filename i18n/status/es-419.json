@@ -18046,12 +18046,6 @@
     "at": "2026-10-31",
     "back": "Exit full screen"
   },
-  "player-exit-fullscreen": {
-    "source": "0d178752cb70",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-11-01"
-  },
   "player-failed-detail": {
     "source": "ec7a71bf3611",
     "state": "draft",
