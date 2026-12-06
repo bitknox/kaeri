@@ -89,11 +89,10 @@ pub fn line(view: &RoomView, moves: &Moves, now_ms: i64) -> Line {
         return plain(c::line_moved_away(by), c::line_went_along(&join_names(&went)));
     }
     if let Some(by) = &view.invited_by {
-        let sub = if view.over_cap {
-            c::line_over_cap(view.members.len())
-        } else {
-            c::line_invited_detail(&view.title, &view.episode)
-        };
+        // The show and its episode are the card's, once: under the invite only a full room's
+        // warning.
+        let sub =
+            if view.over_cap { c::line_over_cap(view.members.len()) } else { String::new() };
         return Line {
             title: c::line_invited(by),
             sub,
@@ -200,10 +199,8 @@ pub fn line(view: &RoomView, moves: &Moves, now_ms: i64) -> Line {
     if let Some(me) = you
         && me.state == MemberState::Behind
     {
-        return plain(
-            c::line_watching(),
-            c::line_behind(me.behind_s.unwrap_or(0.0).round() as i64),
-        );
+        let sub = behind_secs(me.behind_s).map_or_else(c::state_catching_up, c::line_behind);
+        return plain(c::line_watching(), sub);
     }
     let down = view.relays.len() - view.relays_up();
     if !view.relays.is_empty() && down > 0 {
@@ -248,6 +245,12 @@ pub struct Face {
     pub loud: bool,
 }
 
+/// The whole seconds a seat is behind the room, said as such from 1 s on. Under a second off
+/// (or unknown) the gap is closing: Catching up, never "Behind · 0 s" (F114).
+fn behind_secs(behind_s: Option<f32>) -> Option<i64> {
+    behind_s.filter(|s| *s >= 1.0).map(|s| s.round() as i64)
+}
+
 pub fn face(view: &RoomView, member: &RoomMember, now_ms: i64) -> Face {
     let secs = member.since_ms.map(|s| secs_since(s, now_ms));
     let progress = |s: Option<i64>| {
@@ -260,8 +263,20 @@ pub fn face(view: &RoomView, member: &RoomMember, now_ms: i64) -> Face {
         MemberState::Watching => (c::state_watching(), Ring::Water, 1.0),
         MemberState::Paused if member.paused_room => (c::state_paused_it(), Ring::Haze, 1.0),
         MemberState::Paused => (c::state_paused(), Ring::Haze, 1.0),
-        MemberState::Behind => {
-            (c::state_behind(member.behind_s.unwrap_or(0.0).round() as i64), Ring::Water, 1.0)
+        MemberState::Behind => (
+            behind_secs(member.behind_s).map_or_else(c::state_catching_up, c::state_behind),
+            Ring::Water,
+            1.0,
+        ),
+        // Loading the room's new place after someone sought: the room says why it waits, and so
+        // does the row (F70; Apple's row does the same).
+        MemberState::Loading
+            if view
+                .waiting
+                .iter()
+                .any(|w| w.id == member.id && w.reason == WaitReason::Seeking) =>
+        {
+            (c::state_seeking(secs.unwrap_or(0)), progress(secs), 1.0)
         }
         MemberState::Loading => (c::state_loading(secs.unwrap_or(0)), progress(secs), 1.0),
         MemberState::Buffering => (c::state_buffering(secs.unwrap_or(0)), progress(secs), 1.0),
@@ -327,6 +342,15 @@ mod tests {
     use crate::room::fixture;
 
     #[test]
+    fn an_invite_with_no_name_says_you_are_invited() {
+        let mut v = fixture::view("watching");
+        v.invited_by = Some(String::new());
+        assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "You're invited");
+        v.invited_by = Some("Mika".into());
+        assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "Mika invited you");
+    }
+
+    #[test]
     fn watching_says_where() {
         let v = fixture::view("watching");
         let l = line(&v, &Moves::default(), fixture::NOW);
@@ -377,6 +401,49 @@ mod tests {
         assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "Ren is still seeking");
         v.waiting[0].reason = WaitReason::Buffering;
         assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "Ren is still buffering");
+    }
+
+    /// F70: a seat the room waits for after a seek says Seeking on its row, as the heading does;
+    /// the engine sends the row as Loading, which has no word of its own for a seek.
+    #[test]
+    fn a_row_the_room_waits_for_after_a_seek_says_seeking() {
+        let mut v = fixture::view("wait");
+        let ren = v.members.iter().find(|m| m.name == "Ren").unwrap().clone();
+        assert_eq!(ren.state, MemberState::Loading);
+        assert_eq!(face(&v, &ren, fixture::NOW).word, "Loading · 6\u{a0}s");
+        v.waiting[0].reason = WaitReason::Seeking;
+        assert_eq!(line(&v, &Moves::default(), fixture::NOW).sub, "Seeking · 6\u{a0}s");
+        assert_eq!(
+            face(&v, &ren, fixture::NOW).word,
+            "Seeking · 6\u{a0}s",
+            "the row as the heading"
+        );
+    }
+
+    /// F114: Behind holds until a seat is within 1 s of the room for 2 s, so a seat that had
+    /// caught up read "Behind · 0 s" on its row and "You're 0 s behind" in the heading. Under a
+    /// second off (or unknown) both say Catching up, with no seconds.
+    #[test]
+    fn under_a_second_behind_reads_catching_up_not_zero_seconds() {
+        let catching = kaeri_i18n::t::room_state_catching_up();
+        let row = |s: Option<f32>| {
+            let mut v = fixture::view("behind");
+            v.members[2].behind_s = s;
+            face(&v, &v.members[2], fixture::NOW).word
+        };
+        let heading = |s: Option<f32>| {
+            let mut v = fixture::view("self-behind");
+            v.members[0].behind_s = s;
+            line(&v, &Moves::default(), fixture::NOW).sub
+        };
+        for s in [Some(0.0), Some(0.4), Some(0.6), Some(0.99), None] {
+            assert_eq!(row(s), catching, "the row at {s:?}");
+            assert_eq!(heading(s), catching, "the heading at {s:?}");
+        }
+        assert_eq!(row(Some(1.0)), c::state_behind(1));
+        assert_eq!(row(Some(4.4)), c::state_behind(4));
+        assert_eq!(heading(Some(1.0)), c::line_behind(1));
+        assert_eq!(heading(Some(4.4)), c::line_behind(4));
     }
 
     #[test]

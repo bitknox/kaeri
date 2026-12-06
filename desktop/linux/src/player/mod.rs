@@ -38,6 +38,8 @@ use crate::{
 
 mod clock;
 mod coming;
+#[cfg(feature = "fixtures")]
+pub mod drive;
 mod marking;
 #[cfg(feature = "fixtures")]
 mod panel_demo;
@@ -194,6 +196,10 @@ pub struct PlayerView {
     undo: Cell<Option<Undo>>,
     /// Since when the skip offer has shown, for a controller's A to take it only while it is new.
     skip_since: Cell<Option<Instant>>,
+    /// Whether the room was told this device is choosing a source (the panel's Sources).
+    choosing: Cell<bool>,
+    /// What the skip button skips, and to where.
+    skip_offer: Cell<Option<(SkipKind, f64)>>,
     /// Marking skip times: the bar the engine describes, the prompt up, and the times the
     /// Skip times list shows. See `marking.rs`.
     marking: RefCell<Option<SkipMarkView>>,
@@ -252,7 +258,7 @@ pub struct PlayerView {
     stall_since: Cell<Option<Instant>>,
     /// The notices the player showed in a room (what members did, what they said): they go
     /// when the room is left, so none is still up in the next room or out of one.
-    room_toasts: RefCell<Vec<glib::WeakRef<adw::Toast>>>,
+    room_toasts: crate::notices::RoomToasts,
     /// An invite opened the player over the main window: when it goes unjoined, so does the
     /// player.
     invite_alone: Cell<bool>,
@@ -264,6 +270,8 @@ pub struct PlayerView {
     /// The room around the player: the column beside the video, the strip and the banner.
     pub(crate) room: Rc<crate::room::Room>,
     stats: Rc<stats::Stats>,
+    /// A press and drag on the seek bar: in a room, its one seek waits for the release.
+    scrub: RefCell<timeline::Scrub>,
 }
 
 /// An automatic skip that can still be undone: where it started, when, and where it landed.
@@ -484,6 +492,7 @@ impl PlayerView {
             idle: RefCell::default(),
             fade: RefCell::default(),
             held_until: Cell::new(Instant::now()),
+            scrub: RefCell::default(),
             said_second: Cell::new(-1),
             state: RefCell::default(),
             over_bar: Cell::new(false),
@@ -511,6 +520,8 @@ impl PlayerView {
             resume_reached: Cell::new(false),
             undo: Cell::new(None),
             skip_since: Cell::new(None),
+            skip_offer: Cell::new(None),
+            choosing: Cell::new(false),
             marking: RefCell::new(None),
             skip_prompt: Cell::new(None),
             prompt_timer: RefCell::new(None),
@@ -550,7 +561,7 @@ impl PlayerView {
             frame: Cell::new(None),
             mini_at: Cell::new(None),
             stall_since: Cell::new(None),
-            room_toasts: RefCell::default(),
+            room_toasts: crate::notices::RoomToasts::default(),
             invite_alone: Cell::new(false),
             room_marks: RefCell::default(),
             stall_tick: RefCell::default(),
@@ -705,12 +716,8 @@ impl PlayerView {
             MediaAction::Rate(rate) => self
                 .send(PlayerCommand::SpeedTo(rate.clamp(SPEEDS[0], SPEEDS[SPEEDS.len() - 1]))),
             MediaAction::Volume(level) => {
-                let now = self
-                    .player
-                    .as_ref()
-                    .and_then(|p| p.mpv().get("volume"))
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(100.0);
+                // As observed: never asked of mpv on this thread (see `read_speed`).
+                let now = self.state.borrow().volume.unwrap_or(100.0);
                 self.send(PlayerCommand::Volume(level * 100.0 - now));
             }
         }
@@ -1324,10 +1331,10 @@ impl PlayerView {
         self.open();
     }
 
-    /// What a button on the starting screen does.
     /// Sub or Dub picked on the starting screen. A playback that found its source switches
     /// itself. Before that, and after a failure, there is no playback to hear it, so the play
-    /// starts again looking for the other translation, for this session only.
+    /// starts again looking for the other translation: for this play and its title only, never
+    /// Settings or another title.
     fn start_translation(&self, translation: Translation) {
         let again = {
             let mut start = self.start.borrow_mut();
@@ -1344,8 +1351,12 @@ impl PlayerView {
             None => self.send(PlayerCommand::Choose(PlayerChoice::Translation(translation))),
             Some((id, episode, from_start)) => {
                 self.start_wanted.set(Some(translation));
-                self.ctx.hub.send(Command::SetTranslation { translation });
-                self.ctx.hub.send(Command::Play { id, episode, from_start });
+                self.ctx.hub.send(Command::Play {
+                    id,
+                    episode,
+                    from_start,
+                    translation: Some(translation),
+                });
             }
         }
     }
@@ -1393,7 +1404,7 @@ impl PlayerView {
                 self.ctx.hub.send(if self.room.in_room() {
                     room_play(id, episode)
                 } else {
-                    Command::Play { id, episode, from_start: false }
+                    Command::Play { id, episode, from_start: false, translation: None }
                 });
             }
             A::FixMatch => {
@@ -1466,7 +1477,8 @@ impl PlayerView {
                 if self.panel_asked.take().is_some() {
                     self.ui.side.listing_dropped();
                 }
-                if self.title_id.replace(Some(*id)) != Some(*id) {
+                let before = self.title_id.replace(Some(*id));
+                if before != Some(*id) {
                     self.has_dub.set(None);
                     self.dub.take();
                     self.table.take();
@@ -1476,12 +1488,18 @@ impl PlayerView {
                         playing_source: found.map(|(_, source)| source),
                         ..side_panel::Data::default()
                     });
-                    if *id != kaeri_model::opened::UNTRACKED {
-                        self.ctx.hub.send(Command::LoadDub(*id));
-                        // The synopses for the Episodes panel, and the show's own protection.
-                        self.ctx.hub.send(Command::LoadEpisodes(*id));
-                        self.ctx.hub.send(Command::LoadShowSettings { id: *id });
-                    }
+                }
+                let asks = start_asks(before, *id);
+                if asks.show {
+                    self.ctx.hub.send(Command::LoadDub(*id));
+                }
+                if asks.episodes {
+                    // The synopses for the Episodes panel, and what's watched.
+                    self.ctx.hub.send(Command::LoadEpisodes(*id));
+                }
+                if asks.show {
+                    // The show's own protection.
+                    self.ctx.hub.send(Command::LoadShowSettings { id: *id });
                 }
                 self.ui.show.set_label(title);
                 self.late.set(false);
@@ -1562,7 +1580,8 @@ impl PlayerView {
                 )));
                 self.rebuild_menus();
             }
-            PlayerUi::Skip { kind, .. } => {
+            PlayerUi::Skip { kind, to } => {
+                self.skip_offer.set(Some((*kind, *to)));
                 self.ui.skip_button.set_label(&match kind {
                     SkipKind::Opening => t::player_skip_opening(),
                     SkipKind::Ending => t::player_skip_ending(),
@@ -1609,10 +1628,13 @@ impl PlayerView {
                 self.wake();
             }
             PlayerUi::StallCleared => self.stall_over(),
-            PlayerUi::Alert { text, .. } => {
+            PlayerUi::Alert { text, kind } => {
                 let toast = self.ctx.alert_toast(&crate::catalog::shown(text));
                 if self.in_room() {
-                    self.room_toasts.borrow_mut().push(toast.downgrade());
+                    // A room line (a member's act or words) comes as information; an alert of
+                    // the player's own is kept as it is.
+                    let line = *kind == kaeri_model::notice::NoticeKind::Info;
+                    self.room_toasts.add(&self.ctx.notices, &toast, line);
                 }
             }
             PlayerUi::Thumbnails { url } => self.preview.thumbnails(url.as_deref()),
@@ -1723,6 +1745,19 @@ impl PlayerView {
         }
     }
 
+    /// Skip, from its button, S or Return. In a room the opening is skipped for everyone, to
+    /// this device's own skip data: "Mika skipped the opening".
+    fn take_skip(&self) {
+        match self.skip_offer.get() {
+            Some((SkipKind::Opening, to)) if self.room.joined() => {
+                self.ctx
+                    .hub
+                    .send(Command::Room(kaeri_model::room::RoomCommand::SkipOpening { to }));
+            }
+            _ => self.send(PlayerCommand::TakeSkip),
+        }
+    }
+
     /// Whether this device is in a room, which moves on together.
     fn in_room(&self) -> bool {
         self.room.in_room()
@@ -1799,7 +1834,8 @@ impl PlayerView {
 
     /// The Subtitles and Audio menu, from the file's tracks as they are now.
     fn fill_tracks(&self) {
-        let list = self.player.as_ref().and_then(|p| p.mpv().get("track-list"));
+        // As observed: never asked of mpv on this thread, which draws its frames (F38).
+        let list = self.player.as_ref().and_then(|p| p.observed("track-list"));
         let tracks = list.as_ref().map(tracks::tracks).unwrap_or_default();
         let playing = !tracks.is_empty() && !self.ui.starting.is_visible();
         self.subtitle_action
@@ -1858,20 +1894,31 @@ impl PlayerView {
                 return;
             };
             let path = path.to_string_lossy().into_owned();
-            let added = view.player.as_ref().map(|player| {
-                player.mpv().command(&[tracks::add_command(kind), &path, "select"])
+            let Some(player) = view.player.as_ref() else {
+                view.ctx.toast(&t::player_could_not_start());
+                return;
+            };
+            // mpv loads the file on the host's thread, never this one (F38); its answer comes
+            // back here.
+            let (tx, rx) = async_channel::bounded(1);
+            player.command_answered(&[tracks::add_command(kind), &path, "select"], move |r| {
+                let _ = tx.send_blocking(r.map_err(|e| e.to_string()));
             });
-            match added {
-                Some(Ok(())) => view.fill_tracks(),
-                Some(Err(e)) => {
-                    tracing::warn!(error = %e, "mpv did not load the track");
-                    view.ctx.toast(&match kind {
-                        TrackKind::Subtitle => t::player_subtitle_file_failed(),
-                        TrackKind::Audio => t::player_audio_file_failed(),
-                    });
+            let weak = Rc::downgrade(&view);
+            glib::spawn_future_local(async move {
+                let Ok(added) = rx.recv().await else { return };
+                let Some(view) = weak.upgrade() else { return };
+                match added {
+                    Ok(()) => view.fill_tracks(),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "mpv did not load the track");
+                        view.ctx.toast(&match kind {
+                            TrackKind::Subtitle => t::player_subtitle_file_failed(),
+                            TrackKind::Audio => t::player_audio_file_failed(),
+                        });
+                    }
                 }
-                None => view.ctx.toast(&t::player_could_not_start()),
-            }
+            });
             view.wake();
         });
     }
@@ -2011,10 +2058,13 @@ impl PlayerView {
         if let (Some(player), Some(duration)) = (&self.player, state.duration) {
             if self.engine_marks.borrow().is_some() {
                 self.show_marks(duration);
-            } else if state.has_picture && self.chapters_due.replace(false) {
-                let chapters = player.mpv().get("chapter-list").map(|v| timeline::chapters(&v));
-                ui.marked
-                    .set(timeline::segments(&chapters.unwrap_or_default(), duration), duration);
+            } else if state.has_picture && self.chapters_due.get() {
+                // As observed (F38): drawn once mpv has said the file's chapters.
+                if let Some(list) = player.observed("chapter-list") {
+                    self.chapters_due.set(false);
+                    let chapters = timeline::chapters(&list);
+                    ui.marked.set(timeline::segments(&chapters, duration), duration);
+                }
             }
         }
         // Where an automatic skip landed, which Undo's 6 s of playback count from.
@@ -2046,13 +2096,12 @@ impl PlayerView {
         }
     }
 
-    /// The speed mpv plays at, onto the speed button, its menu and the media controls.
+    /// The speed the viewer plays at, onto the speed button, its menu and the media controls:
+    /// mpv's, as the host observed it (asking mpv here, on the main thread, can deadlock with
+    /// its core waiting for this thread to draw), without a room's nudge.
     fn read_speed(&self) {
-        let Some(speed) =
-            self.player.as_ref().and_then(|p| p.mpv().get("speed")).and_then(|v| v.as_f64())
-        else {
-            return;
-        };
+        let Some(speed) = self.state.borrow().speed else { return };
+        let speed = shown_speed(speed, self.in_room());
         if (speed - self.speed.replace(speed)).abs() < 0.001 && self.ui.speed.label().is_some()
         {
             return;
@@ -2203,7 +2252,7 @@ impl PlayerView {
         let style = self.subtitle_style();
         let state = self.state.borrow();
         timeline::lift_subtitles(
-            player.mpv(),
+            player,
             bar,
             self.ui.stage.height(),
             style.as_ref(),
@@ -2222,7 +2271,7 @@ impl PlayerView {
         let (Some(player), Some(style)) = (&self.player, self.subtitle_style()) else {
             return;
         };
-        timeline::style_subtitles(player.mpv(), &style, 0.0);
+        timeline::style_subtitles(player, &style, 0.0);
         self.lift(self.shown.get());
     }
 
@@ -2532,7 +2581,7 @@ impl PlayerView {
         add("forward-10", None, Box::new(|v, _| v.send(PlayerCommand::Seek(10.0))));
         add("fullscreen", None, Box::new(|v, _| v.fullscreen(None)));
         add("mini", None, Box::new(|v, _| v.toggle_mini()));
-        add("skip", None, Box::new(|v, _| v.send(PlayerCommand::TakeSkip)));
+        add("skip", None, Box::new(|v, _| v.take_skip()));
         add(
             "undo-skip",
             None,
@@ -2685,18 +2734,58 @@ impl PlayerView {
             }
         });
 
-        // A drag on the timeline seeks.
+        // A drag on the timeline seeks: solo as it goes, in a room once, where it is let go.
         ui.timeline.connect_change_value({
             let weak = Rc::downgrade(self);
-            move |_, _, value| {
+            move |scale, _, value| {
                 if let Some(view) = weak.upgrade() {
                     view.held_until.set(Instant::now() + Duration::from_millis(400));
-                    view.send(PlayerCommand::SeekTo(value));
+                    let in_room = view.in_room();
+                    if let Some(to) = view.scrub.borrow_mut().value(value, in_room) {
+                        view.send(PlayerCommand::SeekTo(to));
+                    } else {
+                        // Held in a room: the line and the frame there move, nothing seeks.
+                        let duration = view.state.borrow().duration.unwrap_or(0.0);
+                        if duration > 0.0
+                            && let Some(x) = timeline::x_at(scale, value / duration)
+                        {
+                            let near = view.ui.marked.tick_near(value, duration);
+                            let (at, tick) = timeline::preview_at(value, near.as_ref());
+                            view.preview.show(x, at, view.ui.marked.at(at), tick);
+                        }
+                    }
                     view.wake();
                 }
                 glib::Propagation::Proceed
             }
         });
+        // Its press and release, seen before the bar takes them.
+        let scrubbing = gtk::EventControllerLegacy::new();
+        scrubbing.set_propagation_phase(gtk::PropagationPhase::Capture);
+        scrubbing.connect_event({
+            let weak = Rc::downgrade(self);
+            move |_, event| {
+                let Some(view) = weak.upgrade() else { return glib::Propagation::Proceed };
+                match event.event_type() {
+                    gdk::EventType::ButtonPress | gdk::EventType::TouchBegin => {
+                        view.scrub.borrow_mut().press();
+                    }
+                    gdk::EventType::ButtonRelease
+                    | gdk::EventType::TouchEnd
+                    | gdk::EventType::TouchCancel => {
+                        if let Some(to) = view.scrub.borrow_mut().release() {
+                            view.held_until.set(Instant::now() + Duration::from_millis(400));
+                            view.send(PlayerCommand::SeekTo(to));
+                            view.preview.hide();
+                            view.wake();
+                        }
+                    }
+                    _ => {}
+                }
+                glib::Propagation::Proceed
+            }
+        });
+        ui.timeline.add_controller(scrubbing);
         // Hovering the timeline shows the frame there.
         let hover = gtk::EventControllerMotion::new();
         hover.connect_motion({
@@ -2708,8 +2797,9 @@ impl PlayerView {
                     && has_duration
                 {
                     let duration = view.state.borrow().duration.unwrap_or(0.0);
-                    let tick = view.ui.marked.tick_label(seconds, duration);
-                    view.preview.show(x, seconds, view.ui.marked.at(seconds), tick);
+                    let near = view.ui.marked.tick_near(seconds, duration);
+                    let (at, tick) = timeline::preview_at(seconds, near.as_ref());
+                    view.preview.show(x, at, view.ui.marked.at(at), tick);
                 }
             }
         });
@@ -2726,12 +2816,7 @@ impl PlayerView {
             let weak = Rc::downgrade(self);
             move |_, _, value| {
                 if let Some(view) = weak.upgrade() {
-                    let now = view
-                        .player
-                        .as_ref()
-                        .and_then(|p| p.mpv().get("volume"))
-                        .and_then(|v| v.as_f64())
-                        .unwrap_or(100.0);
+                    let now = view.state.borrow().volume.unwrap_or(100.0);
                     view.send(PlayerCommand::Volume(value - now));
                 }
                 glib::Propagation::Proceed
@@ -2901,8 +2986,7 @@ impl PlayerView {
     #[cfg(feature = "fixtures")]
     pub fn shot_style(&self, subtitle: Option<&str>) {
         if let (Some(player), Some(subtitle)) = (&self.player, subtitle) {
-            let _ =
-                player.mpv().command(&["sub-add", subtitle, "select", "Lantern Road", "eng"]); // i18n-skip
+            player.command_later(&["sub-add", subtitle, "select", "Lantern Road", "eng"]); // i18n-skip
             return;
         }
         self.ui.style.popup();
@@ -2933,8 +3017,8 @@ impl PlayerView {
             { "title": "Episode", "time": 16.0 }, // i18n-skip
             { "title": "Ending", "time": 50.0 }, // i18n-skip
         ]);
-        let _ = player.mpv().set("chapter-list", &list);
-        let _ = player.mpv().command(&["sub-add", subtitle, "select"]);
+        player.set_later("chapter-list", list);
+        player.command_later(&["sub-add", subtitle, "select"]);
         self.chapters_due.set(true);
     }
 
@@ -2942,8 +3026,7 @@ impl PlayerView {
     #[cfg(feature = "fixtures")]
     pub fn shot_tracks(&self, subtitle: Option<&str>) {
         if let (Some(player), Some(subtitle)) = (&self.player, subtitle) {
-            let _ =
-                player.mpv().command(&["sub-add", subtitle, "select", "Lantern Road", "eng"]); // i18n-skip
+            player.command_later(&["sub-add", subtitle, "select", "Lantern Road", "eng"]); // i18n-skip
             return;
         }
         self.ui.tracks.popup();
@@ -3237,8 +3320,9 @@ impl PlayerView {
         let Some(duration) = self.state.borrow().duration else { return };
         let Some(x) = timeline::x_at(&self.ui.timeline, fraction) else { return };
         let seconds = duration * fraction;
-        let tick = self.ui.marked.tick_label(seconds, duration);
-        self.preview.show(x, seconds, self.ui.marked.at(seconds), tick);
+        let near = self.ui.marked.tick_near(seconds, duration);
+        let (at, tick) = timeline::preview_at(seconds, near.as_ref());
+        self.preview.show(x, at, self.ui.marked.at(at), tick);
         self.wake();
     }
 
@@ -3343,13 +3427,7 @@ impl PlayerView {
             Event::RoomLeft { why } => {
                 self.room_marks.replace(Vec::new());
                 self.ui.marked.set_reactions(Vec::new());
-                let shown: Vec<adw::Toast> = self
-                    .room_toasts
-                    .take()
-                    .iter()
-                    .filter_map(|toast| toast.upgrade())
-                    .collect();
-                self.ctx.notices.dismiss(shown);
+                self.ctx.notices.dismiss(self.room_toasts.take());
                 // Out of the room, a failed start is the player's own to say again.
                 self.ui.start.quiet(false);
                 use kaeri_model::room::RoomLeftWhy as W;
@@ -3358,10 +3436,28 @@ impl PlayerView {
                     W::Left | W::Moved | W::Unreachable => None,
                     W::Full => Some(kaeri_i18n::t::room_error_full()),
                     W::OldInvite => Some(kaeri_i18n::t::room_error_old_invite()),
-                    W::Failed { reason } => Some(crate::say::msg(reason)),
+                    // The invite replaced, or no one answered: an alert with a title by reason.
+                    W::Failed { reason } => match crate::room::dialogs::join_failure(reason) {
+                        Some(said) => {
+                            crate::room::dialogs::join_failed(&self.ctx.window, said);
+                            None
+                        }
+                        None => Some(crate::say::msg(reason)),
+                    },
                 };
+                let ended = said.is_some();
                 if let Some(said) = said {
                     self.ctx.toast(&said);
+                }
+                // A room that ended before it gave this device anything to play (no one in it
+                // answered the join): the player that opened for its invite goes with it, as
+                // when the invite itself goes.
+                let empty = {
+                    let state = self.state.borrow();
+                    state.position.is_none() && state.duration.is_none()
+                };
+                if ended && empty && self.invite_alone.take() {
+                    self.close();
                 }
             }
             _ => {}
@@ -3455,15 +3551,11 @@ impl PlayerView {
     fn show_room_controls(&self) {
         let in_room = self.in_room();
         self.ui.up_buttons.set_visible(!in_room);
-        if in_room {
-            self.close_panel();
+        // Episodes and Sources stays: an episode picked there plays for everyone, and Sources
+        // is how a source is chosen for the room's episode.
+        if !in_room {
+            self.room_choosing(false);
         }
-        self.ui.episodes.set_sensitive(!in_room);
-        self.ui.episodes.set_tooltip_text(Some(&if in_room {
-            t::party_next_off()
-        } else {
-            t::player_panel()
-        }));
         // Faded rather than added, so nothing moves.
         self.ui.people_dot.set_opacity(if in_room { 1.0 } else { 0.0 });
     }
@@ -3495,7 +3587,15 @@ impl PlayerView {
         // The room opens its own episode in a fresh player, as joining from an invite does. An
         // invite not yet answered, or one whose relays don't answer, shows over the episode
         // playing.
-        if !matches!(scene, Scene::Invited | Scene::InvitedFull | Scene::Unreachable) {
+        let invited = matches!(
+            scene,
+            Scene::Invited
+                | Scene::InvitedFull
+                | Scene::Unreachable
+                | Scene::NameInvited
+                | Scene::NameInvitedAnon
+        );
+        if !invited {
             self.close();
         }
         let (done, heard) = async_channel::bounded::<bool>(1);
@@ -3515,8 +3615,9 @@ impl PlayerView {
             if !joined {
                 tracing::warn!(shot, "the room's scene did not get the device in");
             }
-            if matches!(scene, Scene::Invited | Scene::InvitedFull | Scene::Unreachable) {
-                me.room.peek(&staged.invite("Mika")); // i18n-skip
+            if invited {
+                let by = if scene == Scene::NameInvitedAnon { "" } else { "Mika" }; // i18n-skip
+                me.room.peek(&staged.invite(by));
             }
             // The room counts in and the episode loads at its place before the frame is taken.
             glib::timeout_add_local_once(Duration::from_secs(6), move || {
@@ -3600,6 +3701,17 @@ impl PlayerView {
             let x = (at.x() + at.width() / 2.0 - width / 2.0)
                 .clamp(0.0, (window.width() as f32 - width).max(0.0));
             return Some((popover.upcast(), x, at.y() + at.height()));
+        }
+        // Your own row's menu, where the secondary click asked for it.
+        let menu = self.room.column.own_menu();
+        if menu.is_visible() {
+            let list = menu.parent()?.compute_bounds(window)?;
+            let (_, point) = menu.pointing_to();
+            return Some((
+                menu.upcast(),
+                list.x() + point.x() as f32,
+                list.y() + point.y() as f32,
+            ));
         }
         None
     }
@@ -3726,19 +3838,18 @@ impl PlayerView {
             Key::Down => self.send(PlayerCommand::Volume(-5.0)),
             Key::m | Key::M => {
                 if let Some(player) = &self.player {
-                    let _ = player.mpv().command(&["cycle", "mute"]);
+                    player.command_later(&["cycle", "mute"]);
                 }
             }
             Key::f | Key::F | Key::F11 if self.mini.get().is_none() => self.fullscreen(None),
             Key::p | Key::P => self.toggle_mini(),
-            Key::s | Key::S if self.ui.skip.shown() => self.send(PlayerCommand::TakeSkip),
+            Key::s | Key::S if self.ui.skip.shown() => self.take_skip(),
             Key::n => self.play_next(),
             Key::N if self.in_room() => {}
             Key::N => self.send(PlayerCommand::Step(-1)),
             Key::bracketleft => self.step_speed(false),
             Key::bracketright => self.step_speed(true),
             Key::BackSpace => self.ask_speed(1.0),
-            Key::e | Key::E if self.in_room() => {}
             Key::e | Key::E => self.toggle_panel(),
             Key::t | Key::T => self.ui.tracks.popup(),
             Key::i | Key::I => self.toggle_stats(),
@@ -3749,7 +3860,7 @@ impl PlayerView {
             }
             Key::Return | Key::KP_Enter => {
                 if self.ui.skip.shown() {
-                    self.send(PlayerCommand::TakeSkip);
+                    self.take_skip();
                 } else if self.ui.up_next.shown() {
                     self.play_next();
                 } else if self.ui.stall.shown() {
@@ -3859,8 +3970,10 @@ impl PlayerView {
 fn log_pacing(pacing: Rc<video::Pacing>, player: Rc<Player>) {
     glib::timeout_add_seconds_local(2, move || {
         let (fps, worst) = pacing.take();
-        let mpv = player.mpv();
-        let get = |p: &str| mpv.get(p).map(|v| v.to_string()).unwrap_or_else(|| "-".into());
+        // As observed, never asked of mpv on this thread (F38); estimated-vf-fps isn't
+        // observed, so it reads "-".
+        let get =
+            |p: &str| player.observed(p).map(|v| v.to_string()).unwrap_or_else(|| "-".into());
         tracing::info!(
             drawn_fps = format!("{fps:.1}"),
             worst_gap_ms = format!("{worst:.1}"),
@@ -3884,6 +3997,12 @@ fn episode_line(number: &str, translation: Option<Translation>, title: Option<&s
         Some(title) if !title.is_empty() => [line.as_str(), title].join(" · "),
         _ => line,
     }
+}
+
+/// The speed the viewer chose, as the button says it: in a room, a player nudged to 0.95× or
+/// 1.05× toward the others still plays at normal speed as far as the viewer is concerned.
+fn shown_speed(speed: f64, in_room: bool) -> f64 {
+    if in_room && (speed - 1.0).abs() <= 0.051 { 1.0 } else { speed }
 }
 
 /// A speed as its button and menu say it: "1×", "1.25×".
@@ -3985,7 +4104,11 @@ impl PlayerView {
 
     /// Slide the panel in on `tab`: the header stays, the bottom bar goes, the video dims.
     fn open_panel(&self, tab: PanelTab) {
-        if self.in_room() || self.start.borrow().is_some() || self.mini.get().is_some() {
+        // Over a start, only in a room where it ended without playing: Sources is where another
+        // source for the room's episode is chosen.
+        let start_open =
+            self.start.borrow().as_ref().is_some_and(|s| !s.failed() || !self.in_room());
+        if start_open || self.mini.get().is_some() {
             return;
         }
         self.close_menus_only();
@@ -4012,6 +4135,20 @@ impl PlayerView {
             self.ui.side.widget.set_visible(true);
         }
         side.open(tab);
+        self.room_choosing(tab == PanelTab::Sources);
+    }
+
+    /// Tell the room whether this device is choosing a source: the panel on Sources, in a
+    /// room, while nothing plays here (the room's episode had no source). The others read
+    /// "Choosing a source". While the episode plays, a switch is this device's own.
+    fn room_choosing(&self, open: bool) {
+        let nothing_plays = self.start.borrow().is_some();
+        let open = open && self.room.joined() && nothing_plays;
+        if self.choosing.replace(open) != open {
+            self.ctx
+                .hub
+                .send(Command::Room(kaeri_model::room::RoomCommand::ChoosingSource { open }));
+        }
     }
 
     pub fn close_panel(&self) {
@@ -4019,6 +4156,7 @@ impl PlayerView {
         if !side.is_open() {
             return;
         }
+        self.room_choosing(false);
         let focus_was_in =
             GtkWindowExt::focus(&self.ctx.window).is_some_and(|f| side.holds(&f));
         side.close();
@@ -4124,8 +4262,11 @@ impl PlayerView {
         let id = self.title_id.get();
         match act {
             Act::Close => self.close_panel(),
-            Act::Tab(PanelTab::Sources) => self.load_panel_sources(),
-            Act::Tab(PanelTab::Episodes) => {}
+            Act::Tab(PanelTab::Sources) => {
+                self.load_panel_sources();
+                self.room_choosing(true);
+            }
+            Act::Tab(PanelTab::Episodes) => self.room_choosing(false),
             Act::Episode(action, number) => {
                 match action {
                     EpisodeAction::MarkWatched => {
@@ -4148,6 +4289,7 @@ impl PlayerView {
                             id,
                             episode: number,
                             from_start: true,
+                            translation: None,
                         }),
                         None => self.send(PlayerCommand::Choose(PlayerChoice::Episode(number))),
                     },
@@ -4159,6 +4301,19 @@ impl PlayerView {
             Act::Release(candidate) => {
                 let Some(id) = id else { return };
                 let episode = self.episode_line.borrow().0.clone();
+                // Nothing plays here (the room's episode had no source): the pick plays the
+                // room's episode at its place, as Choose a source does.
+                if self.in_room() && self.start.borrow().is_some() {
+                    self.choosing.set(false);
+                    self.close_panel();
+                    self.ctx.hub.send(Command::PlaySource {
+                        id,
+                        episode,
+                        provider_id: candidate.provider_id,
+                        source_id: candidate.id,
+                    });
+                    return;
+                }
                 self.ui.side.asked(SwitchTarget::release(&candidate), Some(candidate.clone()));
                 self.ctx.hub.send(Command::SwitchSource {
                     id,
@@ -4801,12 +4956,51 @@ fn resume_note_ends(from: f64, position: f64, reached: &mut bool) -> bool {
 /// A room's episode opens at the start: the room moves the player to its place from there, so
 /// this device's own resume point never shows in a room (Neon, the engine's second pass).
 fn room_play(id: AnilistId, episode: String) -> Command {
-    Command::Play { id, episode, from_start: true }
+    Command::Play { id, episode, from_start: true, translation: None }
+}
+
+/// What a playback's start asks the engine for.
+#[derive(Debug, PartialEq, Eq)]
+struct StartAsks {
+    /// The show's dub and own settings: once a show.
+    show: bool,
+    /// The episode table, for the Episodes panel and its watched marks.
+    episodes: bool,
+}
+
+/// What a start of `id` asks for, after a start of `before`. The episode table is asked for on
+/// every start, as progress made since (in a room, the episode the room just finished) changes
+/// its watched marks; the table shown stays until the answer replaces it. An opened link played
+/// without tracking has no title behind it to ask about.
+fn start_asks(before: Option<AnilistId>, id: AnilistId) -> StartAsks {
+    let tracked = id != kaeri_model::opened::UNTRACKED;
+    StartAsks { show: tracked && before != Some(id), episodes: tracked }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F118: the episode table was asked for only when the show changed, so in a room the
+    /// next episode, or the same show opened again, kept the table from the first open: an
+    /// episode the room finished never read Watched. Every start asks for it again.
+    #[test]
+    fn every_start_asks_for_the_episode_table_again() {
+        let show = AnilistId::new(900_001);
+        let other = AnilistId::new(900_002);
+        assert_eq!(start_asks(None, show), StartAsks { show: true, episodes: true });
+        assert_eq!(
+            start_asks(Some(show), show),
+            StartAsks { show: false, episodes: true },
+            "the next episode, or the show opened again"
+        );
+        assert_eq!(start_asks(Some(show), other), StartAsks { show: true, episodes: true });
+        let untracked = kaeri_model::opened::UNTRACKED;
+        assert_eq!(
+            start_asks(Some(show), untracked),
+            StartAsks { show: false, episodes: false }
+        );
+    }
 
     #[test]
     fn the_resume_note_waits_for_the_playhead_to_reach_the_resume_point() {
@@ -4889,6 +5083,11 @@ mod tests {
 
     #[test]
     fn speeds_read_without_trailing_zeros() {
+        // A room's nudge toward the others is not the viewer's speed (F37).
+        assert_eq!(shown_speed(1.05, true), 1.0);
+        assert_eq!(shown_speed(0.95, true), 1.0);
+        assert_eq!(shown_speed(1.05, false), 1.05);
+        assert_eq!(shown_speed(1.5, false), 1.5);
         assert_eq!(speed_label(1.0), "1×");
         assert_eq!(speed_label(1.25), "1.25×");
         assert_eq!(speed_label(0.5), "0.5×");

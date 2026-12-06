@@ -6164,6 +6164,12 @@
   <data name="PlayerSheetEpisodesLoading" xml:space="preserve">
     <value>Die Episodenliste ist unterwegs.</value>
   </data>
+  <data name="PlayerEnterFullScreen" xml:space="preserve">
+    <value>Vollbild aktivieren</value>
+  </data>
+  <data name="PlayerExitFullScreen" xml:space="preserve">
+    <value>Vollbild beenden</value>
+  </data>
   <data name="PrivateMode" xml:space="preserve">
     <value>Privater Modus</value>
   </data>

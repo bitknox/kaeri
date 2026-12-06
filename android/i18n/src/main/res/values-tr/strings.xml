@@ -2470,6 +2470,8 @@
     <string name="player_subs_bg_box">Kutu</string>
     <string name="player_subs_more">Ayarlar\'da daha fazlası…</string>
     <string name="player_sheet_episodes_loading">Bölüm listesi geliyor.</string>
+    <string name="player_enter_full_screen">Tam ekrana geç</string>
+    <string name="player_exit_full_screen">Tam ekrandan çık</string>
     <string name="private_mode">Gizli mod</string>
     <string name="private_mode_detail">İzlediğiniz veya okuduğunuz hiçbir şey, modu kapatana ya da Kaeri uygulamasından çıkana kadar kaydedilmez veya eşitlenmez.</string>
     <string name="private_mode_limits">kaynaklarınız ve birlikte izlemeleriniz açtığınız şeyleri yine de görür.</string>

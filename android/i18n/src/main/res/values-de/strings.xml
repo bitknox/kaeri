@@ -2470,6 +2470,8 @@
     <string name="player_subs_bg_box">Box</string>
     <string name="player_subs_more">Mehr in den Einstellungen…</string>
     <string name="player_sheet_episodes_loading">Die Episodenliste ist unterwegs.</string>
+    <string name="player_enter_full_screen">Vollbild aktivieren</string>
+    <string name="player_exit_full_screen">Vollbild beenden</string>
     <string name="private_mode">Privater Modus</string>
     <string name="private_mode_detail">Nichts, was du schaust oder liest, wird gespeichert oder abgeglichen, bis du ihn ausschaltest oder Kaeri beendest.</string>
     <string name="private_mode_limits">Deine Quellen und Watchpartys sehen weiterhin, was du öffnest.</string>

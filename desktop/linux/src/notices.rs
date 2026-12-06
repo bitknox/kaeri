@@ -102,6 +102,40 @@ impl Notices {
     }
 }
 
+/// The notices a player showed in a room, so they go when the room is left. A room line (what a
+/// member did or said) that comes over an earlier one dismisses it: an alert puts the toast it
+/// covers back in libadwaita's queue, so a burst of lines would otherwise come back one by one,
+/// each for its full time, long after the room moved on. Other alerts are kept as they are.
+#[derive(Default)]
+pub struct RoomToasts {
+    /// Each toast, and whether it is a room line.
+    shown: RefCell<Vec<(glib::WeakRef<adw::Toast>, bool)>>,
+}
+
+impl RoomToasts {
+    /// A toast the player has just shown in a room; `line` says it is a room line.
+    pub fn add(&self, notices: &Notices, toast: &adw::Toast, line: bool) {
+        let mut shown = self.shown.borrow_mut();
+        shown.retain(|(toast, _)| toast.upgrade().is_some());
+        if line {
+            // The earlier lines are covered or queued now: dismissed once the animations
+            // settle, so none comes back from the queue.
+            let (covered, kept): (Vec<_>, Vec<_>) =
+                shown.drain(..).partition(|(_, line)| *line);
+            *shown = kept;
+            notices.dismiss(
+                covered.into_iter().filter_map(|(toast, _)| toast.upgrade()).collect(),
+            );
+        }
+        shown.push((toast.downgrade(), line));
+    }
+
+    /// Every room toast still shown, for dismissing when the room is left.
+    pub fn take(&self) -> Vec<adw::Toast> {
+        self.shown.take().into_iter().filter_map(|(toast, _)| toast.upgrade()).collect()
+    }
+}
+
 /// The queued ones first and the one on screen last, so that none from the queue comes up in its
 /// place. An alert always takes the screen and puts the one it covers back in the queue, and
 /// plain notices wait their turn, so the one on screen is the newest alert, or with none the
@@ -126,6 +160,82 @@ mod tests {
         }
         notices.add(&toast);
         toast
+    }
+
+    /// Whether a label with this text is on screen under `widget`.
+    fn showing(widget: &gtk::Widget, text: &str) -> bool {
+        if widget
+            .downcast_ref::<gtk::Label>()
+            .is_some_and(|l| l.label() == text && l.is_mapped())
+        {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            if showing(&widget, text) {
+                return true;
+            }
+            child = widget.next_sibling();
+        }
+        false
+    }
+
+    /// F110: in a room each member's line is an alert, and an alert puts the toast it covers
+    /// back in the queue, so a covered line came back after the newer one, out of its time.
+    #[test]
+    fn a_room_line_a_newer_one_covers_never_comes_back() {
+        crate::gtk_test::run(a_room_line_covered);
+    }
+
+    fn a_room_line_covered() {
+        let overlay = adw::ToastOverlay::new();
+        overlay.set_child(Some(&gtk::Label::new(Some("page"))));
+        let window = gtk::Window::builder().default_width(640).default_height(480).build();
+        window.set_child(Some(&overlay));
+        window.present();
+        let notices = Notices::new(&overlay);
+        let room = RoomToasts::default();
+        pump(200);
+        let shown = |text: &str, line: bool| {
+            let toast = adw::Toast::new(text);
+            toast.set_priority(adw::ToastPriority::High);
+            toast.set_timeout(0);
+            notices.add(&toast);
+            room.add(&notices, &toast, line);
+            toast
+        };
+
+        // An alert that isn't a room line, covered by a line, comes back as before.
+        let kept = shown("Couldn't switch the source", false);
+        pump(100);
+        let line = shown("Mika paused", true);
+        pump(1000);
+        notices.dismiss(vec![line]);
+        assert!(
+            crate::gtk_test::pump_until(4000, || showing(
+                overlay.upcast_ref(),
+                "Couldn't switch the source"
+            )),
+            "a covered alert that isn't a room line was dropped"
+        );
+        notices.dismiss(vec![kept]);
+        pump(1500);
+
+        // A room line covered by a newer one never comes back once that one goes.
+        let first = shown("Ren paused", true);
+        pump(100);
+        let second = shown("Ren resumed", true);
+        pump(1000);
+        assert!(showing(overlay.upcast_ref(), "Ren resumed"));
+        notices.dismiss(vec![second]);
+        assert!(
+            !crate::gtk_test::pump_until(4000, || showing(overlay.upcast_ref(), "Ren paused")),
+            "a covered room line came back"
+        );
+        notices.dismiss(room.take());
+        pump(1500);
+        drop(first);
+        window.destroy();
     }
 
     /// Two orders that free a toast while one of its animations still runs, which segfaults on

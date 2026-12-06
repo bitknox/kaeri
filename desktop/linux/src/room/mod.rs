@@ -23,7 +23,7 @@ use gtk::glib;
 use kaeri_model::{
     command::Command,
     event::Event,
-    room::{RoomCommand, RoomGlimpse, RoomLeftWhy, RoomMember, RoomMoveOffer},
+    room::{RoomChatRefusal, RoomCommand, RoomGlimpse, RoomLeftWhy, RoomMember, RoomMoveOffer},
 };
 
 pub mod banner;
@@ -34,6 +34,7 @@ pub mod face;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixture;
 pub mod model;
+pub mod naming;
 pub mod place;
 pub mod popovers;
 #[cfg(feature = "fixtures")]
@@ -96,6 +97,8 @@ pub struct Room {
     act: RefCell<Option<column::ActFn>>,
     /// The player's own watch-together button, away while in a room.
     aside: RefCell<Vec<gtk::Widget>>,
+    /// Your name in rooms, as the engine last said it.
+    name: RefCell<Option<naming::RoomNameView>>,
 }
 
 fn wall_ms() -> i64 {
@@ -150,7 +153,10 @@ impl Room {
             move |a| f(a)
         });
         stage.add_overlay(&banner.widget);
-        let up_next = upnext::UpNext::new();
+        let up_next = upnext::UpNext::new({
+            let f = Rc::clone(&forward);
+            move |a| f(a)
+        });
         stage.add_overlay(&up_next.widget);
         stage.add_overlay(&strip.widget);
         column.on_act({
@@ -185,6 +191,7 @@ impl Room {
             chat_hidden: Cell::new(false),
             act: RefCell::default(),
             aside: RefCell::default(),
+            name: RefCell::default(),
         });
         // The toggle shows and hides the column; the column's own state follows back.
         room.toggle.connect_toggled({
@@ -282,7 +289,11 @@ impl Room {
             Act::Join => {
                 let glimpse = self.glimpse.borrow().clone();
                 if let Some((invite, glimpse)) = glimpse {
+                    if self.joining.get() {
+                        return;
+                    }
                     self.joining.set(true);
+                    self.column.set_joining(true);
                     self.send(RoomCommand::Lobby {
                         invite: Some(invite),
                         name: None,
@@ -308,6 +319,12 @@ impl Room {
                 }
                 self.redraw();
             }
+            Act::CancelUpNext => self.send(RoomCommand::CancelUpNext),
+            Act::PlayNextNow => self.send(RoomCommand::PlayNextNow),
+            Act::ChangeName => {
+                self.change_name();
+                return;
+            }
             Act::PlayInRoom(_)
             | Act::OpenSources
             | Act::SearchTitles
@@ -320,9 +337,18 @@ impl Room {
     /// What the engine says about the room.
     pub fn heard(self: &Rc<Self>, event: &Event) {
         match event {
+            Event::RoomName(name) => {
+                self.name.replace(Some(name.clone()));
+                if self.looking() {
+                    self.redraw();
+                }
+            }
             Event::RoomJoined(view) | Event::RoomState(view) => {
                 if matches!(event, Event::RoomJoined(_)) {
+                    // Your name, for the dialog your own row opens.
+                    self.send(RoomCommand::LoadName);
                     self.joining.set(false);
+                    self.column.set_joining(false);
                     self.glimpse.replace(None);
                     self.members.replace(Vec::new());
                 }
@@ -335,6 +361,14 @@ impl Room {
             }
             Event::RoomChat(conversation) => {
                 self.show_conversation(&model::ConvLine::from_engine(conversation));
+                self.column.show_failed(conversation.failed.as_deref());
+            }
+            Event::RoomChatRefused(RoomChatRefusal::Wait { seconds }) => {
+                self.column.chat_refused(*seconds);
+            }
+            Event::RoomChatState(state) => {
+                self.column.chat_max_length(state.max_length);
+                self.column.chat_wait(state.wait_seconds);
             }
             Event::RoomGlimpse(glimpse) => {
                 let mut held = self.glimpse.borrow_mut();
@@ -369,8 +403,12 @@ impl Room {
                 }
                 // The look found nothing: the invite goes, and the room you are in stays.
                 self.glimpse.replace(None);
-                if matches!(why, None | Some(RoomLeftWhy::Unreachable)) {
+                let failure = dialogs::join_failure(reason);
+                if matches!(why, None | Some(RoomLeftWhy::Unreachable)) && failure.is_none() {
                     self.ask_again(invite.clone());
+                } else if let Some(said) = failure {
+                    dialogs::join_failed(&self.widget, said);
+                    self.after_invite();
                 } else {
                     self.pass(Act::Notice(crate::say::msg(reason)));
                     self.after_invite();
@@ -379,6 +417,7 @@ impl Room {
             Event::RoomLeft { why } => {
                 // Joining the invite shown here failed (no room was joined yet): its relays
                 // didn't answer, or the player says why.
+                self.column.set_joining(false);
                 if self.engine_view.borrow().is_none() && self.joining.take() {
                     let invite = self.glimpse.take().map(|(invite, _)| invite);
                     self.glimpse_heard.set(false);
@@ -406,6 +445,7 @@ impl Room {
     pub fn peek(&self, invite: &str) {
         self.glimpse_heard.set(false);
         self.joining.set(false);
+        self.column.set_joining(false);
         self.glimpse.replace(Some((
             invite.to_owned(),
             RoomGlimpse {
@@ -419,6 +459,28 @@ impl Room {
             },
         )));
         self.send(RoomCommand::PeekInvite { invite: invite.to_owned() });
+        // The invite says what others will see you as.
+        self.send(RoomCommand::LoadName);
+    }
+
+    /// The name dialog over the room: Save renames this device for every room.
+    pub fn change_name(self: &Rc<Self>) -> adw::AlertDialog {
+        let view = self.name.borrow().clone().unwrap_or_else(|| {
+            // Before the engine has said: the room's own name for you stands in.
+            let shown = self.view.borrow().as_ref().map(|v| v.name.clone()).unwrap_or_default();
+            let chosen = self.view.borrow().as_ref().is_some_and(|v| v.name_chosen);
+            naming::RoomNameView {
+                chosen: chosen.then(|| shown.clone()),
+                device: shown,
+                max: 24,
+            }
+        });
+        let me = Rc::downgrade(self);
+        naming::editor(&self.widget, &view, move |name| {
+            if let Some(me) = me.upgrade() {
+                me.send(RoomCommand::Rename { name });
+            }
+        })
     }
 
     /// An invite whose relays didn't answer: an alert over where you were. Try again looks
@@ -440,6 +502,7 @@ impl Room {
     fn after_invite(self: &Rc<Self>) {
         self.glimpse_heard.set(false);
         self.joining.set(false);
+        self.column.set_joining(false);
         if self.engine_view.borrow().is_none() {
             self.clear();
             self.pass(Act::InviteGone);
@@ -453,6 +516,7 @@ impl Room {
         if self.glimpse.borrow_mut().take().is_some() {
             self.glimpse_heard.set(false);
             self.joining.set(false);
+            self.column.set_joining(false);
             if self.engine_view.borrow().is_none() {
                 self.clear();
             } else {
@@ -466,6 +530,12 @@ impl Room {
         self.glimpse.borrow().is_some()
     }
 
+    /// The room's invite link, for the session driver.
+    #[cfg(feature = "fixtures")]
+    pub fn link(&self) -> Option<String> {
+        self.engine_view.borrow().as_ref().and_then(|v| v.link.clone())
+    }
+
     /// Whether this device is in a room the engine joined, rather than looking at an invite.
     pub fn joined(&self) -> bool {
         self.engine_view.borrow().is_some()
@@ -476,7 +546,16 @@ impl Room {
         let glimpse = self.glimpse.borrow().clone();
         let view = match (&glimpse, self.engine_view.borrow().as_ref()) {
             // Once the look came back, even an empty room shows, with Join the room.
-            (Some((_, g)), _) if self.glimpse_heard.get() => RoomView::from_glimpse(g),
+            (Some((_, g)), _) if self.glimpse_heard.get() => {
+                let mut view = RoomView::from_glimpse(g);
+                view.name = self
+                    .name
+                    .borrow()
+                    .as_ref()
+                    .map(|n| naming::shown(n).to_owned())
+                    .unwrap_or_default();
+                view
+            }
             (_, Some(v)) => RoomView::from_engine(v, &self.members.borrow()),
             _ => return,
         };
@@ -567,6 +646,7 @@ impl Room {
         self.banner.show(&RoomView::default(), None);
         self.up_next.show(None, 0);
         self.column.show_conversation(&[]);
+        self.column.show_failed(None);
         self.split.set_show_sidebar(false);
         self.toggle.set_visible(false);
         self.toggle.set_active(false);
@@ -747,6 +827,27 @@ impl Room {
             "close" => {
                 dialogs::leave(&self.widget, true, |_| {});
             }
+            // The name dialog as typed into: the board's Ada, emptied, and at the limit.
+            "rename" | "rename-empty" | "rename-long" => {
+                let dialog = self.change_name();
+                let typed = match which {
+                    "rename" => "Ada",                           // i18n-skip
+                    "rename-long" => "Ada from the third floor", // i18n-skip
+                    _ => "",
+                };
+                if let Some(text) = dialog
+                    .extra_child()
+                    .and_then(|body| body.first_child())
+                    .and_then(|field| field.first_child())
+                    .and_downcast::<gtk::Text>()
+                {
+                    text.set_text(typed);
+                    text.set_position(-1);
+                }
+            }
+            // After Save: renamed to Ada.
+            "saved" => self.send(RoomCommand::Rename { name: "Ada".into() }), // i18n-skip
+            "own-menu" => self.column.shot_own_menu(),
             _ => {}
         }
     }
@@ -917,6 +1018,41 @@ mod tests {
             assert!(room.looking() && room.joined());
             room.drop_invite();
             assert!(!room.looking() && room.joined() && room.in_room());
+        });
+    }
+
+    #[test]
+    fn the_one_time_line_shows_until_a_name_is_chosen() {
+        run(|| {
+            let (room, _, _window) = room();
+            let unnamed = EngineView { name: "Linux computer".into(), ..joined() };
+            room.heard(&Event::RoomJoined(unnamed.clone()));
+            assert!(room.column.hint_shown());
+            room.heard(&Event::RoomState(EngineView {
+                name: "Ada".into(),
+                name_chosen: true,
+                ..unnamed
+            }));
+            assert!(!room.column.hint_shown(), "a name was set: the line goes");
+        });
+    }
+
+    #[test]
+    fn an_invite_says_what_others_see_you_as() {
+        run(|| {
+            let (room, _, _window) = room();
+            room.heard(&Event::RoomName(super::naming::RoomNameView {
+                chosen: None,
+                device: "Linux computer".into(),
+                max: 24,
+            }));
+            room.peek(INVITE);
+            room.heard(&Event::RoomGlimpse(empty_look()));
+            assert_eq!(
+                room.column.seen_as().as_deref(),
+                Some("Others see you as Linux computer · Change")
+            );
+            assert!(!room.column.hint_shown(), "no one-time line before joining");
         });
     }
 

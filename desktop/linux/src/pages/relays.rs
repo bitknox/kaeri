@@ -2,7 +2,10 @@
 //! swaps in, and Restore the defaults. The list for new rooms keeps at least one relay; the
 //! spares may all go. A room in progress keeps its own list, edited in its Details.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use adw::prelude::*;
 use kaeri_i18n::t;
@@ -20,14 +23,14 @@ pub fn for_new_rooms(s: &RoomRelaySettings) -> &[String] {
 }
 
 /// `list` with `url` gone; `None` when it would leave `list` empty and `keep_one` is set.
-fn without(list: &[String], url: &str, keep_one: bool) -> Option<Vec<String>> {
+pub(crate) fn without(list: &[String], url: &str, keep_one: bool) -> Option<Vec<String>> {
     let rest: Vec<String> = list.iter().filter(|u| *u != url).cloned().collect();
     (!(keep_one && rest.is_empty()) && rest.len() < list.len()).then_some(rest)
 }
 
 /// `list` with the typed address added at its end; `None` for one that isn't a relay's
 /// address or is already there.
-fn with(list: &[String], typed: &str) -> Option<Vec<String>> {
+pub(crate) fn with(list: &[String], typed: &str) -> Option<Vec<String>> {
     let url = typed.trim();
     if !valid_relay(url) || list.iter().any(|u| u.eq_ignore_ascii_case(url)) {
         return None;
@@ -132,6 +135,9 @@ pub struct Relays {
     /// The lists as they stand with the edits sent since: each edit builds on the one before,
     /// so two quick ones don't undo each other before the engine answers.
     now: RefCell<Option<RoomRelaySettings>>,
+    /// An Add or × was pressed here: the rows the engine's answer draws again would take the
+    /// keyboard with them, so it goes back to the address field.
+    refocus: Cell<bool>,
     send: Box<dyn Fn(RoomCommand)>,
 }
 
@@ -181,6 +187,7 @@ impl Relays {
             drawn: RefCell::default(),
             drawn_for: RefCell::default(),
             now: RefCell::default(),
+            refocus: Cell::new(false),
             send: Box::new(send),
         });
         let weak = Rc::downgrade(&me);
@@ -241,6 +248,7 @@ impl Relays {
     /// × on a relay: gone from the lists as they stand now, not as they were drawn.
     fn remove(&self, url: &str, spare: bool) {
         let Some(now) = self.now.borrow().clone() else { return };
+        self.refocus.set(true);
         if spare {
             if let Some(rest) = without(&now.spares, url, false) {
                 self.set_spares(rest);
@@ -263,6 +271,10 @@ impl Relays {
             return;
         }
         self.drawn_for.replace(Some(s.clone()));
+        let refocus = self.refocus.take()
+            || self.field.root().and_then(|r| gtk::prelude::RootExt::focus(&r)).is_some_and(
+                |f| f == *self.field.upcast_ref::<gtk::Widget>() || f.is_ancestor(&self.field),
+            );
         for (group, row) in self.drawn.take() {
             group.remove(&row);
         }
@@ -298,6 +310,9 @@ impl Relays {
             self.drawn.borrow_mut().push((self.spares.clone(), row.upcast()));
         }
         self.restore.set_sensitive(changed(s));
+        if refocus {
+            self.field.grab_focus();
+        }
         self.add.set_sensitive(self.adds(&self.field.text()).is_some());
     }
 }
@@ -368,6 +383,50 @@ mod tests {
         assert_eq!(with(&list, "ws://far.example"), None);
         assert_eq!(with(&list, "not a relay"), None);
         assert!(with(&list, "ws://localhost:7777").is_some());
+    }
+
+    /// Whether keyboard focus is in the address field.
+    fn in_field(window: &gtk::Window, relays: &Relays) -> bool {
+        gtk::prelude::GtkWindowExt::focus(window).is_some_and(|f| {
+            f == *relays.field.upcast_ref::<gtk::Widget>() || f.is_ancestor(&relays.field)
+        })
+    }
+
+    #[test]
+    fn the_address_field_keeps_focus_when_the_engine_answers_an_add() {
+        run(|| {
+            let relays = Relays::new(|_| {});
+            let window = gtk::Window::new();
+            window.set_child(Some(&relays.column));
+            window.present();
+            crate::gtk_test::pump(100);
+            let mut s = settings();
+            relays.heard(&s);
+            relays.field.grab_focus();
+            assert!(in_field(&window, &relays));
+            relays.field.set_text("wss://home.example");
+            relays.field.emit_activate();
+            // The engine echoes the list: the rows are drawn again.
+            s.chosen = urls(&["relay-1", "relay-2", "relay-3", "home"]);
+            relays.heard(&s);
+            crate::gtk_test::pump(50);
+            assert!(in_field(&window, &relays), "the next address can be typed at once");
+            // × on a row: the row goes, and the keyboard lands somewhere on the page.
+            let root: gtk::Widget = relays.column.clone().upcast();
+            let x = remove_button(&root, &s.chosen[3]);
+            x.grab_focus();
+            x.emit_clicked();
+            s.chosen.truncate(3);
+            relays.heard(&s);
+            crate::gtk_test::pump(50);
+            let focus = gtk::prelude::GtkWindowExt::focus(&window);
+            assert!(
+                focus.is_some_and(|f| f.is_ancestor(&relays.column)),
+                "after ×, focus is on the page, not lost: {:?}",
+                gtk::prelude::GtkWindowExt::focus(&window).map(|f| f.type_().name())
+            );
+            window.destroy();
+        });
     }
 
     /// Every button under `root` whose accessible label or tooltip names `url`'s removal.

@@ -119,6 +119,16 @@ pub struct Opener {
     action: RefCell<Option<(glib::GString, Option<glib::Variant>)>>,
     /// Given the keyboard back, and nothing else has taken it since.
     giving: Cell<bool>,
+    /// The close's first give-back has run: GTK's own move of the focus into the page the
+    /// stack shows again is behind it, so a move to another control from here is the person's.
+    given: Cell<bool>,
+    /// Tests: the give-backs scheduled and not yet run, so a test waits on them rather than on
+    /// a time a loaded machine can outlast (F89).
+    #[cfg(test)]
+    pending: Cell<u32>,
+    /// Tests: run each give-back this many ms late instead of when idle, as a loaded machine can.
+    #[cfg(test)]
+    late_ms: Cell<u64>,
 }
 
 impl Opener {
@@ -157,6 +167,7 @@ impl Opener {
         reader: &impl IsA<gtk::Widget>,
     ) {
         self.giving.set(true);
+        self.given.set(false);
         self.later(window.as_ref(), reader.as_ref(), true);
     }
 
@@ -176,7 +187,18 @@ impl Opener {
                     return;
                 }
                 let control = this.control.upgrade();
-                if control.is_some() && focused(window) == control {
+                let focus = focused(window);
+                if control.is_some() && focus == control {
+                    return;
+                }
+                // The person put it on another control while this one is still on show: theirs
+                // now, before the page can draw the control again (the place saved as the reader
+                // closed) and make the move look like the redraw's (F89).
+                if this.given.get()
+                    && control.is_some_and(|control| control.root().is_some())
+                    && focus.as_ref().is_some_and(usable)
+                {
+                    this.giving.set(false);
                     return;
                 }
                 this.later(window, &reader, false);
@@ -189,13 +211,28 @@ impl Opener {
     fn later(self: &Rc<Self>, window: &gtk::Window, reader: &gtk::Widget, first: bool) {
         let (this, window, reader) =
             (Rc::downgrade(self), window.downgrade(), reader.downgrade());
-        glib::idle_add_local_once(move || {
+        let give = move || {
             if let (Some(this), Some(window), Some(reader)) =
                 (this.upgrade(), window.upgrade(), reader.upgrade())
             {
+                #[cfg(test)]
+                this.pending.set(this.pending.get() - 1);
                 this.give(&window, &reader, first);
+                if first {
+                    this.given.set(true);
+                }
             }
-        });
+        };
+        #[cfg(test)]
+        {
+            self.pending.set(self.pending.get() + 1);
+            let late = self.late_ms.get();
+            if late > 0 {
+                glib::timeout_add_local_once(std::time::Duration::from_millis(late), give);
+                return;
+            }
+        }
+        glib::idle_add_local_once(give);
     }
 
     fn give(&self, window: &gtk::Window, reader: &gtk::Widget, first: bool) {
@@ -287,7 +324,7 @@ fn descendants(widget: &gtk::Widget, visit: &mut impl FnMut(&gtk::Widget)) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gtk_test::{pump, run};
+    use crate::gtk_test::{pump, pump_until, run};
 
     struct Scene {
         window: gtk::Window,
@@ -394,6 +431,12 @@ mod tests {
         focused(window)
     }
 
+    /// Once every give-back `held` scheduled has run: they run when GTK is idle, which a fixed
+    /// wait can outlast on a loaded machine (F89).
+    fn given(held: &Opener) {
+        assert!(pump_until(5_000, || held.pending.get() == 0), "a give-back never ran");
+    }
+
     /// Open the reader from `control` and close it again, as `Reader::open` and `close` do.
     fn open_and_close(s: &Scene, held: &Rc<Opener>, control: &impl IsA<gtk::Widget>) {
         control.grab_focus();
@@ -404,7 +447,7 @@ mod tests {
         pump(50);
         s.stack.set_visible_child_name("main");
         held.give_back(&s.window, &s.reader);
-        pump(50);
+        given(held);
     }
 
     #[test]
@@ -490,6 +533,20 @@ mod tests {
     /// Once the person has put the keyboard elsewhere, a redraw doesn't take it back.
     #[test]
     fn the_keyboard_stays_where_the_person_put_it_after_closing() {
+        stays_where_put(0);
+    }
+
+    /// F89: the same with each give-back running 100 ms late, as on a loaded machine.
+    #[test]
+    fn the_keyboard_stays_where_the_person_put_it_when_the_give_back_is_late() {
+        stays_where_put(100);
+    }
+
+    /// F89: the person moves the keyboard just after the close, and the page draws the
+    /// opener again (the place saved: "Continue chapter 4") before the give-back that heard the
+    /// move has run, as on a loaded machine. The keyboard stays where the person put it.
+    #[test]
+    fn a_redraw_before_the_give_back_runs_leaves_the_keyboard_where_the_person_put_it() {
         run(|| {
             let s = scene();
             let head = openers(&s);
@@ -500,11 +557,47 @@ mod tests {
             held.watch(&s.window, &s.reader);
             open_and_close(&s, &held, &read);
             s.behind.grab_focus();
-            pump(50);
+            // No main loop in between: the redraw lands first.
             head.remove(&read);
             head.append(&opener("Continue chapter 4", "4"));
             pump(50);
-            assert_eq!(focused(&s.window).as_ref(), Some(s.behind.upcast_ref()));
+            given(&held);
+            let focus = focused(&s.window);
+            assert_eq!(
+                focus.as_ref(),
+                Some(s.behind.upcast_ref()),
+                "the keyboard went to {:?}",
+                focus.as_ref().and_then(|w| w.downcast_ref::<gtk::Button>()).map(|b| b.label())
+            );
+            s.window.destroy();
+        });
+    }
+
+    fn stays_where_put(late_ms: u64) {
+        run(move || {
+            let s = scene();
+            let head = openers(&s);
+            let read = opener("Continue chapter 3", "3");
+            head.append(&read);
+            pump(50);
+            let held = Rc::new(Opener::default());
+            held.late_ms.set(late_ms);
+            held.watch(&s.window, &s.reader);
+            open_and_close(&s, &held, &read);
+            // The person moves on: the give-back that hears it stops giving, once it has run.
+            s.behind.grab_focus();
+            given(&held);
+            head.remove(&read);
+            head.append(&opener("Continue chapter 4", "4"));
+            pump(50);
+            given(&held);
+            let focus = focused(&s.window);
+            assert_eq!(
+                focus.as_ref(),
+                Some(s.behind.upcast_ref()),
+                "the keyboard went to {:?}",
+                focus.as_ref().and_then(|w| w.downcast_ref::<gtk::Button>()).map(|b| b.label())
+            );
             s.window.destroy();
         });
     }

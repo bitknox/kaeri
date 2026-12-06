@@ -797,12 +797,14 @@ impl Inner {
         widget
     }
 
-    /// Watch together: Hide chat in rooms, and the relays new rooms use.
+    /// Watch together: your name in rooms, Hide chat in rooms, and the relays new rooms use.
+    /// The group's description is the name's privacy line (room name board, Linux).
     fn room_group(self: &Rc<Self>) -> adw::PreferencesGroup {
         let group = adw::PreferencesGroup::builder()
             .title(t::room_settings_group())
-            .description(t::room_settings_group_line())
+            .description(t::room_name_line())
             .build();
+        group.add(&crate::room::naming::settings_row(&self.ctx));
         group.add(&self.hide_chat_row());
         group.add(&super::relays::row(&self.ctx));
         group

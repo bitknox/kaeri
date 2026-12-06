@@ -66,6 +66,35 @@ pub fn unreachable(
     dialog
 }
 
+/// A join that failed for a reason other than the network, as a title and the advice under
+/// it: the invite was replaced, or no one in the room answered. `None` for any other reason.
+/// Couldn't reach is only ever the network's ([`unreachable`]).
+pub fn join_failure(reason: &kaeri_model::Msg) -> Option<(String, String)> {
+    use kaeri_i18n::t;
+    match reason {
+        kaeri_model::Msg::RoomLookReplaced => {
+            Some((t::room_error_replaced_title(), t::room_error_replaced_line()))
+        }
+        kaeri_model::Msg::RoomLookNoAnswer => {
+            Some((t::room_error_no_answer_title(), t::room_error_nobody_answered_line()))
+        }
+        _ => None,
+    }
+}
+
+/// That failure, as the same alert as the network's, with Close.
+pub fn join_failed(
+    parent: &impl IsA<gtk::Widget>,
+    (title, line): (String, String),
+) -> adw::AlertDialog {
+    let dialog = adw::AlertDialog::new(Some(&title), Some(&line));
+    dialog.add_response("close", &kaeri_i18n::t::action_close());
+    dialog.set_default_response(Some("close"));
+    dialog.set_close_response("close");
+    dialog.present(Some(parent));
+    dialog
+}
+
 /// Move to a new room: everyone present, ticked unless muted; you always go. The button counts
 /// the others ticked, and answers with their ids.
 pub fn move_room(
@@ -156,4 +185,25 @@ pub fn move_room(
     });
     dialog.present(Some(parent));
     dialog
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use kaeri_i18n::t;
+    use kaeri_model::Msg;
+
+    use super::join_failure;
+
+    #[test]
+    fn a_join_s_failure_is_titled_by_its_reason() {
+        assert_eq!(
+            join_failure(&Msg::RoomLookReplaced),
+            Some((t::room_error_replaced_title(), t::room_error_replaced_line()))
+        );
+        assert_eq!(
+            join_failure(&Msg::RoomLookNoAnswer),
+            Some((t::room_error_no_answer_title(), t::room_error_nobody_answered_line()))
+        );
+        assert_eq!(join_failure(&Msg::RoomLookUnreachable), None, "the network's own alert");
+    }
 }

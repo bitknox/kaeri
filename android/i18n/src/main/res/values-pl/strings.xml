@@ -2646,6 +2646,8 @@
     <string name="player_subs_bg_box">Tło</string>
     <string name="player_subs_more">Więcej w Ustawieniach…</string>
     <string name="player_sheet_episodes_loading">Lista odcinków właśnie się wczytuje.</string>
+    <string name="player_enter_full_screen">Przejdź do pełnego ekranu</string>
+    <string name="player_exit_full_screen">Wyjdź z pełnego ekranu</string>
     <string name="private_mode">Tryb prywatny</string>
     <string name="private_mode_detail">Nic, co oglądasz lub czytasz, nie jest zapisywane ani synchronizowane, dopóki go nie wyłączysz lub nie zamkniesz Kaeri.</string>
     <string name="private_mode_limits">Twoje źródła i wspólne oglądania nadal widzą, co otwierasz.</string>

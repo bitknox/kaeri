@@ -51,6 +51,12 @@ pub fn haze() -> &'static str {
     }
 }
 
+/// The text colour, for a name in Pango markup inside a hazed line. The same under high
+/// contrast.
+pub fn silk() -> &'static str {
+    "#E4E0D6" // i18n-skip
+}
+
 /// Calls `redraw` when High Contrast turns on or off, while `owner` lives: for text whose
 /// colour is in Pango markup ([`haze`]), which CSS doesn't restyle.
 pub fn on_contrast_change(

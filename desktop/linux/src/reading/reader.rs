@@ -4880,7 +4880,7 @@ mod plate_tests {
         strip_words_margins, surface_size,
     };
     use crate::{
-        gtk_test::{pump, run},
+        gtk_test::{pump, pump_until, run},
         motion::Fader,
     };
 
@@ -5080,17 +5080,20 @@ mod plate_tests {
                     .expect("the words are in the frame");
                 f64::from(at.y()) + f64::from(words.height()) / 2.0
             };
+            // Each size and part takes a layout, and the taller image the window's growing to
+            // it: waited on rather than given a fixed time, which a loaded machine can outlast.
             picture.set_size_request(200, 300);
             strip_frame_seen(&picture, Some((0.0, 300.0)));
-            pump(100);
             assert!(
-                (middle(&frame) - 150.0).abs() <= 2.0,
+                pump_until(5000, || (middle(&frame) - 150.0).abs() <= 2.0),
                 "centred in an image wholly on screen"
             );
             picture.set_size_request(200, 1600);
             strip_frame_seen(&picture, Some((1000.0, 1400.0)));
-            pump(100);
-            assert!((middle(&frame) - 1200.0).abs() <= 2.0, "centred on the part on screen");
+            assert!(
+                pump_until(5000, || (middle(&frame) - 1200.0).abs() <= 2.0),
+                "centred on the part on screen"
+            );
             window.destroy();
         });
     }
