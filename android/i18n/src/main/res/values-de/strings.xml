@@ -3105,6 +3105,7 @@
     </plurals>
     <string name="notif_chapter_hidden">Neues Kapitel</string>
     <string name="notif_chapter_read">Lesen</string>
+    <string name="room_state_catching_up">Holt auf</string>
     <string name="room_member_kind_mac">Mac</string>
     <string name="room_member_kind_iphone">iPhone</string>
     <string name="room_member_kind_ipad">iPad</string>

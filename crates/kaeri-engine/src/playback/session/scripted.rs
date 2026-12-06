@@ -3378,6 +3378,127 @@ async fn a_late_word_of_the_play_before_a_cued_pause_is_never_the_viewers_press(
     );
 }
 
+/// Session F109 (a): the room's wait paused the player and played it again 33 ms later, both
+/// cued before the player's echo of the first. The play cue found the player still playing and
+/// forgot the pause: both echoes went out as the viewer's presses, Playheads to every seat,
+/// whose own players did the same, a storm. Each cued state's echo is the room's; the viewer's
+/// own press after them is still theirs.
+#[tokio::test]
+async fn a_pause_and_play_cued_before_either_echo_are_never_the_viewers_presses() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        for position in [1.0, 1.25, 1.5] {
+            window.send(at(position)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let told = |pause: bool| {
+            let calls = rig.opener.calls();
+            let call = Call::Set { property: "pause", value: json!(pause) };
+            calls.iter().filter(|c| **c == call).count()
+        };
+        let wait_for = |pause: bool, n: usize| async move {
+            for _ in 0..200 {
+                if told(pause) >= n {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            panic!("the player was never told pause={pause}");
+        };
+        let (pauses_told, plays_told) = (told(true), told(false));
+        cues.send(SeatCue::Pause(true)).unwrap();
+        wait_for(true, pauses_told + 1).await;
+        cues.send(SeatCue::Pause(false)).unwrap();
+        wait_for(false, plays_told + 1).await;
+        // The player's echoes of both come after.
+        window.send(PlaybackEvent::Paused(true)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        window.send(PlaybackEvent::Paused(false)).unwrap();
+        for position in [1.75, 2.0, 2.25] {
+            window.send(at(position)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        // Then the viewer pauses, theirs.
+        window.send(PlaybackEvent::Paused(true)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let reports = reports_until_ended(&mut room).await;
+        drop(cues);
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    let presses: Vec<_> = reports
+        .iter()
+        .filter_map(|r| match r {
+            SeatReport::Sample { pressed: true, paused, .. } => Some(*paused),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(presses, [true], "only the viewer's own pause: {reports:?}");
+}
+
+/// Session F109, t1's scrub during a wait: a player that says "playing" again while it plays
+/// (asked to play when it already was, or unasked) changed nothing; the seat took it for the
+/// viewer's press, and that sample, heard just after the room's wait paused it, played the room
+/// on without the member it waited for.
+#[tokio::test]
+async fn a_pause_the_player_says_again_unchanged_is_never_the_viewers_press() {
+    use crate::playback::seat::{PartyHub, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        for position in [1.0, 1.25, 1.5] {
+            window.send(at(position)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        // Playing, it says it plays, twice.
+        for _ in 0..2 {
+            window.send(PlaybackEvent::Paused(false)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        }
+        for position in [1.75, 2.0, 2.25] {
+            window.send(at(position)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        // Then the viewer pauses, theirs.
+        window.send(PlaybackEvent::Paused(true)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let reports = reports_until_ended(&mut room).await;
+        drop(cues);
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    let presses: Vec<_> = reports
+        .iter()
+        .filter_map(|r| match r {
+            SeatReport::Sample { pressed: true, paused, .. } => Some(*paused),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(presses, [true], "only the viewer's own pause: {reports:?}");
+}
+
 /// A player seated before its first frame that the room never cues (opened at the room's place):
 /// a seek `after_ms` past its first frame, and whether the seat heard it as the viewer's.
 async fn seek_in_an_uncued_seat(after_ms: u64) -> bool {

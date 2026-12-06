@@ -24664,6 +24664,12 @@
     "by": "agent",
     "at": "2026-12-05"
   },
+  "room-state-catching-up": {
+    "source": "dccf7621a06d",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-06"
+  },
   "search-all-filters": {
     "source": "f8fe8d266f04",
     "state": "draft",

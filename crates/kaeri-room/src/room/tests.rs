@@ -1796,3 +1796,72 @@ fn a_quick_relaunchs_ready_heard_before_its_hello_isnt_judged_by_the_old_launch(
         "the room began at {start}, by Ada's old launch's clock"
     );
 }
+
+/// Session F68: a seek while paused keeps who paused the room, so the header still names them;
+/// so does a new episode; a play clears it. One who comes in after hears only the last write,
+/// and reads it from that.
+#[test]
+fn writes_while_paused_keep_who_paused_the_room() {
+    let mut ada = Room::new("a", "Ada", "pa", 0);
+    let mut ren = Room::new("r", "Ren", "pr", 0);
+    let both = |head: Option<Playhead>, rooms: [&mut Room; 2], now: i64| {
+        let head = head.expect("a write");
+        for room in rooms {
+            room.apply(head.clone(), now);
+        }
+        head
+    };
+    let started =
+        ada.write(0, 0, |h| (h.play, h.cause) = (true, Cause::Episode), Some(ep())).unwrap();
+    ren.apply(started.clone(), 0);
+    assert_eq!(started.pauser(), None, "a playing room has no pauser");
+    let paused = ada.write(1000, 1000, |h| (h.play, h.cause) = (false, Cause::Pause), None);
+    let paused = both(paused, [&mut ada, &mut ren], 1000);
+    assert_eq!(paused.pauser().map(String::as_str), Some("a"));
+    // Someone else seeks: Ada still paused it.
+    let seek = ren.write(2000, 2000, |h| (h.pos, h.cause) = (900.0, Cause::Seek), None);
+    let seek = both(seek, [&mut ada, &mut ren], 2000);
+    assert!(!seek.play);
+    assert_eq!(seek.pauser().map(String::as_str), Some("a"), "after Ren's seek");
+    // The one who paused seeks.
+    let again = ada.write(3000, 3000, |h| (h.pos, h.cause) = (950.0, Cause::Seek), None);
+    let again = both(again, [&mut ada, &mut ren], 3000);
+    assert_eq!(again.pauser().map(String::as_str), Some("a"), "after Ada's seek");
+    // A late joiner hears only that seek, off the wire.
+    let heard: Playhead =
+        serde_json::from_str(&serde_json::to_string(&again).unwrap()).expect("the write reads");
+    let mut kai = Room::new("k", "Kai", "pk", 0);
+    kai.apply(heard, 3000);
+    assert_eq!(kai.playhead().and_then(Playhead::pauser).map(String::as_str), Some("a"));
+    // A new episode while paused stays paused, by Ada.
+    let next = Ep(4242, "10".into());
+    let moved = ren.write(4000, 4000, |h| (h.pos, h.cause) = (0.0, Cause::Episode), Some(next));
+    let moved = both(moved, [&mut ada, &mut ren], 4000);
+    assert!(!moved.play);
+    assert_eq!(moved.pauser().map(String::as_str), Some("a"), "after the new episode");
+    // A play clears it, and a seek after that names no one.
+    let played = ren.write(5000, 5000, |h| (h.play, h.cause) = (true, Cause::Play), None);
+    let played = both(played, [&mut ada, &mut ren], 5000);
+    assert_eq!((played.pauser(), &played.paused_by), (None, &None));
+    let seek =
+        ada.write(6000, 6000, |h| (h.pos, h.cause) = (100.0, Cause::Seek), None).unwrap();
+    assert_eq!(seek.pauser(), None, "a seek while playing");
+}
+
+/// Session F68: a pause from a writer before 0.6.0 has no `paused_by`; its writer is the pauser,
+/// and a seek after it keeps them.
+#[test]
+fn a_pause_without_paused_by_names_its_writer_and_a_seek_keeps_them() {
+    let mut ada = Room::new("a", "Ada", "pa", 0);
+    let started =
+        ada.write(0, 0, |h| (h.play, h.cause) = (true, Cause::Episode), Some(ep())).unwrap();
+    let mut old = started.clone();
+    (old.seq, old.play, old.cause, old.by, old.pk) =
+        (2, false, Cause::Pause, "m".into(), "pm".into());
+    let wire = serde_json::to_value(&old).unwrap();
+    assert!(wire.get("paused_by").is_none(), "left out while none: {wire}");
+    ada.apply(old, 1000);
+    let seek =
+        ada.write(2000, 2000, |h| (h.pos, h.cause) = (900.0, Cause::Seek), None).unwrap();
+    assert_eq!(seek.paused_by.as_deref(), Some("m"));
+}

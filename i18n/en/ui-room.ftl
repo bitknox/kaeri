@@ -142,6 +142,10 @@ room-state-paused = Paused
 # @max 24
 room-state-behind = Behind · { $seconds } s
 
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+# @max 20
+room-state-catching-up = Catching up
+
 # State word: the player is opening the episode and the room waits, with the seconds so far. Also the room's second line while it waits for one loading person.
 # @arg seconds: int
 # @max 24
