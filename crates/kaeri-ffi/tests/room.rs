@@ -6846,3 +6846,37 @@ fn a_player_whose_seek_takes_250_ms_starts_the_next_episode_on_the_playing_room(
     std::mem::forget(room);
     engine.shutdown();
 }
+
+/// Session F113: Mika seeks while this device is offline, and the others, no longer hearing it,
+/// play on from the seek without it. Back, the seek and the answer placing the room playing
+/// come in one catch-up; the seek's cue, held for it, kept the write's place, and the player
+/// landed the outage behind the room (7.6 s in the log). Its wait is over: the room's place.
+#[test]
+fn back_from_an_outage_a_seek_whose_wait_ended_goes_to_the_playing_room() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, _) = watching_with_a_player(&engine);
+    room.device_offline(true);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        matches!(v.connection, RoomConnection::Reconnecting { .. })
+    });
+    room.member_seeks("Mika".into(), 900.0);
+    thread::sleep(Duration::from_millis(300));
+    room.device_seems_gone();
+    room.tick();
+    thread::sleep(Duration::from_secs(3));
+    let ahead = room.member_room_position("Mika".into()).expect("Mika's room has a place");
+    assert!(ahead > 902.0, "the others play on without this seat: Mika at {ahead}");
+    room.device_offline(false);
+    let (_, _, read) =
+        until_from(&engine, (Some(view), members), |_, _, r| !seeks(r).is_empty());
+    let mika = room.member_room_position("Mika".into()).unwrap();
+    let seek = *seeks(&read).last().unwrap();
+    assert!(
+        seek > mika - 0.5 && seek < mika + 2.0,
+        "sought {seek} with the room at {mika}: {:?}",
+        seeks(&read)
+    );
+    std::mem::forget(room);
+    engine.shutdown();
+}

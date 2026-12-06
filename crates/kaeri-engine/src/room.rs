@@ -1822,6 +1822,13 @@ impl Task {
             let now = self.now();
             if cue.is_none() {
                 self.cue_room_place(to, now);
+            } else if let Some(place) = self.room_place(now) {
+                // The room plays: the seek's wait ended in the burst, without this seat (session
+                // F113: back from an outage, the seek and the answer placing the room playing
+                // came together, and the player landed the outage behind). Its Ready is owed
+                // to no one, but said as before.
+                let to = self.drift.cued_seek_playing(place, now);
+                self.cue(SeatCue::Seek { to, cue });
             } else {
                 self.drift.cued_seek(to, now);
                 self.cue(SeatCue::Seek { to, cue });

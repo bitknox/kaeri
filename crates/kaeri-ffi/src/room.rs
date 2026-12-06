@@ -627,6 +627,11 @@ mod fake {
             self.run(|f| f.member_seems_gone(&name));
         }
 
+        /// The members stop hearing this device; their waits drop it at the next tick.
+        pub fn device_seems_gone(&self) {
+            self.run(FakeRoom::device_seems_gone);
+        }
+
         /// The invite was replaced a moment before the device joins by it: it hears the
         /// rekeyer's Hello and then the rekey that leaves it out.
         pub fn invite_replaced_just_now(&self, on: bool) {

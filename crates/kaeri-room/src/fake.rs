@@ -1919,6 +1919,16 @@ impl FakeRoom {
         }
     }
 
+    /// The members stop hearing this device: its last word is 41 s old in their rooms, the
+    /// mirror of [`FakeRoom::member_seems_gone`]. A wait open for it ends at their next
+    /// [`FakeRoom::tick`] (session F113).
+    pub fn device_seems_gone(&self) {
+        let Some((mid, _)) = self.bus.device_mid(YOU) else { return };
+        for m in self.bus.lock().members.values_mut() {
+            m.room.backdate(&mid, 41_000);
+        }
+    }
+
     /// The invite was replaced a moment ago: see `BusState::replaced_just_now`.
     pub fn invite_replaced_just_now(&self, on: bool) {
         self.bus.lock().replaced_just_now = on;
