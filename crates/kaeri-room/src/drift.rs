@@ -224,7 +224,7 @@ impl Drift {
                 return false;
             }
             let ahead = landing.gaps.iter().sum::<f64>() / landing.gaps.len() as f64;
-            return self.close_landing(&landing, ahead, room_pos, now, out);
+            return self.close_landing(&landing, ahead, true, room_pos, now, out);
         }
         let near = (-LANDING_STEADY..=LANDING_NEAR).contains(&(pos - landing.to));
         // A jump anywhere else is not this seek's: something else moved the player (the viewer, a
@@ -248,15 +248,17 @@ impl Drift {
             self.landing = Some(landing);
             return false;
         }
-        self.close_landing(&landing, pos - room_pos, room_pos, now, out)
+        self.close_landing(&landing, pos - room_pos, false, room_pos, now, out)
     }
 
     /// A landing measured `ahead` of the room: the seat's lead learned from it, and the gap
-    /// closed now. Returns whether it acted.
+    /// closed now. Measured at the window's `end` (no jump showed where it landed), only nudged.
+    /// Returns whether it acted.
     fn close_landing(
         &mut self,
         landing: &Landing,
         ahead: f64,
+        end: bool,
         room_pos: f64,
         now: i64,
         out: &mut Vec<Act>,
@@ -269,7 +271,14 @@ impl Drift {
         if ahead.abs() <= NUDGE_RESET || ahead.abs() > JUMP_THRESHOLD {
             return false;
         }
-        if ahead.abs() < SEEK_THRESHOLD || landing.again {
+        // Measured at the window's end, the gap may be the player's drift since it landed, not
+        // the seek's miss (the gh runner's order of F1's band: a player a second off after a seek
+        // that moved it by nothing was moved again). A second or so is nudged, as F1's band has
+        // it; more is left to drift as for any player.
+        if end && ahead.abs() > LANDED {
+            return false;
+        }
+        if ahead.abs() < SEEK_THRESHOLD || landing.again || end {
             let rate = if ahead > 0.0 { SLOWDOWN_RATE } else { SPEEDUP_RATE };
             self.nudged =
                 Some(Nudge { rate, until: now + Self::hold_ms(ahead.abs()), landing: true });
@@ -643,6 +652,30 @@ mod tests {
             "to {to} with the room at {:?}",
             room(at)
         );
+    }
+
+    /// The gh runner's order of F1's band test (cf8cf9ee2, run 2 of 3): a seek cued while the
+    /// room plays moved a player already on the room by nothing, so no jump showed where it
+    /// landed, and at its window's end the last samples were taken for where it landed. The
+    /// player had drifted a second off after landing; the window's end took that for the seek's
+    /// miss, and moved a player a second off the room instead of nudging it.
+    #[test]
+    fn a_player_off_after_a_seek_that_showed_no_jump_is_nudged_not_moved() {
+        let mut drift = Drift::default();
+        let room = |t: i64| Some((13.0 + t as f64 / 1000.0, true));
+        drift.heard(-250);
+        assert!(drift.sample(12.75, false, 1.0, -250, room(-250)).is_empty());
+        assert_eq!(drift.cued_seek_playing(13.0, 0), 13.0);
+        let mut acts = Vec::new();
+        for t in (250..8_000).step_by(250) {
+            // On the room for 1 s, then drifting ahead with no jump, to 1.2 s by 3 s.
+            let off = ((t - 1_000).max(0) as f64 * 0.0006).min(1.2);
+            for act in drift.sample(13.0 + t as f64 / 1000.0 + off, false, 1.0, t, room(t)) {
+                acts.push((t, act));
+            }
+        }
+        assert!(!acts.iter().any(|(_, a)| matches!(a, Act::Seek(_))), "{acts:?}");
+        assert!(acts.iter().any(|(_, a)| *a == Act::Speed(SLOWDOWN_RATE)), "{acts:?}");
     }
 
     #[test]
