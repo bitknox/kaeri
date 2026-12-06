@@ -184,8 +184,8 @@ struct BusState {
     /// The devices' Status bodies reach the members this long after they were sent, ms: a
     /// sender slow to put them out, its own room already moved on.
     statuses_late_ms: u64,
-    /// The devices' sync answers reach the others this long after they were sent, ms, and what
-    /// a device sends after one waits behind it (F88b).
+    /// The devices' sync answers reach the others this long after they were sent, ms, each on
+    /// its own (F88b): two sent at once both come that much later, not one after the other.
     device_answers_late_ms: u64,
     /// The devices' Hellos reach the others this long after they were sent, ms: their join
     /// heard that much later than it was said (F88c).
@@ -458,22 +458,39 @@ impl Bus {
                 while let Some(out) = rx.recv().await {
                     match out {
                         Out::Body(body) => {
-                            // A slow sender's Status (F90), answer (F88b) or Hello (F88c) waits,
-                            // and what it sends after waits behind it.
-                            let late = {
+                            // A slow sender's answer comes late on its own (F88b): answers sent
+                            // together, as the held ones a device answers on taking its place,
+                            // each arrive that much later, not one after another (F88c: queued,
+                            // the second came 3 s late, after the next device took its own
+                            // place). A Status (F90) or Hello (F88c) comes late and what it
+                            // sends after waits behind it.
+                            let (statuses, answers, hellos) = {
                                 let state = bus.lock();
-                                match body.m {
-                                    Message::Status => state.statuses_late_ms,
-                                    Message::SyncAns { .. } => state.device_answers_late_ms,
-                                    Message::Hello { .. } => state.device_hellos_late_ms,
-                                    _ => 0,
-                                }
+                                (
+                                    state.statuses_late_ms,
+                                    state.device_answers_late_ms,
+                                    state.device_hellos_late_ms,
+                                )
                             };
-                            if late > 0 {
-                                tokio::time::sleep(std::time::Duration::from_millis(late))
-                                    .await;
+                            let late = match body.m {
+                                Message::Status => statuses,
+                                Message::Hello { .. } => hellos,
+                                _ => 0,
+                            };
+                            if matches!(body.m, Message::SyncAns { .. }) && answers > 0 {
+                                let bus = Arc::clone(&bus);
+                                tokio::spawn(async move {
+                                    let late = std::time::Duration::from_millis(answers);
+                                    tokio::time::sleep(late).await;
+                                    bus.take_from_device(id, body);
+                                });
+                            } else {
+                                if late > 0 {
+                                    let late = std::time::Duration::from_millis(late);
+                                    tokio::time::sleep(late).await;
+                                }
+                                bus.take_from_device(id, body);
                             }
-                            bus.take_from_device(id, body);
                         }
                         Out::Flush(body) => {
                             bus.take_from_device(id, body);
@@ -957,6 +974,7 @@ impl FakeRoom {
             let mut head = m.room.playhead()?.clone();
             head.play = play;
             head.cause = if play { Cause::Play } else { Cause::Pause };
+            head.paused_by = (!play).then(|| m.mid.clone());
             head.by = m.mid.clone();
             head.pk = m.session.clone();
             head.t -= 1;
@@ -1869,6 +1887,11 @@ impl FakeRoom {
         self.bus.lock().members.get(name).and_then(|m| m.room.position(now))
     }
 
+    /// Whether `name`'s room plays, by the last write it heard (`None`: no write yet).
+    pub fn member_room_playing(&self, name: &str) -> Option<bool> {
+        self.bus.lock().members.get(name).and_then(|m| m.room.playhead().map(|h| h.play))
+    }
+
     /// What `name`'s room reads for member `mid` now (`None`: not a member there).
     pub fn member_sees(&self, name: &str, mid: &str) -> Option<crate::Word> {
         let now = self.now();
@@ -1893,6 +1916,16 @@ impl FakeRoom {
         let Some(m) = state.members.get(name) else { return };
         for device in state.devices.values() {
             let _ = device.tx.send(Heard::Backdate { mid: m.mid.clone(), ms: 41_000 });
+        }
+    }
+
+    /// The members stop hearing this device: its last word is 41 s old in their rooms, the
+    /// mirror of [`FakeRoom::member_seems_gone`]. A wait open for it ends at their next
+    /// [`FakeRoom::tick`] (session F113).
+    pub fn device_seems_gone(&self) {
+        let Some((mid, _)) = self.bus.device_mid(YOU) else { return };
+        for m in self.bus.lock().members.values_mut() {
+            m.room.backdate(&mid, 41_000);
         }
     }
 
@@ -1959,3 +1992,7 @@ fn base64url(bytes: &[u8]) -> String {
 #[cfg(test)]
 #[path = "fake/iso_tests.rs"]
 mod iso_tests;
+
+#[cfg(test)]
+#[path = "fake/late_tests.rs"]
+mod late_tests;
