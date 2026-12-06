@@ -10759,6 +10759,9 @@ room-member-kind-terminal = パソコン
 # Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
 room-guest-name = ゲスト
 
+# Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+room-bar-label = { $show }、{ $names } と一緒に視聴中
+
 # Chat line: someone in the room changed their name. Their earlier lines keep the old one.
 room-chat-name-changed = { $old } は { $name } になりました
 

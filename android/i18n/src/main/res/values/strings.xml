@@ -6812,6 +6812,8 @@
     <string name="room_hide">Hide room</string>
     <!-- Accessibility label of the chevron on a phone that folds the room into the bar over the tabs. -->
     <string name="room_fold">Close the room to the bar</string>
+    <!-- Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika". -->
+    <string name="room_bar_label">%1$s, watching together with %2$s</string>
     <!-- Accessibility label of the player's button that opens the chat in full screen. -->
     <string name="room_chat">Chat</string>
     <!-- Line in the invite: anyone with the link can join. -->

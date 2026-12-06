@@ -8,6 +8,7 @@ room-member-kind-linux = Linux bilgisayar
 room-member-kind-windows = Windows PC
 room-member-kind-terminal = Bilgisayar
 room-guest-name = Misafir
+room-bar-label = { $show }, { $names } ile birlikte izliyorsun
 room-chat-name-changed = { $old } artık { $name }
 room-chat-you-name-changed = Artık { $name } adındasın
 room-name-title = Odalardaki adın

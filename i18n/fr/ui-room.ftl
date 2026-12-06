@@ -8,6 +8,7 @@ room-member-kind-linux = Ordinateur Linux
 room-member-kind-windows = PC Windows
 room-member-kind-terminal = Ordinateur
 room-guest-name = Invité
+room-bar-label = { $show }, vous regardez avec { $names }
 room-chat-name-changed = { $old } s’appelle maintenant { $name }
 room-chat-you-name-changed = Vous êtes maintenant { $name }
 room-name-title = Votre nom dans les salons

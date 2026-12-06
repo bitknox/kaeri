@@ -12720,6 +12720,10 @@ object Strings {
     fun roomFold(context: Context): String =
         context.getString(R.string.room_fold)
 
+    /** Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika". */
+    fun roomBarLabel(context: Context, show: String, names: String): String =
+        context.getString(R.string.room_bar_label, show, names)
+
     /** Accessibility label of the player's button that opens the chat in full screen. */
     fun roomChat(context: Context): String =
         context.getString(R.string.room_chat)

@@ -3239,6 +3239,7 @@
     <string name="room_member_kind_windows">PC com Windows</string>
     <string name="room_member_kind_terminal">Computador</string>
     <string name="room_guest_name">Convidado</string>
+    <string name="room_bar_label">%1$s, assistindo junto com %2$s</string>
     <string name="room_chat_name_changed">%1$s agora é %2$s</string>
     <string name="room_chat_you_name_changed">Agora você é %1$s</string>
     <string name="room_name_title">Seu nome nas salas</string>

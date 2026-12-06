@@ -3363,6 +3363,7 @@
     <string name="room_member_kind_windows">ПК с Windows</string>
     <string name="room_member_kind_terminal">Компьютер</string>
     <string name="room_guest_name">Гость</string>
+    <string name="room_bar_label">%1$s, вы смотрите вместе с %2$s</string>
     <string name="room_chat_name_changed">%1$s теперь %2$s</string>
     <string name="room_chat_you_name_changed">Теперь вы %1$s</string>
     <string name="room_name_title">Ваше имя в комнатах</string>

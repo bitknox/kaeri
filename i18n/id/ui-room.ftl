@@ -8,6 +8,7 @@ room-member-kind-linux = Komputer Linux
 room-member-kind-windows = PC Windows
 room-member-kind-terminal = Komputer
 room-guest-name = Tamu
+room-bar-label = { $show }, menonton bersama { $names }
 room-chat-name-changed = { $old } sekarang { $name }
 room-chat-you-name-changed = Sekarang kamu { $name }
 room-name-title = Namamu di ruang

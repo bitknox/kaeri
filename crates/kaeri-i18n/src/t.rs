@@ -19267,6 +19267,11 @@ pub fn room_fold() -> String {
     text("room-fold", &[])
 }
 
+/// Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+pub fn room_bar_label(show: &str, names: &str) -> String {
+    text("room-bar-label", &[("show", Arg::Text(show)), ("names", Arg::Text(names))])
+}
+
 /// Accessibility label of the player's button that opens the chat in full screen.
 pub fn room_chat() -> String {
     text("room-chat", &[])

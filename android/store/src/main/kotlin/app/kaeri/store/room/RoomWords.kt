@@ -97,6 +97,9 @@ class RoomCopy(private val context: Context) {
     val SUBTITLES_AUDIO get() = Strings.playerSubtitlesAndAudio(x)
     val EPISODES get() = Strings.playerEpisodes(x)
     val CLOSE_TO_BAR get() = Strings.roomFold(x)
+    val OPEN_PLAYER get() = Strings.roomOpenPlayer(x)
+    /** The room's bar as one item: "Stardust Wayfarer, watching together with Ren and Mika". */
+    fun barLabel(show: String, names: List<String>) = Strings.roomBarLabel(x, show, list(names))
     val PLAY_IN_ROOM get() = Strings.roomPlayInRoom(x)
     val CHOOSE_BODY get() = Strings.roomChooseSourceLine(x)
     val OPEN_SOURCES get() = Strings.roomOpenSources(x)

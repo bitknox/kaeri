@@ -8,6 +8,7 @@ room-member-kind-linux = Linuxdator
 room-member-kind-windows = Windows-dator
 room-member-kind-terminal = Dator
 room-guest-name = Gäst
+room-bar-label = { $show }, du tittar tillsammans med { $names }
 room-chat-name-changed = { $old } heter nu { $name }
 room-chat-you-name-changed = Du heter nu { $name }
 room-name-title = Ditt namn i rum

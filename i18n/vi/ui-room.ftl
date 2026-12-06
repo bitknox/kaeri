@@ -8,6 +8,7 @@ room-member-kind-linux = Máy tính Linux
 room-member-kind-windows = Máy tính Windows
 room-member-kind-terminal = Máy tính
 room-guest-name = Khách
+room-bar-label = { $show }, đang xem cùng { $names }
 room-chat-name-changed = { $old } giờ là { $name }
 room-chat-you-name-changed = Giờ bạn là { $name }
 room-name-title = Tên của bạn trong phòng

@@ -12180,6 +12180,9 @@ room-hide = [Ĥîðé ŕööɱ~~~]
 # Accessibility label of the chevron on a phone that folds the room into the bar over the tabs.
 room-fold = [Çļöšé ţĥé ŕööɱ ţö ţĥé ƀàŕ~~~~~~~~]
 
+# Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+room-bar-label = [{ $show }, ŵàţçĥîñĝ ţöĝéţĥéŕ ŵîţĥ { $names }~~~~~~~~~~]
+
 # Accessibility label of the player's button that opens the chat in full screen.
 room-chat = [Çĥàţ~~]
 

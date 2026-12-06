@@ -3115,6 +3115,7 @@
     <string name="room_member_kind_windows">Windows-dator</string>
     <string name="room_member_kind_terminal">Dator</string>
     <string name="room_guest_name">Gäst</string>
+    <string name="room_bar_label">%1$s, du tittar tillsammans med %2$s</string>
     <string name="room_chat_name_changed">%1$s heter nu %2$s</string>
     <string name="room_chat_you_name_changed">Du heter nu %1$s</string>
     <string name="room_name_title">Ditt namn i rum</string>

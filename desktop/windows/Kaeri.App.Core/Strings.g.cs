@@ -8478,6 +8478,9 @@ public static partial class T
     /// <summary>Accessibility label of the chevron on a phone that folds the room into the bar over the tabs.</summary>
     public static string RoomFold => Get("RoomFold");
 
+    /// <summary>Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".</summary>
+    public static string RoomBarLabel(string show, string names) => Fill(Get("RoomBarLabel"), ("show", show), ("names", names));
+
     /// <summary>Accessibility label of the player's button that opens the chat in full screen.</summary>
     public static string RoomChat => Get("RoomChat");
 
@@ -16426,6 +16429,7 @@ public static partial class T
         ["RoomMoreActions"] = "More",
         ["RoomHide"] = "Hide room",
         ["RoomFold"] = "Close the room to the bar",
+        ["RoomBarLabel"] = "{show}, watching together with {names}",
         ["RoomChat"] = "Chat",
         ["RoomInviteAnyone"] = "Anyone with this link can join.",
         ["RoomInviteKey"] = "The link carries the room's key, so only people who have it can read the room.",

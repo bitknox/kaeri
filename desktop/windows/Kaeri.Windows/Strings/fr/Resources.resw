@@ -8204,6 +8204,9 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>Invité</value>
   </data>
+  <data name="RoomBarLabel" xml:space="preserve">
+    <value>{show}, vous regardez avec {names}</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} s’appelle maintenant {name}</value>
   </data>

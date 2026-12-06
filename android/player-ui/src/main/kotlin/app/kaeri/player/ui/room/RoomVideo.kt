@@ -280,15 +280,23 @@ fun RoomBar(room: RoomModel, positionS: Double, still: @Composable (Modifier) ->
     val v = view ?: return
     val line = RoomWords.line(c, v, members, now, positionS)
     val waiting = RoomWords.shownWaits(v, now).isNotEmpty()
+    val show = v.roomEpisode?.title ?: v.name
+    // One item to a screen reader (F111): the show, everyone else by name (never the faces'
+    // letters), then the line when it says more than Watching together; a tap opens the player.
+    val others = members.filter { !it.you && it.state != MemberState.LEFT }.map { it.name }
+    val head = if (others.isEmpty()) show else c.barLabel(show, others)
+    val spoken = if (others.isEmpty() || line.title != c.WATCH_TOGETHER) "$head. ${line.title}" else head // i18n-skip
     Row(
         modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(16.dp)).background(ObiSilk.RaisedHigh)
-            .clickable(role = Role.Button, onClick = onOpen).padding(horizontal = 8.dp),
+            .clickable(role = Role.Button, onClickLabel = c.OPEN_PLAYER, onClick = onOpen)
+            .clearAndSetSemantics { contentDescription = spoken }
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         still(Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(10.dp)))
         Column(Modifier.weight(1f)) {
-            Text(v.roomEpisode?.title ?: v.name, style = ShowTitle.caption.copy(lineHeight = 18.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(show, style = ShowTitle.caption.copy(lineHeight = 18.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(line.title, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp).tabular(), color = if (waiting) ObiSilk.Silk else ObiSilk.Haze, maxLines = 1)
         }
         Row {

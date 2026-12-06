@@ -7556,6 +7556,9 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>Khách</value>
   </data>
+  <data name="RoomBarLabel" xml:space="preserve">
+    <value>{show}, đang xem cùng {names}</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} giờ là {name}</value>
   </data>

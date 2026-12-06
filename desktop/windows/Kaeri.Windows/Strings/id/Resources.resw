@@ -7556,6 +7556,9 @@
   <data name="RoomGuestName" xml:space="preserve">
     <value>Tamu</value>
   </data>
+  <data name="RoomBarLabel" xml:space="preserve">
+    <value>{show}, menonton bersama {names}</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} sekarang {name}</value>
   </data>
