@@ -248,6 +248,23 @@ public class RoomTests
     }
 
     [Fact]
+    public void UnderASecondBehindIsCatchingUpNeverZeroSeconds()
+    {
+        // F114: Behind holds until a seat is within 1 s for 2 s, so a raw behind_s under 1.0 (or
+        // none) says "Catching up", for a member's word and for your own line. From 1.0 s it keeps its seconds.
+        var s = Scene(View(), Three());
+        foreach (var behind in new float?[] { 0.4f, 0.99f, 0f, null })
+        {
+            Assert.Equal("Catching up", Rooms.Word(s, M("Ren", MemberState.Behind, behind: behind)));
+            var members = new[] { M("Ada", MemberState.Behind, you: true, behind: behind), M("Mika", MemberState.Watching), M("Ren", MemberState.Watching) };
+            Assert.Equal(("Watching together", "Catching up"), Pair(Rooms.Line(Scene(View(), members))));
+        }
+        Assert.Equal("Behind · 1 s", Rooms.Word(s, M("Ren", MemberState.Behind, behind: 1.0f)));
+        var one = new[] { M("Ada", MemberState.Behind, you: true, behind: 1.0f), M("Mika", MemberState.Watching), M("Ren", MemberState.Watching) };
+        Assert.Equal(("Watching together", "You're 1 s behind · catching up"), Pair(Rooms.Line(Scene(View(), one))));
+    }
+
+    [Fact]
     public void UpNextCountsDownForEveryone()
     {
         var up = new RoomUpNext(new RoomEpisodeInfo(1, "10", "Natsukaze Relay"), Now + 7_200, [], null);

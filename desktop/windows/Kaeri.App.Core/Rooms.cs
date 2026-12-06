@@ -179,8 +179,8 @@ public static class Rooms
         }
         if (v.Connection is RoomConnection.Reconnecting)
             return new RoomLine(RoomWords.ReconnectingRoom, RoomWords.NoRelayAnswers) { Kind = "self-reconnecting" };
-        if (me is { State: MemberState.Behind, BehindS: { } behind })
-            return new RoomLine(RoomWords.Watching, RoomWords.YouBehind((long)Math.Round(behind))) { Kind = "self-behind" };
+        if (me is { State: MemberState.Behind })
+            return new RoomLine(RoomWords.Watching, BehindSeconds(me) is { } behind ? RoomWords.YouBehind(behind) : RoomWords.CatchingUp) { Kind = "self-behind" };
 
         var waits = v.Waiting ?? [];
         var waitSecs = waits.Length == 0 ? 0 : Seconds(waits[0].SinceMs, s.NowMs);
@@ -246,6 +246,12 @@ public static class Rooms
     /// <summary>Whether a member counts as with the room: watching, or ready before play.</summary>
     public static bool IsWatching(RoomMember m) => m.State is MemberState.Watching or MemberState.Ready;
 
+    /// <summary>
+    /// The whole seconds a behind seat is off the room, or null under a second (or unknown): Behind
+    /// holds until a seat is within 1 s for 2 s, and then it reads "Catching up", never "0 s" (F114).
+    /// </summary>
+    static long? BehindSeconds(RoomMember m) => m.BehindS is { } b && b >= 1.0f ? (long)Math.Round(b) : null;
+
     /// <summary>A member's word, as the row and the strip's label say it.</summary>
     public static string Word(RoomScene s, RoomMember m)
     {
@@ -260,7 +266,7 @@ public static class Rooms
             MemberState.Loading or MemberState.Buffering when Seeks(s, m) => RoomWords.StateSeeking(secs),
             MemberState.Loading => RoomWords.StateLoading(secs),
             MemberState.Buffering => RoomWords.StateBuffering(secs),
-            MemberState.Behind => RoomWords.StateBehind((long)Math.Round(m.BehindS ?? 0)),
+            MemberState.Behind => BehindSeconds(m) is { } behind ? RoomWords.StateBehind(behind) : RoomWords.CatchingUp,
             MemberState.OtherEpisode => RoomWords.StateOther(m.Episode?.Episode),
             MemberState.Choosing => RoomWords.StateChoosing,
             MemberState.NoSource => RoomWords.StateNoSource(s.Episode),

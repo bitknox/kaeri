@@ -84,6 +84,7 @@ public static class RoomWords
     public static string StatePausedIt => T.RoomStatePausedIt;
     public static string StatePaused => T.RoomStatePaused;
     public static string StateBehind(long s) => T.RoomStateBehind(s);
+    public static string CatchingUp => T.RoomStateCatchingUp;
     public static string StateLoading(long s) => T.RoomStateLoading(s);
     public static string StateBuffering(long s) => T.RoomStateBuffering(s);
     public static string StateSeeking(long s) => T.RoomStateSeeking(s);
