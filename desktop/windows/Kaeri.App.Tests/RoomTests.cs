@@ -66,11 +66,24 @@ public class RoomTests
         Assert.Equal("Seeking · 2\u00A0s", Rooms.Word(scene, scene.Members[2]));
     }
 
+    /// <summary>
+    /// Call 14: a join's failure is titled by its reason, with the advice under it, and
+    /// "Couldn't reach" is said only for a network failure.
+    /// </summary>
     [Fact]
-    public void ThePlaceSaysWhyARoomEndedWithABoldStartAndItsHint()
+    public void AJoinFailureIsTitledByItsReasonWithTheAdviceUnderIt()
     {
-        Assert.Equal(("Couldn't reach this room's relays.", "Ask for a new invite."), RoomWords.LeftLine(new RoomLeftWhy.Unreachable()));
-        Assert.Null(RoomWords.LeftLine(new RoomLeftWhy.Full()).Then);
+        Assert.Equal(("Couldn't reach this room's relays", "Ask for a new invite."), RoomWords.Failure(new RoomLeftWhy.Unreachable()));
+        Assert.Equal(("This invite was replaced", "Ask whoever sent it for a new invite."),
+            RoomWords.Failure(new RoomLeftWhy.Failed(new Msg.RoomLookReplaced())));
+        var noAnswer = RoomWords.Failure(new RoomLeftWhy.Failed(new Msg.RoomLookNoAnswer()));
+        Assert.Equal(("No one answered", T.RoomErrorNobodyAnsweredLine), noAnswer);
+        foreach (var why in new RoomLeftWhy[] { new RoomLeftWhy.Failed(new Msg.RoomLookReplaced()), new RoomLeftWhy.Failed(new Msg.RoomLookNoAnswer()) })
+            Assert.DoesNotContain("Couldn't reach", RoomWords.Left(why));
+        // Over the video and in a toast: the title, then the advice on the line under it.
+        Assert.Equal("This invite was replaced\nAsk whoever sent it for a new invite.", RoomWords.Left(new RoomLeftWhy.Failed(new Msg.RoomLookReplaced())));
+        Assert.Null(RoomWords.LeftLine(new RoomLeftWhy.Full()).Line);
+        Assert.Equal("This room is full", RoomWords.Left(new RoomLeftWhy.Full()));
     }
 
     [Fact]
@@ -162,6 +175,23 @@ public class RoomTests
         Assert.Equal("Ada (you), Ready", rows[0].Spoken);
     }
 
+    /// <summary>F32: a room where nobody answered has no episode in its glimpse; the card says the
+    /// invite link's own title and episode, never a blank one.</summary>
+    [Fact]
+    public void ASilentRoomsInviteSaysTheLinksTitleAndEpisode()
+    {
+        var silent = new RoomGlimpse(null, "Mika", [], null, false, false);
+        var link = new RoomTarget("https://room.example/join/a", By: "Mika", Title: "Natsukaze Relay", Episode: "9");
+        var scene = Rooms.Invited(silent, Now, link);
+        Assert.Equal(("Natsukaze Relay", "9"), (scene.View.RoomEpisode?.Title, scene.Episode));
+        Assert.Equal(("Mika invited you", "Natsukaze Relay · Episode 9"), Pair(Rooms.Line(scene)));
+        // The room's own episode, when it answers, wins over the link's.
+        var answered = Rooms.Invited(silent with { RoomEpisode = new RoomEpisodeInfo(1, "10", "Natsukaze Relay") }, Now, link);
+        Assert.Equal("10", answered.Episode);
+        // A link without them leaves the glimpse as it is.
+        Assert.Null(Rooms.Invited(silent, Now, new RoomTarget("https://room.example/join/a")).View.RoomEpisode);
+    }
+
     [Fact]
     public void AnInviteAsksToJoinAndPastTenWarnsFirst()
     {
@@ -171,6 +201,25 @@ public class RoomTests
         var over = Rooms.Line(Invited(10));
         Assert.Equal("10 people are here already · rooms work best with 10 or fewer", over.Detail);
         Assert.Equal(RoomAsk.JoinAnyway, over.Ask);
+        // In the player's column the card over the video already says the show and the episode.
+        Assert.Equal(("Mika invited you", ""), Pair(Rooms.ColumnLine(Invited(3))));
+        Assert.Equal(over.Detail, Rooms.ColumnLine(Invited(10)).Detail);
+        // F39: an invite has no Leave; a room this device is in has.
+        Assert.False(Rooms.OffersLeave(Invited(3)));
+        Assert.True(Rooms.OffersLeave(Scene(View(), Three(MemberState.Watching))));
+    }
+
+    [Fact]
+    public void BeforeJoiningTheColumnSaysTheChatOpensInPlaceOfTheField()
+    {
+        // F84: an invitation has no chat field yet, only the line saying when the chat opens.
+        Assert.Equal(RoomFoot.OpensOnJoin, Rooms.ColumnFoot(Invited(3), chatHidden: false));
+        Assert.Equal(RoomFoot.OpensOnJoin, Rooms.ColumnFoot(Invited(10), chatHidden: false));
+        Assert.Equal("The chat opens when you join", RoomWords.ChatOpensOnJoin);
+        Assert.Equal(RoomFoot.Field, Rooms.ColumnFoot(Scene(View(), Three(MemberState.Watching)), chatHidden: false));
+        // Hide chat takes the chat away, the line about it too.
+        Assert.Equal(RoomFoot.None, Rooms.ColumnFoot(Invited(3), chatHidden: true));
+        Assert.Equal(RoomFoot.None, Rooms.ColumnFoot(Scene(View(), Three(MemberState.Watching)), chatHidden: true));
     }
 
     [Fact]
@@ -196,6 +245,23 @@ public class RoomTests
     {
         var members = new[] { M("Ada", MemberState.Behind, you: true, behind: 4.2f), M("Mika", MemberState.Watching), M("Ren", MemberState.Watching) };
         Assert.Equal(("Watching together", "You're 4\u00A0s behind · catching up"), Pair(Rooms.Line(Scene(View(), members))));
+    }
+
+    [Fact]
+    public void UnderASecondBehindIsCatchingUpNeverZeroSeconds()
+    {
+        // F114: Behind holds until a seat is within 1 s for 2 s, so a raw behind_s under 1.0 (or
+        // none) says "Catching up", for a member's word and for your own line. From 1.0 s it keeps its seconds.
+        var s = Scene(View(), Three());
+        foreach (var behind in new float?[] { 0.4f, 0.99f, 0f, null })
+        {
+            Assert.Equal("Catching up", Rooms.Word(s, M("Ren", MemberState.Behind, behind: behind)));
+            var members = new[] { M("Ada", MemberState.Behind, you: true, behind: behind), M("Mika", MemberState.Watching), M("Ren", MemberState.Watching) };
+            Assert.Equal(("Watching together", "Catching up"), Pair(Rooms.Line(Scene(View(), members))));
+        }
+        Assert.Equal("Behind · 1 s", Rooms.Word(s, M("Ren", MemberState.Behind, behind: 1.0f)));
+        var one = new[] { M("Ada", MemberState.Behind, you: true, behind: 1.0f), M("Mika", MemberState.Watching), M("Ren", MemberState.Watching) };
+        Assert.Equal(("Watching together", "You're 1 s behind · catching up"), Pair(Rooms.Line(Scene(View(), one))));
     }
 
     [Fact]
@@ -344,6 +410,38 @@ public class RoomTests
         Assert.Null(known.RoomGlimpse);
     }
 
+    /// <summary>Join reads Joining… from the press until the room joins or the join fails, and never without a look.</summary>
+    [Fact]
+    public void AJoinIsUnderWayFromThePressUntilTheRoomAnswers()
+    {
+        var known = new Known();
+        known.AskedJoin();
+        Assert.False(known.RoomJoinAsked);
+
+        known.LookInto(InviteA);
+        known.Take(Glimpse(InviteA));
+        known.AskedJoin();
+        Assert.True(known.RoomJoinAsked);
+        known.Take(Glimpse(InviteA));
+        Assert.True(known.RoomJoinAsked);
+        known.Take(new Event.RoomJoined(View()));
+        Assert.False(known.RoomJoinAsked);
+
+        // A join that failed, or the look failing, ends it too; so does looking at another link.
+        known.LookInto(InviteA);
+        known.AskedJoin();
+        known.Take(new Event.RoomLeft(new RoomLeftWhy.Unreachable()));
+        Assert.False(known.RoomJoinAsked);
+        known.LookInto(InviteA);
+        known.AskedJoin();
+        known.Take(LookFailed(InviteA, new RoomLeftWhy.Unreachable()));
+        Assert.False(known.RoomJoinAsked);
+        known.LookInto(InviteA);
+        known.AskedJoin();
+        known.LookInto(InviteB);
+        Assert.False(known.RoomJoinAsked);
+    }
+
     const string InviteA = "https://kaeri.app/room#v=3&k=first";
     const string InviteB = "https://kaeri.app/room#v=3&k=second";
 
@@ -373,7 +471,7 @@ public class RoomTests
         Assert.NotNull(known.RoomGlimpse);
         known.Take(LookFailed(InviteB, new RoomLeftWhy.Unreachable()));
         Assert.Null(known.RoomGlimpse);
-        Assert.Equal(("Couldn't reach this room's relays.", "Ask for a new invite."), RoomWords.LookLine(known.RoomLookFailure!.Value));
+        Assert.Equal(("Couldn't reach this room's relays", "Ask for a new invite."), RoomWords.LookLine(known.RoomLookFailure!.Value));
 
         // Looking again starts clean.
         known.LookInto(InviteB);
@@ -416,7 +514,7 @@ public class RoomTests
     public void ALookFailureWithoutAJoinReasonSaysTheEnginesWords()
     {
         Assert.Equal(("That isn't a room's invite.", null), RoomWords.LookLine(("That isn't a room's invite.", null)));
-        Assert.Equal("Couldn't reach this room's relays. Ask for a new invite.", RoomWords.Look(("x", new RoomLeftWhy.Unreachable())));
+        Assert.Equal("Couldn't reach this room's relays\nAsk for a new invite.", RoomWords.Look(("x", new RoomLeftWhy.Unreachable())));
     }
 
     // The place: what failed and why, said when it failed.
@@ -504,7 +602,11 @@ public class RoomTests
 
         // A Rejoin whose room never answers fails as a join.
         Hear(place, known, null, "", new Event.RoomLeft(new RoomLeftWhy.Unreachable()));
-        Assert.Equal((T.RoomErrorNobodyAnsweredLead, T.RoomErrorNobodyAnsweredLine), place.RejoinFailed);
+        Assert.Equal(RoomWords.Failure(new RoomLeftWhy.Unreachable()), place.RejoinFailed);
+        // One whose invite was replaced says so, not that nobody answered.
+        place.Rejoin("room-1");
+        Hear(place, known, null, "", new Event.RoomLeft(new RoomLeftWhy.Failed(new Msg.RoomLookReplaced())));
+        Assert.Equal((T.RoomErrorReplacedTitle, T.RoomErrorReplacedLine), place.RejoinFailed);
         Assert.Null(place.FailedLink);
     }
 

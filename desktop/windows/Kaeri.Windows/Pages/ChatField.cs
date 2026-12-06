@@ -37,7 +37,7 @@ sealed class ChatField : Grid
     uint toldWait;
 
     /// <summary>The text of the last lost send already put back, so a later snapshot doesn't put it back again.</summary>
-    string? returned;
+    readonly ChatPutBack putBack = new();
 
     static readonly Color Hair = Color.FromArgb(0x14, 0xE4, 0xE0, 0xD6);
     static readonly Color Silk = Color.FromArgb(0xFF, 0xE4, 0xE0, 0xD6);
@@ -173,22 +173,14 @@ sealed class ChatField : Grid
         FrameworkElementAutomationPeer.FromElement(Box)?.RaiseNotificationEvent(
             AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantMostRecent, text, "party-chat");
 
-    /// <summary>A send the server never echoed: its text goes back into an empty field, once.</summary>
+    /// <summary>A send the server never echoed: its text goes back into an empty field, once, and
+    /// out again if a late echo clears it while the field still holds just that (<see cref="ChatPutBack"/>).</summary>
     public void Lost(string? failed)
     {
-        if (failed is null)
-        {
-            returned = null;
+        if (putBack.Take(failed, Box.Text) is not { } text)
             return;
-        }
-        if (returned == failed)
-            return;
-        returned = failed;
-        if (Box.Text.Length == 0)
-        {
-            Box.Text = failed;
-            Box.SelectionStart = failed.Length;
-        }
+        Box.Text = text;
+        Box.SelectionStart = text.Length;
     }
 
     /// <summary>A typed line: the name in semibold ("You" in haze), an en space, then the words as one sentence.</summary>

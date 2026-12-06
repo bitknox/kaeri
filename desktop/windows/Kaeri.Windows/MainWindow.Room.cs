@@ -16,7 +16,6 @@ public sealed partial class MainWindow
 {
     bool roomWired;
     RoomPanel? roomPanelShown;
-    string? roomSourcesFor;
 
     /// <summary>An invite looked into and not answered yet: Join sends it. Only its own glimpse or failure shows.</summary>
     internal string? RoomInvite
@@ -34,7 +33,14 @@ public sealed partial class MainWindow
         Player.RoomAnswered += (join, anyway) =>
         {
             if (join && RoomInvite is { } invite)
+            {
+                // Pressed again while the join is under way: Joining… already says so.
+                if (ctx.Known.RoomJoinAsked)
+                    return;
                 ctx.Send(new Command.Room(new RoomCommand.Lobby(Invite: invite, Anyway: anyway)));
+                ctx.Known.AskedJoin();
+                ShowRoomNow();
+            }
             else
             {
                 RoomInvite = null;
@@ -118,7 +124,7 @@ public sealed partial class MainWindow
     {
         if (KaeriFfiMethods.ParseRoomTarget(text) is not { } target)
         {
-            ShowToast(InfoBarSeverity.Warning, T.RoomErrorNobodyAnswered);
+            ShowToast(InfoBarSeverity.Warning, T.RoomLookNotAnInvite);
             return;
         }
         if (target.Old is not null)
@@ -128,6 +134,8 @@ public sealed partial class MainWindow
         }
         RoomInvite = target.Link;
         ctx.Send(new Command.Room(new RoomCommand.PeekInvite(target.Link)));
+        // The invite says the name the room will see.
+        ctx.Send(RoomNaming.Load());
         if (!Player.Showing)
             Go("together");
     }
@@ -143,17 +151,24 @@ public sealed partial class MainWindow
                 // Known ends the look when the room changes; the same room said again keeps it.
                 case Event.RoomJoined:
                     joined = true;
+                    // The room's name line and editor read the name; the engine says it when asked.
+                    if (ctx.Known.RoomName is null)
+                        ctx.Send(RoomNaming.Load());
                     touched = true;
                     break;
                 case Event.RoomLeft left:
                     roomPanelShown = null;
-                    roomSourcesFor = null;
                     Player.EndRoom();
                     // Said over the video while the player shows, where the window's toasts can't be seen.
                     if (left.Why is not RoomLeftWhy.Left and not RoomLeftWhy.Moved)
                     {
                         if (Player.Showing)
+                        {
+                            // A join over the player that failed: its look-in goes with it, or the
+                            // column would offer Join for the same invite at the next room event.
+                            RoomInvite = null;
                             Player.Say(RoomWords.Left(left.Why));
+                        }
                         else
                             ShowToast(InfoBarSeverity.Warning, RoomWords.Left(left.Why));
                     }
@@ -176,11 +191,8 @@ public sealed partial class MainWindow
                 case Event.RoomStarted started:
                     ctx.Send(Rooms.Open(started));
                     break;
-                case Event.Sources s when roomSourcesFor == $"{s.Id}/{s.Episode}":
-                    Player.ShowRoomSources(s.Candidates);
-                    break;
                 case Event.RoomState or Event.RoomMembers or Event.RoomChat or Event.RoomGlimpse or Event.RoomNoSource
-                    or Event.RoomMoveOffer or Event.RoomMoveOfferGone:
+                    or Event.RoomMoveOffer or Event.RoomMoveOfferGone or Event.RoomName:
                     touched = true;
                     break;
             }
@@ -199,8 +211,8 @@ public sealed partial class MainWindow
 #endif
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var known = ctx.Known;
-        RoomScene? scene = known.Room is { } view ? new RoomScene(view, known.RoomMembers, now, Offer: known.RoomMoveOffer)
-            : known.RoomGlimpse is { } glimpse && RoomInvite is not null ? Rooms.Invited(glimpse, now)
+        RoomScene? scene = known.Room is { } view ? new RoomScene(view, known.RoomMembers, now, Offer: known.RoomMoveOffer, Name: known.RoomName)
+            : known.RoomGlimpse is { } glimpse && RoomInvite is { } invite ? Rooms.Invited(glimpse, now, KaeriFfiMethods.ParseRoomTarget(invite), known.RoomName)
             : null;
         if (scene is null || !Player.Showing)
         {
@@ -220,14 +232,6 @@ public sealed partial class MainWindow
             return;
         roomPanelShown = panel;
         Player.ShowRoomPanel(panel);
-        // Choosing lists what each source has for the room's episode, in place.
-        var wants = kind == RoomPanelKind.Choosing && ep is not null ? $"{ep.Id}/{ep.Episode}" : null;
-        if (wants is not null && wants != roomSourcesFor)
-        {
-            Player.ShowRoomSources(null);
-            ctx.Send(new Command.LoadSources(ep!.Id, ep.Episode));
-        }
-        roomSourcesFor = wants;
     }
 }
 
@@ -251,7 +255,7 @@ public sealed partial class MainWindow
         "room-before-wait" => FfiRoomScene.BeforePlayWait,
         "room-before-cap" => FfiRoomScene.BeforePlayCap,
         "room-before-count" => FfiRoomScene.Starting,
-        "room-invited" => FfiRoomScene.Invited,
+        "room-invited" or "room-name-invited" or "room-name-invited-edit" or "room-name-invited-noname" => FfiRoomScene.Invited,
         "room-invited-over" => FfiRoomScene.InvitedFull,
         "room-paused" => FfiRoomScene.Paused,
         "room-wait" or "room-full-wait" => FfiRoomScene.WaitLoading,
@@ -276,7 +280,8 @@ public sealed partial class MainWindow
         "room-upnext" => FfiRoomScene.UpNext,
         "room-upnext-waiting" => FfiRoomScene.UpNextWaiting,
         "room-skip" => FfiRoomScene.SkippedOpening,
-        "room-chat" or "room-chat-hidden" or "room-chat-tail" => FfiRoomScene.Chat,
+        // room-name-chat: a first room with chat in it, the local line under its first line.
+        "room-chat" or "room-chat-hidden" or "room-chat-tail" or "room-name-chat" => FfiRoomScene.Chat,
         "room-invite-new" or "room-look-fail" => FfiRoomScene.Watching,
         "room-move-offer" => FfiRoomScene.MoveOffer,
         "room-move-after" => FfiRoomScene.MovedAway,
@@ -323,8 +328,28 @@ public sealed partial class MainWindow
         holdRoom = state == "room-morph";
         var scene = SceneFor(state);
         var fake = fakeRoom = ctx.Session.Engine.StartFakeRoom();
+        // Your name in rooms: this device joins with no name of its own, as a first room does.
+        if (state.StartsWith("room-name", StringComparison.Ordinal))
+            fake.Unnamed(true);
+        // room-name-invited-noname-real: a link made with no name, opened as a real one is
+        // (OpenRoomInvite: the look into that same link, and the name), the room watching.
+        if (state == "room-name-invited-noname-real")
+        {
+            await Task.Run(() =>
+            {
+                fake.AddMember("Mika");
+                fake.AddMember("Ren");
+                fake.MemberStarts("Mika", "9", true);
+            });
+            OpenRoomInvite(fake.Invite(""));
+            return;
+        }
         if (scene is FfiRoomScene.Invited or FfiRoomScene.InvitedFull)
-            RoomInvite = fake.Invite("Mika");
+        {
+            RoomInvite = fake.Invite(state == "room-name-invited-noname" ? "" : "Mika");
+            // As OpenRoomInvite does: the invite's line needs the name.
+            ctx.Send(RoomNaming.Load());
+        }
         // The fake blocks while it stages: off the window's thread.
         var staged = await Task.Run(() => fake.Stage(state == "room-wait-story" ? FfiRoomScene.Watching : scene));
         if (!staged)
@@ -352,6 +377,29 @@ public sealed partial class MainWindow
                 break;
             case "room-invite":
                 Player.ShotRoomInvite(false);
+                break;
+            // Your name in rooms: the dialog from your own row (filled, empty, 24 characters), its menu,
+            // after Save, and Change on an invite.
+            case "room-name-dialog" or "room-name-invited-edit":
+                Player.ShotRoomRename("Ada");
+                break;
+            case "room-name-empty":
+                Player.ShotRoomRename("");
+                break;
+            case "room-name-long":
+                Player.ShotRoomRename("Ada of the Long Leg Club");
+                break;
+            case "room-name-menu":
+                Player.ShotRoomOwnMenu();
+                break;
+            case "room-name-saved":
+                await Task.Delay(2000);
+                RoomNameUi.Save(ctx, "Ada");
+                break;
+            // Someone else renames: their row and face crossfade, and the chat says "Ren is now Ada".
+            case "room-name-others":
+                await Task.Delay(2000);
+                await Task.Run(() => fake.MemberRenames("Ren", "Ada"));
                 break;
             case "room-invite-new":
                 // The flyout open, then New invite at 95 s: the 90 s frame has the old link, 105 s the new.

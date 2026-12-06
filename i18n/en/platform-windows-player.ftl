@@ -98,10 +98,6 @@ player-volume-spoken = { $percent } percent
 # @only windows
 player-volume-muted = Volume, muted
 
-# Name of the full screen button while the window is full screen. Pressing it leaves full screen.
-# @only windows
-player-exit-fullscreen = Exit full screen
-
 # Name of the account entry in the navigation pane, followed by its state.
 # @only windows
 # @arg state: text

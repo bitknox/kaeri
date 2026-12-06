@@ -14,14 +14,16 @@ public abstract record RoomStart
 
 /// <summary>
 /// Everything the room's views read at one moment: the engine's room and members, the clock,
-/// and what is still open to answer (an invite looked into, a move offer).
+/// and what is still open to answer (an invite looked into, a move offer), and
+/// this device's name in rooms.
 /// </summary>
 public record RoomScene(
     RoomView View,
     RoomMember[] Members,
     long NowMs,
     RoomGlimpse? Invited = null,
-    RoomMoveOffer? Offer = null)
+    RoomMoveOffer? Offer = null,
+    RoomNameView? Name = null)
 {
     /// <summary>Before play, the count to it once everyone is ready, or started.</summary>
     public RoomStart Start => !View.BeforePlay ? new RoomStart.Started()
@@ -118,11 +120,42 @@ public static class Rooms
     public static Command Open(Event.RoomStarted started) => new Command.Play(started.Id, started.Episode, FromStart: true);
 
     /// <summary>An invite looked into, as a room not yet joined: its episode and who is there.</summary>
-    public static RoomScene Invited(RoomGlimpse glimpse, long nowMs) =>
-        new(new RoomView(glimpse.RoomId ?? "", "", new RoomConnection.Joining(), RoomEpisode: glimpse.RoomEpisode, Playing: glimpse.Playing),
-            glimpse.Members ?? [], nowMs, Invited: glimpse);
+    /// <remarks>
+    /// A room where nobody answered has no episode in its glimpse: the invite link's own title and
+    /// episode stand in (<paramref name="link"/>), so the card is never blank.
+    /// </remarks>
+    public static RoomScene Invited(RoomGlimpse glimpse, long nowMs, RoomTarget? link = null, RoomNameView? name = null)
+    {
+        if (glimpse.RoomEpisode is null && link is { Title: { Length: > 0 } title, Episode: { Length: > 0 } episode })
+            glimpse = glimpse with { RoomEpisode = new RoomEpisodeInfo(0, episode, title) };
+        return new(new RoomView(glimpse.RoomId ?? "", "", new RoomConnection.Joining(), RoomEpisode: glimpse.RoomEpisode, Playing: glimpse.Playing),
+            glimpse.Members ?? [], nowMs, Invited: glimpse, Name: name);
+    }
 
     static RoomMember? Me(RoomScene s) => s.Members.FirstOrDefault(m => m.You);
+
+    /// <summary>
+    /// The room's line in the player's column. An invite there says only who invited you: the card
+    /// over the video already shows the show and the episode. Past ten people its warning stays.
+    /// </summary>
+    public static RoomLine ColumnLine(RoomScene s)
+    {
+        var line = Line(s);
+        return line.Kind == "invited" && s.Invited is { Full: false } ? line with { Detail = "" } : line;
+    }
+
+    /// <summary>
+    /// Whether the column offers Leave: only in a room this device is in. While an invite shows,
+    /// there is nothing of its own to leave, and Leave would leave a room the viewer isn't looking at.
+    /// </summary>
+    public static bool OffersLeave(RoomScene s) => s.Invited is null;
+
+    /// <summary>
+    /// What the column's foot holds (F84): the chat field, or before joining one line, "The chat
+    /// opens when you join", in its place. Hide chat takes either away.
+    /// </summary>
+    public static RoomFoot ColumnFoot(RoomScene s, bool chatHidden) =>
+        chatHidden ? RoomFoot.None : s.Invited is null ? RoomFoot.Field : RoomFoot.OpensOnJoin;
 
     /// <summary>The room's line, highest first as the board orders it.</summary>
     public static RoomLine Line(RoomScene s)
@@ -139,15 +172,15 @@ public static class Rooms
         if (s.Invited is { } inv)
         {
             var people = (inv.Members ?? []).Length;
-            var by = inv.By ?? inv.Members?.FirstOrDefault()?.Name ?? "";
+            // A link made with no name chosen carries none: "You're invited".
             var detail = inv.RoomEpisode is { } e ? RoomWords.InvitedTo(e.Title, e.Episode) : "";
-            return new RoomLine(RoomWords.Invited(by), inv.Full ? RoomWords.Over(people) : detail,
+            return new RoomLine(inv.By is { Length: > 0 } by ? RoomWords.Invited(by) : RoomWords.InvitedNoName, inv.Full ? RoomWords.Over(people) : detail,
                 inv.Full ? RoomAsk.JoinAnyway : RoomAsk.Join, inv.Full ? RoomWords.JoinAnyway : RoomWords.JoinRoom, RoomWords.NotNow) { Kind = "invited" };
         }
         if (v.Connection is RoomConnection.Reconnecting)
             return new RoomLine(RoomWords.ReconnectingRoom, RoomWords.NoRelayAnswers) { Kind = "self-reconnecting" };
-        if (me is { State: MemberState.Behind, BehindS: { } behind })
-            return new RoomLine(RoomWords.Watching, RoomWords.YouBehind((long)Math.Round(behind))) { Kind = "self-behind" };
+        if (me is { State: MemberState.Behind })
+            return new RoomLine(RoomWords.Watching, BehindSeconds(me) is { } behind ? RoomWords.YouBehind(behind) : RoomWords.CatchingUp) { Kind = "self-behind" };
 
         var waits = v.Waiting ?? [];
         var waitSecs = waits.Length == 0 ? 0 : Seconds(waits[0].SinceMs, s.NowMs);
@@ -213,6 +246,12 @@ public static class Rooms
     /// <summary>Whether a member counts as with the room: watching, or ready before play.</summary>
     public static bool IsWatching(RoomMember m) => m.State is MemberState.Watching or MemberState.Ready;
 
+    /// <summary>
+    /// The whole seconds a behind seat is off the room, or null under a second (or unknown): Behind
+    /// holds until a seat is within 1 s for 2 s, and then it reads "Catching up", never "0 s" (F114).
+    /// </summary>
+    static long? BehindSeconds(RoomMember m) => m.BehindS is { } b && b >= 1.0f ? (long)Math.Round(b) : null;
+
     /// <summary>A member's word, as the row and the strip's label say it.</summary>
     public static string Word(RoomScene s, RoomMember m)
     {
@@ -227,7 +266,7 @@ public static class Rooms
             MemberState.Loading or MemberState.Buffering when Seeks(s, m) => RoomWords.StateSeeking(secs),
             MemberState.Loading => RoomWords.StateLoading(secs),
             MemberState.Buffering => RoomWords.StateBuffering(secs),
-            MemberState.Behind => RoomWords.StateBehind((long)Math.Round(m.BehindS ?? 0)),
+            MemberState.Behind => BehindSeconds(m) is { } behind ? RoomWords.StateBehind(behind) : RoomWords.CatchingUp,
             MemberState.OtherEpisode => RoomWords.StateOther(m.Episode?.Episode),
             MemberState.Choosing => RoomWords.StateChoosing,
             MemberState.NoSource => RoomWords.StateNoSource(s.Episode),
@@ -319,11 +358,7 @@ public static class Rooms
     public static string MoveButton(int othersTicked) => RoomWords.MoveWith(othersTicked);
 
     /// <summary>A face's initial: the name's first character as a person reads it, upper case.</summary>
-    public static string Initial(string name)
-    {
-        var trimmed = name.Trim();
-        return trimmed.Length == 0 ? "?" : System.Globalization.StringInfo.GetNextTextElement(trimmed).ToUpperInvariant();
-    }
+    public static string Initial(string name) => RoomNaming.Initial(name) is { Length: > 0 } initial ? initial : "?";
 
     /// <summary>What the video area shows for this device, from its own row and the room.</summary>
     public static RoomPanelKind PanelFor(RoomScene s)
@@ -343,6 +378,17 @@ public static class Rooms
 }
 
 /// <summary>What the video area shows when the player has nothing to show, or before play.</summary>
+/// <summary>The foot of the room's column: see <see cref="Rooms.ColumnFoot"/>.</summary>
+public enum RoomFoot
+{
+    /// <summary>Hide chat is on: no chat, no field.</summary>
+    None,
+    /// <summary>In the room: the chat field and Send.</summary>
+    Field,
+    /// <summary>Invited, not joined yet: the line that the chat opens on joining.</summary>
+    OpensOnJoin,
+}
+
 public enum RoomPanelKind
 {
     None,

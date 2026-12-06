@@ -1751,9 +1751,6 @@
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>Volume, senyap</value>
   </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Keluar dari layar penuh</value>
-  </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Akun, {state}</value>
   </data>

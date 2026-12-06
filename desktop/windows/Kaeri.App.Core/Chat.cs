@@ -3,9 +3,9 @@ using Kaeri.Engine.Model;
 namespace Kaeri.App;
 
 /// <summary>
-/// The party's conversation, in words: a reaction line, a tick's names, how long a line holds
+/// The room's conversation, in words: a reaction line, a tick's names, how long a line holds
 /// on the video, and which lines are new. The conversation itself is the engine's, in memory for
-/// the party only, and arrives whole after every change.
+/// the room only, and arrives whole after every change.
 /// </summary>
 public static class Chat
 {
@@ -39,14 +39,6 @@ public static class Chat
         _ => T.RoomReactedCry(names, at),
     };
 
-    /// <summary>A moment in the episode: <c>m:ss</c>, or <c>h:mm:ss</c> from the first hour.</summary>
-    public static string Time(double at)
-    {
-        var total = (long)Math.Round(Math.Max(0, at), MidpointRounding.AwayFromZero);
-        var (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60);
-        return hours > 0 ? $"{hours}:{minutes:00}:{seconds:00}" : $"{minutes}:{seconds:00}";
-    }
-
     /// <summary>Members named together: "Ren", "Ren and Mika", "Ren, Mika and Sol", "Ren, Mika and 2 others".</summary>
     public static string Names(string first, IReadOnlyList<string> with) => with.Count switch
     {
@@ -59,9 +51,24 @@ public static class Chat
     /// <summary>Who a line is from, as it reads: "You" for this device's own.</summary>
     public static string Who(RoomChatLine line) => line.You ? T.RoomYou : line.From;
 
-    /// <summary>A reaction line as the conversation says it: "Ren and Mika laughed at 12:04".</summary>
-    public static string? ReactionLine(RoomChatLine line) =>
-        line.Body is RoomChatBody.Reacted r ? Reacted(Names(Who(line), r.With), r.Reaction, Time(r.At)) : null;
+    /// <summary>A reaction line as the conversation says it: "Ren and Mika laughed at 12:04", or
+    /// your own, which the engine never joins with anyone's: "You laughed at 12:04". The moment is
+    /// the engine's, <see cref="RoomChatLine.Clock"/>, so every device says the same second.</summary>
+    public static string? ReactionLine(RoomChatLine line) => line.Body switch
+    {
+        RoomChatBody.Reacted r when line.You && r.With.Length == 0 => ReactedYou(r.Reaction, line.Clock ?? ""),
+        RoomChatBody.Reacted r => Reacted(Names(Who(line), r.With), r.Reaction, line.Clock ?? ""),
+        _ => null,
+    };
+
+    /// <summary>Your own reaction, at a moment: "You laughed at 12:04".</summary>
+    public static string ReactedYou(Reaction reaction, string at) => reaction switch
+    {
+        Reaction.Laugh => T.RoomReactedYouLaugh(at),
+        Reaction.Gasp => T.RoomReactedYouGasp(at),
+        Reaction.Clap => T.RoomReactedYouClap(at),
+        _ => T.RoomReactedYouCry(at),
+    };
 
     /// <summary>How long a line holds on the video: 4 s, and 1 s for every 10 words past 12, as notices do.</summary>
     public static TimeSpan Hold(string text)
@@ -70,11 +77,16 @@ public static class Chat
         return TimeSpan.FromSeconds(4 + Math.Max(0, words - 12) / 10.0);
     }
 
-    /// <summary>One tick on the seek bar: where it is and who reacted there.</summary>
+    /// <summary>One tick on the seek bar: where it is, and who reacted there. Marks close together
+    /// share one, so it stands for a stretch rather than a second.</summary>
     public sealed record Tick(double At, IReadOnlyList<string> Who)
     {
-        /// <summary>The seek bar's label near it: "12:04 · Ren and Mika".</summary>
-        public string Label() => T.RoomTickLabel(Time(At), Who.Count == 0 ? "" : Names(Who[0], Who.Skip(1).ToList()));
+        /// <summary>
+        /// The label while the pointer is over it: the moment under the pointer, in the clock the
+        /// engine says reactions in (floored, h:mm:ss past an hour), and who reacted there:
+        /// "12:04 · Ren and Mika". The preview beside it shows that same moment (F55).
+        /// </summary>
+        public string Label(double hovered) => T.RoomTickLabel(Rooms.Clock(hovered), Who.Count == 0 ? "" : Names(Who[0], Who.Skip(1).ToList()));
     }
 
     /// <summary>
@@ -89,13 +101,15 @@ public static class Chat
             return [];
         foreach (var mark in marks.OrderBy(m => m.At))
         {
+            // This device's own reaction says "You", by the engine's flag, never by a name like yours.
+            var from = mark.You ? T.RoomYou : mark.From;
             if (ticks.Count > 0 && (mark.At - ticks[^1].At) / duration * width <= near)
             {
-                if (!ticks[^1].Who.Contains(mark.From))
-                    ticks[^1].Who.Add(mark.From);
+                if (!ticks[^1].Who.Contains(from))
+                    ticks[^1].Who.Add(from);
             }
             else
-                ticks.Add((mark.At, [mark.From]));
+                ticks.Add((mark.At, [from]));
         }
         return ticks.Select(t => new Tick(t.At, t.Who)).ToList();
     }

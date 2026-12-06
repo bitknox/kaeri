@@ -65,6 +65,8 @@ public sealed partial class PlayerView : UserControl
     UIElement? cornerCard;
     bool skipShown, stallShown, upNextShown, skipHover;
     string skipDone = "";
+    // Where the skip on offer ends: what Skip opening sends the room (none: no skip on offer).
+    double? skipTo;
     readonly Stopwatch skipSince = new(), stallSince = new();
     long startingFrom;
     bool startingHeld;
@@ -347,6 +349,7 @@ public sealed partial class PlayerView : UserControl
         stats.Restart();
         statsUp = false;
         startingShown = skipShown = stallShown = upNextShown = false;
+        skipTo = null;
         EndStart();
         ForgetRollOn();
         start = null;
@@ -378,8 +381,10 @@ public sealed partial class PlayerView : UserControl
         {
             case FfiPlayerEvent.Opened o:
                 closedByHost = false;
-                muted = false;
+                // mpv keeps its mute across files; --muted starts it on (testing builds only).
+                muted = ctx?.Options.Muted == true;
                 Open();
+                ShowMuted();
                 if (o.FullscreenValue)
                     FullscreenRequested?.Invoke(true);
                 break;
@@ -409,7 +414,7 @@ public sealed partial class PlayerView : UserControl
         stateWaiting = state;
         if (queued)
             return;
-        if (!DispatcherQueue.TryEnqueue(DrawWaitingState))
+        if (!DispatcherQueue.TryEnqueue(() => UiGuard.Run("the player's state", DrawWaitingState)))
             DrawWaitingState();
     }
 
@@ -833,11 +838,13 @@ public sealed partial class PlayerView : UserControl
             case PlayerUi.Skip skip:
                 SkipCard.Content = skip.Kind switch { SkipKind.Ending => T.PlayerSkipEnding, SkipKind.Recap => T.PlayerSkipRecap, _ => T.PlayerSkipOpening };
                 skipDone = Skipped(skip.Kind);
+                skipTo = skip.To;
                 skipShown = true;
                 UpdateCorner();
                 break;
             case PlayerUi.SkipCleared:
                 skipShown = false;
+                skipTo = null;
                 UpdateCorner();
                 break;
             case PlayerUi.AutoSkipped auto:
@@ -986,11 +993,11 @@ public sealed partial class PlayerView : UserControl
             alertFront = front = back;
             Motion.Ease(AlertCard, from, to, width => AlertCard.Width = width);
             // The old words go once faded, so they no longer hold the card's height.
-            _ = Task.Delay(Motion.Standard + TimeSpan.FromMilliseconds(30)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() =>
+            _ = Task.Delay(Motion.Standard + TimeSpan.FromMilliseconds(30)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => UiGuard.Run("the alert", () =>
             {
                 if (alertFront != leaving)
                     leaving.Text = "";
-            }));
+            })));
         }
         Announce(front);
         await Task.Delay(TimeSpan.FromSeconds(4 * NoticeTime.Scale(DeviceWatch.ScreenReaderRunning())));
@@ -1424,7 +1431,8 @@ public sealed partial class PlayerView : UserControl
             return;
         panelSent = size;
         player.CompositionSize(size.W, size.H);
-        player.Display(size.W, size.H, size.Scale, null);
+        // A software renderer (a VM, a remote session) runs no upscaling shaders: F27.
+        player.Display(size.W, size.H, size.Scale, null, SoftwareRenderer.On);
         LiftSubtitles(animated: false);
         panelPace?.Start();
     }
@@ -1762,7 +1770,11 @@ public sealed partial class PlayerView : UserControl
 
     void OnVideoTapped(object sender, TappedRoutedEventArgs e)
     {
-        if (e.OriginalSource != VideoPanel && e.OriginalSource != Chrome && e.OriginalSource != Starting)
+        // A touch on the room's panel over the video (its art or shade, not its buttons) brings
+        // up the controls as on the video, so Episodes and Sources is there with no source.
+        var onRoomPanel = roomPanelLayer is { } layer && e.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch
+            && e.OriginalSource is FrameworkElement hit && (hit == layer || hit.Parent == layer);
+        if (e.OriginalSource != VideoPanel && e.OriginalSource != Chrome && e.OriginalSource != Starting && !onRoomPanel)
             return;
         if (e.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch)
         {
@@ -2102,7 +2114,7 @@ public sealed partial class PlayerView : UserControl
     internal void ShowFullscreen(bool on)
     {
         FullscreenIcon.Glyph = on ? "" : "";
-        var name = on ? T.PlayerExitFullscreen : T.PlayerFullscreen;
+        var name = on ? T.PlayerExitFullScreen : T.PlayerFullscreen;
         AutomationProperties.SetName(FullscreenButton, name);
         ToolTipService.SetToolTip(FullscreenButton, T.TooltipWithKey(name, "F"));
         RoomFullscreen(on);
@@ -2310,7 +2322,7 @@ public sealed partial class PlayerView : UserControl
     {
         if (menus is null)
             return;
-        EpisodesButton.IsEnabled = menus.Episodes.Length > 0 || menus.Sources.Length > 0;
+        EpisodesButton.IsEnabled = menus.Episodes.Length > 0 || menus.Sources.Length > 0 || RoomNeedsSource;
 
         BuildTracks();
 
@@ -2432,7 +2444,7 @@ public sealed partial class PlayerView : UserControl
                 Motion.Hide(pane);
                 if (scrim is not null)
                     Motion.Hide(scrim);
-                _ = Task.Delay(Motion.FadeOutTime + TimeSpan.FromMilliseconds(30)).ContinueWith(_ => DispatcherQueue.TryEnqueue(Gone));
+                _ = Task.Delay(Motion.FadeOutTime + TimeSpan.FromMilliseconds(30)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => UiGuard.Run("the discussion", Gone)));
             }
         };
         Root.Children.Add(pane);
@@ -3070,7 +3082,7 @@ public sealed partial class PlayerView : UserControl
         {
             miniTipShown = true;
             MiniTip.IsOpen = true;
-            _ = Task.Delay(TimeSpan.FromSeconds(6)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => MiniTip.IsOpen = false));
+            _ = Task.Delay(TimeSpan.FromSeconds(6)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => UiGuard.Run("the mini tip", () => MiniTip.IsOpen = false)));
         }
         ShowControls();
     }
@@ -3080,7 +3092,7 @@ public sealed partial class PlayerView : UserControl
     {
         mini = on;
         var big = on ? Visibility.Collapsed : Visibility.Visible;
-        BackButton.Visibility = TracksButton.Visibility = EpisodesButton.Visibility = FullscreenButton.Visibility = big;
+        BackButton.Visibility = TracksButton.Visibility = EpisodesButton.Visibility = FullscreenButton.Visibility = RoomButton.Visibility = big;
         ShowTvButton();
         Elapsed.Visibility = Remaining.Visibility = VolumeButton.Visibility = SettingsButton.Visibility = big;
         Corner.Visibility = big;
@@ -3097,6 +3109,7 @@ public sealed partial class PlayerView : UserControl
         if (on)
             ChatClear();
         ChatReflect();
+        RoomMini();
     }
 
     // Previews on the timeline.
@@ -3107,7 +3120,7 @@ public sealed partial class PlayerView : UserControl
             this.playback = playback;
         // A new file opening: Stats for nerds, if up, asks the engine's new player again.
         if (ops.Any(op => op is PlayerOp.Open))
-            DispatcherQueue.TryEnqueue(StatsReopen);
+            DispatcherQueue.TryEnqueue(() => UiGuard.Run("the stats", StatsReopen));
         foreach (var op in ops)
         {
             if (op is PlayerOp.Load load)
@@ -3118,7 +3131,7 @@ public sealed partial class PlayerView : UserControl
             else if (op is PlayerOp.Seek seek)
             {
                 // Before mpv has it, so the countdown never sees the landing as time played.
-                DispatcherQueue.TryEnqueue(() => Sought(seek.Absolute ? seek.Seconds : position + seek.Seconds));
+                DispatcherQueue.TryEnqueue(() => UiGuard.Run("the seek", () => Sought(seek.Absolute ? seek.Seconds : position + seek.Seconds)));
             }
         }
     }
@@ -3149,6 +3162,7 @@ public sealed partial class PlayerView : UserControl
         var seconds = PreviewSource.TimeAt(fraction * (Timeline.ActualWidth - 20), Timeline.ActualWidth - 20, duration);
         preview ??= new SeekPreview(ctx.Session.Engine, PreviewPanel, DispatcherQueue, ShaderCache);
         preview.Show(seconds, from, XamlRoot?.RasterizationScale ?? 1.0);
+        previewAt = seconds;
         PreviewTime.Text = KaeriFfiMethods.PlayClock(seconds);
         var left = Timeline.TransformToVisual(Chrome).TransformPoint(new global::Windows.Foundation.Point(10 + fraction * (Timeline.ActualWidth - 20), 0)).X;
         PreviewBox.Margin = new Thickness(Math.Clamp(left - 84, 8, Math.Max(8, Chrome.ActualWidth - 176)), 0, 0, 8);

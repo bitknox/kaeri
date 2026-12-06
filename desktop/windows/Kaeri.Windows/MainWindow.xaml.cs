@@ -109,7 +109,7 @@ public sealed partial class MainWindow : Window
         fixtureInvite = options.Scene == "store-invited" ? engine.TestingStoreInvite() : null;
 #endif
         Size();
-        session = new EngineSession(engine, act => ui.TryEnqueue(() => act()));
+        session = new EngineSession(engine, act => ui.TryEnqueue(() => UiGuard.Run("the engine's batch", act)));
         var art = new Art(session.Send);
         var updater = new Updater(ui, staged: options.Fixture && options.UpdateFrom is null) { Quit = CloseNow };
         // Read before the engine starts: its first answer can set a download going in the folder
@@ -424,7 +424,9 @@ public sealed partial class MainWindow : Window
             throw new FfiException.Config("unknown key", new Msg.StartFailedConfig(@"C:\Users\viewer\AppData\Roaming\kaeri\config.toml", "unknown field `player.speeed`"));
         if (options.Scene is { } name)
         {
-            var root = AppDirs.NewScratchRoot("app");
+            // --home: the last run's root, kept (the session's F5 check); else a new one each run.
+            var root = AppDirs.ScratchRoot("app", options.Home, AppDirs.UserRoots());
+            Directory.CreateDirectory(root);
             var scratch = AppDirs.Under(root);
             KaeriFfiMethods.StartLog(scratch.Cache);
             if (options.Downloads && options.Media is { } clip)
@@ -483,8 +485,13 @@ public sealed partial class MainWindow : Window
                 "sync-other-group-offline" => new FfiScene.SyncOtherGroupOffline(),
                 "sync-other-group-refused" => new FfiScene.SyncOtherGroupRefused(),
                 "sync-started-over" => new FfiScene.SyncStartedOver(),
+                // --room-live: every episode streams the session's clip, as on the other platforms.
+                _ when options.RoomLive && options.Media is { } media => new FfiScene.WatchingMedia(media),
                 _ => new FfiScene.Watching(),
             };
+            // --room-live: the room on the release's relays, before the engine starts; never a fake room.
+            if (options.RoomLive)
+                KaeriFfiMethods.TestingRoomPublicRelays();
             // --still on a scene: its made-up waits held at that moment from the start. A made-up
             // start (--show=starting-*) turns the clock on itself, at the start's nought.
             if (options.Still is { } still && options.Show?.StartsWith("starting-", StringComparison.Ordinal) != true
@@ -508,7 +515,9 @@ public sealed partial class MainWindow : Window
             var opts = new FfiPlayerOptions(
                 Video: new FfiVideo.Composition(1280, 720),
                 CacheDir: Path.Combine(dirs.Cache, "player"),
-                LogLevel: "info");
+                LogLevel: "info",
+                // --muted: mpv's own mute from the start, its audio output still running.
+                Extra: options.Muted ? [new MpvOption("mute", "yes")] : null);
             return new FfiPlayer(opts, engine, new Sink(this));
         }
         catch (Exception e)
@@ -518,14 +527,19 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>The player's events, from mpv's threads to the UI's.</summary>
+    /// <summary>
+    /// The player's events, from mpv's threads to the UI's. None once the window has closed (F103):
+    /// Shutdown stops the player, mpv then says its host closed, and that event, run after Closed
+    /// while the player still showed, hid it into a closed window (SetTitleBar threw
+    /// 0x800710DD out of a dispatcher callback, which ends the process).
+    /// </summary>
     sealed class Sink(MainWindow window) : FfiPlayerSink
     {
-        public void Event(FfiPlayerEvent e) => window.ui.TryEnqueue(() =>
+        public void Event(FfiPlayerEvent e) => window.ui.TryEnqueue(() => UiGuard.Run("the player's event", () =>
         {
             window.Player.Heard(e);
             window.media?.Heard(e);
-        });
+        }));
     }
 
     // The first page, and what the command line asks for once the engine has a list to show.
@@ -733,7 +747,9 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(2000);
                 Notice(NoticeKind.Info, new Msg.NoticeSignInNotWaiting("AniList")); // i18n-skip
             });
-        if (options.Show?.StartsWith("room-", StringComparison.Ordinal) == true)
+        if (options.RoomLive)
+            SessionDrive.Start(this, dirs);
+        else if (options.Show?.StartsWith("room-", StringComparison.Ordinal) == true)
             RehearseRoom(options.Show);
         if (options.Show?.StartsWith("tv-", StringComparison.Ordinal) == true)
             RehearseTv(options.Show);
@@ -1581,6 +1597,9 @@ public sealed partial class MainWindow : Window
 
     void PlayerShowing(bool showing)
     {
+        // A closed window has no title bar to hand over (F103).
+        if (closing)
+            return;
         // The player's top bar is the title bar while it is up: its title drags the window, and
         // the caption buttons follow its controls.
         if (showing)
@@ -2101,6 +2120,11 @@ public sealed partial class MainWindow : Window
     void Shutdown()
     {
         closing = true;
+        UiGuard.Closed();
+        App.FixtureLog("the window closed: shutting down", null);
+#if KAERI_TESTING
+        F103Probe.Control(DispatcherQueue);
+#endif
         Player.Quiet();
         keepGoing?.Stop();
         newEpisodes?.Stop();
@@ -2117,6 +2141,9 @@ public sealed partial class MainWindow : Window
         var engineMs = clock.ElapsedMilliseconds;
         player?.Shutdown();
         player?.Dispose();
+#if KAERI_TESTING
+        F103Probe.AtClose(this, Player);
+#endif
         // A slow close, with where the time went, beside the crash log: the engine's log has
         // closed by now.
         if (clock.ElapsedMilliseconds > 500)

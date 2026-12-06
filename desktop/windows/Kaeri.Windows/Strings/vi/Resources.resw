@@ -1751,9 +1751,6 @@
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>Âm lượng, đã tắt tiếng</value>
   </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Thoát toàn màn hình</value>
-  </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Tài khoản, {state}</value>
   </data>

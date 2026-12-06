@@ -318,9 +318,16 @@ public sealed class Known
     public string? RoomLooking { get; private set; }
 
     /// <summary>Look into <paramref name="invite"/> (or stop looking, with null): any other look's answer is someone else's.</summary>
+    /// <summary>Join was pressed for the invite looked into and the room hasn't answered: Join reads Joining….</summary>
+    public bool RoomJoinAsked { get; private set; }
+
+    /// <summary>Join sent for the invite looked into: under way until the room joins or the join fails.</summary>
+    public void AskedJoin() => RoomJoinAsked = RoomLooking is not null;
+
     public void LookInto(string? invite)
     {
         RoomLooking = invite;
+        RoomJoinAsked = false;
         RoomGlimpse = null;
         RoomLookFailure = null;
     }
@@ -342,6 +349,9 @@ public sealed class Known
 
     /// <summary>The relays Settings sets for new rooms, once loaded.</summary>
     public RoomRelaySettings? RoomRelays { get; private set; }
+
+    /// <summary>Your name in rooms, as the engine last said it, or null before it has (the app asks with LoadName).</summary>
+    public RoomNameView? RoomName { get; private set; }
 
     /// <summary>The AniList account, when signed in.</summary>
     /// <summary>The engine's jobs running now, for the title bar's status.</summary>
@@ -656,6 +666,7 @@ public sealed class Known
                 Offline = c.Offline;
                 break;
             case Event.RoomJoined j:
+                RoomJoinAsked = false;
                 if (Room is null || Room.RoomId != j.V1.RoomId)
                 {
                     RoomMembers = [];
@@ -691,6 +702,7 @@ public sealed class Known
                 RoomLeftWhy = null;
                 break;
             case Event.RoomLookFailed f when RoomLooking is not null && f.Invite == RoomLooking:
+                RoomJoinAsked = false;
                 RoomGlimpse = null;
                 RoomLookFailure = (f.Reason.Text(), f.Why);
                 break;
@@ -707,8 +719,12 @@ public sealed class Known
             case Event.RoomRelays r:
                 RoomRelays = r.V1;
                 break;
+            case Event.RoomName n:
+                RoomName = n.V1;
+                break;
             case Event.RoomLeft l:
                 // The room this device is in, or a join that failed: a look is never left.
+                RoomJoinAsked = false;
                 Room = null;
                 RoomMembers = [];
                 RoomChat = null;

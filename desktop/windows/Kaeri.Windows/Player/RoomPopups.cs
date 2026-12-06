@@ -340,6 +340,66 @@ static class RoomPopups
         return row;
     }
 
+    /// <summary>
+    /// Your name in rooms, from your own row, its menu, the chat's Set a name or the invite's
+    /// Change: the privacy line, the field, and while it is empty, what others see instead. Save
+    /// (also Enter) gives the field's text, which the engine trims; Cancel gives null.
+    /// </summary>
+    public static async Task<string?> EditName(XamlRoot root, RoomNameView? name, string? typed = null)
+    {
+        var body = new StackPanel { Width = 400 };
+        body.Children.Add(new TextBlock { Text = RoomWords.NameLine, FontSize = 14, LineHeight = 20, Foreground = Haze, TextWrapping = TextWrapping.WrapWholeWords });
+        var box = new RoomNameBox(400) { Margin = new Thickness(0, 16, 0, 0) };
+        box.Show(name);
+        // A shot's: the field as typed.
+        if (typed is not null)
+            box.Box.Text = typed;
+        body.Children.Add(box);
+        var empty = new TextBlock { FontSize = 12, LineHeight = 16, Foreground = Haze, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.WrapWholeWords };
+        void Empty()
+        {
+            var line = RoomNaming.EmptyLine(box.Text, name);
+            empty.Text = line ?? "";
+            empty.Visibility = line is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+        Empty();
+        box.Changed += Empty;
+        body.Children.Add(empty);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = RoomWords.NameTitle,
+            Content = body,
+            PrimaryButtonText = RoomWords.Save,
+            CloseButtonText = RoomWords.Cancel,
+            DefaultButton = ContentDialogButton.Primary,
+            RequestedTheme = ElementTheme.Dark,
+        };
+        var entered = false;
+        box.Entered += () =>
+        {
+            entered = true;
+            dialog.Hide();
+        };
+        dialog.Opened += (_, _) =>
+        {
+            box.Box.Focus(FocusState.Programmatic);
+            if (typed is null)
+                box.Box.SelectAll();
+            else
+                box.Box.SelectionStart = box.Text.Length;
+        };
+        try
+        {
+            var answer = await Dialogs.Show(dialog);
+            return answer == ContentDialogResult.Primary || entered ? box.Text : null;
+        }
+        catch (COMException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Leave: always asked. The others keep watching.</summary>
     public static async Task<bool> AskLeave(XamlRoot root)
     {

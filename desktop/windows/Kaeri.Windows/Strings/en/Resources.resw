@@ -2707,10 +2707,6 @@
     <value>Volume, muted</value>
     <comment>Name of the volume button while the sound is off. The button opens the volume slider.</comment>
   </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Exit full screen</value>
-    <comment>Name of the full screen button while the window is full screen. Pressing it leaves full screen.</comment>
-  </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Account, {state}</value>
     <comment>Name of the account entry in the navigation pane, followed by its state.</comment>

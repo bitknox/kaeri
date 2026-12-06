@@ -1751,9 +1751,6 @@
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>音量、ミュート中</value>
   </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>全画面表示を終了</value>
-  </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>アカウント、{state}</value>
   </data>

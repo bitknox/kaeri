@@ -44,6 +44,7 @@ public sealed partial class TogetherPage : Page
         ctx.Hear(this, Heard);
         // Ctrl+V outside a field pastes into Join a room.
         Loaded += (_, _) => KeyboardAccelerators.Add(Paste());
+        Loaded += (_, _) => RoomTicks(ctx.Known.Room is not null);
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
     }
 
@@ -167,6 +168,7 @@ public sealed partial class TogetherPage : Page
             YourRoom(room);
         else if (ctx.Known.RoomGlimpse is { } glimpse && ctx.Window.RoomInvite is not null)
             Invited(glimpse);
+        RoomTicks(ctx.Known.Room is not null);
         JoinRow();
         Recent();
         var wanted = laying;
@@ -191,28 +193,21 @@ public sealed partial class TogetherPage : Page
     {
         var scene = new RoomScene(room, ctx.Known.RoomMembers, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         var line = Rooms.Line(scene);
-        Block("your-room", () => new Border
+        // Built once and kept: a room event, a keystroke in Join a room or the 1 s tick changes
+        // only its words and faces, so focus on Open the player or Leave stays.
+        Block("your-room", MakeYourRoom, card =>
         {
-            Background = Ui.Res<Brush>("RaisedBrush"),
-            BorderBrush = Ui.Res<Brush>("HairBrush"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(16),
-            Padding = new Thickness(16),
-            Margin = new Thickness(0, 8, 0, 0),
-        }, card =>
-        {
-            var grid = new Grid { ColumnSpacing = 18 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var text = new StackPanel();
-            text.Children.Add(Ui.Text(T.RoomPlaceYours, "HazeCaptionStyle"));
-            text.Children.Add(Ui.Text(room.RoomEpisode?.Title ?? "", "ShowTitleStyle", wrap: false));
-            var first = Ui.Text(line.Title, "BodyStrongTextBlockStyle");
-            first.Margin = new Thickness(0, 4, 0, 0);
-            text.Children.Add(first);
-            text.Children.Add(Ui.Text(line.Detail, "HazeCaptionStyle"));
-            var people = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 10, 0, 0) };
-            foreach (var row in Rooms.Rows(scene).Where(r => !r.Left))
+            var parts = (YourRoomParts)card.Tag;
+            parts.Title.Text = room.RoomEpisode?.Title ?? "";
+            parts.First.Text = line.Title;
+            parts.Detail.Text = line.Detail;
+            var rows = Rooms.Rows(scene).Where(r => !r.Left).ToList();
+            var print = string.Join("\n", rows.Select(r => $"{r.Name}\t{r.Face}\t{r.You}\t{r.Word}\t{r.Spoken}"));
+            if (print == parts.PeoplePrint)
+                return;
+            parts.PeoplePrint = print;
+            parts.People.Children.Clear();
+            foreach (var row in rows)
             {
                 var person = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
                 var face = new Kaeri.Windows.Player.RoomFace(22);
@@ -223,27 +218,95 @@ public sealed partial class TogetherPage : Page
                 words.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = " " + row.Word, Foreground = Ui.Res<Brush>("HazeBrush") });
                 person.Children.Add(words);
                 AutomationProperties.SetName(person, row.Spoken);
-                people.Children.Add(person);
+                parts.People.Children.Add(person);
             }
-            text.Children.Add(people);
-            grid.Children.Add(text);
-            var buttons = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-            buttons.Children.Add(Ui.Label(T.RoomOpenPlayer, (_, _) => ctx.Send(new Command.Room(new RoomCommand.OpenPlayer())), accent: true));
-            buttons.Children.Add(Ui.Label(T.RoomLeaveEllipsis, async (_, _) =>
-            {
-                if (XamlRoot is { } root && await Kaeri.Windows.Player.RoomPopups.AskLeave(root))
-                    ctx.Send(new Command.Room(new RoomCommand.Leave()));
-            }));
-            Grid.SetColumn(buttons, 1);
-            grid.Children.Add(buttons);
-            card.Child = grid;
         });
+    }
+
+    string? recentPrint;
+    DispatcherTimer? roomTick;
+
+    /// <summary>
+    /// While a room shows, its line and faces redraw every second (Watching at 12:04, Loading 3 s),
+    /// as the player's column does; stopped when no room shows or the page goes.
+    /// </summary>
+    void RoomTicks(bool on)
+    {
+        if (!on)
+        {
+            roomTick?.Stop();
+            return;
+        }
+        if (roomTick is null)
+        {
+            roomTick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            roomTick.Tick += (_, _) =>
+            {
+                if (ctx.Known.Room is { } room)
+                    YourRoom(room);
+                else
+                    roomTick.Stop();
+            };
+            Unloaded += (_, _) => roomTick.Stop();
+        }
+        if (IsLoaded)
+            roomTick.Start();
+    }
+
+    sealed class YourRoomParts(TextBlock title, TextBlock first, TextBlock detail, StackPanel people)
+    {
+        public TextBlock Title { get; } = title;
+        public TextBlock First { get; } = first;
+        public TextBlock Detail { get; } = detail;
+        public StackPanel People { get; } = people;
+        public string? PeoplePrint { get; set; }
+    }
+
+    Border MakeYourRoom()
+    {
+        var card = new Border
+        {
+            Background = Ui.Res<Brush>("RaisedBrush"),
+            BorderBrush = Ui.Res<Brush>("HairBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(16),
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        var grid = new Grid { ColumnSpacing = 18 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var text = new StackPanel();
+        text.Children.Add(Ui.Text(T.RoomPlaceYours, "HazeCaptionStyle"));
+        var title = Ui.Text("", "ShowTitleStyle", wrap: false);
+        text.Children.Add(title);
+        var first = Ui.Text("", "BodyStrongTextBlockStyle");
+        first.Margin = new Thickness(0, 4, 0, 0);
+        text.Children.Add(first);
+        var detail = Ui.Text("", "HazeCaptionStyle");
+        text.Children.Add(detail);
+        var people = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 10, 0, 0) };
+        text.Children.Add(people);
+        grid.Children.Add(text);
+        var buttons = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        buttons.Children.Add(Ui.Label(T.RoomOpenPlayer, (_, _) => ctx.Send(new Command.Room(new RoomCommand.OpenPlayer())), accent: true));
+        buttons.Children.Add(Ui.Label(T.RoomLeaveEllipsis, async (_, _) =>
+        {
+            if (XamlRoot is { } root && await Kaeri.Windows.Player.RoomPopups.AskLeave(root))
+                ctx.Send(new Command.Room(new RoomCommand.Leave()));
+        }));
+        Grid.SetColumn(buttons, 1);
+        grid.Children.Add(buttons);
+        card.Child = grid;
+        card.Tag = new YourRoomParts(title, first, detail, people);
+        return card;
     }
 
     /// <summary>An invite looked into: who invited, what the room watches and who is there, with Join and Not now.</summary>
     void Invited(RoomGlimpse glimpse)
     {
-        var line = Rooms.Line(Rooms.Invited(glimpse, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        var link = ctx.Window.RoomInvite is { } invite ? KaeriFfiMethods.ParseRoomTarget(invite) : null;
+        var line = Rooms.Line(Rooms.Invited(glimpse, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), link));
         Block("invited", () => new Border
         {
             Background = Ui.Res<Brush>("RaisedBrush"),
@@ -258,17 +321,34 @@ public sealed partial class TogetherPage : Page
             text.Children.Add(Ui.Text(line.Title, "BodyStrongTextBlockStyle"));
             text.Children.Add(Ui.Text(line.Detail, "HazeCaptionStyle"));
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 10, 0, 0) };
-            row.Children.Add(Ui.Label(line.AskText ?? RoomWords.JoinRoom, (_, _) =>
+            var joinButton = Ui.Label(line.AskText ?? RoomWords.JoinRoom, (_, _) =>
             {
-                if (ctx.Window.RoomInvite is { } invite)
-                    ctx.Send(new Command.Room(new RoomCommand.Lobby(Invite: invite, Anyway: line.Ask == RoomAsk.JoinAnyway)));
-            }, accent: true));
+                if (ctx.Known.RoomJoinAsked || ctx.Window.RoomInvite is not { } invite)
+                    return;
+                ctx.Send(new Command.Room(new RoomCommand.Lobby(Invite: invite, Anyway: line.Ask == RoomAsk.JoinAnyway)));
+                ctx.Known.AskedJoin();
+                Show();
+            }, accent: true);
+            // Joining… with a spinner until the room answers or the join fails.
+            Ui.JoinFace(joinButton, line.AskText ?? RoomWords.JoinRoom, ctx.Known.RoomJoinAsked);
+            row.Children.Add(joinButton);
             row.Children.Add(Ui.Label(RoomWords.NotNow, (_, _) =>
             {
                 ctx.Window.RoomInvite = null;
                 Show();
             }));
             text.Children.Add(row);
+            // The name the room will see, with Change: nobody is asked before joining.
+            var seenAs = new TextBlock { FontSize = 12, LineHeight = 16, Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.WrapWholeWords, Foreground = Ui.Res<Brush>("HazeBrush") };
+            RoomNameUi.FillInvitedAs(seenAs, RoomNaming.Seen(ctx.Known.RoomName), async () =>
+            {
+                if (XamlRoot is { } root)
+                {
+                    await RoomNameUi.Ask(ctx, root);
+                    Show();
+                }
+            });
+            text.Children.Add(seenAs);
             card.Child = text;
         });
     }
@@ -310,14 +390,18 @@ public sealed partial class TogetherPage : Page
 
     static StackPanel Failure() => new() { Orientation = Orientation.Horizontal, Spacing = 8 };
 
+    /// <summary>Why it failed: the title in bold beside the vermilion dot, the advice under it.</summary>
     static void SetFailure(StackPanel at, string first, string? then)
     {
         at.Children.Clear();
-        at.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 7, Height = 7, Fill = new SolidColorBrush(Ui.Vermilion), VerticalAlignment = VerticalAlignment.Center });
+        at.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 7, Height = 7, Fill = new SolidColorBrush(Ui.Vermilion), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 0, 0) });
         var text = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.WrapWholeWords, MaxWidth = 620 };
         text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = first, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         if (then is not null)
-            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = " " + then, Foreground = Ui.Res<Brush>("HazeBrush") });
+        {
+            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.LineBreak());
+            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = then, Foreground = Ui.Res<Brush>("HazeBrush") });
+        }
         at.Children.Add(text);
     }
 
@@ -342,6 +426,12 @@ public sealed partial class TogetherPage : Page
             return;
         }
         recentState.Done();
+        // Rebuilt only when a row would read differently, so focus on a Rejoin stays.
+        var print = string.Join("\n", ctx.Known.RoomRecent.Select(r => $"{r.RoomId}\t{r.Title}\t{r.Episode}\t{string.Join(",", r.Names ?? [])}\t{r.LastAt}\t{r.CoverUrl}"))
+            + $"\n{place.Rejoining}\t{place.RejoinFailed}";
+        if (print == recentPrint)
+            return;
+        recentPrint = print;
         recentRows.Children.Clear();
         var first = true;
         foreach (var room in ctx.Known.RoomRecent)
@@ -384,12 +474,17 @@ public sealed partial class TogetherPage : Page
         }
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
+        var joining = place.Rejoining == room.RoomId && place.RejoinFailed is null;
         var rejoin = Ui.Label(failed ? T.ActionTryAgain : T.RoomRejoin, (_, _) =>
         {
+            if (place.Rejoining == room.RoomId && place.RejoinFailed is null)
+                return;
             place.Rejoin(room.RoomId);
             ctx.Send(new Command.Room(new RoomCommand.Rejoin(room.RoomId)));
             Show();
         });
+        // Joining… with a spinner until the room answers or the Rejoin fails.
+        Ui.JoinFace(rejoin, failed ? T.ActionTryAgain : T.RoomRejoin, joining);
         rejoin.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(rejoin, 2);
         grid.Children.Add(rejoin);

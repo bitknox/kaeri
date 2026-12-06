@@ -1985,9 +1985,6 @@
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>Volume, sem som</value>
   </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Sair da tela inteira</value>
-  </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Conta, {state}</value>
   </data>
