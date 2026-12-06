@@ -411,10 +411,29 @@ impl Marked {
         if duration <= 0.0 || width <= 0.0 {
             return None;
         }
-        ticks(&self.reactions.borrow(), duration, width, 4.0)
-            .into_iter()
-            .find(|tick| (tick.at - seconds).abs() / duration * width <= 6.0)
+        tick_within_reach(
+            ticks(&self.reactions.borrow(), duration, width, 4.0),
+            seconds,
+            duration,
+            width,
+        )
     }
+}
+
+/// Of `ticks` on a line `duration` long and `width` px wide, the nearest within 6 px of
+/// `seconds`: not the first, which hid a closer tick behind it (F73).
+fn tick_within_reach(
+    ticks: Vec<Tick>,
+    seconds: f64,
+    duration: f64,
+    width: f64,
+) -> Option<Tick> {
+    ticks
+        .into_iter()
+        .map(|tick| ((tick.at - seconds).abs() / duration * width, tick))
+        .filter(|(px, _)| *px <= 6.0)
+        .min_by(|(a, _), (b, _)| a.total_cmp(b))
+        .map(|(_, tick)| tick)
 }
 
 /// A press and drag on the seek bar. Solo, every value it passes through seeks, and the
@@ -837,6 +856,23 @@ mod tests {
         assert_eq!(scrub.release(), None);
         assert_eq!(scrub.value(50.0, true), Some(50.0));
     }
+    /// F73: the pointer took the first tick within 6 px, not the nearest, so in R1 the iPhone's
+    /// tick 0.5 px away hid behind Ada's 5.8 px away. Two ticks 5 px apart: each is reached.
+    #[test]
+    fn the_pointer_takes_the_nearest_tick_within_reach() {
+        use super::{Tick, tick_within_reach};
+        let tick = |at: f64, name: &str| Tick { at, names: vec![name.into()] };
+        // 1440 s over 960 px: 1.5 s a pixel, so Ada's and Ren's ticks are 5 px apart.
+        let two = || vec![tick(720.0, "Ada"), tick(727.5, "Ren")];
+        let near = |seconds: f64| {
+            tick_within_reach(two(), seconds, 1440.0, 960.0).map(|t| t.names[0].clone())
+        };
+        assert_eq!(near(727.0).as_deref(), Some("Ren"), "Ren 0.3 px away, Ada 4.7 px");
+        assert_eq!(near(721.0).as_deref(), Some("Ada"), "Ada 0.7 px away, Ren 4.3 px");
+        assert_eq!(near(735.0).as_deref(), Some("Ren"), "only Ren within 6 px");
+        assert_eq!(near(740.0), None, "none within 6 px");
+    }
+
     #[test]
     fn marks_within_four_pixels_share_one_tick() {
         use super::{RoomReactionMark, ticks};
