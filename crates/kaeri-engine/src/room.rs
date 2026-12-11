@@ -4058,12 +4058,13 @@ fn held_in_turn(
     now: i64,
     joiner: impl Fn(&Mid) -> bool,
 ) -> Vec<String> {
-    let _ = &joiner;
-    asked_by
-        .values()
-        .filter(|(at, _)| now - at <= ASKED_FRESH_MS)
-        .map(|(_, nonce)| nonce.clone())
-        .collect()
+    let mut held: Vec<(bool, &Mid, &String)> = asked_by
+        .iter()
+        .filter(|(_, (at, _))| now - at <= ASKED_FRESH_MS)
+        .map(|(mid, (_, nonce))| (joiner(mid), mid, nonce))
+        .collect();
+    held.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    held.into_iter().map(|(_, _, nonce)| nonce.clone()).collect()
 }
 
 use kaeri_room::wire::Playhead;
