@@ -103,7 +103,7 @@ const STARTING_PLAY_AFTER: std::time::Duration = std::time::Duration::from_milli
 
 /// The room's shots: the scene each stages, what it opens over the room, and whether it is
 /// full screen.
-pub const SHOTS: [(&str, Scene, Option<&str>, bool); 58] = [
+pub const SHOTS: [(&str, Scene, Option<&str>, bool); 59] = [
     ("room-morph", Scene::Watching, None, false),
     ("room-watching", Scene::Chat, None, false),
     ("room-paused", Scene::Paused, None, false),
@@ -143,6 +143,7 @@ pub const SHOTS: [(&str, Scene, Option<&str>, bool); 58] = [
     ("room-edit-relays", Scene::Watching, Some("edit-relays"), false),
     ("room-leave", Scene::Watching, Some("leave"), false),
     ("room-close", Scene::Watching, Some("close"), false),
+    ("room-kept-home", Scene::Watching, Some("kept-home"), false),
     ("room-move-pick", Scene::Watching, Some("move"), false),
     ("room-move-offer", Scene::MoveOffer, None, false),
     ("room-move-after", Scene::MovedAway, None, false),

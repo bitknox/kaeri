@@ -3725,7 +3725,17 @@ impl PlayerView {
             let room = Rc::clone(&self.room);
             let me = self.me.clone();
             glib::timeout_add_local_once(Duration::from_millis(1500), move || {
-                if open == "toggle-off" {
+                if open == "kept-home" {
+                    // Keep the room, then Home: the room's bar over the page (L3).
+                    if let Some(me) = me.upgrade() {
+                        me.keep_room_and_close();
+                        let _ = WidgetExt::activate_action(
+                            &me.ctx.window,
+                            "win.go",
+                            Some(&"home".to_variant()),
+                        );
+                    }
+                } else if open == "toggle-off" {
                     room.toggle.set_active(false);
                 } else if open == "hide-chat" {
                     // As the room's chat state says it with Hide chat in rooms on.
