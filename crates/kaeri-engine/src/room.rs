@@ -1698,7 +1698,11 @@ impl Task {
                 } else {
                     RoomStartKind::Start
                 };
-                self.chat.new_episode();
+                // The roll's line went out with the last episode's marks (E20): the column
+                // hears again without them, or their ticks stay on the next one's timeline.
+                if self.chat.new_episode() {
+                    self.say(Event::RoomChat(self.chat.conversation()));
+                }
                 self.status.ue = false;
                 self.no_source = false;
                 self.say(Event::RoomStarted {
