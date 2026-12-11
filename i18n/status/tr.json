@@ -22751,6 +22751,12 @@
     "by": "agent",
     "at": "2026-12-05"
   },
+  "room-chat-picked-up": {
+    "source": "f6f8cd150324",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-11"
+  },
   "room-chat-seen-as": {
     "source": "be25802b53ac",
     "state": "draft",
@@ -22768,6 +22774,12 @@
     "state": "draft",
     "by": "agent",
     "at": "2026-12-05"
+  },
+  "room-chat-you-picked-up": {
+    "source": "f1ae879f9422",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-11"
   },
   "room-guest-name": {
     "source": "e18c9f83ecd4",

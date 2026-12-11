@@ -597,6 +597,12 @@ pub enum RoomMessageKind {
         by: String,
         episode: String,
     },
+    /// "Mika picked the room up again · Episode 9": a room rejoined from Recent rooms with
+    /// nobody in it starts again on the episode it was on.
+    PickedUp {
+        by: String,
+        episode: String,
+    },
     Joined {
         name: String,
     },

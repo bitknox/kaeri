@@ -12435,6 +12435,12 @@ room-chat-started = [{ $name } šţàŕţéð ţĥé ŕööɱ · Éþîšöðé 
 # Chat line: you started the room.
 room-chat-you-started = [Ýöü šţàŕţéð ţĥé ŕööɱ · Éþîšöðé { $episode }~~~~~~~~~~~]
 
+# Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".
+room-chat-picked-up = [{ $name } þîçķéð ţĥé ŕööɱ üþ àĝàîñ · Éþîšöðé { $episode }~~~~~~~~~~~~~]
+
+# Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
+room-chat-you-picked-up = [Ýöü þîçķéð ţĥé ŕööɱ üþ àĝàîñ · Éþîšöðé { $episode }~~~~~~~~~~~~~]
+
 # Chat line: someone paused, at a place in the episode.
 room-chat-paused = [{ $name } þàüšéð àţ { $at }~~~~~~]
 

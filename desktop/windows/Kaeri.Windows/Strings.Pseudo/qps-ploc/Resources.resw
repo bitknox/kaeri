@@ -12204,6 +12204,14 @@
     <value>[Ýöü šţàŕţéð ţĥé ŕööɱ · Éþîšöðé {episode}~~~~~~~~~~~]</value>
     <comment>Chat line: you started the room.</comment>
   </data>
+  <data name="RoomChatPickedUp" xml:space="preserve">
+    <value>[{name} þîçķéð ţĥé ŕööɱ üþ àĝàîñ · Éþîšöðé {episode}~~~~~~~~~~~~~]</value>
+    <comment>Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".</comment>
+  </data>
+  <data name="RoomChatYouPickedUp" xml:space="preserve">
+    <value>[Ýöü þîçķéð ţĥé ŕööɱ üþ àĝàîñ · Éþîšöðé {episode}~~~~~~~~~~~~~]</value>
+    <comment>Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".</comment>
+  </data>
   <data name="RoomChatPaused" xml:space="preserve">
     <value>[{name} þàüšéð àţ {at}~~~~~~]</value>
     <comment>Chat line: someone paused, at a place in the episode.</comment>

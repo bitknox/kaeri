@@ -10898,6 +10898,12 @@ room-guest-name = Misafir
 # Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
 room-bar-label = { $show }, { $names } ile birlikte izliyorsun
 
+# Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".
+room-chat-picked-up = { $name } odayı yeniden açtı · { $episode }. bölüm
+
+# Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
+room-chat-you-picked-up = Odayı yeniden açtın · { $episode }. bölüm
+
 # Chat line: someone in the room changed their name. Their earlier lines keep the old one.
 room-chat-name-changed = { $old } artık { $name }
 

@@ -13044,6 +13044,14 @@ object Strings {
     fun roomChatYouStarted(context: Context, episode: String): String =
         context.getString(R.string.room_chat_you_started, episode)
 
+    /** Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room". */
+    fun roomChatPickedUp(context: Context, name: String, episode: String): String =
+        context.getString(R.string.room_chat_picked_up, name, episode)
+
+    /** Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room". */
+    fun roomChatYouPickedUp(context: Context, episode: String): String =
+        context.getString(R.string.room_chat_you_picked_up, episode)
+
     /** Chat line: someone paused, at a place in the episode. */
     fun roomChatPaused(context: Context, name: String, at: String): String =
         context.getString(R.string.room_chat_paused, name, at)

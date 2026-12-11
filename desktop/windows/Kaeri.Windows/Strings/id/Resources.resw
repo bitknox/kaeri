@@ -7559,6 +7559,12 @@
   <data name="RoomBarLabel" xml:space="preserve">
     <value>{show}, menonton bersama {names}</value>
   </data>
+  <data name="RoomChatPickedUp" xml:space="preserve">
+    <value>{name} membuka ruang lagi · Episode {episode}</value>
+  </data>
+  <data name="RoomChatYouPickedUp" xml:space="preserve">
+    <value>Kamu membuka ruang lagi · Episode {episode}</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} sekarang {name}</value>
   </data>

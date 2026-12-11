@@ -1628,7 +1628,7 @@ impl PlayerView {
                 self.wake();
             }
             PlayerUi::StallCleared => self.stall_over(),
-            PlayerUi::Alert { text, kind } => {
+            PlayerUi::Alert { text, kind, .. } => {
                 let toast = self.ctx.alert_toast(&crate::catalog::shown(text));
                 if self.in_room() {
                     // A room line (a member's act or words) comes as information; an alert of

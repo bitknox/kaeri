@@ -125,7 +125,7 @@ impl PlayerLink for MpvSession {
             Overlay::Skipped { kind, from, to } => {
                 companion::skipped(kind.label(), kind.label(), from, to)
             }
-            Overlay::Toast { text, level } => companion::toast(&text, level),
+            Overlay::Toast { text, level, .. } => companion::toast(&text, level),
             Overlay::ChatLine { who, you, text, .. } => {
                 companion::chat_line(&who, you, &text, &fold_words())
             }

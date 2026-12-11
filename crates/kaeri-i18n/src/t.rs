@@ -19672,6 +19672,16 @@ pub fn room_chat_you_started(episode: &str) -> String {
     text("room-chat-you-started", &[("episode", Arg::Text(episode))])
 }
 
+/// Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".
+pub fn room_chat_picked_up(name: &str, episode: &str) -> String {
+    text("room-chat-picked-up", &[("name", Arg::Text(name)), ("episode", Arg::Text(episode))])
+}
+
+/// Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
+pub fn room_chat_you_picked_up(episode: &str) -> String {
+    text("room-chat-you-picked-up", &[("episode", Arg::Text(episode))])
+}
+
 /// Chat line: someone paused, at a place in the episode.
 pub fn room_chat_paused(name: &str, at: &str) -> String {
     text("room-chat-paused", &[("name", Arg::Text(name)), ("at", Arg::Text(at))])

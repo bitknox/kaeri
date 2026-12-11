@@ -316,8 +316,8 @@ pub enum Overlay {
     SkipCleared,
     /// A segment was skipped automatically, from `from` to `to`, and can be undone.
     Skipped { kind: SkipKind, from: f64, to: f64 },
-    /// A message on the video.
-    Toast { text: String, level: Level },
+    /// A message on the video; `from_room` when a watch party said it.
+    Toast { text: String, level: Level, from_room: bool },
     /// A party's chat line for the column under the notices: who, worded ("You" when `you`),
     /// and what they said. A player without the column shows `notice`, the line as a notice,
     /// as it did before.

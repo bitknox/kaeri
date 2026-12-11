@@ -4096,6 +4096,8 @@ pub(crate) fn words(kind: &RoomMessageKind) -> String {
     match kind {
         K::Started { by, episode } if *by == you => t::room_chat_you_started(episode),
         K::Started { by, episode } => t::room_chat_started(by, episode),
+        K::PickedUp { by, episode } if *by == you => t::room_chat_you_picked_up(episode),
+        K::PickedUp { by, episode } => t::room_chat_picked_up(by, episode),
         K::Joined { name } => t::room_chat_joined(name),
         K::Left { name } => t::room_chat_left(name),
         K::Paused { by, at } if *by == you => t::room_chat_you_paused(&clock(*at)),

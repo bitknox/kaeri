@@ -8531,6 +8531,12 @@
   <data name="RoomBarLabel" xml:space="preserve">
     <value>{show}, вы смотрите вместе с {names}</value>
   </data>
+  <data name="RoomChatPickedUp" xml:space="preserve">
+    <value>{name}: комната снова открыта · Эпизод {episode}</value>
+  </data>
+  <data name="RoomChatYouPickedUp" xml:space="preserve">
+    <value>Вы снова открыли комнату · Эпизод {episode}</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} теперь {name}</value>
   </data>

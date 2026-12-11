@@ -11813,6 +11813,16 @@ public enum L {
         Self.format("room-chat-you-started", fallback: "You started the room · Episode %1$@", episode)
     }
 
+    /// Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".
+    public static func roomChatPickedUp(name: String, episode: String) -> String {
+        Self.format("room-chat-picked-up", fallback: "%1$@ picked the room up again · Episode %2$@", name, episode)
+    }
+
+    /// Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
+    public static func roomChatYouPickedUp(episode: String) -> String {
+        Self.format("room-chat-you-picked-up", fallback: "You picked the room up again · Episode %1$@", episode)
+    }
+
     /// Chat line: someone paused, at a place in the episode.
     public static func roomChatPaused(name: String, at: String) -> String {
         Self.format("room-chat-paused", fallback: "%1$@ paused at %2$@", name, at)

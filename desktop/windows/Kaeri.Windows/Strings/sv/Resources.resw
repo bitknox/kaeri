@@ -7883,6 +7883,12 @@
   <data name="RoomBarLabel" xml:space="preserve">
     <value>{show}, du tittar tillsammans med {names}</value>
   </data>
+  <data name="RoomChatPickedUp" xml:space="preserve">
+    <value>{name} tog upp rummet igen · Avsnitt {episode}</value>
+  </data>
+  <data name="RoomChatYouPickedUp" xml:space="preserve">
+    <value>Du tog upp rummet igen · Avsnitt {episode}</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} heter nu {name}</value>
   </data>

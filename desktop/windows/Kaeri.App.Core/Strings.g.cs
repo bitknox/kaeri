@@ -8718,6 +8718,12 @@ public static partial class T
     /// <summary>Chat line: you started the room.</summary>
     public static string RoomChatYouStarted(string episode) => Fill(Get("RoomChatYouStarted"), ("episode", episode));
 
+    /// <summary>Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".</summary>
+    public static string RoomChatPickedUp(string name, string episode) => Fill(Get("RoomChatPickedUp"), ("name", name), ("episode", episode));
+
+    /// <summary>Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".</summary>
+    public static string RoomChatYouPickedUp(string episode) => Fill(Get("RoomChatYouPickedUp"), ("episode", episode));
+
     /// <summary>Chat line: someone paused, at a place in the episode.</summary>
     public static string RoomChatPaused(string name, string at) => Fill(Get("RoomChatPaused"), ("name", name), ("at", at));
 
@@ -16512,6 +16518,8 @@ public static partial class T
         ["RoomChatNotSent"] = "Couldn't send",
         ["RoomChatStarted"] = "{name} started the room · Episode {episode}",
         ["RoomChatYouStarted"] = "You started the room · Episode {episode}",
+        ["RoomChatPickedUp"] = "{name} picked the room up again · Episode {episode}",
+        ["RoomChatYouPickedUp"] = "You picked the room up again · Episode {episode}",
         ["RoomChatPaused"] = "{name} paused at {at}",
         ["RoomChatYouPaused"] = "You paused at {at}",
         ["RoomChatResumed"] = "{name} resumed",

@@ -38,8 +38,13 @@ impl Run<'_> {
             picture.applied = paths;
             if announce {
                 let text = format!("Upscaling eased · {}", chain.label);
-                let _ =
-                    link.overlay(Overlay::Toast { text, level: companion::Level::Info }).await;
+                let _ = link
+                    .overlay(Overlay::Toast {
+                        text,
+                        level: companion::Level::Info,
+                        from_room: false,
+                    })
+                    .await;
             }
         }
         let media = companion::Media {

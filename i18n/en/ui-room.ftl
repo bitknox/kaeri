@@ -781,6 +781,17 @@ room-chat-started = { $name } started the room · Episode { $episode }
 # @arg episode: text
 room-chat-you-started = You started the room · Episode { $episode }
 
+# Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and
+# it starts again on the episode it was on. Said instead of "started the room".
+# @arg name: text
+# @arg episode: text
+room-chat-picked-up = { $name } picked the room up again · Episode { $episode }
+
+# Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it
+# starts again on the episode it was on. Said instead of "You started the room".
+# @arg episode: text
+room-chat-you-picked-up = You picked the room up again · Episode { $episode }
+
 # Chat line: someone paused, at a place in the episode.
 # @arg name: text
 # @arg at: text

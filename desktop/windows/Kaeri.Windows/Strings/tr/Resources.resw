@@ -7883,6 +7883,12 @@
   <data name="RoomBarLabel" xml:space="preserve">
     <value>{show}, {names} ile birlikte izliyorsun</value>
   </data>
+  <data name="RoomChatPickedUp" xml:space="preserve">
+    <value>{name} odayı yeniden açtı · {episode}. bölüm</value>
+  </data>
+  <data name="RoomChatYouPickedUp" xml:space="preserve">
+    <value>Odayı yeniden açtın · {episode}. bölüm</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} artık {name}</value>
   </data>

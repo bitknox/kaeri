@@ -7559,6 +7559,12 @@
   <data name="RoomBarLabel" xml:space="preserve">
     <value>{show}, đang xem cùng {names}</value>
   </data>
+  <data name="RoomChatPickedUp" xml:space="preserve">
+    <value>{name} đã mở lại phòng · Tập {episode}</value>
+  </data>
+  <data name="RoomChatYouPickedUp" xml:space="preserve">
+    <value>Bạn đã mở lại phòng · Tập {episode}</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} giờ là {name}</value>
   </data>

@@ -7559,6 +7559,12 @@
   <data name="RoomBarLabel" xml:space="preserve">
     <value>{show}、{names} と一緒に視聴中</value>
   </data>
+  <data name="RoomChatPickedUp" xml:space="preserve">
+    <value>{name} がルームを再開しました · 第{episode}話</value>
+  </data>
+  <data name="RoomChatYouPickedUp" xml:space="preserve">
+    <value>ルームを再開しました · 第{episode}話</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} は {name} になりました</value>
   </data>

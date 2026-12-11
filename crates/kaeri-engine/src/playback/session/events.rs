@@ -1372,7 +1372,7 @@ async fn apply_cue(link: &dyn PlayerLink, cue: SeatCue) {
         SeatCue::Speed(speed) => link.set("speed", speed.into()).await,
         SeatCue::Notice(text) => {
             let level = kaeri_playback::companion::Level::Info;
-            link.overlay(Overlay::Toast { text, level }).await
+            link.overlay(Overlay::Toast { text, level, from_room: false }).await
         }
         SeatCue::Chat { who, you, text, notice } => {
             link.overlay(Overlay::ChatLine { who, you, text, notice }).await

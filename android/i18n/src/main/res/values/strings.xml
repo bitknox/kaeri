@@ -6983,6 +6983,10 @@
     <string name="room_chat_started">%1$s started the room · Episode %2$s</string>
     <!-- Chat line: you started the room. -->
     <string name="room_chat_you_started">You started the room · Episode %1$s</string>
+    <!-- Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room". -->
+    <string name="room_chat_picked_up">%1$s picked the room up again · Episode %2$s</string>
+    <!-- Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room". -->
+    <string name="room_chat_you_picked_up">You picked the room up again · Episode %1$s</string>
     <!-- Chat line: someone paused, at a place in the episode. -->
     <string name="room_chat_paused">%1$s paused at %2$s</string>
     <!-- Chat line: you paused. -->

@@ -708,7 +708,7 @@ public final class PlayerModel {
         case .thumbnails(let url):
             if url != thumbnails { preview.close() }
             thumbnails = url
-        case .alert(let text, let kind):
+        case .alert(let text, let kind, _):
             // A typed line of the party's chat is in the column already, as its own line.
             if alertFilter?(text) == true { break }
             Self.note(kind == .alert ? .warn : .info, "#\(playback) alert: \(text)")

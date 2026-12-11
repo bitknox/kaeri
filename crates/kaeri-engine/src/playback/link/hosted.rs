@@ -435,17 +435,18 @@ fn ui(overlay: Overlay) -> Option<PlayerUi> {
         Overlay::Skipped { kind, from, .. } => {
             PlayerUi::AutoSkipped { kind: offered(kind), undo_to: from }
         }
-        Overlay::Toast { text, level } => PlayerUi::Alert {
+        Overlay::Toast { text, level, from_room } => PlayerUi::Alert {
             text,
             kind: match level {
                 Level::Info => NoticeKind::Info,
                 Level::Alert => NoticeKind::Alert,
             },
+            from_room,
         },
         // The apps draw chat from the party's own events; a line still comes as the notice it
         // always was, which an app that draws the column passes over.
         Overlay::ChatLine { notice, .. } => {
-            PlayerUi::Alert { text: notice, kind: NoticeKind::Info }
+            PlayerUi::Alert { text: notice, kind: NoticeKind::Info, from_room: false }
         }
         Overlay::Reaction { .. } | Overlay::ChatCleared => return None,
         Overlay::Stall { seconds } => PlayerUi::Stall { seconds },
