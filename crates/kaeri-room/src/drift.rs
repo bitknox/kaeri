@@ -772,6 +772,8 @@ mod tests {
         assert!(acts.iter().any(|(_, a)| *a == Act::Speed(SLOWDOWN_RATE)), "{acts:?}");
     }
 
+    /// With the room is within the trim's floor: a steadier gap under the bar is trimmed once
+    /// (`a_player_a_little_off_is_trimmed_once`).
     #[test]
     fn a_player_with_the_room_is_left_alone() {
         let mut drift = Drift::default();
@@ -780,7 +782,7 @@ mod tests {
             0,
             20_000,
             |t| 10.0 + t as f64 / 1000.0,
-            |t| 10.2 + t as f64 / 1000.0,
+            |t| 10.04 + t as f64 / 1000.0,
         );
         assert!(acts.is_empty(), "{acts:?}");
     }
@@ -1355,12 +1357,23 @@ mod tests {
         assert!(acts.is_empty(), "{acts:?}");
     }
 
+    /// A jump lands [`FASTFORWARD_EXTRA`] ahead, at normal speed. A player that took no time to
+    /// load keeps that extra; once it has held, one trim closes it to the room.
     #[test]
     fn far_off_jumps_and_normal_speed_follows_the_seek() {
-        let (acts, gaps) = follow(-6.0, 0, 10);
+        let (acts, gaps) = follow(-6.0, 0, 30);
         assert_eq!(acts.first(), Some(&(0, Act::Seek(100.25))), "{acts:?}");
-        assert!(speeds(&acts).is_empty(), "{acts:?}");
-        assert!(gaps.last().unwrap().1.abs() <= NUDGE_THRESHOLD, "{gaps:?}");
+        assert_eq!(
+            acts.iter().filter(|(_, a)| matches!(a, Act::Seek(_))).count(),
+            1,
+            "{acts:?}"
+        );
+        assert!(
+            acts.iter().all(|(t, a)| !matches!(a, Act::Speed(_)) || *t >= TRIM_FOR_MS),
+            "{acts:?}"
+        );
+        assert_eq!(speeds(&acts), vec![SLOWDOWN_RATE, 1.0], "{acts:?}");
+        assert!(gaps.last().unwrap().1.abs() <= TRIM_FLOOR + 0.01, "{gaps:?}");
     }
 
     #[test]

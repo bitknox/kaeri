@@ -4177,6 +4177,18 @@ impl Task {
     fn answer_due(&mut self) {
         let now = self.now();
         for nonce in self.room.answers_due(now) {
+            // Which ask each answer is for, in the order they go (session F98): by member id.
+            if session_log() {
+                let asker =
+                    self.asked_by.iter().find(|(_, (_, n))| *n == nonce).map(|(m, _)| m);
+                tracing::info!(
+                    target: kaeri_room::SESSION,
+                    "answer to={} jn={} nonce={}",
+                    asker.map_or("-", |m| m.get(..8).unwrap_or(m)),
+                    asker.and_then(|m| self.room.member(m)).is_some_and(|m| m.status.jn),
+                    nonce.get(..8).unwrap_or(&nonce),
+                );
+            }
             let answer = self.room.sync_answer(&nonce, now);
             self.send(answer);
         }
