@@ -3229,6 +3229,11 @@
     </plurals>
     <string name="notif_chapter_hidden">Capítulo novo</string>
     <string name="notif_chapter_read">Ler</string>
+    <plurals name="room_line_still_reconnecting">
+        <item quantity="one">Reconectando (%2$,d): %1$s</item>
+        <item quantity="many">Reconectando (%2$,d): %1$s</item>
+        <item quantity="other">Reconectando (%2$,d): %1$s</item>
+    </plurals>
     <string name="room_line_moved_to">%1$s moveu a sala para %2$s</string>
     <string name="room_line_you_moved_to">Você moveu a sala para %1$s</string>
     <string name="room_state_catching_up">Alcançando</string>

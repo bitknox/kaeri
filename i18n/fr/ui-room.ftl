@@ -1,3 +1,8 @@
+room-line-still-reconnecting = { $count ->
+    [one] Reconnexion en cours ({ $count }) : { $names }
+    [many] Reconnexion en cours ({ $count }) : { $names }
+   *[other] Reconnexion en cours ({ $count }) : { $names }
+ }
 room-line-moved-to = { $name } a déplacé le salon à { $at }
 room-line-you-moved-to = Vous avez déplacé le salon à { $at }
 room-state-catching-up = Rattrapage en cours

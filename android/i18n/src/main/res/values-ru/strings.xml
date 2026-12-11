@@ -3353,6 +3353,12 @@
     </plurals>
     <string name="notif_chapter_hidden">Новая глава</string>
     <string name="notif_chapter_read">Читать</string>
+    <plurals name="room_line_still_reconnecting">
+        <item quantity="one">Переподключение (%2$,d): %1$s</item>
+        <item quantity="few">Переподключение (%2$,d): %1$s</item>
+        <item quantity="many">Переподключение (%2$,d): %1$s</item>
+        <item quantity="other">Переподключение (%2$,d): %1$s</item>
+    </plurals>
     <string name="room_line_moved_to">%1$s: комната перемотана на %2$s</string>
     <string name="room_line_you_moved_to">Вы перемотали комнату на %1$s</string>
     <string name="room_state_catching_up">Догоняет</string>

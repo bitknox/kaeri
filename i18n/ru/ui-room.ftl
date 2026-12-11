@@ -1,3 +1,9 @@
+room-line-still-reconnecting = { $count ->
+    [one] Переподключение ({ $count }): { $names }
+    [few] Переподключение ({ $count }): { $names }
+    [many] Переподключение ({ $count }): { $names }
+   *[other] Переподключение ({ $count }): { $names }
+ }
 room-line-moved-to = { $name }: комната перемотана на { $at }
 room-line-you-moved-to = Вы перемотали комнату на { $at }
 room-state-catching-up = Догоняет

@@ -11003,6 +11003,14 @@ notif-chapter-hidden = Capítulo novo
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Ler
 
+# First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+room-line-still-reconnecting =
+    { $count ->
+        [one] Reconectando ({ $count }): { $names }
+        [many] Reconectando ({ $count }): { $names }
+       *[other] Reconectando ({ $count }): { $names }
+    }
+
 # Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
 room-line-moved-to = { $name } moveu a sala para { $at }
 
