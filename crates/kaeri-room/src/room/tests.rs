@@ -239,6 +239,79 @@ fn a_goodbye_from_a_later_launch_says_left_once_and_never_joined() {
     assert_eq!(room.word(room.member("s").unwrap(), 200_000), Word::Left);
 }
 
+/// R1r (0.6.1, E14): two members went silent for good, Linux a moment before Juniper. A device
+/// in the room all along and a newcomer that only knew them from a sync answer's roster said
+/// "left" for them in opposite orders: the newcomer dated both from the answer, so both went
+/// Left in the same settle, in member-id order. Every device says them in the order they went
+/// silent, however often it settles, and as soon.
+#[test]
+fn members_gone_silent_go_left_in_one_order_on_every_device() {
+    let hb = |mid: &str| body(mid, Message::Heartbeat, watching(None));
+    // Ada, in the room all along: Linux ("l") last heard at 9.7 s, Juniper ("j") at 10 s.
+    let mut ada = room(&["l", "j"]);
+    start(&mut ada, 0);
+    ada.hear(hb("l"), 9_700);
+    ada.hear(hb("j"), 10_000);
+    // Nia joins at 60 s and learns of both only from Ada's answer.
+    let mut nia = Room::new("n", "Nia", "pn", 60_000);
+    nia.asking_at("q", 60_000);
+    let answer = ada.sync_answer("q", 60_000);
+    nia.hear(body("a", answer, watching(None)), 60_000);
+    assert!(nia.member("l").is_some() && nia.member("j").is_some(), "both in Nia's roster");
+
+    // Ada settles once a second; Nia's settle comes late, once both are long gone.
+    let mut ada_said = Vec::new();
+    for now in (60_000..=400_000).step_by(1_000) {
+        ada.settle(now);
+        ada_said.extend(ada.take_expired());
+    }
+    nia.hear(hb("a"), 399_000);
+    nia.settle(400_000);
+    let nia_said = nia.take_expired();
+    assert_eq!(ada_said, ["l", "j"], "Ada: in the order they went silent");
+    assert_eq!(nia_said, ada_said, "Nia says them as Ada does");
+
+    // And as soon: Nia reads both Left by 191 s, as Ada does, not 3 minutes after her join.
+    let mut nia = Room::new("n", "Nia", "pn", 60_000);
+    nia.asking_at("q", 60_000);
+    nia.hear(body("a", ada_answer_before_they_left(), watching(None)), 60_000);
+    nia.settle(191_000);
+    assert_eq!(nia.take_expired(), ["l", "j"], "both Left by 191 s, as at Ada's");
+}
+
+/// Ada's answer at 60 s, with Linux last heard at 9.7 s and Juniper at 10 s.
+fn ada_answer_before_they_left() -> Message {
+    let mut ada = room(&["l", "j"]);
+    start(&mut ada, 0);
+    ada.hear(body("l", Message::Heartbeat, watching(None)), 9_700);
+    ada.hear(body("j", Message::Heartbeat, watching(None)), 10_000);
+    ada.sync_answer("q", 60_000)
+}
+
+/// An answer from a peer before 0.6.1 says nothing of when it last heard each member: the
+/// newcomer dates them from the answer, as before.
+#[test]
+fn a_roster_entry_with_no_last_heard_is_dated_from_the_answer() {
+    let mut answer = ada_answer_before_they_left();
+    if let Message::SyncAns { roster, .. } = &mut answer {
+        let mut json = serde_json::to_value(&*roster).unwrap();
+        for entry in json.as_array_mut().unwrap() {
+            entry.as_object_mut().unwrap().remove("heard_ms_ago");
+        }
+        *roster = serde_json::from_value(json).unwrap();
+    }
+    let mut nia = Room::new("n", "Nia", "pn", 60_000);
+    nia.asking_at("q", 60_000);
+    nia.hear(body("a", answer, watching(None)), 60_000);
+    nia.hear(body("a", Message::Heartbeat, watching(None)), 200_000);
+    nia.settle(239_000);
+    assert!(nia.take_expired().is_empty(), "heard as of the answer: not Left before 240 s");
+    nia.settle(241_000);
+    let mut gone = nia.take_expired();
+    gone.sort();
+    assert_eq!(gone, ["j", "l"]);
+}
+
 #[test]
 fn dont_wait_and_other_states_leave_the_wait() {
     for st in [
