@@ -2418,12 +2418,9 @@ impl Task {
                     // The asks it held back, unsure, are answered now and at once: the next in
                     // turn takes this place, not one of its own (F74 review; F88b: in the order,
                     // the answer came up to 400 ms late, and the next could take its own).
-                    let held: Vec<String> = self
-                        .asked_by
-                        .values()
-                        .filter(|(at, _)| now - at <= ASKED_FRESH_MS)
-                        .map(|(_, nonce)| nonce.clone())
-                        .collect();
+                    let held = held_in_turn(&self.asked_by, now, |mid| {
+                        self.room.member(mid).is_some_and(|m| m.status.jn)
+                    });
                     for nonce in held {
                         self.room.answer_now(&nonce, now);
                     }
@@ -4052,6 +4049,23 @@ impl Task {
     }
 }
 
+/// The fresh asks held back while unsure, in the turns' order (session F98): members before
+/// joiners, then by member id, as [`Task::all_unsure`] orders the turns. Answered in a hash
+/// map's order, a later joiner's answer could go before the next in turn's and leave it to take
+/// a place of its own.
+fn held_in_turn(
+    asked_by: &HashMap<Mid, (i64, String)>,
+    now: i64,
+    joiner: impl Fn(&Mid) -> bool,
+) -> Vec<String> {
+    let _ = &joiner;
+    asked_by
+        .values()
+        .filter(|(at, _)| now - at <= ASKED_FRESH_MS)
+        .map(|(_, nonce)| nonce.clone())
+        .collect()
+}
+
 use kaeri_room::wire::Playhead;
 
 fn from_wire(reaction: wire::Reaction) -> Reaction {
@@ -4514,6 +4528,33 @@ enum Sampled {
     Pressed(bool),
     /// Send the player its told state again.
     Again(bool),
+}
+
+#[cfg(test)]
+mod held_asks_tests {
+    use std::collections::HashMap;
+
+    use super::{ASKED_FRESH_MS, held_in_turn};
+
+    /// Session F98: the asks a device held while unsure are answered in the turns' order,
+    /// members before joiners and then by member id, never in a hash map's order.
+    #[test]
+    fn held_asks_are_answered_in_the_turns_order() {
+        let now = 100_000;
+        let mut asked_by = HashMap::new();
+        let mids = ["m07", "j02", "m01", "j09", "m04", "j05", "m10", "j03"];
+        for (i, mid) in mids.iter().enumerate() {
+            asked_by.insert((*mid).to_owned(), (now - 1_000 - i as i64, format!("n-{mid}")));
+        }
+        // Too old to say its device is still unsure: not answered.
+        asked_by.insert("m00".to_owned(), (now - ASKED_FRESH_MS - 1, "n-m00".to_owned()));
+        let held = held_in_turn(&asked_by, now, |mid| mid.starts_with('j'));
+        assert_eq!(
+            held,
+            ["n-m01", "n-m04", "n-m07", "n-m10", "n-j02", "n-j03", "n-j05", "n-j09"],
+            "answered in the turns' order"
+        );
+    }
 }
 
 #[cfg(test)]

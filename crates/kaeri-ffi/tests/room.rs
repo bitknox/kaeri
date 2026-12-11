@@ -1603,6 +1603,52 @@ fn a_pause_heard_late_lands_on_the_pausers_place() {
     engine.shutdown();
 }
 
+/// Session F108, R1r step 3: the iPad's player sat 0.12 s behind the room, under every bar, and
+/// the viewer paused it there. The pause was written at the room's place, 0.27 s past where the
+/// player stopped (the room played on while the press reached the engine), so the others were
+/// moved there and the pauser rested 0.27 s off its own room. A pause pressed on the player is the
+/// room's at the player's place: the pauser stays where the viewer stopped it, with no jump, and
+/// the room rests there too.
+#[test]
+fn a_pause_pressed_on_the_player_rests_the_room_where_the_player_stopped() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, playback) = watching_with_a_player(&engine);
+    // The player plays on 0.2 s behind the room, inside the band, for a second and a half.
+    let started = std::time::Instant::now();
+    let base = view_position(&view).expect("the room's place");
+    let mut said = base;
+    for _ in 0..6 {
+        said = base + started.elapsed().as_secs_f64() - 0.2;
+        player_has(&engine, playback, "time-pos", &format!("{said:.3}"));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // The viewer pauses the player where it is.
+    player_has(&engine, playback, "pause", "true");
+    let (view, _, read) =
+        until_from(&engine, (Some(view), members), |v, _, _| !v.playing && v.paused_by_you);
+    let rests = view.position.expect("a paused room has a place");
+    assert!(
+        (rests - said).abs() <= 0.02,
+        "the room rests at {rests:.3}, the player stopped at {said:.3}"
+    );
+    let mika = room.member_room_position("Mika".into()).expect("Mika's room");
+    assert!((mika - said).abs() <= 0.02, "Mika's room at {mika:.3}, the pauser at {said:.3}");
+    let sought: Vec<_> = read
+        .iter()
+        .filter_map(|e| match e {
+            Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
+                PlayerOp::Seek { seconds, .. } => Some(*seconds),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .collect();
+    assert!(sought.is_empty(), "the pauser was moved: {sought:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F68: a new episode while paused stays paused, and keeps who paused it.
 #[test]
 fn an_episode_changed_while_paused_keeps_who_paused_the_room() {
@@ -6614,7 +6660,7 @@ type Says = Arc<dyn Fn(&str, String) + Send + Sync>;
 /// one line, no pause or play said for anyone's echo, and every seat ends on its place.
 #[test]
 fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_place() {
-    scrub_during_a_wait(false);
+    scrub_during_a_wait(Scrub::AfterTheCue);
 }
 
 /// The same, on a slow machine (t1's GitHub runner, befb71dda): the room's wait and its place
@@ -6623,10 +6669,32 @@ fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_p
 /// player has done what the room told it.
 #[test]
 fn a_scrub_released_during_a_rooms_wait_waits_for_the_rooms_seek_to_be_done() {
-    scrub_during_a_wait(true);
+    scrub_during_a_wait(Scrub::AfterASlowCue);
 }
 
-fn scrub_during_a_wait(slow: bool) {
+/// Session F121 (the race behind the slow variant, bcc40a480): the viewer let go of a scrub in
+/// the moment between the room's seek being sent and the player starting it. The scrub's
+/// `seeking` came first and was taken for the room's seek, the room's own seek then for the
+/// viewer's, which landed on the room's place, and the scrub was lost: the room stayed at 600.
+/// The later move wins: the room goes to 700, once, and the player ends there.
+#[test]
+fn a_scrub_released_before_the_player_starts_the_rooms_seek_is_the_viewers() {
+    scrub_during_a_wait(Scrub::BeforeTheCue);
+}
+
+/// When the viewer's scrub comes, against the room's seek to its place.
+#[derive(Clone, Copy, PartialEq)]
+enum Scrub {
+    /// The player has done what the room told it.
+    AfterTheCue,
+    /// The same, with what the room told the player read only after the room's state.
+    AfterASlowCue,
+    /// The player starts the room's seek only after the viewer's scrub.
+    BeforeTheCue,
+}
+
+fn scrub_during_a_wait(scrub: Scrub) {
+    let slow = scrub != Scrub::AfterTheCue;
     use std::sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
@@ -6701,12 +6769,12 @@ fn scrub_during_a_wait(slow: bool) {
     });
     // The player does what it was told before the viewer touches it: what was read with the
     // room's state, then what comes after it, until it is there.
-    if slow {
+    if scrub == Scrub::AfterASlowCue {
         obeying(Arc::clone(&player), Arc::clone(&send))(&before);
     }
     let landed =
         |player: &Mutex<ClockPlayer>| (player.lock().unwrap().place() - 600.0).abs() < 1.0;
-    let (view, members, before_too) = if landed(&player) {
+    let (view, members, before_too) = if scrub == Scrub::BeforeTheCue || landed(&player) {
         (view, members, Vec::new())
     } else {
         let (at, obey) =
@@ -6716,12 +6784,18 @@ fn scrub_during_a_wait(slow: bool) {
             landed(&at)
         })
     };
-    thread::sleep(Duration::from_millis(1_500));
+    if scrub != Scrub::BeforeTheCue {
+        thread::sleep(Duration::from_millis(1_500));
+    }
     // The viewer scrubs and lets go at 700, the room still waiting for Ren.
     player.lock().unwrap().jump(700.0);
     send("seeking", "true".into());
     send("time-pos", "700.000".into());
     send("seeking", "false".into());
+    // Only now does the player start the room's seek.
+    if scrub == Scrub::BeforeTheCue {
+        obeying(Arc::clone(&player), Arc::clone(&send))(&before);
+    }
     let obey = Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send)));
     let (view, members, during) = until_from(&engine, (Some(view), members), move |v, _, r| {
         obey.lock().unwrap()(r);
