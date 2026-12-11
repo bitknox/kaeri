@@ -80,13 +80,6 @@ pub struct RoomView {
     pub paused_by: Option<String>,
     #[cfg_attr(feature = "ffi", uniffi(default))]
     pub paused_by_you: bool,
-    /// Paused, someone other than who paused it moved the place since: the place is theirs
-    /// ("Ren moved it to 25:00"), not the pauser's. `None` when the pauser moved it, nobody did,
-    /// or it plays; "You" is the app's word for [`RoomView::moved_by_you`] (E10).
-    #[cfg_attr(feature = "ffi", uniffi(default))]
-    pub moved_by: Option<String>,
-    #[cfg_attr(feature = "ffi", uniffi(default))]
-    pub moved_by_you: bool,
     /// Where the room is, in seconds into the episode, at [`RoomView::position_at_ms`]: moved on
     /// by the time since while [`RoomView::playing`].
     #[cfg_attr(feature = "ffi", uniffi(default))]
@@ -144,6 +137,14 @@ pub struct RoomView {
     /// a name, once per room; it never reaches the others.
     #[cfg_attr(feature = "ffi", uniffi(default))]
     pub name_chosen: bool,
+    // Last, with defaults, so the apps' positional constructors keep compiling.
+    /// Paused, someone other than who paused it moved the place since: the place is theirs
+    /// ("Ren moved it to 25:00"), not the pauser's. `None` when the pauser moved it, nobody did,
+    /// or it plays; "You" is the app's word for [`RoomView::moved_by_you`] (E10).
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub moved_by: Option<String>,
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub moved_by_you: bool,
 }
 
 /// The name this device goes by in rooms, for Settings, the editor and the invite screen: sent
