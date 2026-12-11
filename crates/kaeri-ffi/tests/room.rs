@@ -1526,6 +1526,42 @@ fn a_seek_while_paused_keeps_who_paused_the_room() {
     engine.shutdown();
 }
 
+/// 0.6.1 E10: Ada paused, Linux moved the room to 25:00 while paused, and the heading read
+/// "Ada paused · at 25:00", crediting Ada with the place. The view says who moved the place
+/// while paused when that isn't who paused it; a play, or the pauser's own move, clears it.
+#[test]
+fn a_seek_while_paused_credits_the_place_to_whoever_moved_it() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        !v.playing && v.paused_by.as_deref() == Some("Mika")
+    });
+    assert_eq!(view.moved_by, None, "paused, nobody moved it: {view:?}");
+    // Someone else moves the place.
+    room.member_seeks("Ren".into(), 900.0);
+    let (view, members) = paused_at(&engine, (Some(view), members), 900.0);
+    assert_eq!(view.paused_by.as_deref(), Some("Mika"), "{view:?}");
+    assert_eq!(view.moved_by.as_deref(), Some("Ren"), "after Ren's seek: {view:?}");
+    assert!(!view.moved_by_you);
+    // The one who paused moves it again: the place is theirs.
+    room.member_seeks("Mika".into(), 950.0);
+    let (view, members) = paused_at(&engine, (Some(view), members), 950.0);
+    assert_eq!(view.moved_by, None, "after Mika's own seek: {view:?}");
+    // You move it (Skip opening writes the place as a seek does).
+    engine.send(Command::Room(RoomCommand::SkipOpening { to: 1_000.0 }));
+    let (view, members) = paused_at(&engine, (Some(view), members), 1_000.0);
+    assert!(view.moved_by_you, "after your skip: {view:?}");
+    assert_eq!(view.moved_by, None, "you are the app's word: {view:?}");
+    // A play clears it.
+    room.member_plays("Ren".into());
+    let (view, _, _) = until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    assert_eq!((view.moved_by, view.moved_by_you), (None, false));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F4b (R1 step 3, public relays): Ada paused at 1414.000. The others heard it 0.7 to
 /// 1 s late, played on until it came, and only paused: Linux rested 0.58 s past Ada, Android
 /// 0.38 s. A pause heard late lands every seat on the pauser's place, as the room's own seek:

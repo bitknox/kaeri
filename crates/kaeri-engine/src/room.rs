@@ -2040,6 +2040,8 @@ impl Task {
             paused_by_you: head
                 .and_then(wire::Playhead::pauser)
                 .is_some_and(|by| *by == self.me),
+            moved_by: None,
+            moved_by_you: false,
             position: room.position(now),
             position_at_ms: now,
             wait_shown_at_ms: oldest.map(|at| at + kaeri_room::room::WAIT_SHOWN_AFTER),
