@@ -583,6 +583,30 @@ mod tests {
     }
 
     #[test]
+    fn an_alert_says_whether_the_room_made_it() {
+        let alert = |overlay| match ui(overlay) {
+            Some(PlayerUi::Alert { text, from_room, .. }) => (text, from_room),
+            other => panic!("not an alert: {other:?}"),
+        };
+        let own = Overlay::Toast {
+            text: "Already at the first episode".into(),
+            level: Level::Info,
+            from_room: false,
+        };
+        assert_eq!(alert(own), ("Already at the first episode".into(), false));
+        let room =
+            Overlay::Toast { text: "Mika paused".into(), level: Level::Info, from_room: true };
+        assert_eq!(alert(room), ("Mika paused".into(), true));
+        let line = Overlay::ChatLine {
+            who: "Mika".into(),
+            you: false,
+            text: "hi".into(),
+            notice: "Mika: hi".into(),
+        };
+        assert_eq!(alert(line), ("Mika: hi".into(), true));
+    }
+
+    #[test]
     fn the_device_says_what_powers_it_whichever_playback_it_names() {
         let power = Arc::new(ReportedPower::default());
         let players = HostedPlayers::new("scratch", Arc::clone(&power));

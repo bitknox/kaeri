@@ -7043,6 +7043,20 @@ fn a_room_rejoined_alone_starts_again_on_its_kept_episode() {
         })
     };
     assert!(started(&joined), "{joined:?}");
+    // The feed says the room was picked up again, not started: it was this room all along.
+    let said: Vec<_> = joined
+        .iter()
+        .filter_map(|e| match e {
+            Event::RoomMessage(m) => Some(m.kind.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        said.iter().any(|k| matches!(k, RoomMessageKind::PickedUp { episode, .. }
+            if *episode == kept.episode)),
+        "{said:?}"
+    );
+    assert!(!said.iter().any(|k| matches!(k, RoomMessageKind::Started { .. })), "{said:?}");
     // The starter head is in place before RoomJoined: read from the join's view, not waited
     // for (a wait reads only events after it, and none need follow).
     assert!(view.before_play, "{view:?}");
@@ -7051,6 +7065,96 @@ fn a_room_rejoined_alone_starts_again_on_its_kept_episode() {
     // Open the player opens it.
     engine.send(Command::Room(RoomCommand::OpenPlayer));
     let _ = until_from(&engine, (Some(view), members), move |_, _, r| started(r));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F107: the invite shared from the room carried no title when the room's lookup had
+/// not landed yet, and an invitee whose own lookup failed read "Title 900001". The link is
+/// built again when the title lands and comes in a fresh view: the app reads the latest.
+#[test]
+fn the_invite_carries_the_title_once_it_lands() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode {
+            id: kaeri_core::ids::AnilistId::new(900_001),
+            episode: "1".into(),
+        }),
+        anyway: false,
+    }));
+    let titled = |v: &RoomView| {
+        let shown = v.room_episode.as_ref().map(|e| e.title.clone()).unwrap_or_default();
+        let share = v.link.as_deref().and_then(|l| RoomShare::parse(l).ok().flatten());
+        !shown.is_empty() && share.and_then(|s| s.title) == Some(shown)
+    };
+    let (view, _, _) = until(&engine, move |v, _, _| titled(v));
+    let share = RoomShare::parse(view.link.as_deref().unwrap()).unwrap().unwrap();
+    assert_eq!(share.title.as_deref(), Some("Stardust Wayfarer"), "{view:?}");
+    assert_eq!(share.episode.as_deref(), Some("1"), "{view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F107: a title this device couldn't look up is no title. The room's card reads a
+/// stand-in, but the invite carries none rather than "Title <id>" for the invitee to show.
+#[test]
+fn an_invite_never_carries_a_stand_in_title() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    let id = kaeri_core::ids::AnilistId::new(987_654);
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode { id, episode: "2".into() }),
+        anyway: false,
+    }));
+    // The lookup failed: the card's stand-in is in.
+    let (view, _, _) = until(&engine, |v, _, _| {
+        v.room_episode.as_ref().is_some_and(|e| !e.title.is_empty()) && v.link.is_some()
+    });
+    let share = RoomShare::parse(view.link.as_deref().unwrap()).unwrap().unwrap();
+    assert_eq!(share.title, None, "{view:?}");
+    assert_eq!(share.episode.as_deref(), Some("2"), "{view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// E20 (0.6.1): a reaction's tick on the timeline belongs to the episode it was made in. After
+/// an Up next roll the room said its roll's line with the old marks and nothing after the
+/// marks were cleared, so the ticks stayed on the next episode's timeline.
+#[test]
+fn reaction_marks_leave_the_timeline_with_their_episode() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |v, m, _| v.room_episode.is_some() && m.iter().any(|m| m.you));
+    room.member_reacts("Mika".into(), kaeri_model::room::Reaction::Laugh, 120.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(c) if !c.marks.is_empty()))
+    });
+    room.member_moves_on("Mika".into(), "10".into());
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        let rolled = r
+            .iter()
+            .position(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"));
+        rolled.is_some_and(|at| r[at..].iter().any(|e| matches!(e, Event::RoomChat(_))))
+    });
+    let last = read
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            Event::RoomChat(c) => Some(c.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(last.marks.is_empty(), "{:?}", last.marks);
     std::mem::forget(room);
     engine.shutdown();
 }
