@@ -99,6 +99,33 @@ class EndOfFileTest {
     }
 
     @Test
+    fun theNextEpisodeStartingAtTheEndKeepsTheLastFrameUp() = runTest {
+        // The engine says the next episode is starting a moment before it says the roll: in that
+        // moment the starting screen showed over the last frame (one frame with animations off).
+        val rig = toTheEnd()
+        rig.ui(1u, PlayerUi.Starting(900_001u, "Stardust Wayfarer", "8", null, null, null))
+        rig.settle()
+        assertTrue(rig.model.rollHeld)
+        assertFalse("no starting screen over the last frame", rig.model.startingUp)
+        assertEquals(last, rig.model.heldPicture?.bitmap)
+        rig.model.apply(Event.PlaybackEnded(false, Ending.Complete("8"), true))
+        rig.settle()
+        assertTrue(rig.model.rollHeld)
+        assertFalse(rig.model.startingUp)
+    }
+
+    @Test
+    fun aStartingBeforeTheEndShowsTheStartingScreenAsEver() = runTest {
+        // An episode chosen while one plays on: not a roll, so the starting screen comes as before.
+        val rig = Rig(this)
+        rig.opened()
+        rig.emit(MpvEvent.of(MpvNative.Event.PLAYBACK_RESTART))
+        rig.playhead(30.0)
+        rig.ui(1u, PlayerUi.Starting(900_001u, "Stardust Wayfarer", "8", null, null, null))
+        assertFalse(rig.model.rollHeld)
+    }
+
+    @Test
     fun aSeekBackFromTheEndPlaysOnAsEver() = runTest {
         val rig = toTheEnd()
         rig.emit(eof(false))
