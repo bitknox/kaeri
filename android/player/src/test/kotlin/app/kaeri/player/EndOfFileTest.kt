@@ -36,6 +36,12 @@ class EndOfFileTest {
     private fun Rig.eofs() = reports.count { (_, r) -> r == PlayerReport.Ended(PlayerEnd.EOF) }
     private fun Rig.pauseCalls() = mpv.calls.count { it is MpvCall.Set && it.property == "pause" }
 
+    /** Past the wait at the end for mpv's last frames to show, so the hold's copy is taken. */
+    private fun TestScope.afterTheSettleOf(rig: Rig) {
+        testScheduler.advanceTimeBy(PlayerModel.END_SETTLE + 1)
+        rig.settle()
+    }
+
     private fun eof(reached: Boolean) = MpvEvent.property("eof-reached", MpvValue.Flag(reached))
 
     /** Episode 7, 60 s long, playing up to its end. */
@@ -82,7 +88,7 @@ class EndOfFileTest {
     fun aRollAtTheEndHoldsTheTrueLastFrame() = runTest {
         val rig = toTheEnd()
         rig.model.apply(Event.PlaybackEnded(false, Ending.Complete("8"), true))
-        rig.settle()
+        afterTheSettleOf(rig)
         assertTrue(rig.model.rollHeld)
         assertEquals("the frame on screen at the end, not the copy from before it", last, rig.model.heldPicture?.bitmap)
         assertEquals("mpv is already still: nothing to pause", 0, rig.pauseCalls())
@@ -93,7 +99,7 @@ class EndOfFileTest {
         val rig = toTheEnd()
         rig.model.inRoom = true
         rig.model.apply(Event.PlaybackStaged(900_001u, "Stardust Wayfarer", "8", null, 1.0))
-        rig.settle()
+        afterTheSettleOf(rig)
         assertTrue(rig.model.rollHeld)
         assertEquals(last, rig.model.heldPicture?.bitmap)
     }
@@ -104,7 +110,7 @@ class EndOfFileTest {
         // moment the starting screen showed over the last frame (one frame with animations off).
         val rig = toTheEnd()
         rig.ui(1u, PlayerUi.Starting(900_001u, "Stardust Wayfarer", "8", null, null, null))
-        rig.settle()
+        afterTheSettleOf(rig)
         assertTrue(rig.model.rollHeld)
         assertFalse("no starting screen over the last frame", rig.model.startingUp)
         assertEquals(last, rig.model.heldPicture?.bitmap)
@@ -112,6 +118,24 @@ class EndOfFileTest {
         rig.settle()
         assertTrue(rig.model.rollHeld)
         assertFalse(rig.model.startingUp)
+    }
+
+    @Test
+    fun theCopyAtTheEndWaitsForMpvsLastFramesToShow() = runTest {
+        // mpv says its end with its last frames still queued for the surface: a copy at once took
+        // a frame up to 3 back (0.125 s), which stepped back under the hold.
+        val rig = toTheEnd()
+        val queued = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        rig.model.snapshot = { queued }
+        rig.ui(1u, PlayerUi.Starting(900_001u, "Stardust Wayfarer", "8", null, null, null))
+        rig.settle()
+        assertTrue(rig.model.rollHeld)
+        assertEquals("nothing copied yet: the surface still shows mpv's last frame", null, rig.model.heldPicture)
+        testScheduler.advanceTimeBy(PlayerModel.END_SETTLE / 2)
+        rig.model.snapshot = { last }
+        testScheduler.advanceTimeBy(PlayerModel.END_SETTLE)
+        rig.settle()
+        assertEquals(last, rig.model.heldPicture?.bitmap)
     }
 
     @Test
