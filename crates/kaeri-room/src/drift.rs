@@ -962,6 +962,20 @@ mod tests {
         assert!(acts.contains(&Act::ViewerSeek(4.0)), "{acts:?}");
     }
 
+    /// Session F121: the viewer let go of a scrub at 700 before the player took the room's seek
+    /// to 600, so the player jumped from 13 toward the room's place but stopped 100 s past it.
+    /// That is no catching up: it is the viewer's.
+    #[test]
+    fn a_viewers_seek_far_past_the_rooms_place_is_the_viewers() {
+        let mut drift = Drift::default();
+        let room = Some((600.0, false));
+        drift.sample(13.0, true, 1.0, 0, room);
+        drift.cued_seek(600.0, 100);
+        drift.viewer_seeked(500);
+        let acts = drift.sample(700.0, true, 1.0, 1_000, room);
+        assert!(acts.contains(&Act::ViewerSeek(700.0)), "{acts:?}");
+    }
+
     #[test]
     fn a_slow_decoders_bursts_and_catch_up_are_never_the_viewers_seek() {
         // Android, a phone emulator decoding in software: time-pos arrives in bursts, and the

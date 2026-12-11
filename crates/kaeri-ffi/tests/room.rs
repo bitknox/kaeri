@@ -1634,7 +1634,13 @@ fn a_pause_pressed_on_the_player_rests_the_room_where_the_player_stopped() {
     );
     let mika = room.member_room_position("Mika".into()).expect("Mika's room");
     assert!((mika - said).abs() <= 0.02, "Mika's room at {mika:.3}, the pauser at {said:.3}");
-    let sought: Vec<_> = read
+    // What the room told the player once it said it paused (the seat's own cue to the room's
+    // place when its file opened is in the same backlog, before it).
+    let paused_at = read
+        .iter()
+        .position(|e| matches!(e, Event::Playback { paused: true, .. }))
+        .expect("the player said it paused");
+    let sought: Vec<_> = read[paused_at..]
         .iter()
         .filter_map(|e| match e {
             Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
