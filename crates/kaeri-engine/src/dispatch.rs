@@ -749,7 +749,7 @@ pub(crate) fn dispatch(
             let moved = engine.network.offline != offline;
             // Every path change opens the room's sockets again at once.
             #[cfg(feature = "room")]
-            crate::room::network_changed(engine);
+            crate::room::network_changed(engine, offline);
             services.offline.store(offline, std::sync::atomic::Ordering::Relaxed);
             services.connection.send_replace(offline);
             // The metadata ladder blames no source for a path that is gone.

@@ -74,8 +74,10 @@ enum Control {
     UpNextPoint(Ep),
     /// The app went to the background or came back.
     Phase(kaeri_model::command::AppState),
-    /// The network path changed: open the sockets again.
-    Network,
+    /// The network path changed: open the sockets again. `offline`: to no network at all.
+    Network {
+        offline: bool,
+    },
     /// This device's name changed in Settings: `name` is the one to go by now, the device's
     /// kind when `chosen` is false.
     Rename {
@@ -690,9 +692,9 @@ pub fn app_phase(phase: kaeri_model::command::AppState, engine: &EngineState) {
 }
 
 /// The network path changed: the room's sockets open again at once.
-pub fn network_changed(engine: &EngineState) {
+pub fn network_changed(engine: &EngineState, offline: bool) {
     if let Some(running) = going(engine) {
-        let _ = running.control.send(Control::Network);
+        let _ = running.control.send(Control::Network { offline });
     }
 }
 
@@ -770,6 +772,12 @@ enum Start {
 /// F25c): relays can hand a late pause and its play over in two deliveries, and the player was
 /// told to pause, then to play. Within it, they go to the player once, where the room ends.
 const LATE_COALESCE_MS: u64 = 300;
+
+/// After this device refreshes its relays (back in the app, a network path change), how long
+/// their reopening reads as nothing: a pool closes every socket at once and opens them again
+/// within half a second (0.6.1 A4, E22: the room read Reconnecting and "2 of 3 relays aren't
+/// answering" for a reopen it made itself). Still down after it, it is an outage.
+const REFRESH_GRACE_MS: i64 = 3_000;
 
 /// Back on a relay after an outage, how long what is heard is held to be taken in the order it
 /// was written (session F54): the relays' stored events, newest first, and the answers to this
@@ -1233,7 +1241,15 @@ struct Task {
     /// The room's episode, with its words.
     infos: HashMap<Ep, RoomEpisodeInfo>,
     pending_infos: Vec<tokio::sync::oneshot::Receiver<RoomEpisodeInfo>>,
+    /// The relays as shown: as heard, except that one down only for this device's own refresh
+    /// still reads as it did ([`REFRESH_GRACE_MS`]).
     relays: Vec<RelayHealth>,
+    /// The relays as heard.
+    relays_heard: Vec<RelayHealth>,
+    /// When this device last refreshed its relays ([`Task::reopen`]).
+    refreshed_at: Option<i64>,
+    /// None up since a refresh, within its grace: not taken for an outage yet.
+    refresh_down: bool,
     connection: RoomConnection,
     last_sent: i64,
     /// What the player was last told, paused or not, and whether its samples caught up.
@@ -2372,6 +2388,28 @@ impl Task {
         self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
     }
 
+    /// [`Task::ask_place`] on a return to the app, or after this device's own refresh of its
+    /// relays: nothing went wrong, so its own row keeps reading as it did (0.6.1 A4).
+    fn ask_again(&mut self, now: i64) {
+        self.place_asked = now;
+        self.room.ask_again();
+        self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
+    }
+
+    /// The relays' sockets open again at once (back in the app, a network path change). Their
+    /// reopening reads as nothing for [`REFRESH_GRACE_MS`].
+    fn reopen(&mut self, now: i64) {
+        if session_log() {
+            tracing::info!(target: kaeri_room::SESSION, "relays reopen");
+        }
+        self.refreshed_at = Some(now);
+        let _ = self.link.out.send(Out::Refresh);
+    }
+
+    fn in_refresh(&self, now: i64) -> bool {
+        self.refreshed_at.is_some_and(|at| now - at <= REFRESH_GRACE_MS)
+    }
+
     /// The catch-up after an outage is over: what was held goes in, in the order it was written,
     /// and the player is told only where it ends.
     fn catch_up_done(&mut self) {
@@ -2496,7 +2534,32 @@ impl Task {
             }
             keep
         });
+        // A refresh's grace is over: relays still down read as they are, and none up is an
+        // outage, asked through as any other once one is back.
+        if !self.in_refresh(now) {
+            if std::mem::take(&mut self.refresh_down) {
+                self.connection = RoomConnection::Reconnecting { relays_up: 0 };
+            }
+            if self.relays != self.relays_heard {
+                self.relays = self.relays_heard.clone();
+            }
+        }
         self.refresh();
+    }
+
+    /// The relays as shown at `now`: as heard, except that within a refresh's grace one heard
+    /// down that read healthy still reads so.
+    fn relays_shown(&self, now: i64) -> Vec<RelayHealth> {
+        if !self.in_refresh(now) {
+            return self.relays_heard.clone();
+        }
+        self.relays_heard
+            .iter()
+            .map(|r| {
+                let was = self.relays.iter().find(|o| o.url == r.url && o.healthy);
+                if r.healthy { r.clone() } else { was.cloned().unwrap_or_else(|| r.clone()) }
+            })
+            .collect()
     }
 
     fn on_heard(&mut self, heard: Heard) {
@@ -2708,30 +2771,45 @@ impl Task {
                 // (session F67).
                 let was_down = self.ever_up
                     && matches!(self.connection, RoomConnection::Reconnecting { .. });
-                self.ever_up |= relays_up > 0;
                 let now = self.now();
+                // None up for this device's own refresh is no outage within its grace: the room
+                // doesn't read Reconnecting for it (0.6.1 A4, E22). See `tick` for after it.
+                let own_refresh = self.ever_up && !was_down && self.in_refresh(now);
+                self.ever_up |= relays_up > 0;
                 if relays_up == 0 {
                     self.down_since.get_or_insert(now);
                 } else if let Some(since) = self.down_since.take() {
                     // What was kept for a relay leaves now: its echo is due from now (F77b).
                     self.room.writes_left(now, since);
                 }
-                if was_down && relays_up > 0 && self.joined {
+                let reopened = relays_up > 0 && std::mem::take(&mut self.refresh_down);
+                if relays_up == 0 && own_refresh {
+                    self.refresh_down = true;
+                }
+                if (was_down || reopened) && relays_up > 0 && self.joined {
                     // What was said meanwhile comes now, newest first: held, and taken in the
                     // order it was written (see `catch_up_done`).
                     let until = self.now() + CATCH_UP_MS;
                     self.catch_up.get_or_insert((until, Vec::new()));
                     self.send(Message::Status);
                     let now = self.now();
-                    self.ask_place(now);
+                    if was_down {
+                        self.ask_place(now);
+                    } else if self.refreshed_at.is_some_and(|at| self.place_asked < at) {
+                        // A return asked already, as the refresh began; its ask went out on
+                        // the reopened sockets.
+                        self.ask_again(now);
+                    }
                 }
-                self.connection = if relays_up == 0 {
-                    RoomConnection::Reconnecting { relays_up: 0 }
-                } else if self.joined {
-                    RoomConnection::Connected
-                } else {
-                    RoomConnection::Joining
-                };
+                if !self.refresh_down {
+                    self.connection = if relays_up == 0 {
+                        RoomConnection::Reconnecting { relays_up: 0 }
+                    } else if self.joined {
+                        RoomConnection::Connected
+                    } else {
+                        RoomConnection::Joining
+                    };
+                }
             }
             Heard::Relays(list) => {
                 // A bit per room relay that works here, and the round trip, in every status.
@@ -2743,9 +2821,9 @@ impl Task {
                     .fold(0u8, |bits, (i, _)| bits | (1 << i));
                 let rtt = list.iter().filter_map(|r| r.rtt_ms).min().unwrap_or(0);
                 if session_log()
-                    && (self.relays.len() != list.len()
+                    && (self.relays_heard.len() != list.len()
                         || self
-                            .relays
+                            .relays_heard
                             .iter()
                             .zip(&list)
                             .any(|(was, now)| was.url != now.url || was.healthy != now.healthy))
@@ -2769,10 +2847,12 @@ impl Task {
                 }
                 self.status.ok = ok;
                 self.status.rtt = rtt.min(u32::from(u16::MAX)) as u16;
-                self.relays = list
+                self.relays_heard = list
                     .into_iter()
                     .map(|r| RelayHealth { url: r.url, healthy: r.healthy, rtt_ms: r.rtt_ms })
                     .collect();
+                let now = self.now();
+                self.relays = self.relays_shown(now);
             }
             Heard::Flushed => self.say(Event::RoomFlushed),
             Heard::Backdate { mid, ms } => self.room.backdate(&mid, ms),
@@ -3201,10 +3281,10 @@ impl Task {
                     Status { bg: false, hb: 15, rejoin: before.s.player_open(), ..before };
                 self.status_at = now;
                 self.room.set_status(self.status.clone(), now);
-                let _ = self.link.out.send(Out::Refresh);
+                self.reopen(now);
                 if self.joined {
                     self.send(Message::Status);
-                    self.ask_place(now);
+                    self.ask_again(now);
                 }
                 // A RoomStarted said while the app couldn't act on it is said again, as soon as
                 // the player reports still being on another episode (F77b).
@@ -4216,6 +4296,9 @@ async fn run(
         infos: HashMap::new(),
         pending_infos: Vec::new(),
         relays: Vec::new(),
+        relays_heard: Vec::new(),
+        refreshed_at: None,
+        refresh_down: false,
         connection: RoomConnection::Joining,
         last_sent: now,
         pause: PlayerPause::default(),
@@ -4361,8 +4444,15 @@ async fn run(
                     let _ = done.send(());
                     return;
                 }
-                Some(Control::Network) => {
-                    let _ = task.link.out.send(Out::Refresh);
+                Some(Control::Network { offline }) => {
+                    if offline {
+                        // Gone: no grace, the sockets closing are the outage.
+                        task.refreshed_at = None;
+                        let _ = task.link.out.send(Out::Refresh);
+                    } else {
+                        let now = task.now();
+                        task.reopen(now);
+                    }
                 }
                 Some(Control::Rename { name, chosen }) => {
                     task.rename(&name, chosen);

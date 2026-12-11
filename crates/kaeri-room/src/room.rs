@@ -237,6 +237,9 @@ pub struct Room {
     /// is the room). A joiner isn't placed until its own answer comes: it asks again, and its
     /// own row never reads in step.
     placed: bool,
+    /// Unplaced only to ask again on a return to the app ([`Room::ask_again`]): the answer
+    /// still moves this device's place, but its own row reads as it did meanwhile.
+    asking_again: bool,
     /// Joining, and not yet placed by an answer to its own request (session F88): it knows no
     /// one yet, so it is never the room alone, and answers no one.
     joining: bool,
@@ -314,6 +317,7 @@ impl Room {
             relays_judged: Vec::new(),
             asked: std::collections::VecDeque::new(),
             placed: true,
+            asking_again: false,
             joining: false,
             replaying: false,
             unheard: None,
@@ -692,6 +696,16 @@ impl Room {
     /// a join, or a place the others say is far off ([`Room::far_off`]).
     pub fn unplace(&mut self) {
         self.placed = false;
+        self.asking_again = false;
+    }
+
+    /// Back in the app, this device asks where the room is again: the answer places it as a
+    /// join's does (a place kept through a sleep may be stale), but its own row doesn't read
+    /// Reconnecting meanwhile, as nothing went wrong (0.6.1 A4).
+    pub fn ask_again(&mut self) {
+        let was = self.placed;
+        self.unplace();
+        self.asking_again = was;
     }
 
     /// Joining, and not yet placed (session F88).
@@ -703,6 +717,7 @@ impl Room {
     /// ([`Room::will_answer`]).
     pub fn joining(&mut self) {
         self.placed = false;
+        self.asking_again = false;
         self.joining = true;
     }
 
@@ -806,7 +821,9 @@ impl Room {
                     && self.present(now).iter().any(|o| o.mid != m.mid);
                 // This device's own row never reads in step while it doesn't know where the
                 // room is: it is still finding it.
-                let lost = m.mid == self.me && (!self.placed || self.far_off(now));
+                // Not while it only asks again on a return (0.6.1 A4).
+                let unsure = !self.placed && !self.asking_again;
+                let lost = m.mid == self.me && (unsure || self.far_off(now));
                 if lost {
                     Word::Reconnecting
                 } else if head.is_some_and(|h| m.status.ep.as_ref() != Some(&h.ep)) {
