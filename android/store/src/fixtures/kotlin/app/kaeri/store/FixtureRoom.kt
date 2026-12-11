@@ -9,8 +9,12 @@ import app.kaeri.engine.ffi.FfiException
 import app.kaeri.engine.ffi.FfiFakeRoom
 import app.kaeri.engine.ffi.FfiRoomScene
 import app.kaeri.engine.model.Command
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -23,6 +27,9 @@ object FixtureRoom {
     private var held: FfiFakeRoom? = null
 
     private fun log(text: String) = Log.i("kaeri", "KAERI_ROOM $text")
+
+    /** Settles the fake members' rooms on the clock while a recording runs (`roomupnext=end`). */
+    private val ticker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** The scene [name] names, as `before-play`, `beforeplay` or `BEFORE_PLAY`. */
     fun named(name: String?): FfiRoomScene? {
@@ -64,7 +71,14 @@ object FixtureRoom {
      * Bring the room to [scene]; true once it is there. [presented] says whether the player is up
      * with a picture. The engine's stage blocks for a few seconds, so it runs off the main thread.
      */
-    suspend fun stage(scene: FfiRoomScene, store: AppStore, presented: () -> Boolean, after: Long? = null, names: Names = Names()): Boolean {
+    suspend fun stage(
+        scene: FfiRoomScene,
+        store: AppStore,
+        presented: () -> Boolean,
+        after: Long? = null,
+        names: Names = Names(),
+        upNextAtTheEnd: Boolean = false,
+    ): Boolean {
         val engine = withTimeoutOrNull(60_000) {
             while (store.engine == null) delay(50)
             store.engine
@@ -105,6 +119,22 @@ object FixtureRoom {
             } else if (!waited(60, presented)) {
                 return false.also { log("scene ${scene.name}: no picture") }
             }
+        }
+        // `roomupnext=end`: Mika and Ren already at their Up next point, so the player plays the
+        // clip to its end, the room counts for everyone and moves on to episode 10 (the F119
+        // recording). The fake settles on the clock as it runs.
+        if (upNextAtTheEnd) {
+            withContext(Dispatchers.IO) {
+                held?.memberReachesUpNext("Mika")
+                held?.memberReachesUpNext("Ren")
+            }
+            ticker.launch {
+                while (isActive) {
+                    held?.tick() ?: break
+                    delay(250)
+                }
+            }
+            log("Mika and Ren at Up next")
         }
         names.rename?.let { (old, new) ->
             withContext(Dispatchers.IO) { held?.memberRenames(old, new) }
