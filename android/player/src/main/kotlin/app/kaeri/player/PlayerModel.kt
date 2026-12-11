@@ -151,7 +151,7 @@ class PlayerModel(
     private var restartedEarly = false
 
     /** The playback whose file mpv has now. */
-    private var current: ULong? = null
+    private var current: ULong? by mutableStateOf(null)
 
     /** What each playback's Load opened, for the seek preview and for opening it again. */
     private val sources = mutableMapOf<ULong, MpvCall.Load>()
@@ -731,6 +731,7 @@ class PlayerModel(
                 note("#$playback up next: episode ${ui.next.number}, auto ${ui.auto}, from ${ui.endingAt ?: "near the end"}, ${ui.countdown} s")
                 stillWatchingAfter = ui.stillWatchingAfter.toInt()
                 val before = upNext
+                upNextFor = playback
                 upNext = UpNextCard(
                     ui.next, ui.auto, ui.endingAt, ui.countdown.toDouble(), ui.stillWatchingAfter.toInt(),
                     cancelled = before?.next?.number == ui.next.number && before.cancelled,
@@ -1553,11 +1554,18 @@ class PlayerModel(
     /** The skip button has been up long enough to dim. */
     val skipDimmed: Boolean get() = !assisted && skip?.let { clock - it.since >= PlayerTiming.SKIP_DIMS } ?: false
 
-    /** Up Next is on screen: from the ending, unless cancelled. */
+    /** The playback whose Up next [upNext] is. */
+    private var upNextFor: ULong? = null
+
+    /**
+     * Up Next is on screen: from the ending, unless cancelled, and only against its own episode's
+     * file. The next episode's card comes while mpv still has the last one, whose end is not its.
+     */
     val upNextShown: Boolean
         get() {
             val card = upNext ?: return false
             if (card.cancelled) return false
+            if (upNextFor != null && upNextFor != current) return false
             val at = card.showsAt(knownDuration) ?: return false
             return position >= at
         }
