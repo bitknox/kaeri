@@ -26,6 +26,8 @@ struct PhoneRoomUpright: View {
     @State private var everyone = false
     /// The conversation's visible height.
     @State private var talkHeight: CGFloat = 0
+    /// What the chat keeps with the keyboard up: three lines under its top fade.
+    private static let threeLines = RoomConversation.threeLines(size: 15, gap: 8, top: 10, fade: 16, bottom: 10)
     @FocusState private var fieldFocus: Bool
     /// The keyboard's own motion, as its last notice gave it: the faces go and come back on it.
     /// The notice comes just after the keyboard's room changes, so each move takes the motion the
@@ -62,10 +64,15 @@ struct PhoneRoomUpright: View {
                         .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, height in talkHeight = height }
                         .modifier(RoomTopFade(ground: Palette.ground, height: 16))
                         .defaultScrollAnchor(.bottom)
+                        // The newest line stays in view as the keyboard shortens the chat; with it
+                        // down, someone reading older lines stays where they are as new ones come.
+                        .defaultScrollAnchor(keyboardUp ? .bottom : nil, for: .sizeChanges)
                         .scrollIndicators(.never)
                         // A swipe down the chat puts the keyboard away, as Messages does.
                         .scrollDismissesKeyboard(.interactively)
-                        .frame(maxHeight: .infinity)
+                        // With the keyboard up the chat keeps three whole lines; the title row and
+                        // the room's line scroll in what is left (F72).
+                        .frame(minHeight: keyboardUp ? Self.threeLines : 0, maxHeight: .infinity)
                         if room.chatOff {
                             Color.clear.frame(height: 16)
                         } else {
