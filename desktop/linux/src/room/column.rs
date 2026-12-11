@@ -143,6 +143,14 @@ impl Column {
 
         let title = gtk::Label::new(Some(&c::room_title()));
         title.add_css_class("heading");
+        // No line limit at any size (board B1): long words or large text wrap onto more lines,
+        // never cut, and the column keeps its width.
+        title.set_wrap(true);
+        title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        title.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
+        title.set_width_chars(1);
+        title.set_xalign(0.0);
+        title.set_hexpand(true);
         let header = adw::HeaderBar::new();
         header.add_css_class("room-header");
         header.set_show_title(false);
@@ -293,7 +301,8 @@ impl Column {
         });
         // New lines, or a view resized: while following, the end stays in view. Moved once the
         // allocation that changed the sizes is over: a value set inside it is kept, but the view
-        // isn't drawn there again until something else moves it.
+        // isn't drawn there again until something else moves it. At HIGH_IDLE, above GTK's
+        // redraw: an ordinary idle never runs while a playing video keeps a frame due (F112).
         adj.connect_changed({
             let follow = Rc::clone(&follow);
             move |a| {
@@ -301,10 +310,11 @@ impl Column {
                 if follow.get() {
                     let a = a.clone();
                     let follow = Rc::clone(&follow);
-                    glib::idle_add_local_once(move || {
+                    glib::idle_add_local_full(glib::Priority::HIGH_IDLE, move || {
                         feed_trace("end set before", &a, follow.get()); // i18n-skip
                         a.set_value(a.upper() - a.page_size());
                         feed_trace("end set after", &a, follow.get()); // i18n-skip
+                        glib::ControlFlow::Break
                     });
                 }
             }
@@ -1184,9 +1194,12 @@ impl SendWait {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
-    use gtk::prelude::*;
+    use gtk::{glib, prelude::*};
     use kaeri_model::{
         event::Event,
         room::{RoomChatRefusal, RoomChatState},
@@ -1412,6 +1425,58 @@ mod tests {
             column.show_conversation(&lines);
             crate::gtk_test::pump(200);
             assert_eq!(adj.value(), 0.0, "reading back stays put");
+            window.destroy();
+        });
+    }
+
+    /// F112: while a video plays, the window draws a frame on every tick, and GTK's redraw
+    /// outranks an ordinary idle. The feed's end-follow still lands while frames keep coming.
+    #[test]
+    fn the_feed_follows_new_lines_while_a_video_plays() {
+        run(|| {
+            let (room, _, window) = room();
+            window.set_default_size(360, 600);
+            window.present();
+            let column = &room.column;
+            let said = |n: usize| ConvLine::Said {
+                who: "Mika".into(),
+                text: format!("line {n}"),
+                you: false,
+            };
+            let mut lines: Vec<ConvLine> = (0..40).map(said).collect();
+            column.show_conversation(&lines);
+            crate::gtk_test::pump(200);
+            let adj = column.conv_scroll.vadjustment();
+            let end = |adj: &gtk::Adjustment| {
+                super::at_end(adj.value(), adj.page_size(), adj.upper())
+            };
+            assert!(end(&adj), "the newest line in view");
+            // A playing video: a frame is always due, and GTK's redraw (GDK_PRIORITY_REDRAW,
+            // HIGH_IDLE + 20) is ready on every turn of the main loop, so nothing below it runs.
+            let playing = Rc::new(Cell::new(true));
+            glib::idle_add_local_full(
+                glib::Priority::from(glib::ffi::G_PRIORITY_HIGH_IDLE + 20),
+                {
+                    let playing = Rc::clone(&playing);
+                    move || {
+                        std::thread::sleep(std::time::Duration::from_millis(4));
+                        if playing.get() {
+                            glib::ControlFlow::Continue
+                        } else {
+                            glib::ControlFlow::Break
+                        }
+                    }
+                },
+            );
+            crate::gtk_test::pump(100);
+            for n in 40..44 {
+                lines.push(said(n));
+                column.show_conversation(&lines);
+                crate::gtk_test::pump(150);
+            }
+            let followed = crate::gtk_test::pump_until(1_000, || end(&adj));
+            playing.set(false);
+            assert!(followed, "the newest line in view while the video plays (F112)");
             window.destroy();
         });
     }

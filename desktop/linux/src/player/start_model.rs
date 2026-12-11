@@ -32,6 +32,38 @@ pub const ROLL_ON_WAIT: Duration = Duration::from_millis(600);
 /// The least a roll-on's starting screen stays once it shows, so it never flashes.
 pub const ROLL_ON_HOLD: Duration = Duration::from_millis(600);
 
+/// How long a roll's kept last frame takes to crossfade into the next episode's first frame:
+/// the standard curve, 0.3 s (U1).
+pub const ROLL_CROSSFADE_MS: u32 = 300;
+/// When a roll's loading line shows over its kept frame, for a slow next episode (U1).
+pub const ROLL_LINE_AFTER: Duration = Duration::from_millis(1000);
+
+/// A roll's kept last frame (U1): at zero or Play now the last frame stays on screen, nothing
+/// black or empty and no starting screen, until the next episode's first frame, which it then
+/// crossfades into.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RollFrame {
+    /// The next episode's file was sent to mpv: a picture from now on is its own.
+    loaded: bool,
+}
+
+impl RollFrame {
+    /// The next episode's load went to mpv.
+    pub fn loaded(&mut self) {
+        self.loaded = true;
+    }
+
+    /// Whether the loading line shows over the frame, `at` since the roll.
+    pub fn line_shows(&self, at: Duration) -> bool {
+        at >= ROLL_LINE_AFTER
+    }
+
+    /// Whether the frame crossfades now, with mpv saying it `has_picture`.
+    pub fn crossfades(&self, has_picture: bool) -> bool {
+        self.loaded && has_picture
+    }
+}
+
 /// When a roll-on's starting screen gives way to a first frame that came at `picture`: at once
 /// when the screen never showed, else not before it has held for [`ROLL_ON_HOLD`] since it
 /// showed at `shown`. Both are times since the roll-on.
@@ -851,6 +883,22 @@ fn miss_note(miss: SourceMiss, episode: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    /// U1: a roll keeps the last frame until the next episode's first frame, its loading line
+    /// over it from 1 s, and a failed or stopped roll lets it go at once.
+    #[test]
+    fn a_roll_keeps_its_last_frame_until_the_next_first_frame() {
+        let mut roll = RollFrame::default();
+        assert!(!roll.line_shows(ms(999)), "no line before 1 s");
+        assert!(roll.line_shows(ms(1000)), "the loading line from 1 s");
+        // A picture of the file before the next one's load is not the next's first frame.
+        assert!(!roll.crossfades(true), "the old file's picture");
+        roll.loaded();
+        assert!(!roll.crossfades(false), "loading: the frame stays");
+        assert!(roll.crossfades(true), "the next first frame: the crossfade");
+        assert_eq!(ROLL_CROSSFADE_MS, 300);
+    }
+
     use super::*;
 
     #[test]

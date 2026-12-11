@@ -105,7 +105,8 @@ impl Notices {
 /// The notices a player showed in a room, so they go when the room is left. A room line (what a
 /// member did or said) that comes over an earlier one dismisses it: an alert puts the toast it
 /// covers back in libadwaita's queue, so a burst of lines would otherwise come back one by one,
-/// each for its full time, long after the room moved on. Other alerts are kept as they are.
+/// each for its full time, long after the room moved on. The player's own alerts are kept as
+/// they are: a line never dismisses one, and waits behind it rather than covering it (F110).
 #[derive(Default)]
 pub struct RoomToasts {
     /// Each toast, and whether it is a room line.
@@ -128,6 +129,14 @@ impl RoomToasts {
             );
         }
         shown.push((toast.downgrade(), line));
+    }
+
+    /// The priority a toast takes in a room: an alert's, except a room line while one of the
+    /// player's own alerts is shown.
+    pub fn priority(&self, line: bool) -> adw::ToastPriority {
+        let own_shown =
+            self.shown.borrow().iter().any(|(toast, line)| !line && toast.upgrade().is_some());
+        if line && own_shown { adw::ToastPriority::Normal } else { adw::ToastPriority::High }
     }
 
     /// Every room toast still shown, for dismissing when the room is left.
@@ -198,27 +207,34 @@ mod tests {
         pump(200);
         let shown = |text: &str, line: bool| {
             let toast = adw::Toast::new(text);
-            toast.set_priority(adw::ToastPriority::High);
+            toast.set_priority(room.priority(line));
             toast.set_timeout(0);
             notices.add(&toast);
             room.add(&notices, &toast, line);
             toast
         };
 
-        // An alert that isn't a room line, covered by a line, comes back as before.
+        // The player's own alert stays on screen while room lines come: they wait behind it,
+        // the newest only, and never put it back in the queue (F110).
         let kept = shown("Couldn't switch the source", false);
         pump(100);
-        let line = shown("Mika paused", true);
+        let early = shown("Mika paused", true);
+        pump(100);
+        let line = shown("Mika resumed", true);
         pump(1000);
-        notices.dismiss(vec![line]);
         assert!(
-            crate::gtk_test::pump_until(4000, || showing(
-                overlay.upcast_ref(),
-                "Couldn't switch the source"
-            )),
-            "a covered alert that isn't a room line was dropped"
+            showing(overlay.upcast_ref(), "Couldn't switch the source"),
+            "a room line covered the player's own alert"
         );
+        assert!(!showing(overlay.upcast_ref(), "Mika resumed"), "the line waits its turn");
         notices.dismiss(vec![kept]);
+        assert!(
+            crate::gtk_test::pump_until(4000, || showing(overlay.upcast_ref(), "Mika resumed")),
+            "the newest room line shows once the alert goes"
+        );
+        assert!(!showing(overlay.upcast_ref(), "Mika paused"), "the older line was let go");
+        drop(early);
+        notices.dismiss(vec![line]);
         pump(1500);
 
         // A room line covered by a newer one never comes back once that one goes.

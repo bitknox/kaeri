@@ -48,6 +48,14 @@ pub fn line_you_paused() -> String {
 pub fn line_paused_at(at: &str) -> String {
     t::room_line_paused_at(at)
 }
+/// "Ren moved it to 25:00": the paused room's place, moved since by someone else (E10).
+pub fn line_moved_to(by: &str, at: &str) -> String {
+    t::room_line_moved_to(by, at)
+}
+/// "You moved it to 25:00" (E10).
+pub fn line_you_moved_to(at: &str) -> String {
+    t::room_line_you_moved_to(at)
+}
 pub fn line_paused_for(names: &str) -> String {
     t::room_line_paused_for(names)
 }

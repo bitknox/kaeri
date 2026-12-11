@@ -840,6 +840,7 @@ toastoverlay.cast-bar-up > toast { margin-bottom: 76px; }
 /* The room (room board, Linux frame): a column beside the video on the sidebar fill, with a
    hairline at its leading edge; the room's line at 20 px; faces drawn by the app. Text sizes are
    in pt, the board's px at 96 dpi, so Large Text scales them. */
+.room-bar { padding: 8px 20px; background: var(--card-bg-color); box-shadow: inset 0 1px rgba(0, 0, 0, 0.2); }
 .room-column { background: #1E2133; box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.4); }
 .room-column .room-header { background: transparent; box-shadow: none; }
 .room-line { font-size: 15pt; line-height: 1.3; font-weight: 600; }

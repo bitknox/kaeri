@@ -215,6 +215,12 @@ impl Ctx {
         self.show_notice(text, true, None, None);
     }
 
+    /// A toast the player shows in a room, held as an alert is, at `priority`: a room line
+    /// waits behind the player's own alert rather than covering it (F110).
+    pub fn room_toast(&self, text: &str, priority: adw::ToastPriority) -> adw::Toast {
+        self.show_notice_at(text, true, Some(priority), None, None)
+    }
+
     /// [`Ctx::alert`], with the toast, for dismissing it early through [`Notices::dismiss`].
     ///
     /// [`Notices::dismiss`]: crate::notices::Notices::dismiss
@@ -301,6 +307,18 @@ impl Ctx {
         button: Option<(&str, &str, Option<&str>)>,
         held: Option<u32>,
     ) -> adw::Toast {
+        self.show_notice_at(text, alert, None, button, held)
+    }
+
+    /// [`Ctx::show_notice`] at `priority`, or an alert's when it says none.
+    fn show_notice_at(
+        &self,
+        text: &str,
+        alert: bool,
+        priority: Option<adw::ToastPriority>,
+        button: Option<(&str, &str, Option<&str>)>,
+        held: Option<u32>,
+    ) -> adw::Toast {
         let toast = adw::Toast::new(text);
         // The words as the toast's own title, so a click on them dismisses it.
         let title = gtk::Label::new(Some(text));
@@ -344,8 +362,10 @@ impl Ctx {
             }
             None => toast.set_custom_title(Some(&title)),
         }
-        if alert {
-            toast.set_priority(adw::ToastPriority::High);
+        match priority {
+            Some(priority) => toast.set_priority(priority),
+            None if alert => toast.set_priority(adw::ToastPriority::High),
+            None => {}
         }
         toast.set_timeout(match held {
             Some(seconds) if screen_reader_running() => seconds * 2,
@@ -560,6 +580,7 @@ impl Shell {
             welcome_checked: Cell::new(false),
             cast_asked: Cell::new(false),
         });
+        crate::room::bar::attach(&shell.ctx, &shell.top);
         shell.player.attach(Rc::downgrade(&shell));
         let _ = shell.pad.set(crate::pad::Pad::attach(&shell));
         shell.watch_pages();
