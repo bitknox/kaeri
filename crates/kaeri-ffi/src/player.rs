@@ -216,11 +216,21 @@ impl FfiPlayer {
     }
 
     /// The display the video plays on, in pixels, for the engine's upscaling; with its refresh
-    /// rate, which composition mode cannot read, mpv paces frames to it.
-    pub fn display(&self, width: u32, height: u32, scale: f64, refresh_hz: Option<f64>) {
+    /// rate, which composition mode cannot read, mpv paces frames to it. `software`: the
+    /// Direct3D adapter is WARP or the Basic Render Driver (a VM or a remote session with no
+    /// GPU), where no upscaling shader runs.
+    #[uniffi::method(default(software = false))]
+    pub fn display(
+        &self,
+        width: u32,
+        height: u32,
+        scale: f64,
+        refresh_hz: Option<f64>,
+        software: bool,
+    ) {
         if let Some(player) = self.player().as_ref() {
             // libplacebo has compute shaders on Direct3D 11.
-            player.display(width, height, scale, refresh_hz, true);
+            player.display(width, height, scale, refresh_hz, true, software);
         }
     }
 

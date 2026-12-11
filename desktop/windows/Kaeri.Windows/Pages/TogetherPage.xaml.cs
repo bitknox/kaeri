@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
@@ -12,42 +13,38 @@ using Windows.System;
 namespace Kaeri.Windows.Pages;
 
 /// <summary>
-/// Watch together as a place of its own. Out of a party: start one, join with a link or code, and the
-/// last rooms. In one: the lobby, which says what the room is watching, who is ready and what is
-/// left to do. One amber on the page, on the next thing to do; once you are ready it turns tonal.
+/// Watch together, the place (board v5): the room you are in, on top with its line and faces,
+/// Open the player and Leave; Join a room with an invite link, and what the link's room watches
+/// before Join; and the last ten rooms with Rejoin. A room starts from an episode, never here.
 /// </summary>
 public sealed partial class TogetherPage : Page
 {
     readonly Ctx ctx = Ctx.Current;
-    readonly TextBox join = new() { PlaceholderText = T.TogetherJoinField, MinWidth = 280 };
-    readonly TextBlock joinProblem = Ui.Text("", "HazeCaptionStyle");
-    ChatPane? chat;
-    bool inLobby;
+    readonly TextBox join = new() { PlaceholderText = T.RoomPlaceLink, Width = 320, FontFamily = new FontFamily("Cascadia Mono, Consolas") };
+    /// <summary>What failed on this page and why, said when it failed.</summary>
+    readonly RoomPlace place = new(Ctx.Current.Known.Room is not null);
+    /// <summary>The field's text when its link failed: it stays, and Try again is the only button.</summary>
+    string? failedLink;
+    int failuresShown;
 
-    // The last rooms and a party's members, each kept across redraws so its 600 ms is not started
-    // again. The rooms are kept on this device, and the party says itself when the connection drops.
-    readonly StateHost recentState = new() { Placeholders = () => States.Rows(2, 0, 0, rowHeight: 56, spacing: 14), NeedsConnection = false };
-    readonly StackPanel recentRows = new() { Spacing = 14 };
-    readonly StateHost membersState = new() { Placeholders = () => States.Rows(2, 32, 32, rowHeight: 44, spacing: 14), NeedsConnection = false };
-    readonly StackPanel memberRows = new() { Spacing = 14 };
+    readonly StateHost recentState = new() { Placeholders = () => States.Rows(2, 64, 36, rowHeight: 56, spacing: 0), NeedsConnection = false };
+    readonly StackPanel recentRows = new();
 
     public TogetherPage()
     {
         InitializeComponent();
         recentState.Children.Add(recentRows);
-        joinProblem.Visibility = Visibility.Collapsed;
-        membersState.Children.Add(memberRows);
-        AutomationProperties.SetName(join, T.TogetherJoinField);
+        AutomationProperties.SetName(join, T.RoomPlaceLink);
         join.KeyDown += (_, e) =>
         {
             if (e.Key == VirtualKey.Enter)
                 Join(join.Text);
         };
-        ctx.Hear(this, Heard, () => ChatSetting.Changed -= ChatChanged);
-        ChatSetting.Changed += ChatChanged;
-        // Ctrl+V outside a field pastes into Join.
+        join.TextChanged += (_, _) => Show();
+        ctx.Hear(this, Heard);
+        // Ctrl+V outside a field pastes into Join a room.
         Loaded += (_, _) => KeyboardAccelerators.Add(Paste());
-        // Not named in a tooltip over the whole page; the paste hint under the field says it.
+        Loaded += (_, _) => RoomTicks(ctx.Known.Room is not null);
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
     }
 
@@ -56,7 +53,7 @@ public sealed partial class TogetherPage : Page
         var key = new KeyboardAccelerator { Key = VirtualKey.V, Modifiers = VirtualKeyModifiers.Control };
         key.Invoked += async (_, e) =>
         {
-            if (FocusManager.GetFocusedElement(XamlRoot) is TextBox || ctx.Known.Party is not null)
+            if (FocusManager.GetFocusedElement(XamlRoot) is TextBox)
                 return;
             e.Handled = true;
             await PasteIntoJoin();
@@ -67,23 +64,35 @@ public sealed partial class TogetherPage : Page
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        ctx.Send(new Command.LoadPartyForm());
-        ctx.Send(new Command.Party(new PartyCommand.LoadRecent()));
+        ctx.Send(new Command.Room(new RoomCommand.LoadRecent()));
         Show();
     }
 
     void Heard(IReadOnlyList<Event> batch)
     {
-        if (batch.Any(e => e is Event.PartyJoined or Event.PartyState or Event.PartyMembers or Event.PartyLeft
-            or Event.PartyRecent or Event.PartyGlimpse or Event.PartyLookFailed or Event.PartyForm or Event.PartyLastOut
-            or Event.PartyStarted))
+        var (touched, forget) = place.Take(batch, ctx.Known, ctx.Window.RoomInvite, join.Text);
+        if (forget)
+            ctx.Known.ForgetRoomGlimpse();
+        if (place.Failures != failuresShown)
+            ShowFailedLink();
+        if (touched)
             Show();
-        // The conversation changes in place, so its field keeps focus and what is typed.
-        else if (batch.Any(e => e is Event.PartyChat or Event.PartyChatState))
-            chat?.Refresh();
     }
 
-    void ChatChanged() => chat?.Refresh();
+    /// <summary>
+    /// A link that failed stays in the field as its link, with why and Try again. One opened from
+    /// outside the app, or written another way (kaeri://), takes the field as the link it is.
+    /// </summary>
+    void ShowFailedLink()
+    {
+        failuresShown = place.Failures;
+        if (place.FailedLink is not { } link)
+            return;
+        var typed = join.Text.Trim();
+        if (link != typed && KaeriFfiMethods.ParseRoomTarget(typed)?.Link != link)
+            join.Text = link;
+        failedLink = join.Text.Trim();
+    }
 
     async Task PasteIntoJoin()
     {
@@ -93,55 +102,49 @@ public sealed partial class TogetherPage : Page
         join.Focus(FocusState.Programmatic);
     }
 
-    /// <summary>A link or a code. A code implies the suggested server; a link carries its own.</summary>
+    /// <summary>An invite link: looked into first, so the room's episode and people show before Join.</summary>
     void Join(string text)
     {
-        if (KaeriFfiMethods.ParsePartyTarget(text) is not { } target)
+        failedLink = null;
+        // A link tried after a Rejoin is its own try: its failure shows here, not on the recent row.
+        place.Try();
+        // Another invite's look-in is not this one's: nothing shows until this link's answer.
+        ctx.Window.RoomInvite = null;
+        if (KaeriFfiMethods.ParseRoomTarget(text.Trim()) is not { } target)
         {
-            joinProblem.Text = T.PartyCodeShape("kite-7qm4-xr9d");
-            joinProblem.Visibility = Visibility.Visible;
+            place.Refused(text.Trim(), T.RoomLookNotAnInvite);
+            ShowFailedLink();
+            Show();
             return;
         }
-        joinProblem.Visibility = Visibility.Collapsed;
-        var server = target.Server.Length > 0 ? target.Server : ctx.Known.PartyForm?.SuggestedServer ?? "";
-        LookIn(ctx, server, target.Room);
+        if (target.Old is not null)
+        {
+            place.Refused(text.Trim(), T.RoomErrorOldInvite);
+            ShowFailedLink();
+            Show();
+            return;
+        }
+        ctx.Window.RoomInvite = target.Link;
+        ctx.Send(new Command.Room(new RoomCommand.PeekInvite(target.Link)));
         Show();
     }
 
-    /// <summary>
-    /// A room from an invite, a code or Rejoin: looked into first, as on the Mac. The lobby shows
-    /// what it watches and who is there, and Join watch party joins it, leaving any party this
-    /// device is in only then.
-    /// </summary>
-    internal static void LookIn(Ctx ctx, string server, string room)
-    {
-        ctx.Known.PartyLooking = (server, room);
-        ctx.Send(new Command.Party(new PartyCommand.LookIn(server, room, ctx.Known.PartyForm?.Name)));
-    }
-
-    /// <summary>The party dialog for a room with nothing picked: in it, Play on any episode picks for the room.</summary>
-    void StartParty() => ctx.Window.ShowParty(new PartyDialog.For.Room());
-
-    // The page is a column of blocks, each kept under a key across party events (about one a
-    // second while the room counts down): a block whose key and look are the same stays the same
-    // element, so a click in progress, the keyboard's place and the chat's field are kept. Only a
-    // block that changed is made again, and text changes in place.
+    // The page's blocks by key, kept across redraws so focus and fades hold.
 
     readonly Dictionary<string, FrameworkElement> blocks = [];
     List<FrameworkElement> laying = [];
-    /// <summary>The blocks made in this pass, which fade in when the page changes between the place, a room looked into and the lobby.</summary>
-    readonly HashSet<FrameworkElement> made = [];
-    /// <summary>Which of the three the page last showed, if it has shown one.</summary>
-    string? shownMode;
 
-    /// <summary>The block under <paramref name="key"/>: kept, or made, then brought up to date.</summary>
     T Block<T>(string key, Func<T> make, Action<T>? update = null) where T : FrameworkElement
     {
         if (!blocks.TryGetValue(key, out var kept) || kept is not T block)
         {
             block = make();
             blocks[key] = block;
-            made.Add(block);
+            if (Stack.Children.Count > 0)
+            {
+                block.Opacity = 0;
+                Motion.ShowStandard(block);
+            }
         }
         update?.Invoke(block);
         laying.Add(block);
@@ -151,36 +154,23 @@ public sealed partial class TogetherPage : Page
     TextBlock Line(string key, string text, string style = "HazeBodyStyle") =>
         Block(key, () => Ui.Text(text, style), t => t.Text = text);
 
-    /// <summary>A button whose action and words are its key: the same one stays put.</summary>
-    Button Act(string key, string text, Action act, bool accent = false) =>
-        Block($"{key}|{text}|{accent}", () => Ui.Label(text, (_, _) => act(), accent));
-
     void Show()
     {
         laying = [];
-        made.Clear();
         Block("heading", () =>
         {
-            var made = Ui.Text(T.TogetherTitle, "PageTitleStyle");
+            var made = Ui.Text(RoomWords.Title, "PageTitleStyle");
             AutomationProperties.SetHeadingLevel(made, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1);
             return made;
         });
-        if (ctx.Known.PartyLooking is { } looking && (ctx.Known.Party is not { } own || own.Server != looking.Server || own.Room != looking.Room))
-        {
-            inLobby = false;
-            Looking(looking.Server, looking.Room);
-        }
-        else if (ctx.Known.Party is { } party)
-        {
-            inLobby = true;
-            Lobby(party);
-        }
-        else
-        {
-            inLobby = false;
-            Place();
-        }
-        // The column as laid now: what stays is moved only when its place changed.
+        Line("place-line", T.RoomPlaceLine);
+        if (ctx.Known.Room is { } room)
+            YourRoom(room);
+        else if (ctx.Known.RoomGlimpse is { } glimpse && ctx.Window.RoomInvite is not null)
+            Invited(glimpse);
+        RoomTicks(ctx.Known.Room is not null);
+        JoinRow();
+        Recent();
         var wanted = laying;
         for (var i = Stack.Children.Count - 1; i >= 0; i--)
             if (Stack.Children[i] is not FrameworkElement old || !wanted.Contains(old))
@@ -196,401 +186,338 @@ public sealed partial class TogetherPage : Page
         }
         foreach (var key in blocks.Where(b => !wanted.Contains(b.Value)).Select(b => b.Key).ToList())
             blocks.Remove(key);
-        // Into the lobby, out of it or to a room looked into: what is new comes in on standard,
-        // as the Mac crossfades the two, rather than all at once.
-        var mode = inLobby ? "lobby" : ctx.Known.PartyLooking is null ? "place" : "looking";
-        if (shownMode is not null && shownMode != mode)
-            foreach (var block in wanted.Where(made.Contains))
-            {
-                block.Opacity = 0;
-                Motion.ShowStandard(block);
-            }
-        shownMode = mode;
     }
 
-    // --- Out of a party ---
-
-    void Place()
+    /// <summary>The room you are in: its episode, its line, everyone's face and word, Open the player and Leave.</summary>
+    void YourRoom(RoomView room)
     {
-        Line("place-line", T.TogetherLine);
-
-        Block("section-start", () => Section(T.TogetherStart));
-        Line("start-line", T.TogetherStartLine);
-        Act("start", T.PartyStartParty, StartParty, accent: true);
-
-        Block("section-join", () => Section(T.TogetherJoin));
-        Line("join-line", T.TogetherJoinLine);
-        Block("join-row", () =>
+        var scene = new RoomScene(room, ctx.Known.RoomMembers, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        var line = Rooms.Line(scene);
+        // Built once and kept: a room event, a keystroke in Join a room or the 1 s tick changes
+        // only its words and faces, so focus on Open the player or Leave stays.
+        Block("your-room", MakeYourRoom, card =>
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            if (join.Parent is Panel old)
-                old.Children.Remove(join);
-            row.Children.Add(join);
-            row.Children.Add(Ui.Label(T.TogetherPaste, async (_, _) => await PasteIntoJoin()));
-            row.Children.Add(Ui.Label(T.TogetherJoinAction, (_, _) => Join(join.Text)));
-            return row;
+            var parts = (YourRoomParts)card.Tag;
+            parts.Title.Text = room.RoomEpisode?.Title ?? "";
+            parts.First.Text = line.Title;
+            parts.Detail.Text = line.Detail;
+            var rows = Rooms.Rows(scene).Where(r => !r.Left).ToList();
+            var print = string.Join("\n", rows.Select(r => $"{r.Name}\t{r.Face}\t{r.You}\t{r.Word}\t{r.Spoken}"));
+            if (print == parts.PeoplePrint)
+                return;
+            parts.PeoplePrint = print;
+            parts.People.Children.Clear();
+            foreach (var row in rows)
+            {
+                var person = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                var face = new Kaeri.Windows.Player.RoomFace(22);
+                face.Show(row.Name, row.Face);
+                person.Children.Add(face);
+                var words = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                words.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = row.You ? RoomWords.YouAlone : row.Name });
+                words.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = " " + row.Word, Foreground = Ui.Res<Brush>("HazeBrush") });
+                person.Children.Add(words);
+                AutomationProperties.SetName(person, row.Spoken);
+                parts.People.Children.Add(person);
+            }
         });
-        Block("join-problem", () => joinProblem);
-        Line("join-hint", T.TogetherPasteShortcutHint);
-
-        Block("section-recent", () => Section(T.TogetherRecent));
-        Block("recent", () => recentState);
-        if (!ctx.Known.PartyRecentLoaded)
-            recentState.Wait();
-        else
-        {
-            recentState.Done();
-            var recent = ctx.Known.PartyRecent;
-            Rows(recentRows, recent.Length == 0
-                ? [("empty", () => Ui.Haze(T.TogetherRecentEmpty))]
-                : recent.Select(r => ($"{r.Server}|{r.Room}|{r.Title}|{r.Episode}|{string.Join(",", r.Names)}|{r.LastAt}", (Func<FrameworkElement>)(() => Recent(r)))).ToArray());
-        }
-        if (ctx.Known.PartyLookFailure is { } failure)
-            Block($"look-failure|{failure}", () => new InfoBar { Severity = InfoBarSeverity.Warning, IsOpen = true, IsClosable = false, Message = failure });
     }
+
+    string? recentPrint;
+    DispatcherTimer? roomTick;
 
     /// <summary>
-    /// A list's rows by key: a row that is still there stays the same element, in its new place.
-    /// A row joining a list already shown fades in on standard, as the Mac's list inserts do.
+    /// While a room shows, its line and faces redraw every second (Watching at 12:04, Loading 3 s),
+    /// as the player's column does; stopped when no room shows or the page goes.
     /// </summary>
-    static void Rows(Panel panel, (string Key, Func<FrameworkElement> Make)[] rows)
+    void RoomTicks(bool on)
     {
-        var old = panel.Children.OfType<FrameworkElement>().Where(e => e.Tag is string).ToDictionary(e => (string)e.Tag, e => e);
-        var fresh = new List<FrameworkElement>();
-        var wanted = rows.Select(r =>
+        if (!on)
         {
-            if (old.TryGetValue(r.Key, out var kept))
-                return kept;
-            var made = r.Make();
-            made.Tag = r.Key;
-            fresh.Add(made);
-            return made;
-        }).ToList();
-        for (var i = panel.Children.Count - 1; i >= 0; i--)
-            if (panel.Children[i] is not FrameworkElement e || !wanted.Contains(e))
-                panel.Children.RemoveAt(i);
-        for (var i = 0; i < wanted.Count; i++)
-        {
-            if (i < panel.Children.Count && panel.Children[i] == wanted[i])
-                continue;
-            var at = panel.Children.IndexOf(wanted[i]);
-            if (at >= 0)
-                panel.Children.RemoveAt(at);
-            panel.Children.Insert(i, wanted[i]);
+            roomTick?.Stop();
+            return;
         }
-        if (old.Count > 0)
-            foreach (var made in fresh)
+        if (roomTick is null)
+        {
+            roomTick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            roomTick.Tick += (_, _) =>
             {
-                made.Opacity = 0;
-                Motion.ShowStandard(made);
-            }
+                if (ctx.Known.Room is { } room)
+                    YourRoom(room);
+                else
+                    roomTick.Stop();
+            };
+            Unloaded += (_, _) => roomTick.Stop();
+        }
+        if (IsLoaded)
+            roomTick.Start();
     }
 
-    FrameworkElement Recent(PartyRecentRoom room)
+    sealed class YourRoomParts(TextBlock title, TextBlock first, TextBlock detail, StackPanel people)
     {
-        var grid = new Grid { ColumnSpacing = 12, MinHeight = 56 };
+        public TextBlock Title { get; } = title;
+        public TextBlock First { get; } = first;
+        public TextBlock Detail { get; } = detail;
+        public StackPanel People { get; } = people;
+        public string? PeoplePrint { get; set; }
+    }
+
+    Border MakeYourRoom()
+    {
+        var card = new Border
+        {
+            Background = Ui.Res<Brush>("RaisedBrush"),
+            BorderBrush = Ui.Res<Brush>("HairBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(16),
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        var grid = new Grid { ColumnSpacing = 18 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(Ui.Text(room.Title, "ShowTitleStyle", wrap: false));
-        var when = DateTimeOffset.FromUnixTimeSeconds(room.LastAt).LocalDateTime.ToString("d");
-        text.Children.Add(Ui.Text(T.TogetherRecentRow(room.Episode, string.Join(", ", room.Names), when), "HazeCaptionStyle", wrap: false));
+        var text = new StackPanel();
+        text.Children.Add(Ui.Text(T.RoomPlaceYours, "HazeCaptionStyle"));
+        var title = Ui.Text("", "ShowTitleStyle", wrap: false);
+        text.Children.Add(title);
+        var first = Ui.Text("", "BodyStrongTextBlockStyle");
+        first.Margin = new Thickness(0, 4, 0, 0);
+        text.Children.Add(first);
+        var detail = Ui.Text("", "HazeCaptionStyle");
+        text.Children.Add(detail);
+        var people = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 10, 0, 0) };
+        text.Children.Add(people);
         grid.Children.Add(text);
-        var rejoin = Ui.Label(T.TogetherRejoin, (_, _) =>
+        var buttons = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        buttons.Children.Add(Ui.Label(T.RoomOpenPlayer, (_, _) => ctx.Send(new Command.Room(new RoomCommand.OpenPlayer())), accent: true));
+        buttons.Children.Add(Ui.Label(T.RoomLeaveEllipsis, async (_, _) =>
         {
-            LookIn(ctx, room.Server, room.Room);
-            Show();
-        });
-        Grid.SetColumn(rejoin, 1);
-        grid.Children.Add(rejoin);
-        var forget = Ui.Label(T.TogetherForgetRoom, (_, _) =>
-            ctx.Send(new Command.Party(new PartyCommand.ForgetRoom(room.Server, room.Room))));
-        Grid.SetColumn(forget, 2);
-        grid.Children.Add(forget);
-        return grid;
+            if (XamlRoot is { } root && await Kaeri.Windows.Player.RoomPopups.AskLeave(root))
+                ctx.Send(new Command.Room(new RoomCommand.Leave()));
+        }));
+        Grid.SetColumn(buttons, 1);
+        grid.Children.Add(buttons);
+        card.Child = grid;
+        card.Tag = new YourRoomParts(title, first, detail, people);
+        return card;
     }
 
-    // --- Looking into a room: what it watches, who is there, and Join ---
-
-    void Looking(string server, string room)
+    /// <summary>An invite looked into: who invited, what the room watches and who is there, with Join and Not now.</summary>
+    void Invited(RoomGlimpse glimpse)
     {
-        var glimpse = ctx.Known.PartyGlimpse is { } g && g.Server == server && g.Room == room ? g : null;
-        var failure = glimpse is null ? ctx.Known.PartyLookFailure : null;
-        Block("section-watching", () => Section(T.PartyRoomWatching));
-        if (glimpse?.RoomEpisode is { } watching)
+        var link = ctx.Window.RoomInvite is { } invite ? KaeriFfiMethods.ParseRoomTarget(invite) : null;
+        var line = Rooms.Line(Rooms.Invited(glimpse, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), link));
+        Block("invited", () => new Border
         {
-            // A show's title in the show font; a file's name, when that is all there is, in Segoe.
-            if (watching.Title.Length > 0)
-                Line("room-show", watching.Title, "ShowTitleMediumStyle");
-            else
-                Line("room-title", watching.File, "SubtitleTextBlockStyle");
-            Line("room-episode", T.EpisodeNumber(long.TryParse(watching.Episode, out var n) ? n : 0));
-        }
-        else if (glimpse is not null)
+            Background = Ui.Res<Brush>("RaisedBrush"),
+            BorderBrush = Ui.Res<Brush>("HairBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(16),
+            Margin = new Thickness(0, 8, 0, 0),
+        }, card =>
         {
-            Line("room-title", T.PartyRoomNothing, "SubtitleTextBlockStyle");
-            Line("room-episode", T.PartyRoomNothingLine);
-        }
-        else
-        {
-            Line("room-title", room, "SubtitleTextBlockStyle");
-            Line("room-episode", failure ?? T.PartyLookingIn);
-        }
-        if (glimpse is not null)
-        {
-            var others = glimpse.Members.Where(m => !m.You).Select(m => m.Name).ToList();
-            Line("presence", others.Count == 0 ? T.TogetherNobodyHere : T.TogetherSomeoneHere(Names(others), others.Count));
-        }
-        else if (failure is null)
-            Line("presence", T.PartyLookingInNote);
-        Block("looking-actions", () =>
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0) };
-            row.Children.Add(Ui.Label(T.PartyJoin, (_, _) => JoinLooked(), accent: true));
-            row.Children.Add(Ui.Label(T.ActionCancel, (_, _) =>
+            var text = new StackPanel { Spacing = 2 };
+            text.Children.Add(Ui.Text(line.Title, "BodyStrongTextBlockStyle"));
+            text.Children.Add(Ui.Text(line.Detail, "HazeCaptionStyle"));
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 10, 0, 0) };
+            var joinButton = Ui.Label(line.AskText ?? RoomWords.JoinRoom, (_, _) =>
             {
-                ctx.Known.PartyLooking = null;
+                if (ctx.Known.RoomJoinAsked || ctx.Window.RoomInvite is not { } invite)
+                    return;
+                ctx.Send(new Command.Room(new RoomCommand.Lobby(Invite: invite, Anyway: line.Ask == RoomAsk.JoinAnyway)));
+                ctx.Known.AskedJoin();
+                Show();
+            }, accent: true);
+            // Joining… with a spinner until the room answers or the join fails.
+            Ui.JoinFace(joinButton, line.AskText ?? RoomWords.JoinRoom, ctx.Known.RoomJoinAsked);
+            row.Children.Add(joinButton);
+            row.Children.Add(Ui.Label(RoomWords.NotNow, (_, _) =>
+            {
+                ctx.Window.RoomInvite = null;
                 Show();
             }));
-            return row;
+            text.Children.Add(row);
+            // The name the room will see, with Change: nobody is asked before joining.
+            var seenAs = new TextBlock { FontSize = 12, LineHeight = 16, Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.WrapWholeWords, Foreground = Ui.Res<Brush>("HazeBrush") };
+            RoomNameUi.FillInvitedAs(seenAs, RoomNaming.Seen(ctx.Known.RoomName), async () =>
+            {
+                if (XamlRoot is { } root)
+                {
+                    await RoomNameUi.Ask(ctx, root);
+                    Show();
+                }
+            });
+            text.Children.Add(seenAs);
+            card.Child = text;
         });
     }
 
-    static string Names(List<string> names) => names.Count switch
+    /// <summary>Join a room: the link field with Paste and Join, or after a failed link, the link kept with Try again and why.</summary>
+    void JoinRow()
     {
-        1 => names[0],
-        2 => T.NamesPair(names[0], names[1]),
-        _ => T.NamesPair(string.Join(", ", names.Take(names.Count - 1)), names[^1]),
-    };
-
-    /// <summary>Join watch party on a looked-into room: any other party is left first.</summary>
-    void JoinLooked()
-    {
-        if (ctx.Known.PartyLooking is not { } looking)
-            return;
-        if (ctx.Known.Party is { } own && (own.Server != looking.Server || own.Room != looking.Room))
-            ctx.Send(new Command.PartyLeave());
-        ctx.Send(new Command.Party(new PartyCommand.Lobby(looking.Server, looking.Room, ctx.Known.PartyForm?.Name, null)));
-    }
-
-    // --- In a party: the lobby ---
-
-    void Lobby(PartyView party)
-    {
-        var members = ctx.Known.PartyMembers ?? [];
-        if (party.Connection is PartyConnection.Reconnecting retry)
-            Block("reconnecting", () => new InfoBar { Severity = InfoBarSeverity.Warning, IsOpen = true, IsClosable = false },
-                bar => bar.Message = T.PartyConnectionLost(retry.Attempt, retry.Of));
-        if (party.Starter is { Length: > 0 } starter && starter != party.Name)
-            Line("invited-by", T.PartyInvitedBy(starter));
-
-        // What the room is watching, from its playlist: nobody picks a title to join.
-        Block("section-watching", () => Section(T.PartyRoomWatching));
-        if (party.RoomEpisode is { } room)
+        Block("section-join", () => Section(T.RoomPlaceJoin));
+        var failed = failedLink is { } f && f == join.Text.Trim();
+        Block("join-row", () => new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 }, row =>
         {
-            // A show's title in the show font; a file's name, when that is all there is, in Segoe.
-            if (room.Title.Length > 0)
-                Line("room-show", room.Title, "ShowTitleMediumStyle");
+            // The field stays put, so typing keeps its focus, selection and IME composition;
+            // only the buttons after it change.
+            if (join.Parent is Panel old && old != row)
+                old.Children.Remove(join);
+            if (row.Children.Count == 0 || row.Children[0] != join)
+            {
+                row.Children.Remove(join);
+                row.Children.Insert(0, join);
+            }
+            while (row.Children.Count > 1)
+                row.Children.RemoveAt(1);
+            if (failed)
+                row.Children.Add(Ui.Label(T.ActionTryAgain, (_, _) => Join(join.Text)));
             else
-                Line("room-title", room.File, "SubtitleTextBlockStyle");
-            Line("room-episode", T.EpisodeNumber(long.TryParse(room.Episode, out var n) ? n : 0));
-            if (room.Found == PartyFound.Name)
-                Line("room-found", T.PartyRoomFoundByName);
-            else if (room.Found == PartyFound.FileName)
             {
-                Line("room-found", T.PartyRoomMatched);
-                Act("not-this", T.PartyRoomNotThis, () => ctx.Send(new Command.Party(new PartyCommand.ChooseTitle(null))));
+                row.Children.Add(Ui.Label(T.RoomPlacePaste, async (_, _) => await PasteIntoJoin()));
+                var go = Ui.Label(T.ActionJoin, (_, _) => Join(join.Text));
+                go.IsEnabled = join.Text.Trim().Length > 0;
+                row.Children.Add(go);
             }
-            else if (room.Found == PartyFound.Unmatched)
-            {
-                Line("room-found", T.PartyRoomPlainFile(room.PlainBy ?? "", room.File));
-                if (party.Guesses.Length > 0)
-                    Line("guesses", T.PartyRoomGuesses);
-                foreach (var guess in party.Guesses)
-                {
-                    var id = guess.Id;
-                    Act($"guess-{id}", guess.Title, () => ctx.Send(new Command.Party(new PartyCommand.ChooseTitle(id))));
-                }
-            }
-        }
-        else
+        });
+        if (failed)
         {
-            Line("room-title", T.PartyRoomNothing, "SubtitleTextBlockStyle");
-            Line("room-episode", T.PartyRoomNothingLine);
-            // Picked as anything is played: browsing the app, where Play is the room's.
-            Act("pick", T.PartyRoomPick, () => ctx.Window.Go("home"));
+            var (lead, then) = place.FailedWhy;
+            Block("join-failed", () => Failure(), b => SetFailure(b, lead, then));
         }
-
-        // Your own sources, checked for that episode. Never anyone else's.
-        switch (party.Sources)
-        {
-            case PartySources.Checking:
-                Line("sources", T.PartyLookingIn);
-                break;
-            case PartySources.Found:
-                Line("sources", T.PartyLobbySourcesFound);
-                break;
-            case PartySources.Missing missing:
-                Line("sources", missing.Reason.Text(), "BodyTextBlockStyle");
-                Act("sources-missing", T.PartyLobbySourcesMissing, () => ctx.Window.Go("providers"));
-                break;
-        }
-
-        // Members: you first, then in the order they joined. A state in words, never a source.
-        Block("section-members", () => Section(T.PartyWaitingMembers));
-        Block("members", () => membersState);
-        if (ctx.Known.PartyMembers is null)
-            membersState.Wait();
-        else
-            membersState.Done();
-        // By name: a member's row stays the same element and its state changes in place.
-        var ordered = members.OrderBy(m => m.You ? 0 : 1).ToArray();
-        Rows(memberRows, ordered.Select(m => ($"{m.Name}|{m.You}", (Func<FrameworkElement>)(() => MemberRow(m)))).ToArray());
-        foreach (var row in memberRows.Children.OfType<Grid>())
-            if (ordered.FirstOrDefault(m => $"{m.Name}|{m.You}" == row.Tag as string) is { } member)
-                DressMember(row, member);
-        var ready = members.Count(m => m.Ready == true);
-        // No count before the room has listed anyone.
-        if (ctx.Known.PartyMembers is not null)
-            Line("count", T.PartyLobbyCount(ready, members.Length));
-        Line("starts", Parties.StartLine(party.StartingIn is { } secs ? (long)secs : null, members));
-
-        // The room finished its last episode out: Ready would only replay it.
-        if (ctx.Known.PartyLastOut is { } lastOut)
-        {
-            Line("last-out", T.PartyLastOut, "BodyTextBlockStyle");
-            if (lastOut.Airs is { } airs)
-                Line("last-out-airs", airs.Text());
-        }
-
-        // While the room plays, Open player is the way back to it, as on the Mac and Android.
-        // Before, Ready is the one amber; once ready it is tonal with a check and the word. Ready
-        // is not offered where it leads nowhere: after the last episode, with no source for the
-        // episode, or for a plain file no title was matched to. One row, kept: its buttons
-        // change their words in place, so a second click lands on the same button.
-        var actions = Block("actions", () => new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0) });
-        var main = actions.Children.Count > 0 ? (Button)actions.Children[0] : null;
-        if (main is null)
-        {
-            main = Ui.Label("", (_, _) => MainAction(), accent: true);
-            actions.Children.Add(main);
-            var anyway = Ui.Label(T.PartyStartAnyway, (_, _) => ctx.Send(new Command.Party(new PartyCommand.StartAnyway())));
-            actions.Children.Add(anyway);
-        }
-        var (words, accent, shown) = MainActionLook(party);
-        if (main.Content as string != words)
-            main.Content = words;
-        AutomationProperties.SetName(main, words);
-        var style = Ui.Res<Style>(accent ? "AccentButtonStyle" : "DefaultButtonStyle");
-        if (main.Style != style)
-            main.Style = style;
-        main.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-        actions.Children[1].Visibility = !party.Playing && ctx.Known.PartyLastOut is null && party.CanStartAnyway ? Visibility.Visible : Visibility.Collapsed;
-
-        // Invite: the https link and the code, for reading out.
-        if (party.Link is { } link)
-        {
-            Block("section-invite", () => Section(T.PartyShareInvite));
-            Act($"copy-invite|{link}", T.PartyCopyInvite, () =>
-            {
-                if (Ui.TryCopy(link))
-                    ctx.Window.Say(T.PartyInviteCopied);
-            });
-            if (party.Code is { } code)
-                Line("code", T.PartyCode + " " + code, "BodyStrongTextBlockStyle");
-        }
-        // The conversation under the room, with its field and, once, where the messages go.
-        Block("section-chat", () => Section(T.PartyChatTitle));
-        chat ??= new ChatPane(ctx, lobby: true) { MaxWidth = 480, HorizontalAlignment = HorizontalAlignment.Stretch };
-        chat.Refresh();
-        Block("chat", () => chat);
-
-        var leave = Act("leave", T.PartyLeave, () => ctx.Send(new Command.PartyLeave()));
-        leave.Margin = new Thickness(0, 12, 0, 0);
     }
 
-    /// <summary>What the lobby's one main button says and does now, and whether it shows.</summary>
-    (string Words, bool Accent, bool Shown) MainActionLook(PartyView party)
+    static StackPanel Failure() => new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+
+    /// <summary>Why it failed: the title in bold beside the vermilion dot, the advice under it.</summary>
+    static void SetFailure(StackPanel at, string first, string? then)
     {
-        if (party.RoomEpisode is null)
-            return (T.PartyRoomPick, true, false);
-        if (ctx.Known.PartyLastOut is not null)
-            return (T.PartyWatchSomethingElse, true, true);
-        if (party.Playing)
-            return (T.TogetherOpenPlayer, true, true);
-        if (party.Ready)
-            return ("✓ " + T.PartyReadyOn, false, true);
-        var leadsNowhere = party.Sources is PartySources.Missing || party.RoomEpisode.Id is null;
-        return (T.PartyReadyAction, true, !leadsNowhere);
+        at.Children.Clear();
+        at.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 7, Height = 7, Fill = new SolidColorBrush(Ui.Vermilion), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 0, 0) });
+        var text = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.WrapWholeWords, MaxWidth = 620 };
+        text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = first, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        if (then is not null)
+        {
+            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.LineBreak());
+            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = then, Foreground = Ui.Res<Brush>("HazeBrush") });
+        }
+        at.Children.Add(text);
     }
 
-    void MainAction()
+    /// <summary>Recent rooms: the last ten on this device, each with Rejoin; one whose look-in found nobody says so.</summary>
+    void Recent()
     {
-        if (ctx.Known.Party is not { } party)
+        Block("section-recent", () =>
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 10, 0, 0) };
+            var heading = Ui.Text(T.RoomRecent, "BodyStrongTextBlockStyle");
+            AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
+            row.Children.Add(heading);
+            var note = Ui.Text(T.RoomRecentNote, "HazeCaptionStyle");
+            note.VerticalAlignment = VerticalAlignment.Bottom;
+            row.Children.Add(note);
+            return row;
+        });
+        Block("recent", () => recentState);
+        if (!ctx.Known.RoomRecentLoaded)
+        {
+            recentState.Wait();
             return;
-        if (ctx.Known.PartyLastOut is not null)
-            ctx.Window.Go("home");
-        else if (party.Playing)
-            ctx.Send(new Command.Party(new PartyCommand.OpenPlayer()));
-        else
-            ctx.Send(new Command.PartyReady(!party.Ready));
+        }
+        recentState.Done();
+        // Rebuilt only when a row would read differently, so focus on a Rejoin stays.
+        var print = string.Join("\n", ctx.Known.RoomRecent.Select(r => $"{r.RoomId}\t{r.Title}\t{r.Episode}\t{string.Join(",", r.Names ?? [])}\t{r.LastAt}\t{r.CoverUrl}"))
+            + $"\n{place.Rejoining}\t{place.RejoinFailed}";
+        if (print == recentPrint)
+            return;
+        recentPrint = print;
+        recentRows.Children.Clear();
+        var first = true;
+        foreach (var room in ctx.Known.RoomRecent)
+        {
+            recentRows.Children.Add(RecentRow(room, first));
+            first = false;
+        }
     }
 
-    static string MemberState(PartyMember member) => member.Ready switch
+    FrameworkElement RecentRow(RoomRecent room, bool first)
     {
-        true => "✓ " + T.PartyMemberReady,
-        false => T.PartyMemberNotReady,
-        null => member.File is null ? T.PartyMemberNoFile : T.PartyMemberJoining,
-    };
-
-    /// <summary>A member's row brought up to date in place: its state's words and what a screen reader says.</summary>
-    static void DressMember(Grid row, PartyMember member)
-    {
-        var state = MemberState(member);
-        if (row.Children.OfType<TextBlock>().LastOrDefault() is { } status && status.Text != state)
-            status.Text = state;
-        AutomationProperties.SetName(row, $"{member.Name}, {state}");
-    }
-
-    static FrameworkElement MemberRow(PartyMember member)
-    {
-        var state = MemberState(member);
-        var grid = new Grid { ColumnSpacing = 12, Height = 44 };
+        // The page column's width, so Rejoin sits at its right edge and never past it.
+        var grid = new Grid { ColumnSpacing = 12, MinHeight = 56 };
+        if (!first)
+        {
+            grid.BorderBrush = Ui.Res<Brush>("FaintRuleBrush");
+            grid.BorderThickness = new Thickness(0, 1, 0, 0);
+        }
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        // Initials on a raised circle, never a colour of their own.
-        var circle = new Border
+        var art = new Border { Width = 64, Height = 36, CornerRadius = new CornerRadius(6), Background = Ui.Res<Brush>("RaisedBrush"), VerticalAlignment = VerticalAlignment.Center };
+        if (room.CoverUrl is { Length: > 0 } cover && Uri.TryCreate(cover, UriKind.Absolute, out var uri))
+            art.Child = new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri), Stretch = Stretch.UniformToFill };
+        grid.Children.Add(art);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 10, 0, 10) };
+        text.Children.Add(Ui.Text(room.Title, "BodyStrongTextBlockStyle", wrap: false));
+        var names = room.Names ?? [];
+        var when = When(room.LastAt);
+        text.Children.Add(Ui.Text(names.Length > 0 ? T.RoomRecentRow(RoomWords.N(room.Episode), Rooms.Names(names), when) : T.RoomRecentRowAlone(RoomWords.N(room.Episode), when), "HazeCaptionStyle", wrap: false));
+        var failed = place.Rejoining == room.RoomId && place.RejoinFailed is not null;
+        if (failed)
         {
-            Width = 32, Height = 32, CornerRadius = new CornerRadius(16), VerticalAlignment = VerticalAlignment.Center,
-            Background = Ui.Res<Microsoft.UI.Xaml.Media.Brush>("CardBackgroundFillColorSecondaryBrush"),
-            Child = new TextBlock
-            {
-                Text = member.Name.Length > 0 ? member.Name[..1].ToUpperInvariant() : "?",
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            },
-        };
-        AutomationProperties.SetAccessibilityView(circle, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-        grid.Children.Add(circle);
-        var name = Ui.Text(member.You ? T.PartyMemberYou(member.Name) : member.Name, "BodyTextBlockStyle", wrap: false);
-        name.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(name, 1);
-        grid.Children.Add(name);
-        var status = Ui.Haze(state, wrap: false);
-        status.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(status, 2);
-        grid.Children.Add(status);
-        AutomationProperties.SetName(grid, $"{member.Name}, {state}");
+            var why = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+            var said = Failure();
+            var (lead, then) = place.RejoinFailed!.Value;
+            SetFailure(said, lead, then);
+            why.Children.Add(said);
+            text.Children.Add(why);
+        }
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+        var joining = place.Rejoining == room.RoomId && place.RejoinFailed is null;
+        var rejoin = Ui.Label(failed ? T.ActionTryAgain : T.RoomRejoin, (_, _) =>
+        {
+            if (place.Rejoining == room.RoomId && place.RejoinFailed is null)
+                return;
+            place.Rejoin(room.RoomId);
+            ctx.Send(new Command.Room(new RoomCommand.Rejoin(room.RoomId)));
+            Show();
+        });
+        // Joining… with a spinner until the room answers or the Rejoin fails.
+        Ui.JoinFace(rejoin, failed ? T.ActionTryAgain : T.RoomRejoin, joining);
+        rejoin.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(rejoin, 2);
+        grid.Children.Add(rejoin);
+        AutomationProperties.SetName(grid, room.Title);
         return grid;
+    }
+
+    /// <summary>When a room was last: the time today, the weekday this week, else the date.</summary>
+    static string When(long epochSeconds)
+    {
+        var at = DateTimeOffset.FromUnixTimeSeconds(epochSeconds).LocalDateTime;
+        var today = DateTime.Today;
+        if (at.Date == today)
+            return at.ToString("t");
+        if (at.Date > today.AddDays(-7))
+            return at.ToString("dddd");
+        return at.ToString("M");
     }
 
 #if KAERI_TESTING
-    /// <summary>A shot's: the page scrolled to its end, where the lobby's conversation is.</summary>
-    internal void ShotScrollToEnd()
+    /// <summary>A shot's: the link pasted into Join a room, as if typed.</summary>
+    internal void ShotFill(string link) => join.Text = link;
+
+    /// <summary>A shot's: the link typed into Join a room a character at a time, the field focused.</summary>
+    internal async Task ShotType(string link)
     {
-        Scroll.UpdateLayout();
-        Scroll.ChangeView(null, Scroll.ScrollableHeight, null, true);
+        join.Focus(FocusState.Keyboard);
+        foreach (var c in link)
+        {
+            join.Text += c;
+            join.SelectionStart = join.Text.Length;
+            await Task.Delay(60);
+        }
     }
 #endif
 

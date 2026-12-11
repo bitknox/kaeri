@@ -199,9 +199,9 @@ struct SourceList: View {
                     // the ones that answered said.
                     let episode = model.startingEpisode ?? ""
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(PartyWords.noneLists(model.sourceMisses, episode: episode)).foregroundStyle(.haze)
+                        Text(SourceWords.noneLists(model.sourceMisses, episode: episode)).foregroundStyle(.haze)
                         ForEach(model.sourceMisses, id: \.name) { missed in
-                            Text(PartyWords.missed(missed, episode: episode)).foregroundStyle(.silk)
+                            Text(SourceWords.missed(missed, episode: episode)).foregroundStyle(.silk)
                         }
                     }
                     .font(.system(size: 13))
@@ -239,7 +239,7 @@ struct SourceList: View {
         if let label = candidate.label { parts.append(label) }
         if let size = candidate.size { parts.append(size) }
         if candidate.dubbed { parts.append(L.playerReleaseDub) } else if candidate.dualAudio { parts.append(L.playerReleaseDualAudio) }
-        parts.append(PartyWords.sourceName(candidate))
+        parts.append(SourceWords.sourceName(candidate))
         return parts.joined(separator: " · ")
     }
 }
@@ -376,8 +376,7 @@ struct SeekLine: View {
                     let x = proxy.size.width * time / duration - width / 2
                     ScrubBubble(
                         model: model, time: time,
-                        tick: reactionTicks(duration: duration, width: proxy.size.width)
-                            .first { abs($0.x - proxy.size.width * time / duration) <= 4 }?.label)
+                        tick: Self.tickLabel(store?.room, at: time, duration: duration, width: proxy.size.width))
                         .frame(width: width, alignment: .bottom)
                         .offset(
                             x: min(max(x, -16), proxy.size.width - width + 16),
@@ -388,6 +387,9 @@ struct SeekLine: View {
             }
         }
         .frame(height: metrics.touch ? 44 : 28)
+        .onGeometryChange(for: Double.self, of: { $0.size.width }) { width in
+            if showsPreview { model.seekLineWidth = width }
+        }
         .animation(.quick, value: touched)
         .sensoryFeedback(trigger: markUnderThumb) { old, new in
             guard let old, let new, old != new else { return nil }
@@ -406,10 +408,19 @@ struct SeekLine: View {
         }
     }
 
-    /// The ticks of the party's reactions on a line `width` wide.
+
+    /// The bubble's label with the pointer or thumb at `time` on a line `width` wide: that time
+    /// in the room clock's words (F34), and who reacted in the tick within 4 pt of it, or none.
+    static func tickLabel(_ room: RoomModel?, at time: Double, duration: Double, width: Double) -> String? {
+        guard let room, duration > 0 else { return nil }
+        let x = width * time / duration
+        return room.ticks(duration: duration, width: width).first { abs($0.x - x) <= 4 }?
+            .label(at: RoomModel.clock(time))
+    }
+
+    /// The ticks of the room's reactions on a line `width` wide.
     private func reactionTicks(duration: Double, width: Double) -> [ReactionTick] {
-        guard let chat = store?.party.chat, store?.party.inParty == true, chat.shown else { return [] }
-        return chat.ticks(duration: duration, width: width)
+        store?.room.ticks(duration: duration, width: width) ?? []
     }
 
     /// While scrubbing, the opening or ending under the thumb, or none: a change is a mark crossed.
@@ -445,7 +456,7 @@ struct SeekLine: View {
 struct ScrubBubble: View {
     let model: PlayerModel
     let time: Double
-    /// "12:04 · Ren and Mika", when the pointer is over a reaction's tick.
+    /// "12:04 · Ren and Mika", when the pointer is over a room's reaction tick.
     var tick: String?
 
     static let width: CGFloat = 220
@@ -475,7 +486,7 @@ struct ScrubBubble: View {
                     PlayerSurface(
                         layer: layer,
                         resized: { [weak model] in model?.preview.resized() },
-                        display: { _ in })
+                        display: { [weak model] display in model?.preview.moved(to: display) })
                         .opacity(model.preview.ready ? 1 : 0)
                 }
                 .frame(width: SeekPreview.size.width, height: SeekPreview.size.height)
@@ -664,16 +675,6 @@ struct UpNextCardView: View {
                         .padding(.top, 10)
                         .accessibilityLabel(L.playerCountdownLabel(episode: card.next.number))
                 }
-                if store.party.inParty, store.party.party?.movesOn == true {
-                    // In a party the room moves on together: no Cancel, no Play now.
-                    Text(countdown.map { L.partyNextLine(seconds: $0.seconds) } ?? L.partyNextOff)
-                        .font(.system(size: 13))
-                        .monospacedDigit()
-                        .foregroundStyle(.haze)
-                        .contentTransition(.numericText(countsDown: true))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, metrics.touch ? 4 : 10)
-                } else {
                 HStack(spacing: 8) {
                     Text(countdown.map { L.playerPlaysIn(seconds: $0.seconds) } ?? "")
                         .font(.system(size: 13))
@@ -689,7 +690,6 @@ struct UpNextCardView: View {
                         .sensoryFeedback(.impact(weight: .light), trigger: card.played) { _, played in played }
                 }
                 .padding(.top, metrics.touch ? 4 : 10)
-                }
             }
             .padding(EdgeInsets(top: 12, leading: 12, bottom: metrics.touch ? 8 : 12, trailing: 12))
             .frame(width: 320)
@@ -812,6 +812,7 @@ struct StallCardView: View {
 
 /// The one card in the bottom trailing corner: stall, then Undo, then Up Next, then Skip.
 struct CornerCard: View {
+    @Environment(AppStore.self) private var store
     let model: PlayerModel
     let metrics: PlayerMetrics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -825,6 +826,20 @@ struct CornerCard: View {
     }
 
     var body: some View {
+        // In a room, Up next is the room's: it takes the corner after your own stall.
+        let roomNext = store.room.inRoom ? store.room.view?.upNext.flatMap { $0.cancelledBy == nil ? $0 : nil } : nil
+        ZStack(alignment: .bottomTrailing) {
+            if let roomNext, model.corner != .stall {
+                RoomUpNextCard(room: store.room, up: roomNext, metrics: metrics).transition(.opacity)
+            } else {
+                corner
+            }
+        }
+        .animation(.standard, value: roomNext != nil)
+    }
+
+    @ViewBuilder
+    private var corner: some View {
         ZStack(alignment: .bottomTrailing) {
             switch model.corner {
             case .stall: StallCardView(model: model, metrics: metrics).transition(.opacity)

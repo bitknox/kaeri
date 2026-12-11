@@ -177,8 +177,14 @@ pub(super) fn render_overlay(
             .into_iter()
             .collect(),
         Overlay::JoinStore => vec![(String::new(), t::overlays_hint_join_store())],
-        Overlay::JoinParty => vec![(String::new(), t::together_join_line())],
-        Overlay::Say => vec![(String::new(), t::party_chat_privacy())],
+        // The name the room will see, as an invite says it on the other apps.
+        Overlay::JoinRoom => std::iter::once(t::tui_room_join_line())
+            .chain(app.room_name_shown().map(t::room_invited_as))
+            .map(|line| (String::new(), line))
+            .collect(),
+        Overlay::Say => vec![(String::new(), t::tui_room_chat_privacy())],
+        Overlay::RoomName => room_name_rows(app),
+        Overlay::LeaveRoom => vec![(String::new(), t::room_leave_line())],
         Overlay::InviteName => vec![(String::new(), t::overlays_hint_invite_name())],
         Overlay::StoreConfirm => store_confirm_rows(app),
         Overlay::PluginAction => plugin_action_rows(app).0,
@@ -349,8 +355,9 @@ pub(super) fn render_overlay(
         Overlay::EditSetting => typed(Field::Setting),
         Overlay::KitsuUsername => typed(Field::KitsuUser),
         Overlay::JoinStore => typed(Field::JoinLink),
-        Overlay::JoinParty => typed(Field::PartyLink),
+        Overlay::JoinRoom => typed(Field::RoomLink),
         Overlay::Say => typed(Field::Say),
+        Overlay::RoomName => typed(Field::RoomName),
         Overlay::InviteName => typed(Field::InviteName),
         Overlay::StoreConfirm => store_confirm_heading(app),
         Overlay::PluginAction => match app.plugin_in_action() {
@@ -489,6 +496,23 @@ pub(super) fn render_overlay(
 }
 
 /// What a text field shows: what was typed, or a dot for each character of a masked one.
+/// Under the name being typed: the word others see while it is empty, the count once it nears
+/// the most a name takes, and who sees the name.
+fn room_name_rows(app: &App) -> Vec<(String, String)> {
+    let typed = field_text(app, Field::RoomName);
+    let count = crate::app::room_name_length(&typed);
+    let max = app.room_name_max();
+    let mut rows = Vec::new();
+    if typed.trim().is_empty() {
+        let device = app.room_name.as_ref().map_or("", |v| v.device.as_str());
+        rows.push((String::new(), t::room_name_empty(device)));
+    } else if count + 4 >= max {
+        rows.push((String::new(), t::room_name_count(count as i64, max as i64)));
+    }
+    rows.push((String::new(), t::room_name_line()));
+    rows
+}
+
 /// The Say line: one row at the bottom of the stage under a hairline, so the conversation it
 /// answers stays in view above it. No scrim; the keys are on the status line.
 fn render_say(buf: &mut Buffer, app: &App, stage: Rect) {

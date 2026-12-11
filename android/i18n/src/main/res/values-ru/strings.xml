@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Источники не настроены. Добавьте источник на экране «Источники».</string>
     <string name="cause_no_connection">Нет подключения. Повторите попытку, когда появится сеть.</string>
+    <string name="cause_title_lookup_unreachable">Не удалось связаться с AniList, чтобы найти тайтл. Повторите попытку чуть позже.</string>
+    <string name="cause_title_lookup_trouble">У AniList возникла проблема при поиске тайтла. Повторите попытку чуть позже.</string>
     <string name="notice_not_aired">Эпизод %1$d выходит %2$s.</string>
     <string name="notice_not_aired_yet">Эпизод %1$d ещё не вышел. Эпизод %2$d выходит %3$s.</string>
     <string name="cause_airs_today">сегодня в %1$s</string>
@@ -211,14 +213,7 @@
         <item quantity="other">В очередь добавлено %1$,d эпизода, затем добавление остановилось. %2$s %3$s</item>
     </plurals>
     <string name="notice_keep_next_full">Недостаточно свободного места, чтобы сохранить следующие эпизоды в загрузках. Освободите место, чтобы загрузить больше.</string>
-    <string name="party_needs_server">Совместный просмотр: сначала выберите сервер в настройке syncplay.server. Предлагаем %1$s, управляется %2$s.</string>
-    <string name="party_choose_server">Совместный просмотр: сначала выберите сервер. Предлагаем %1$s, управляется %2$s.</string>
     <string name="notice_no_party">Совместные просмотры недоступны в этой версии Kaeri.</string>
-    <string name="party_needs_room">Совместный просмотр требует комнату. Сначала выберите её.</string>
-    <string name="party_server_lost">Совместный просмотр: связь с сервером потеряна. Пробуем снова.</string>
-    <string name="party_rejoined">Совместный просмотр снова на связи.</string>
-    <string name="party_left">Вы покинули совместный просмотр.</string>
-    <string name="party_server_unreachable">Не удалось связаться с %1$s. Проверьте сервер или попробуйте ещё раз.</string>
     <string name="reading_next_chapter">Глава %1$s</string>
     <string name="reading_usually_mondays">Обычно по понедельникам</string>
     <string name="reading_usually_tuesdays">Обычно по вторникам</string>
@@ -2651,6 +2646,8 @@
     <string name="player_subs_bg_box">Рамка</string>
     <string name="player_subs_more">Больше в настройках…</string>
     <string name="player_sheet_episodes_loading">Список эпизодов скоро появится.</string>
+    <string name="player_enter_full_screen">Перейти в полноэкранный режим</string>
+    <string name="player_exit_full_screen">Выйти из полноэкранного режима</string>
     <string name="private_mode">Приватный режим</string>
     <string name="private_mode_detail">Ничего из того, что вы смотрите или читаете, не сохраняется и не синхронизируется, пока вы не выключите режим или не закроете Kaeri.</string>
     <string name="private_mode_limits">Ваши источники и совместные просмотры по-прежнему видят, что вы открываете.</string>
@@ -3356,6 +3353,34 @@
     </plurals>
     <string name="notif_chapter_hidden">Новая глава</string>
     <string name="notif_chapter_read">Читать</string>
+    <string name="room_state_catching_up">Догоняет</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Android-смартфон</string>
+    <string name="room_member_kind_android_tablet">Android-планшет</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Компьютер с Linux</string>
+    <string name="room_member_kind_windows">ПК с Windows</string>
+    <string name="room_member_kind_terminal">Компьютер</string>
+    <string name="room_guest_name">Гость</string>
+    <string name="room_bar_label">%1$s, вы смотрите вместе с %2$s</string>
+    <string name="room_chat_name_changed">%1$s теперь %2$s</string>
+    <string name="room_chat_you_name_changed">Теперь вы %1$s</string>
+    <string name="room_name_title">Ваше имя в комнатах</string>
+    <string name="room_name_line">Все в комнате видят это имя, и ваши ссылки-приглашения его передают.</string>
+    <string name="room_name_empty">Если оставить пустым, другие видят %1$s.</string>
+    <string name="room_name_count">%1$d / %2$d</string>
+    <string name="room_name_change">Сменить имя…</string>
+    <string name="room_name_save">Сохранить</string>
+    <string name="room_name_field">Имя</string>
+    <string name="room_name_own_hint">Сменить имя</string>
+    <string name="room_name_tv_ok_hint">OK: сменить имя</string>
+    <string name="room_invited_as">Другие видят вас как %1$s</string>
+    <string name="room_invited_as_change">Изменить</string>
+    <string name="room_invited">Вас пригласили</string>
+    <string name="room_chat_seen_as">Другие в комнате видят вас как %1$s.</string>
+    <string name="room_chat_set_name">Указать имя</string>
     <string name="seasonal_previous">Предыдущий сезон</string>
     <string name="seasonal_next">Следующий сезон</string>
     <string name="seasonal_loading">Загружаем сезон</string>

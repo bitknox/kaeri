@@ -24,8 +24,11 @@ public struct PreviewSource: Equatable, Sendable {
 }
 
 /// A second mpv, hidden, that shows the 160 × 90 frame at the scrubbing finger: opened on the
-/// first scrub of a file, kept for the next ones, and closed with the file. Keyframe seeks, the
-/// newest only: one waiting at a time while mpv works on the last.
+/// first scrub of a file, kept for the next ones, and closed with the file. It opens at the
+/// time asked, exactly, and seeks nothing until its first frame: mpv refuses a seek before the
+/// file is open. Then keyframe seeks while the pointer moves, the newest only: one waiting at a
+/// time while mpv works on the last. Once nothing newer waits, an exact seek to the same time,
+/// so the frame shown is the one there and not the keyframe's, which can be seconds off.
 @MainActor @Observable
 public final class SeekPreview {
     /// The frame's size, in points.
@@ -43,14 +46,22 @@ public final class SeekPreview {
     @ObservationIgnored private var busy = false
     @ObservationIgnored private var ending: [Task<Void, Never>] = []
     @ObservationIgnored private var target: Double?
+    /// The time of the last keyframe seek, until an exact seek has taken it there.
+    @ObservationIgnored private var rough: Double?
     /// The waits in `settled()`.
     @ObservationIgnored private var settling: [CheckedContinuation<Void, Never>] = []
+    /// The screen the preview was last on, for the next file's mpv.
+    @ObservationIgnored private var screen: DisplayInfo?
+    /// The mpv has begun: a move goes to it straight away. Before that it has no handle to take
+    /// one, and the opening tells it the newest screen once it has.
+    @ObservationIgnored private var begun = false
 
     init(make: @escaping @MainActor () -> any PlayerBackend) {
         self.make = make
     }
 
-    /// The preview's mpv: video only, paused, no audio or subtitles, SDR.
+    /// The preview's mpv: video only, paused, no audio or subtitles, SDR. Its seeks are
+    /// precise unless a seek asks for a keyframe, as the opening `start` is.
     public static func mpv() -> MpvClient {
         var configuration = MpvConfiguration()
         configuration.hdr = false
@@ -58,14 +69,18 @@ public final class SeekPreview {
         configuration.subtitleFallback = nil
         configuration.options = [
             "aid": "no", "sid": "no", "ao": "null", "pause": "yes", "keep-open": "yes",
-            "hr-seek": "no", "osd-level": "0",
+            "osd-level": "0",
         ]
         return MpvClient(configuration: configuration)
     }
 
     /// Show the frame at `seconds` of `source`.
     func show(_ seconds: Double, of source: PreviewSource) {
-        if backend == nil || self.source != source { open(source, at: seconds) }
+        if backend == nil || self.source != source {
+            // The opening takes it there.
+            open(source, at: seconds)
+            return
+        }
         target = seconds
         pump()
     }
@@ -88,8 +103,12 @@ public final class SeekPreview {
                 case .playbackRestart where !self.ready:
                     self.ready = true
                     AppLog.info("preview", "first frame, \(AppLog.ms(since: opened)) ms after opening")
+                    // The file is open: the seeks asked for meanwhile go now.
+                    self.busy = false
+                    self.pump()
                 case .endFile(let end) where end.reason == "error":
                     AppLog.warn("preview", "the preview could not open its file: \(end.error ?? "no reason given")")
+                    self.gaveUp()
                 case .log(let line) where line.level == "error" || line.level == "fatal":
                     AppLog.warn("preview", "mpv \(line.prefix): \(line.text)")
                 default:
@@ -102,33 +121,73 @@ public final class SeekPreview {
         Task { @MainActor [weak self] in
             do {
                 try await backend.begin(on: handed.layer)
+                if let screen = self?.began(backend) { await backend.display(screen) }
                 var options = source.options
                 options["start"] = String(seconds)
                 _ = try await backend.perform(.load(url: source.url, options: options))
+                // Busy until the first frame: a seek before mpv has the file open is refused.
             } catch {
                 AppLog.warn("preview", "the preview did not open: \(AppLog.redacting("\(error)"))")
+                guard let self, self.backend === backend else { return }
+                self.gaveUp()
             }
+        }
+    }
+
+    /// The file never opens: nothing is sought in it, and nothing waits on it.
+    private func gaveUp() {
+        target = nil
+        rough = nil
+        busy = false
+        settle()
+    }
+
+    /// Seek to the newest target, when mpv is free.
+    private func pump() {
+        guard !busy else { return }
+        guard let backend else {
+            settle()
+            return
+        }
+        let seconds: Double
+        let mode: SeekMode
+        if let newest = target {
+            (seconds, mode) = (newest, .keyframe)
+            target = nil
+            rough = newest
+        } else if let resting = rough {
+            (seconds, mode) = (resting, .absolute)
+            rough = nil
+        } else {
+            settle()
+            return
+        }
+        busy = true
+        Task { @MainActor [weak self] in
+            _ = try? await backend.perform(.seek(seconds: seconds, mode: mode))
             guard let self, self.backend === backend else { return }
             self.busy = false
             self.pump()
         }
     }
 
-    /// Seek to the newest target, when mpv is free.
-    private func pump() {
-        guard !busy else { return }
-        guard let backend, let seconds = target else {
-            settle()
-            return
-        }
-        target = nil
-        busy = true
-        Task { @MainActor [weak self] in
-            _ = try? await backend.perform(.seek(seconds: seconds, mode: .keyframe))
-            guard let self, self.backend === backend else { return }
-            self.busy = false
-            self.pump()
-        }
+    /// The screen the preview is on, as its surface reports it: mpv learns the refresh rate, as
+    /// the playback's does. Without it the Mac showed each rest's exact frame only at the next
+    /// request, the keyframe's meanwhile (F45).
+    func moved(to display: DisplayInfo) {
+        screen = display
+        // While it opens, the opening tells it, once: sent now, mpv would drop it before it has
+        // begun or take it twice after (F87).
+        guard let backend, begun else { return }
+        Task { await backend.display(display) }
+    }
+
+    /// The opening's mpv has begun: from now on moves go straight to it, and the screen it is on
+    /// goes now. Nothing for an mpv closed meanwhile.
+    private func began(_ opened: any PlayerBackend) -> DisplayInfo? {
+        guard backend === opened else { return nil }
+        begun = true
+        return screen
     }
 
     /// The layer changed size.
@@ -178,8 +237,10 @@ public final class SeekPreview {
         layer = nil
         source = nil
         target = nil
+        rough = nil
         busy = false
         ready = false
+        begun = false
         settle()
     }
 }

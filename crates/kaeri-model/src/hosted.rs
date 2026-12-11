@@ -334,6 +334,16 @@ pub enum PlayerReport {
         refresh_hz: Option<f64>,
         edr_headroom: Option<f64>,
         compute: bool,
+        /// The renderer draws in software: Direct3D's WARP or the Basic Render Driver (a VM or
+        /// a remote session with no GPU), llvmpipe. No upscaling shader runs there, whatever
+        /// the setting.
+        #[cfg_attr(feature = "ffi", uniffi(default))]
+        software: bool,
+        /// The renderer is mpv's older one rather than libplacebo: libmpv's render API, which
+        /// Linux draws through, has no other as of mpv 0.41. ArtCNN's networks fail there on any
+        /// GPU, and mpv aborts the app when a shader hook fails (session F91).
+        #[cfg_attr(feature = "ffi", uniffi(default))]
+        older_renderer: bool,
     },
     /// A shader hook the renderer gave up on: libplacebo disables a hook that does not compile
     /// or run ("Failed executing hook …, disabling" in mpv's log), and the picture plays on

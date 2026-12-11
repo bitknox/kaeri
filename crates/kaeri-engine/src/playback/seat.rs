@@ -16,8 +16,12 @@ use tokio::sync::{mpsc, watch};
 #[derive(Debug, Clone, PartialEq)]
 pub enum SeatCue {
     Pause(bool),
-    /// Seek to this position, in seconds.
-    Seek(f64),
+    /// Seek to this position, in seconds. `cue` names a room's wait: the player answers
+    /// [`SeatReport::Ready`] with it at its first frame there.
+    Seek {
+        to: f64,
+        cue: Option<u64>,
+    },
     Speed(f64),
     /// Show this on the player, as a notice.
     Notice(String),
@@ -32,7 +36,7 @@ pub enum SeatCue {
     /// A reaction's moment: the glyph and who, worded as for [`SeatCue::Chat`].
     Reaction {
         who: String,
-        reaction: kaeri_model::party::Reaction,
+        reaction: kaeri_model::room::Reaction,
     },
     /// Hide chat was turned on: what chat has on the video leaves it.
     ChatCleared,
@@ -45,8 +49,27 @@ pub enum SeatReport {
     /// from it and the id), and its length once known. Said again when the length becomes
     /// known.
     Playing { id: AnilistId, episode: String, name: String, duration: Option<f64> },
-    /// Where the player is.
-    Sample { position: f64, paused: bool, speed: f64 },
+    /// Where the player is. `seeked` when the player went through a seek since the last
+    /// sample that no cue asked for, and `pressed` when its pause changed that way: the
+    /// viewer's own. Only these make a jump or a pause the viewer's; a slow decoder's bursts
+    /// of positions never do.
+    /// `asked`: the seek was asked for in the app's own controls, never a player's own jump.
+    /// `last`: the player's last word, at its file's end (session F71): its seek is the
+    /// viewer's whatever was written just before, and nothing is cued back to a player that
+    /// is going.
+    Sample {
+        position: f64,
+        paused: bool,
+        speed: f64,
+        seeked: bool,
+        pressed: bool,
+        asked: bool,
+        last: bool,
+    },
+    /// Playback is held waiting for data mid-episode (`true`), or plays again.
+    Stalled(bool),
+    /// The first frame after the room's seek `cue` (see [`SeatCue::Seek`]).
+    Ready { cue: Option<u64> },
     /// The playback ended. `leave` when the viewer stopped it or closed its window, which
     /// leaves the party; an episode that played to its end, or failed, stays in it.
     /// `finished` when it played to its end, which moves the room on to its next episode.
@@ -74,6 +97,42 @@ impl Default for PartyHub {
     fn default() -> Self {
         Self { party: Arc::default(), opened: Arc::new(watch::channel(0).0) }
     }
+}
+
+/// A playback of this episode takes its seat at a party that opens this late after it opens
+/// (testing builds only): a slow device, its player busy a moment as the room starts. Once, and
+/// only on the runtime that asked (each test's engine has its own): another test's playback of
+/// the same episode in the same process never takes it.
+#[cfg(feature = "testing")]
+type SeatsLate = std::collections::HashMap<Option<tokio::runtime::Id>, (u32, String, u64)>;
+
+#[cfg(feature = "testing")]
+static SEAT_LATE: std::sync::LazyLock<std::sync::Mutex<SeatsLate>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// The runtime this runs on, when it runs on one.
+#[cfg(feature = "testing")]
+fn runtime() -> Option<tokio::runtime::Id> {
+    tokio::runtime::Handle::try_current().ok().map(|h| h.id())
+}
+
+/// See [`SEAT_LATE`]: for playbacks on the runtime this is called on.
+#[cfg(feature = "testing")]
+pub fn testing_seat_late(id: u32, episode: &str, ms: u64) {
+    SEAT_LATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(runtime(), (id, episode.to_owned(), ms));
+}
+
+/// How late a playback of this episode takes its seat: see [`SEAT_LATE`].
+#[cfg(feature = "testing")]
+pub(crate) fn seat_late(id: u32, episode: &str) -> Option<std::time::Duration> {
+    let mut late = SEAT_LATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let here = runtime();
+    let (_, _, ms) = late.get(&here).filter(|(i, e, _)| *i == id && e == episode)?.clone();
+    late.remove(&here);
+    Some(std::time::Duration::from_millis(ms))
 }
 
 impl std::fmt::Debug for PartyHub {
@@ -148,7 +207,15 @@ mod tests {
 
         let mut seat = hub.seat().expect("a party is going");
         let Some(SeatMessage::Seated(cues)) = party.recv().await else { panic!("no seat") };
-        seat.report(SeatReport::Sample { position: 1.0, paused: false, speed: 1.0 });
+        seat.report(SeatReport::Sample {
+            position: 1.0,
+            paused: false,
+            speed: 1.0,
+            seeked: false,
+            pressed: false,
+            asked: false,
+            last: false,
+        });
         assert!(matches!(
             party.recv().await,
             Some(SeatMessage::Report(SeatReport::Sample { .. }))
@@ -164,3 +231,7 @@ mod tests {
         assert!(hub.seat().is_none());
     }
 }
+
+#[cfg(all(test, feature = "testing"))]
+#[path = "seat_iso_tests.rs"]
+mod iso_tests;

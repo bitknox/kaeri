@@ -2785,6 +2785,26 @@
     "by": "agent",
     "at": "2026-10-31"
   },
+  "cause-title-lookup-trouble": {
+    "source": "5f5e2cf8d61d",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-01",
+    "flags": [
+      "F41: new cause, for Johan's review"
+    ],
+    "back": "AniList had a problem searching the title. Try again a little later."
+  },
+  "cause-title-lookup-unreachable": {
+    "source": "d30a1d29a304",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-01",
+    "flags": [
+      "F41: new cause, for Johan's review"
+    ],
+    "back": "AniList couldn't be reached to search the title. Try again a little later."
+  },
   "cause-title-no-match": {
     "source": "7083ce14ac67",
     "state": "draft",
@@ -8649,12 +8669,6 @@
     "by": "agent",
     "at": "2026-10-31"
   },
-  "keys-action-play-party": {
-    "source": "11e321ee3797",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
   "keys-action-play-pause": {
     "source": "01c616b90d78",
     "state": "draft",
@@ -9033,12 +9047,6 @@
     "by": "agent",
     "at": "2026-10-31"
   },
-  "keys-hint-leave-party": {
-    "source": "19bee21a859f",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-11-01"
-  },
   "keys-hint-list": {
     "source": "3d249bb48003",
     "state": "draft",
@@ -9170,12 +9178,6 @@
     "state": "draft",
     "by": "agent",
     "at": "2026-10-31"
-  },
-  "keys-hint-ready": {
-    "source": "9c13a2548d25",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-11-01"
   },
   "keys-hint-refresh": {
     "source": "7b7163270e57",
@@ -15139,12 +15141,6 @@
     "by": "agent",
     "at": "2026-10-31"
   },
-  "party-choose-server": {
-    "source": "fb720f0cb925",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
   "party-choose-source": {
     "source": "44762908fde2",
     "state": "draft",
@@ -15367,12 +15363,6 @@
     "by": "agent",
     "at": "2026-10-31"
   },
-  "party-joined": {
-    "source": "d20e1c043fde",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
   "party-joining": {
     "source": "6697577c5a3f",
     "state": "draft",
@@ -15435,12 +15425,6 @@
   },
   "party-leaving": {
     "source": "757c3a7cd6e6",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
-  "party-left": {
-    "source": "ea3ce6454bda",
     "state": "draft",
     "by": "agent",
     "at": "2026-10-31"
@@ -15613,18 +15597,6 @@
     "by": "agent",
     "at": "2026-10-31"
   },
-  "party-needs-room": {
-    "source": "04c05ee12036",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
-  "party-needs-server": {
-    "source": "743b76505cad",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
   "party-next-joined-at": {
     "source": "c35190d6b42e",
     "state": "draft",
@@ -15651,12 +15623,6 @@
   },
   "party-no-source-lists": {
     "source": "4b4ce9084006",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
-  "party-no-source-still-in": {
-    "source": "39d1974f4824",
     "state": "draft",
     "by": "agent",
     "at": "2026-10-31"
@@ -15877,12 +15843,6 @@
     "by": "agent",
     "at": "2026-10-31"
   },
-  "party-rejoined": {
-    "source": "b9cddf56b027",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
   "party-room": {
     "source": "ca7d152bef51",
     "state": "draft",
@@ -15997,12 +15957,6 @@
     "by": "opus",
     "at": "2026-11-07"
   },
-  "party-server-lost": {
-    "source": "7be517418a8f",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
   "party-server-public": {
     "source": "21ab64ccf178",
     "state": "draft",
@@ -16020,12 +15974,6 @@
     "state": "draft",
     "by": "agent",
     "at": "2026-10-31"
-  },
-  "party-server-unreachable": {
-    "source": "625c230a72d4",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-11-01"
   },
   "party-share": {
     "source": "313b0c2e009a",
@@ -16053,12 +16001,6 @@
   },
   "party-sources-found": {
     "source": "2b4cffeef7c2",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
-  "party-sources-found-line": {
-    "source": "07cb8e3aa15e",
     "state": "draft",
     "by": "agent",
     "at": "2026-10-31"
@@ -16578,12 +16520,6 @@
     "state": "draft",
     "by": "agent",
     "at": "2026-10-31"
-  },
-  "player-exit-fullscreen": {
-    "source": "0d178752cb70",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-11-01"
   },
   "player-failed-detail": {
     "source": "ec7a71bf3611",
@@ -22803,6 +22739,174 @@
     "by": "agent",
     "at": "2026-11-05"
   },
+  "room-bar-label": {
+    "source": "c99118479daf",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-06"
+  },
+  "room-chat-name-changed": {
+    "source": "8d4ea5331bd0",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-chat-seen-as": {
+    "source": "be25802b53ac",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-chat-set-name": {
+    "source": "f8bd21ed62fc",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-chat-you-name-changed": {
+    "source": "31031c73c19c",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-guest-name": {
+    "source": "e18c9f83ecd4",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-invited": {
+    "source": "e640d1c6ecf5",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-invited-as": {
+    "source": "2e640d489826",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-invited-as-change": {
+    "source": "2f64461723d3",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-member-kind-android-phone": {
+    "source": "2513218f549f",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-android-tablet": {
+    "source": "a39b1b14082e",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-android-tv": {
+    "source": "38778d6366db",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-ipad": {
+    "source": "62955dc64994",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-iphone": {
+    "source": "57ebbce2de78",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-linux": {
+    "source": "d9c42842ee85",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-mac": {
+    "source": "1e188619b526",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-terminal": {
+    "source": "ba1e8892999b",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-member-kind-windows": {
+    "source": "ad4b6c4dd05b",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-04"
+  },
+  "room-name-change": {
+    "source": "a04c570ba77e",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-count": {
+    "source": "d077814bd52d",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-empty": {
+    "source": "a797a02f8c60",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-field": {
+    "source": "ef49aec68fd1",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-line": {
+    "source": "30d6184e468f",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-own-hint": {
+    "source": "6de6cfffb3d5",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-save": {
+    "source": "33f85f24c0f5",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-title": {
+    "source": "c38b729a9d52",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-name-tv-ok-hint": {
+    "source": "af47f1f05c0a",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-05"
+  },
+  "room-state-catching-up": {
+    "source": "dccf7621a06d",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-06"
+  },
   "search-all-filters": {
     "source": "f8fe8d266f04",
     "state": "draft",
@@ -25683,24 +25787,6 @@
     "by": "agent",
     "at": "2026-10-31"
   },
-  "settings-label-syncplay": {
-    "source": "4e6dadff177e",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
-  "settings-label-syncplay-room": {
-    "source": "fefe8db56b3b",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
-  "settings-label-syncplay-server": {
-    "source": "cd554effb8ae",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
   "settings-label-theme": {
     "source": "aab875d8cfcf",
     "state": "draft",
@@ -26075,24 +26161,6 @@
   },
   "settings-note-subtitles": {
     "source": "705d909a302f",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
-  "settings-note-syncplay": {
-    "source": "36c579ef9324",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
-  "settings-note-syncplay-room": {
-    "source": "b47b63ed4687",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
-  "settings-note-syncplay-server": {
-    "source": "7aca46d27d46",
     "state": "draft",
     "by": "agent",
     "at": "2026-10-31"
@@ -27755,6 +27823,12 @@
     "by": "agent",
     "at": "2026-10-31"
   },
+  "settings-upscaling-natural-plain": {
+    "source": "6be9a291653c",
+    "state": "draft",
+    "by": "opus",
+    "at": "2026-12-05"
+  },
   "settings-upscaling-note-natural": {
     "source": "05dfd1d6bfed",
     "state": "draft",
@@ -27847,12 +27921,6 @@
   },
   "settings-value-player-ui-mpv": {
     "source": "616724dccee2",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-10-31"
-  },
-  "settings-value-room-unset": {
-    "source": "47f8e4245a22",
     "state": "draft",
     "by": "agent",
     "at": "2026-10-31"
@@ -35619,12 +35687,6 @@
   },
   "tui-together-join-prompt": {
     "source": "cec2ffaab49c",
-    "state": "draft",
-    "by": "agent",
-    "at": "2026-11-01"
-  },
-  "tui-together-not-a-link": {
-    "source": "e1da7a068dba",
     "state": "draft",
     "by": "agent",
     "at": "2026-11-01"

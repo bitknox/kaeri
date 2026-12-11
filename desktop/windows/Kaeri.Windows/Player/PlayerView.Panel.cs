@@ -153,6 +153,7 @@ public sealed partial class PlayerView
     {
         if (!panel.Open)
             return;
+        RoomPanelClosed();
         panel.Open = false;
         var motion = ++panelMotion;
         var focused = XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject f && Within(f, PanelPane)
@@ -264,6 +265,7 @@ public sealed partial class PlayerView
 
     void ShowPanelTab(PanelTab tab, bool animated)
     {
+        RoomPanelOpened(tab);
         panel.Tab = tab;
         settingTabs = true;
         // Both the bar's selection and each item's own flag, so the bar's first layout keeps the tab asked for.
@@ -801,7 +803,7 @@ public sealed partial class PlayerView
                 break;
             case EpisodeAction.FromBeginning:
                 ClosePanel();
-                if (InParty)
+                if (RoomKnown)
                     PlayInRoom(number);
                 else
                     c.Send(new Command.Play(playingId, number, true));
@@ -1528,8 +1530,8 @@ public sealed partial class PlayerView
         var notes = new StackPanel { Spacing = 2 };
         if (Wording.DubLine(dub) is { } line)
             notes.Children.Add(DetailText(line));
-        if (InParty)
-            notes.Children.Add(DetailText(T.PartyVersionOwn));
+        if (RoomKnown)
+            notes.Children.Add(DetailText(T.RoomVersionOwn));
         if (notes.Children.Count > 0)
             block.Children.Add(notes);
         return block;
@@ -1552,6 +1554,9 @@ public sealed partial class PlayerView
     /// <summary>A release from the playhead, for this episode only: the engine finds it while the episode plays on.</summary>
     void SwitchToRelease(SourceCandidate candidate)
     {
+        // Choosing for the room: the release plays at the room's place, through the room.
+        if (RoomTakesPick(candidate))
+            return;
         if (ctx is not { } c || panel.Episode is not { } episode)
             return;
         still.Input();
@@ -1777,7 +1782,7 @@ public sealed partial class PlayerView
                     BuildSources();
                 break;
             case Event.TitleDub td when td.Id == playingId && panel.Open:
-            case Event.PartyJoined or Event.PartyLeft when panel.Open:
+            case Event.RoomJoined or Event.RoomLeft when panel.Open:
                 BuildSources();
                 break;
             case Event.StartingStep { Step: StartStep.Found found } step:

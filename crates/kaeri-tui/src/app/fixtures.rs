@@ -212,6 +212,5 @@ pub(super) fn related(id: u32, title: &str) -> RelatedTitle {
 }
 
 pub(super) fn setting_text(a: &App, id: SettingKey) -> String {
-    let at = SettingKey::ROWS.iter().position(|row| *row == id).unwrap();
-    a.setting_rows()[at].value.clone()
+    a.setting_rows()[a.setting_position(id)].value.clone()
 }

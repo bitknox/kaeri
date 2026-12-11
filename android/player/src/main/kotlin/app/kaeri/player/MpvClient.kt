@@ -158,6 +158,12 @@ class MpvClient(private val name: String) {
         return withTimeoutOrNull(timeoutMs) { done.await() } ?: false
     }
 
+    /** A property as it stands, as mpv's JSON, or null when mpv has none. */
+    suspend fun raw(property: String): String? = call {
+        val h = live() ?: return@call null
+        MpvNative.getProperty(h, property)?.toString(Charsets.UTF_8)
+    }
+
     /** A property as it stands, or [MpvValue.None] when mpv has none. */
     suspend fun get(property: String): MpvValue = call {
         val h = live() ?: return@call MpvValue.None

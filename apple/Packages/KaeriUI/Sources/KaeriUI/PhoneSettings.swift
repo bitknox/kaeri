@@ -53,6 +53,7 @@ extension PhoneSettingsPage {
         case .root: PhoneSettingsRoot()
         case .general: PhoneGeneralPage()
         case .playback: PhonePlaybackPage()
+        case .relays: PhoneRelaysPage()
         case .reading: PhoneReadingPage()
         case .medium: PhoneMediumPage()
         case .downloads: PhoneDownloadsPage()
@@ -92,10 +93,10 @@ struct PhoneList<Content: View>: View {
                 .environment(\.defaultMinListRowHeight, 48)
                 .task {
                     // A launch scroll brings the find row into view, for the Fixtures shots;
-                    // `-KaeriScroll 2` the Picture in Picture row.
+                    // `-KaeriScroll 2` the Picture in Picture row, 3 Your name in rooms.
                     guard let scroll = navigator.launchScroll else { return }
                     try? await Task.sleep(for: .milliseconds(800))
-                    proxy.scrollTo(scroll == 2 ? "pictureInPictureOnLeave" : "findSkips", anchor: .center)
+                    proxy.scrollTo(scroll == 3 ? "roomName" : scroll == 2 ? "pictureInPictureOnLeave" : "findSkips", anchor: .center)
                 }
         }
     }
@@ -449,16 +450,36 @@ struct PhonePlaybackPage: View {
             } footer: {
                 Text(L.settingsPictureInPictureOnLeaveIos)
             }
+            // Your name in rooms: its own section, the privacy line as its footer.
+            Section {
+                HStack(spacing: 16) {
+                    Text(RoomCopy.nameTitle).layoutPriority(1)
+                    RoomNameSettingField(phone: true)
+                }
+                .listRowBackground(Palette.raised)
+                .id("roomName")
+            } header: {
+                PhoneSectionHeader(L.roomSettingsGroup)
+            } footer: {
+                Text(RoomCopy.nameLine)
+            }
             Section {
                 Toggle(isOn: Binding(
-                    get: { store.party.chat.hidden }, set: { store.party.chat.hidden = $0 })
+                    get: { store.room.hidesChat }, set: { store.room.hidesChat = $0 })
                 ) {
-                    PhoneRowTitle(title: L.settingsHideChat, note: L.settingsHideChatLine)
+                    PhoneRowTitle(title: L.roomSettingsHideChat, note: L.roomSettingsHideChatLine)
                 }
                 .tint(.amber)
                 .listRowBackground(Palette.raised)
-            } header: {
-                PhoneSectionHeader(L.settingsGroupWatchParties)
+                NavigationLink(value: PhoneSettingsPage.relays) {
+                    PhoneRowTitle(
+                        title: L.roomRelays,
+                        note: store.room.relaySettings.map { _ in L.roomSettingsRelaysCount(count: store.room.newRoomRelays.count) })
+                }
+                .listRowBackground(Palette.raised)
+                .task { if store.room.relaySettings == nil { store.room.loadRelays() } }
+            } footer: {
+                Text(L.roomSettingsGroupLine)
             }
         }
         .animation(reduceMotion ? nil : .standard, value: store.settings.skipFindPausedWords)
@@ -619,6 +640,27 @@ struct PhoneDownloadRow: View {
     @State private var deleting = false
 
     var body: some View {
+        tappable
+            .accessibilityElement(children: .combine)
+            .listRowBackground(Palette.raised)
+            .modifier(PhoneDownloadRowActions(row: row, deleting: $deleting))
+    }
+
+    /// A finished download plays on a tap, as the Mac's and Android's rows do; the others keep
+    /// their actions on swipe.
+    @ViewBuilder
+    private var tappable: some View {
+        if row.state == .done {
+            Button { store.playDownload(row) } label: {
+                content.contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(L.downloadsEpisodeName(episode: Int(episode: row.episode))).font(.ui(17)).foregroundStyle(.silk)
@@ -647,8 +689,21 @@ struct PhoneDownloadRow: View {
             }
         }
         .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .listRowBackground(Palette.raised)
+    }
+
+    private var status: String {
+        PhoneDownloadRow.status(row, store: store)
+    }
+}
+
+/// A download row's swipes and its Delete question.
+private struct PhoneDownloadRowActions: ViewModifier {
+    @Environment(AppStore.self) private var store
+    let row: DownloadRow
+    @Binding var deleting: Bool
+
+    func body(content: Content) -> some View {
+        content
         // No full swipe: a file goes only by a tap on Delete, and Delete asks first.
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             switch row.state {
@@ -677,8 +732,11 @@ struct PhoneDownloadRow: View {
             Text(L.downloadsDeleteOneDetail)
         }
     }
+}
 
-    private var status: String {
+extension PhoneDownloadRow {
+    @MainActor
+    static func status(_ row: DownloadRow, store: AppStore) -> String {
         switch row.state {
         case .done: L.downloadsCaptionDone
         case .active where row.total == 0: L.downloadsCaptionMetadata

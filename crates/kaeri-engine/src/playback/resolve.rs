@@ -8,7 +8,7 @@ use kaeri_model::starting::{
     ListingMiss, ListingState, MissedListing, SourceHold, SourceListing, StartStep,
 };
 use kaeri_model::{Cause, Msg};
-use kaeri_model::{event::Event, notice::Notice, party::NoSourceWhy};
+use kaeri_model::{event::Event, notice::Notice, room::NoSourceWhy};
 use kaeri_providers::{ProviderRegistry, walk};
 use kaeri_store::Store;
 
@@ -99,6 +99,26 @@ impl Unplayable {
 
     fn of(why: NoSourceWhy, text: Msg) -> Self {
         Self { why, text, unreached: Vec::new() }
+    }
+}
+
+/// The title couldn't be looked up. AniList unreachable or slow, or its own trouble, is the
+/// network's failure, said in Kaeri's words with Try again first; any other answer (the title
+/// isn't there, a refusal) is said as AniList gave it.
+fn lookup_failed(error: &kaeri_meta::source::MetaError) -> Unplayable {
+    use kaeri_meta::{AniListError as E, source::MetaError};
+    let anilist = match error {
+        MetaError::Anilist(e) | MetaError::Exhausted { anilist: e, .. } => e,
+    };
+    let network = |cause| Unplayable::of(NoSourceWhy::NoConnection, explained(cause));
+    match anilist {
+        E::Network(_) => network(Cause::TitleLookupUnreachable),
+        E::Server { .. } | E::Decode(_) | E::RateLimited { .. } => {
+            network(Cause::TitleLookupTrouble)
+        }
+        E::Api(_) | E::NotFound | E::Unauthenticated => {
+            Cause::verbatim(error.to_string()).into()
+        }
     }
 }
 
@@ -245,7 +265,7 @@ pub async fn resolve_for_playback(
     say(StartStep::LookingUpTitle, Msg::StartLookingUpTitle);
     let media = meta.media(id).await.map_err(|e| {
         tracing::warn!(error = %e, elapsed_ms = began.elapsed().as_millis() as u64, "could not look up the title");
-        Cause::verbatim(e.to_string())
+        lookup_failed(&e)
     })?;
     tracing::info!(elapsed_ms = began.elapsed().as_millis() as u64, "title looked up");
     if let Some(reason) = not_aired(&media, episode).filter(|_| !opened) {
@@ -924,6 +944,38 @@ mod tests {
     use kaeri_providers::MockProvider;
 
     use super::*;
+
+    /// F41: a title lookup that couldn't reach AniList, or timed out partway through its answer,
+    /// failed the play with the client's own English ("unexpected response shape: …") as a
+    /// source that lacked the episode. Kaeri's words now, and Try again first.
+    #[test]
+    fn a_failed_title_lookup_is_the_networks_in_kaeris_own_words() {
+        use kaeri_meta::{AniListError as E, source::MetaError};
+        let reason = |u: &Unplayable| match &u.text {
+            Msg::NoticeReason { reason } => reason.clone(),
+            other => panic!("{other:?}"),
+        };
+        let network = lookup_failed(&MetaError::Anilist(E::Network("timed out".into())));
+        assert_eq!(network.why, NoSourceWhy::NoConnection);
+        assert_eq!(reason(&network), Cause::TitleLookupUnreachable);
+        let exhausted = lookup_failed(&MetaError::Exhausted {
+            anilist: E::Network("timed out".into()),
+            fallback: "tenrai: down".into(),
+        });
+        assert_eq!(reason(&exhausted), Cause::TitleLookupUnreachable);
+        for trouble in [
+            E::Server { status: 502, message: String::new() },
+            E::Decode("expected value".into()),
+            E::RateLimited { retry_in_secs: 60 },
+        ] {
+            let failed = lookup_failed(&MetaError::Anilist(trouble));
+            assert_eq!(failed.why, NoSourceWhy::NoConnection);
+            assert_eq!(reason(&failed), Cause::TitleLookupTrouble);
+        }
+        // An answer from AniList itself is said as it gave it.
+        let answered = lookup_failed(&MetaError::Anilist(E::NotFound));
+        assert_eq!(answered.why, NoSourceWhy::NotFound);
+    }
 
     const HOUR: i64 = 3_600;
     const DAY: i64 = 86_400;

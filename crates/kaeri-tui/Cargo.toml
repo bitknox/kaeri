@@ -16,6 +16,8 @@ kaeri-core.workspace = true
 kaeri-i18n.workspace = true
 # The values the work hands the interface and takes back from it.
 kaeri-model.workspace = true
+# Only for how a room name is cleaned as it is typed, the same way the engine saves it.
+kaeri-room.workspace = true
 crossterm.workspace = true
 image.workspace = true
 ratatui-image.workspace = true

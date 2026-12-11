@@ -224,10 +224,27 @@ public final class PlayerModel {
     public internal(set) var skipTimesOpen = false
     /// The edge the review's arrow keys move: Tab changes it.
     public var markEdge: SkipEdge = .start
-    /// Marking is off while a watch party plays: the app sets it from the party's state.
+    /// Marking is off while a room plays: the app sets it from the room's state.
     public var marksBlocked = false
-    /// Whether a watch party is joined, which the menus' Say Something… needs.
-    public var inParty = false
+    /// Whether this device is in a room, which the menus' Say Something… needs.
+    public var inRoom = false
+    /// Hide chat in rooms, or the room's own: Say Something… is dimmed.
+    public var roomChatOff = false
+    /// In a room the opening's skip is the room's: it skips for everyone and the chat says who.
+    @ObservationIgnored public var skipsWithRoom: (@MainActor (Double) -> Void)?
+    /// In a room with no source for this device (the room's panel says so over the video): the
+    /// Episodes and Sources panel's Sources tab chooses one for the room. The app sets it, the
+    /// room's episode and the room's two calls from the room's state.
+    public var roomNeedsSource = false
+    public var roomEpisode: (id: AnilistId, episode: String)?
+    /// The Sources tab is open (true) or closed without a pick (false), for the room to say so.
+    @ObservationIgnored public var roomChoosing: (@MainActor (Bool) -> Void)?
+    /// A release picked there plays in the room, at the room's place.
+    @ObservationIgnored public var roomPlays: (@MainActor (SourceCandidate) -> Void)?
+    /// The room draws its own Skip opening (the Mac's, over the room's column edge).
+    public var roomDrawsSkip = false
+    /// Where the room's Skip opening goes, while in one and the opening's offer stands.
+    public var roomSkip: Double? { inRoom && skip?.kind == .opening ? skip?.to : nil }
     /// Counts the asks to open the chat field (Playback › Say Something…).
     public private(set) var chatRequests = 0
     public func requestChat() { chatRequests += 1 }
@@ -250,7 +267,7 @@ public final class PlayerModel {
     /// The player closed before a frame: waiting for the engine to say whether it failed.
     @ObservationIgnored private var verdictPending = false
     /// A party play found no source: the party's sheet says so, and the player closes.
-    @ObservationIgnored private var partySaysWhy = false
+    @ObservationIgnored private var roomSaysWhy = false
     /// "Still watching?": the episodes rolled on in a row with nobody there, which pauses.
     public private(set) var stillWatching = false
     /// Skips the viewer has taken, for the haptic that answers each (T4).
@@ -304,7 +321,18 @@ public final class PlayerModel {
     @ObservationIgnored var holdsPanelAsk = false
     #endif
     @ObservationIgnored public var skipFindPause: @MainActor () -> SkipFindPause? = { nil }
+    /// The viewer's speed, as the speed button, menus and keys show and step it. A room's nudge
+    /// (`roomNudges`) is not the viewer's choice and leaves it as it was.
     public private(set) var speed: Double = 1
+    /// The speed mpv plays at now, a room's nudge included: what the system's media controls
+    /// count the playhead on with.
+    public private(set) var rate: Double = 1
+    /// The speeds a room's drift band plays a member at while it closes a gap: kaeri-room's
+    /// `SPEEDUP_RATE` and `SLOWDOWN_RATE`, 1 ± its `NUDGE_STEP` of 0.05.
+    nonisolated static let roomNudges: [Double] = [1.05, 0.95]
+    /// A speed the viewer picked in a room, until mpv plays at it: a pick that is a nudge rate
+    /// shows all the same.
+    @ObservationIgnored private var speedAsked: Double?
     /// The volume as mpv last reported it.
     public private(set) var volume: Double = 100
     /// The volume the viewer last asked for, until mpv reports it: the line moves on the step
@@ -315,6 +343,9 @@ public final class PlayerModel {
     /// mpv's `volume-max`, which `add volume` stops at.
     static let volumeMax: Double = 130
     public private(set) var muted = false
+    /// Every player opens muted inside itself (mpv's own `mute`), the audio output still running:
+    /// a testing run's sound stays out of the room it runs in. Unmute still works.
+    public var startsMuted = false
     public private(set) var chapters: [Chapter] = []
     /// The openings and endings the engine marked, by playback: the ones skipping goes by. Until
     /// it has said for the file playing, the chapters stand in.
@@ -342,6 +373,8 @@ public final class PlayerModel {
     public private(set) var holds: Set<String> = []
     /// Up for a screenshot, whatever else says.
     public var pinnedControls = false
+    /// The seek line's width as it is drawn, in points, for the session driver's tick label.
+    @ObservationIgnored var seekLineWidth: Double = 0
     /// The menu row drawn as if the pointer were over it, by its title, for a screenshot.
     public var pointedRow: String?
     /// Picture in Picture: the picture in the system's floating window while the app browses.
@@ -401,8 +434,8 @@ public final class PlayerModel {
         guard pictureInPicture else { return false }
         let asked: (id: AnilistId, episode: String, again: Bool)
         switch command {
-        case .play(let id, let episode, let fromStart): asked = (id, episode, fromStart)
-        case .playSource(let id, let episode, _, _), .playLocal(let id, let episode, _, _), .playParty(let id, let episode, _, _, _):
+        case .play(let id, let episode, let fromStart, _): asked = (id, episode, fromStart)
+        case .playSource(let id, let episode, _, _), .playLocal(let id, let episode, _, _):
             asked = (id, episode, true)
         default: return false
         }
@@ -472,7 +505,7 @@ public final class PlayerModel {
             choosingSource = false
             sourceChoices = nil
             verdictPending = false
-            partySaysWhy = false
+            roomSaysWhy = false
             // A play staged anew, as the episode started again in the other version is when
             // nothing played yet: no switch of it is on its way.
             versionSwitch = nil
@@ -496,7 +529,13 @@ public final class PlayerModel {
                 // Not when the viewer sought into the ending: someone was there.
                 rollPending = !(upNext?.sought ?? false)
                 rolledOn(at: time.now())
-            } else if backend == nil, ending == .failed, isPresented, !partySaysWhy, let episode = startingEpisode {
+            } else if backend == nil, ending == .failed, isPresented, roomSaysWhy {
+                // The room's panel over the video says why and offers the sources: the player
+                // stays up under it rather than vanish. Only a room says why (the no-source
+                // events are the room's), and on a phone this comes before the player's view, so
+                // before the view says the player is in a room.
+                verdictPending = false
+            } else if backend == nil, ending == .failed, isPresented, !roomSaysWhy, let episode = startingEpisode {
                 // It never played: no stream was found, or none showed a frame. Say so where the
                 // viewer is looking, with another source to choose, rather than vanish.
                 verdictPending = false
@@ -507,10 +546,12 @@ public final class PlayerModel {
                 verdictPending = false
                 dismiss()
             }
-        case .partyNoSource:
-            // The party's own sheet says why nothing plays and offers its sources: the player's
-            // failure would say it twice, under it.
-            partySaysWhy = true
+        case .roomNoSource:
+            // The room's panel over the video says why nothing plays and offers the sources: the
+            // player's failure would say it twice, under it. Said after the failure, it takes
+            // the failure's place.
+            roomSaysWhy = true
+            if failure != nil { failure = nil }
         case .sourcesProgress(let id, let episode, let rows):
             if panelReleases?.id == id, panelReleases?.episode == episode {
                 panelReleases?.progressed(rows, at: time.now())
@@ -696,6 +737,9 @@ public final class PlayerModel {
     private func enter(_ playback: PlaybackId) {
         guard self.playback.map({ playback > $0 }) ?? true else { return }
         self.playback = playback
+        // Nothing of the last playback's place: on a roll mpv plays the old file until the new
+        // one starts, and the old episode's end would read as this one's (F56).
+        resetPlace()
         stagedAhead = false
         skip = nil
         undo = nil
@@ -731,7 +775,12 @@ public final class PlayerModel {
 
     private func open(for playback: PlaybackId, fullScreen: Bool, speed: Double?, volume: Double?) {
         if backend == nil {
-            let backend = makeBackend?() ?? Self.mpv(shaderCache: shaderCache, options: captionOptions())
+            var options = captionOptions()
+            if startsMuted {
+                options["mute"] = "yes"
+                muted = true
+            }
+            let backend = makeBackend?() ?? Self.mpv(shaderCache: shaderCache, options: options)
             if makeBackend == nil {
                 Self.note(.info, "mpv shader cache \(shaderCache.map { $0.path(percentEncoded: false) } ?? "none")")
             }
@@ -801,6 +850,11 @@ public final class PlayerModel {
                         }
                     } catch {
                         Self.note(.warn, "mpv refused \(Self.describe(item)): \(AppLog.redacting("\(error)"))")
+                        #if FIXTURES
+                        if ProcessInfo.processInfo.environment["KAERI_ROOM_TRACE"] == "1" {
+                            print("trace: mpv refused \(Self.describe(item)): \(error)")
+                        }
+                        #endif
                         // A change the viewer asked for that mpv refused says so; the periodic
                         // sampling stays quiet.
                         switch item {
@@ -814,6 +868,7 @@ public final class PlayerModel {
             self.fullScreen = fullScreen
             reportPower()
             PlaybackSession.begin()
+            if startsMuted { enqueue(.call(.set(property: "mute", value: .flag(true)))) }
         }
         if let speed { enqueue(.call(.set(property: "speed", value: .double(speed)))) }
         if let volume {
@@ -894,6 +949,8 @@ public final class PlayerModel {
     }
     @ObservationIgnored private var hostWindowWatch: NSObjectProtocol?
     @ObservationIgnored private var stopKeyWatch: Any?
+    /// Whether ⌘W asks before it stops, as it does in a room.
+    @ObservationIgnored var asksBeforeStopping: @MainActor () -> Bool = { false }
 
     private func watchHostWindow() {
         if let hostWindowWatch { NotificationCenter.default.removeObserver(hostWindowWatch) }
@@ -921,6 +978,8 @@ public final class PlayerModel {
               event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
               event.charactersIgnoringModifiers?.lowercased() == "w"
         else { return false }
+        // In a room ⌘W asks first: Leave, Keep the room or Cancel, over the player.
+        if asksBeforeStopping() { return true }
         Self.note(.info, "⌘W stops the player")
         viewerClosed()
         return true
@@ -988,6 +1047,7 @@ public final class PlayerModel {
         marks = [:]
         if let backend { shutDown(backend) }
         backend = nil
+        toldDisplay = nil
         preview.close()
         closedThrough = [playback, current, opened, loads.last?.playback].compactMap { $0 }.max()
         opened = nil
@@ -1071,19 +1131,27 @@ public final class PlayerModel {
 
     private func resetFile() {
         discussionWatch = PlayerDiscussion()
-        // A switch loads the episode again where it was: the seek line stays there meanwhile.
-        position = holding ? holdAt ?? 0 : 0
-        playhead = position
-        if !holding { duration = nil }
+        resetPlace()
         paused = false
-        chapters = []
-        buffered = []
         tracks = []
         audioTrack = nil
         subtitleTrack = nil
         bufferingSince = nil
         hasPicture = false
     }
+
+    /// Where the file is, and how long: none yet.
+    private func resetPlace() {
+        // A switch loads the episode again where it was: the seek line stays there meanwhile.
+        position = holding ? holdAt ?? 0 : 0
+        playhead = position
+        if !holding { duration = nil }
+        chapters = []
+        buffered = []
+    }
+
+    /// mpv's reports of where its file is and how long it runs.
+    private static let placeReports: Set<String> = ["time-pos", "duration", "chapter-list", "seeking"]
 
     // MARK: mpv's events
 
@@ -1180,6 +1248,9 @@ public final class PlayerModel {
     }
 
     private func update(_ name: String, _ value: KaeriPlayer.MpvValue) {
+        // The file still playing is an earlier playback's, before the next one's starts on a
+        // roll: its place is not this playback's.
+        if Self.placeReports.contains(name), let current, let playback, current < playback { return }
         switch name {
         case "time-pos":
             guard let time = value.double else { return }
@@ -1195,7 +1266,13 @@ public final class PlayerModel {
             awake.update(playing: !paused)
             nowPlaying.update()
         case "speed":
-            speed = value.double ?? speed
+            guard let now = value.double else { break }
+            rate = now
+            let asked = speedAsked.map { abs($0 - now) < 0.001 } ?? false
+            if asked || !inRoom || !Self.roomNudges.contains(where: { abs($0 - now) < 0.001 }) {
+                speed = now
+                speedAsked = nil
+            }
             nowPlaying.update()
         case "volume":
             volume = value.double ?? volume
@@ -1341,9 +1418,13 @@ public final class PlayerModel {
 
     // MARK: The surface
 
-    /// The screen the surface is on.
+    /// The screen last told to mpv and the engine, for this mpv.
+    private var toldDisplay: DisplayInfo?
+
+    /// The screen the surface is on, when it differs from the one last told.
     public func surfaceDisplay(_ display: DisplayInfo) {
-        guard backend != nil else { return }
+        guard backend != nil, display.differs(from: toldDisplay) else { return }
+        toldDisplay = display
         let size = layer.map { "\(Int($0.drawableSize.width))×\(Int($0.drawableSize.height))" } ?? "none"
         Self.note(.info, "display \(display.width)×\(display.height) at \(display.scale)×, \(Int(display.refreshRate)) Hz, EDR \(display.edrPotential); surface \(size)")
         enqueue(.display(display))
@@ -1579,7 +1660,7 @@ public final class PlayerModel {
         if let prompt = skipPrompt, prompt.prompt.isCard { return .prompt }
         if undo != nil { return .undo }
         if upNextShown { return .upNext }
-        if skip != nil { return .skip }
+        if skip != nil, !(roomDrawsSkip && roomSkip != nil) { return .skip }
         return nil
     }
 
@@ -1678,8 +1759,8 @@ public final class PlayerModel {
         if backend != nil {
             control(.choose(.translation(translation)))
         } else {
-            send(.setTranslation(translation: translation))
-            send(.play(id: id, episode: episode, fromStart: false))
+            // For this play only: Settings and every other title keep theirs.
+            send(.play(id: id, episode: episode, fromStart: false, translation: translation))
         }
         walk?.choseTranslation(translation)
     }
@@ -1914,6 +1995,10 @@ public final class PlayerModel {
         scrubPace = pace
         position = seconds
         if !lowPower(), let source = previewSource { preview.show(seconds, of: source) }
+        // In a room the playback stays put until the finger lifts: the engine takes every seek
+        // the player makes for the viewer's, so each one would move the room (F44). The preview
+        // shows the frames meanwhile.
+        if inRoom { return }
         // A keyframe seek each half second of movement: mpv drops the ones it cannot keep up with
         // anyway, and the line follows the finger meanwhile.
         if let sent = scrubSent, abs(sent - seconds) < 0.5 { return }
@@ -1945,6 +2030,7 @@ public final class PlayerModel {
     public func setSpeed(_ target: Double) {
         input()
         guard target > 0 else { return }
+        speedAsked = target
         control(.speedTo(target))
     }
 
@@ -2016,6 +2102,12 @@ public final class PlayerModel {
 
     public func takeSkip() {
         input()
+        if let to = roomSkip, let room = skipsWithRoom {
+            skipsTaken += 1
+            skip = nil
+            room(to)
+            return
+        }
         sought()
         skipsTaken += 1
         skip = nil
@@ -2286,6 +2378,7 @@ extension Track {
 extension PlayerModel {
     /// The episode playing, as the panel lists its releases for.
     var panelEpisode: (id: AnilistId, episode: String)? {
+        if roomNeedsSource, let roomEpisode { return roomEpisode }
         guard let staged else { return nil }
         return (staged.id, staged.episode)
     }
@@ -2306,6 +2399,12 @@ extension PlayerModel {
     /// episode plays on, and says how it goes on `PlayerSwitch`.
     public func switchTo(_ candidate: SourceCandidate) {
         input()
+        if roomNeedsSource, let plays = roomPlays {
+            // Nothing plays to switch from: the room plays it at its place.
+            Self.note(.info, "playing a release of \(candidate.providerId) in the room")
+            plays(candidate)
+            return
+        }
         guard let (id, episode) = panelEpisode else { return }
         let name = candidate.providerName.isEmpty ? candidate.providerId : candidate.providerName
         Self.note(.info, "switching episode \(episode) to a release of \(candidate.providerId)")

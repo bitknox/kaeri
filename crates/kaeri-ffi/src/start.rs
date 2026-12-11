@@ -395,6 +395,20 @@ impl FfiPlatform {
         matches!(self, Self::Ios | Self::Android)
     }
 
+    /// What kind of device a room names this one by when the person chose no name (F79).
+    pub const fn room_kind(self) -> kaeri_engine::options::RoomKind {
+        use kaeri_engine::options::RoomKind as Kind;
+        match self {
+            Self::MacOs => Kind::Mac,
+            Self::Ios => Kind::Iphone,
+            Self::IpadOs => Kind::Ipad,
+            Self::Android => Kind::AndroidPhone,
+            Self::AndroidTablet => Kind::AndroidTablet,
+            Self::AndroidTv => Kind::AndroidTv,
+            Self::Windows => Kind::Windows,
+        }
+    }
+
     /// What a plugin store calls a device of this kind that joins with an invite, unless the
     /// person joining names it otherwise. The kind of device, never its own name, which is
     /// often its owner's.

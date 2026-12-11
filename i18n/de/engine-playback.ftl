@@ -1,6 +1,8 @@
 notice-reason = { $reason }
 cause-no-sources = Keine { -source-pl } eingerichtet. Füge eine im Bereich { -source-cap-pl } hinzu.
 cause-no-connection = Keine Verbindung. Versuche es erneut, wenn du wieder online bist.
+cause-title-lookup-unreachable = AniList war nicht erreichbar, um den Titel nachzuschlagen. Versuche es gleich noch einmal.
+cause-title-lookup-trouble = AniList hatte Probleme, den Titel nachzuschlagen. Versuche es gleich noch einmal.
 notice-not-aired = Folge { $episode } wird { $when } ausgestrahlt.
 notice-not-aired-yet = Folge { $episode } ist noch nicht ausgestrahlt. Folge { $next } wird { $when } ausgestrahlt.
 cause-airs-today = heute um { $time }
@@ -114,11 +116,4 @@ notice-episodes-queued-existing-stopped = { $count ->
    *[other] { $count } Folgen in die Warteschlange gestellt, dann wurde angehalten. { $existing } { $reason }
  }
 notice-keep-next-full = Nicht genug freier Speicher, um die nächsten Folgen herunterzuladen. Gib Speicherplatz frei, um mehr herunterzuladen.
-party-needs-server = Wähle zuerst einen Server für die { -watch-party } als syncplay.server. { $server } wird von { $operator } betrieben.
-party-choose-server = Wähle zuerst einen Server für die { -watch-party }. { $server } wird von { $operator } betrieben.
 notice-no-party = { -watch-party-cap-pl } sind in dieser Version von { -app-name } nicht verfügbar.
-party-needs-room = Eine { -watch-party } braucht einen Raum zum Treffen. Wähle zuerst einen aus.
-party-server-lost = Verbindung zum Server der { -watch-party } verloren. Neuer Versuch läuft.
-party-rejoined = Wieder in der { -watch-party }.
-party-left = Du hast die { -watch-party } verlassen.
-party-server-unreachable = { $server } ist nicht erreichbar. Prüfe den Server oder versuche es erneut.

@@ -240,6 +240,12 @@ cause-no-sources = Chưa thiết lập các nguồn. Hãy thêm một nguồn tr
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = Không có kết nối. Hãy thử lại khi bạn trực tuyến.
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = Không thể kết nối AniList để tra cứu tựa phim. Hãy thử lại sau giây lát.
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = AniList gặp sự cố khi tra cứu tựa phim. Hãy thử lại sau giây lát.
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = Tập { $episode } sẽ phát sóng { $when }.
 
@@ -531,29 +537,8 @@ notice-episodes-queued-existing-stopped =
 # Toast when keep next found no room for another episode.
 notice-keep-next-full = Không đủ dung lượng trống để giữ các tập sau đã tải. Hãy giải phóng thêm dung lượng để tải thêm.
 
-# Message when a watch party was asked for with no server chosen. The names are a suggested server and who runs it. Terminal only: the engine never sends it to the apps.
-party-needs-server = Hãy chọn máy chủ cho xem chung trước, dưới tên syncplay.server. { $server } do { $operator } vận hành.
-
-# Message when an app asked for a watch party with no server chosen. The names are a suggested server and who runs it.
-party-choose-server = Hãy chọn máy chủ cho xem chung trước. { $server } do { $operator } vận hành.
-
 # Toast when a watch party is asked for in a build without watch parties.
 notice-no-party = Các buổi xem chung không có trong phiên bản Kaeri này.
-
-# Message when a watch party was asked for with no room named.
-party-needs-room = Một buổi xem chung cần một phòng để gặp nhau. Hãy chọn phòng trước.
-
-# Message in a watch party when its server connection dropped and is retried.
-party-server-lost = Mất máy chủ của xem chung. Đang thử lại.
-
-# Message in a watch party when the connection came back.
-party-rejoined = Đã trở lại xem chung.
-
-# Message when the person left a watch party.
-party-left = Đã rời xem chung.
-
-# Message when a watch party's server could not be reached, in the lobby or when looking in.
-party-server-unreachable = Không kết nối được với { $server }. Hãy kiểm tra máy chủ hoặc thử lại.
 
 # Under a cover: the chapter that is next to read. The chapter is its number, such as 44 or 10.5.
 reading-next-chapter = Chương { $chapter }
@@ -1728,12 +1713,6 @@ party-choose-a-source = Chọn một nguồn
 # Line when no source lists the watch party's episode. A plugin store adds plugins, which add sources.
 party-sources-none-listed = Không nguồn nào có tập { $episode }. Các nguồn đến từ các plugin bạn thêm từ một cửa hàng plugin.
 
-# Line above the list of sources that have the watch party's episode.
-party-sources-found-line =
-    { $count ->
-       *[other] { $count } nguồn có tập này. Nguồn bạn chọn sẽ phát cùng xem chung.
-    }
-
 # Notice when the player could not start, or could not be reached to add a track.
 player-could-not-start = Trình phát không khởi động được. Hãy thử lại hoặc chọn nguồn khác.
 
@@ -2153,6 +2132,9 @@ settings-note-cast-tvs-computer = Các TV này xuất hiện dưới Chromecast 
 
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = Khi bật, TV có Chromecast tích hợp sẽ phát được torrent. Máy tính này gửi tập phim trong suốt thời gian phát.
+
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Tự nhiên
 
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Mở các cửa hàng plugin
@@ -3094,9 +3076,6 @@ keys-action-toggle-demo = Gỡ hoặc thêm bản demo
 keys-action-download-range = Tải một loạt tập
 
 # Action label in the help overlay and the command palette.
-keys-action-play-party = Phát trong xem chung
-
-# Action label in the help overlay and the command palette.
 keys-action-toggle-watched = Đổi trạng thái đã xem
 
 # Action label in the help overlay and the command palette.
@@ -3496,24 +3475,18 @@ nav-rail-collapsed = Thu gọn
 nav-rail-hidden = Ẩn
 
 # Status line hint beside a key, saying what that key does here. Keep it to a word or two.
-keys-hint-ready = Sẵn sàng
-
-# Status line hint beside a key, saying what that key does here. Keep it to a word or two.
 keys-hint-copy-link = Chép liên kết
-
-# Status line hint beside a key, saying what that key does here. Keep it to a word or two.
-keys-hint-leave-party = Rời đi
 
 # Status line hint beside a key, saying what that key does here. Keep it to a word or two.
 keys-hint-say = Nhắn
 
-# Status line hint beside a key, on a watch party member's row: hide their lines and reactions for the party. Keep it to a word or two.
+# Status line hint beside a key, on a room member's row: hide their lines and reactions on this device. Keep it to a word or two.
 keys-hint-mute = Tắt tiếng
 
-# Status line hint beside a key, on a muted watch party member's row: show their lines again. Keep it to a word or two.
+# Status line hint beside a key, on a muted room member's row: show their lines again. Keep it to a word or two.
 keys-hint-unmute = Bật tiếng
 
-# Status line hint beside a key: turns Hide chat on, which keeps chat lines and reactions off the screen in every watch party. Keep it to a word or two.
+# Status line hint beside a key: turns Hide chat on, which keeps chat lines and reactions off the screen in every room. Keep it to a word or two.
 keys-hint-hide-chat = Ẩn trò chuyện
 
 # Status line hint beside a key: turns Hide chat off again. Keep it to a word or two.
@@ -4246,9 +4219,6 @@ settings-value-player-ui-mpv = Cấu hình mpv của bạn
 # Value of the download folder setting when no folder is set.
 settings-value-download-dir-default = Giữ cùng bộ nhớ đệm torrent
 
-# Value of the Syncplay room setting when no room is set.
-settings-value-room-unset = Chưa đặt (cần cho các buổi xem chung)
-
 # Value of the seeding ratio setting: seed until the ratio is reached.
 settings-value-seed-ratio = Đến tỉ lệ { $ratio }
 
@@ -4350,15 +4320,6 @@ settings-label-keep-seeding = Tiếp tục chia sẻ
 
 # Settings row: a command run when a download finishes.
 settings-label-download-hook = Sau mỗi lần tải xuống
-
-# Settings row: Syncplay { -watch-party-pl }.
-settings-label-syncplay = Syncplay các buổi xem chung
-
-# Settings row: the Syncplay server.
-settings-label-syncplay-server = Máy chủ Syncplay
-
-# Settings row: the Syncplay room.
-settings-label-syncplay-room = Phòng Syncplay
 
 # Settings row: whether the app checks for a new version.
 settings-label-update-check = Kiểm tra cập nhật
@@ -4467,15 +4428,6 @@ settings-note-keep-seeding = Mặc định tắt để tiết kiệm băng thôn
 
 # Note under the after each download row.
 settings-note-download-hook = Nhấn Enter để nhập lệnh. Lệnh chạy sau mỗi lần tải xong.
-
-# Note under the Syncplay row. The key is the one that plays a single episode in a { -watch-party }.
-settings-note-syncplay = Nhấn { $key } để phát một tập trong phòng bên dưới. Khi bật, mọi lần phát đều vào phòng đó.
-
-# Note under the Syncplay server row.
-settings-note-syncplay-server = Nhấn Enter để nhập host:port. Chưa có máy chủ cho đến khi bạn chọn một máy chủ.
-
-# Note under the Syncplay room row.
-settings-note-syncplay-room = Nhấn Enter để nhập tên phòng của bạn bè. Để trống để tạo một phòng mà không ai đoán được.
 
 # Note under the check for updates row.
 settings-note-update-check = Một yêu cầu được lưu vào bộ nhớ đệm mỗi ngày, gửi khi khởi động.
@@ -5566,12 +5518,6 @@ hint-open-stores = Vào Các nguồn và nhấn Enter để mở các cửa hàn
 # What the terminal says beside the notice that Kitsu signs in from the Accounts screen.
 hint-kitsu-credentials = Nhấn Enter ở dòng đó để nhập thông tin đăng nhập.
 
-# Toast when a { -watch-party } is joined.
-party-joined = Đã tham gia xem chung trong phòng { $room } trên { $server }.
-
-# Toast when the party's episode has no { -source } here. The reason says why.
-party-no-source-still-in = { $reason } Bạn vẫn đang tham gia xem chung.
-
 # Status line while the { -source-pl } are rebuilt after a change.
 status-reloading-sources = Đang tải lại các nguồn…
 
@@ -5580,15 +5526,6 @@ pin-unavailable = { $name } được ghim cho tựa này nhưng không khả d�
 
 # Name of the Together section in the terminal's rail, on the key 0.
 tui-together-section = Cùng xem
-
-# Prompt of the Join line in the Together section.
-tui-together-join-prompt = liên kết hoặc mã
-
-# Line under "Chat is hidden" in the Together section's conversation, while Hide chat is on.
-tui-together-chat-hidden-line = Tin nhắn và biểu cảm không hiện trên trình phát ở mọi buổi xem.
-
-# Toast when what was typed in the Together section's Join line is neither a link nor a code.
-tui-together-not-a-link = Đây không phải liên kết hay mã xem chung.
 
 # Second line of a recent room nobody else was in. The time is already formatted, such as Tuesday.
 tui-together-recent-alone = Tập { $episode } · { $when }
@@ -9116,6 +9053,12 @@ player-subs-more = Thêm trong Cài đặt…
 # Player, the episode list in the Episodes panel or sheet: shown under placeholder rows before the list arrives.
 player-sheet-episodes-loading = Danh sách tập đang được tải.
 
+# Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.
+player-enter-full-screen = Vào toàn màn hình
+
+# Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.
+player-exit-full-screen = Thoát toàn màn hình
+
 # The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.
 private-mode = Chế độ riêng tư
 
@@ -10793,6 +10736,82 @@ notif-chapter-hidden = Chương mới
 
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Đọc
+
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+room-state-catching-up = Đang bắt kịp
+
+room-member-kind-mac = Mac
+
+room-member-kind-iphone = iPhone
+
+room-member-kind-ipad = iPad
+
+room-member-kind-android-phone = Điện thoại Android
+
+room-member-kind-android-tablet = Máy tính bảng Android
+
+room-member-kind-android-tv = Android TV
+
+room-member-kind-linux = Máy tính Linux
+
+room-member-kind-windows = Máy tính Windows
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = Máy tính
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = Khách
+
+# Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+room-bar-label = { $show }, đang xem cùng { $names }
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } giờ là { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = Giờ bạn là { $name }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Tên của bạn trong phòng
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Mọi người trong phòng đều thấy tên này, và liên kết mời của bạn cũng mang tên này.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Nếu để trống, người khác thấy { $device }.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Đổi tên…
+
+# Button that keeps the new name.
+room-name-save = Lưu
+
+# Label of the name field.
+room-name-field = Tên
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Đổi tên
+
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+room-name-tv-ok-hint = OK để đổi tên
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Người khác thấy bạn là { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Đổi
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = Bạn được mời
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Người khác trong phòng thấy bạn là { $name }.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Đặt tên
 
 # Button that shows the season before.
 seasonal-previous = Mùa trước

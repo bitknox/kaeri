@@ -41,14 +41,13 @@ public sealed partial class PlayerView
     ulong chatSeen;
     bool chatPopover, reactionsBuilt;
     ChatField? chatField;
-    PartyReactionMark[] chatMarks = [];
+    RoomReactionMark[] chatMarks = [];
     readonly List<(double X, Chat.Tick Tick)> tickPlaces = [];
 
     bool ChatHidden => ChatSetting.Hidden;
-    bool ChatAllowed => ctx?.Known.PartyChatState?.Allowed ?? true;
     readonly HashSet<Microsoft.UI.Dispatching.DispatcherQueueTimer> chatTimers = [];
 
-    bool ChatLive => InParty && !ChatHidden && ChatAllowed;
+    bool ChatLive => RoomKnown && !ChatHidden;
 
     void BuildReactions()
     {
@@ -63,7 +62,7 @@ public sealed partial class PlayerView
             button.Click += (_, _) =>
             {
                 still.Input();
-                ctx?.Send(new Command.Party(new PartyCommand.React(reaction)));
+                ctx?.Send(new Command.Room(new RoomCommand.React(reaction)));
             };
             Reactions.Children.Add(button);
         }
@@ -76,6 +75,7 @@ public sealed partial class PlayerView
     void ChatReflect()
     {
         BuildReactions();
+        roomColumn?.ShowChatState(ctx?.Known.RoomChatState, ChatHidden);
         var live = ChatLive;
         // They fade in and out, as on the Mac, rather than cutting the title short in one frame.
         var reacting = live && !mini;
@@ -87,7 +87,7 @@ public sealed partial class PlayerView
             else
                 Motion.Hide(Reactions);
         }
-        if (ChatHidden || !InParty)
+        if (ChatHidden || !RoomKnown)
         {
             ChatClear();
             CloseChatField();
@@ -97,7 +97,7 @@ public sealed partial class PlayerView
         {
             if (!live)
                 CloseChatField();
-            chatMarks = ctx?.Known.PartyChat?.Marks ?? [];
+            chatMarks = ctx?.Known.RoomChat?.Marks ?? [];
         }
         // The ticks only when what they mark changed: the chat's state comes often.
         if (!chatMarks.AsSpan().SequenceEqual(ticksDrawn))
@@ -105,7 +105,7 @@ public sealed partial class PlayerView
     }
 
     /// <summary>The reactions the seek line's ticks were last drawn for.</summary>
-    PartyReactionMark[] ticksDrawn = [];
+    RoomReactionMark[] ticksDrawn = [];
 
     /// <summary>Everything on the video goes at once: leaving the party, Hide chat, the player closing.</summary>
     void ChatClear()
@@ -127,35 +127,35 @@ public sealed partial class PlayerView
     /// </summary>
     bool ChatEcho(string text)
     {
-        if (!InParty || ctx is null)
+        if (!RoomKnown || ctx is null)
             return false;
-        var lines = ctx.Known.PartyChat?.Lines ?? [];
-        if (lines.TakeLast(4).Any(l => l.Body is PartyChatBody.Said said && text.Contains(said.Text, StringComparison.Ordinal)))
+        var lines = ctx.Known.RoomChat?.Lines ?? [];
+        if (lines.TakeLast(4).Any(l => l.Body is RoomChatBody.Said said && text.Contains(said.Text, StringComparison.Ordinal)))
             return true;
-        return (ctx.Known.PartyMembers ?? []).Any(m => text.StartsWith(m.Name + ": ", StringComparison.Ordinal));
+        return ctx.Known.RoomMembers.Any(m => text.StartsWith(m.Name + ": ", StringComparison.Ordinal));
     }
 
     void ChatHeard(Event e)
     {
         switch (e)
         {
-            case Event.PartyJoined:
+            case Event.RoomJoined:
                 // A room joined afresh starts its conversation afresh; the same room again keeps its place.
-                if (ctx?.Known.PartyChat is null)
+                if (ctx?.Known.RoomChat is null)
                     chatSeen = 0;
                 ChatReflect();
                 break;
-            case Event.PartyLeft:
+            case Event.RoomLeft:
                 chatSeen = 0;
                 ChatReflect();
                 break;
-            case Event.PartyChat { V1: var conversation }:
+            case Event.RoomChat { V1: var conversation }:
             {
                 var (fresh, newest) = Chat.Fresh(conversation.Lines, chatSeen);
                 chatSeen = newest;
                 if (ChatHidden)
                     break;
-                if (Showing && !mini && !chatPopover)
+                if (Showing && !mini && !chatPopover && !ColumnShows)
                     foreach (var line in fresh)
                         Arrive(line);
                 if (chatMarks.Length != conversation.Marks.Length || !chatMarks.SequenceEqual(conversation.Marks))
@@ -167,7 +167,7 @@ public sealed partial class PlayerView
                     chatField?.Lost(conversation.Failed);
                 break;
             }
-            case Event.PartyChatState { V1: var state }:
+            case Event.RoomChatState { V1: var state }:
                 ChatReflect();
                 foreach (var button in Reactions.Children.OfType<Button>())
                 {
@@ -176,27 +176,23 @@ public sealed partial class PlayerView
                 }
                 chatField?.Typed();
                 break;
-            case Event.PartyReaction { V1: var reaction }:
+            case Event.RoomReaction { V1: var reaction }:
                 if (Showing && !mini && !ChatHidden)
                     ShowMoment(reaction);
-                break;
-            case Event.PartyChatRefused { V1: PartyChatRefusal.Off }:
-                if (Showing)
-                    Say(T.PartyChatOff);
                 break;
         }
     }
 
     // The column.
 
-    void Arrive(PartyChatLine line)
+    void Arrive(Kaeri.Engine.Model.RoomChatLine line)
     {
-        if (line.Body is not PartyChatBody.Said said)
+        if (line.Body is not RoomChatBody.Said said)
             return;
         var who = Chat.Who(line);
         // Said to a screen reader as it comes; reactions are not.
         if (FrameworkElementAutomationPeer.CreatePeerForElement(ChatLines) is { } peer)
-            peer.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.All, T.PartyChatAnnounce(who, said.Text), "party-chat-line");
+            peer.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.All, T.RoomChatAnnounce(who, said.Text), "party-chat-line");
         if (chatShown.Count < ChatRoom && chatWaiting.Count == 0 && chatPushed.Count == 0)
             ShowLine(who, line.You, said.Text);
         else
@@ -215,18 +211,18 @@ public sealed partial class PlayerView
                 Motion.Hide(ChatFold);
             return;
         }
-        ChatFoldText.Text = T.PartyChatMore(count);
-        AutomationProperties.SetName(ChatFold, T.PartyChatMore(count));
+        ChatFoldText.Text = T.RoomChatMore(count);
+        AutomationProperties.SetName(ChatFold, T.RoomChatMore(count));
         if (ChatFold.Visibility != Visibility.Visible && !chatPopover)
             Motion.Show(ChatFold);
     }
 
-    void OnChatFold(object sender, RoutedEventArgs e) => ShowParty();
+    void OnChatFold(object sender, RoutedEventArgs e) => ShowRoomColumn();
 
     /// <summary>A line on the raised fill with a hair ring: the name in semibold, an en space, the words, three rows at most.</summary>
     static Border LineCard(string who, bool you, string text)
     {
-        var words = ChatPane.Said(who, you, text);
+        var words = ChatField.Said(who, you, text);
         words.IsTextSelectionEnabled = false;
         words.MaxLines = 3;
         words.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -355,13 +351,13 @@ public sealed partial class PlayerView
 
     // Moments.
 
-    void ShowMoment(PartyReaction reaction)
+    void ShowMoment(Kaeri.Engine.Model.RoomReaction reaction)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(ReactionGlyph.Make(reaction.Reaction, 20));
         row.Children.Add(new TextBlock
         {
-            Text = reaction.You ? T.PartyChatYou : reaction.From,
+            Text = reaction.You ? RoomWords.YouAlone : reaction.From,
             FontSize = 14,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
@@ -453,13 +449,11 @@ public sealed partial class PlayerView
     /// <summary>C: the field opens above the controls and takes focus, or the room's server says it has no chat.</summary>
     bool OpenChatField()
     {
-        if (ctx is null || !InParty || ChatHidden || mini)
+        if (ctx is null || !RoomKnown || ChatHidden || mini)
             return false;
-        if (!ChatAllowed)
-        {
-            Say(T.PartyChatOff);
-            return true;
-        }
+        // With the room's column open, its own field takes the words.
+        if (ColumnShows && roomColumn is { } column)
+            return column.Field.Focus(FocusState.Keyboard);
         if (chatField is null)
         {
             chatField = new ChatField(ctx, overVideo: true) { Height = 32 };
@@ -473,7 +467,7 @@ public sealed partial class PlayerView
         }
         if (ChatFieldSlot.Visibility != Visibility.Visible)
             Arrives(ChatFieldSlot);
-        chatField.Lost(ctx.Known.PartyChat?.Failed);
+        chatField.Lost(ctx.Known.RoomChat?.Failed);
         chatField.Typed();
         ShowControls();
         DispatcherQueue.TryEnqueue(() => chatField.Box.Focus(FocusState.Programmatic));
@@ -512,7 +506,9 @@ public sealed partial class PlayerView
     {
         tickPlaces.Clear();
         ticksDrawn = chatMarks;
-        if (ChatHidden || !InParty || chatMarks.Length == 0 || duration <= 0)
+        ticksFrom = x(0);
+        ticksSpan = width;
+        if (ChatHidden || !RoomKnown || chatMarks.Length == 0 || duration <= 0)
             return;
         var haze = (Brush)Application.Current.Resources["HazeBrush"];
         foreach (var tick in Chat.Ticks(chatMarks, duration, width, TickNear))
@@ -529,6 +525,15 @@ public sealed partial class PlayerView
             tickPlaces.Add((at, tick));
         }
     }
+
+    /// <summary>Where the ticks' line starts and how long it is, in the ticks' canvas: x back to a moment.</summary>
+    double ticksFrom, ticksSpan;
+
+    /// <summary>The moment the seek preview shows now.</summary>
+    double previewAt;
+
+    /// <summary>The moment under <paramref name="x"/> on the ticks' line.</summary>
+    double MomentAt(double x) => ticksSpan <= 0 || duration <= 0 ? 0 : Math.Clamp((x - ticksFrom) / ticksSpan * duration, 0, duration);
 
     /// <summary>The tick within reach of the pointer on the seek line, x in the ticks' canvas.</summary>
     Chat.Tick? TickAt(double x)
@@ -559,11 +564,12 @@ public sealed partial class PlayerView
         }
         if (PreviewBox.Visibility == Visibility.Visible)
         {
-            PreviewTime.Text = tick.Label();
+            // The preview's own moment, so its picture and its label say the same second.
+            PreviewTime.Text = tick.Label(previewAt);
             TickLabel.Visibility = Visibility.Collapsed;
             return;
         }
-        TickLabelText.Text = tick.Label();
+        TickLabelText.Text = tick.Label(MomentAt(x));
         TickLabel.Visibility = Visibility.Visible;
         TickLabel.UpdateLayout();
         var place = TimelineUnder.TransformToVisual(VideoPanel).TransformPoint(new global::Windows.Foundation.Point(x, 0));
@@ -591,9 +597,18 @@ public sealed partial class PlayerView
     internal void ShotTickHover(double at)
     {
         ShowControls();
-        foreach (var (x, tick) in tickPlaces)
-            if (Math.Abs(tick.At - at) < 1)
-                ShowTickLabel(x);
+        // From a copy, and the nearest tick only: showing the controls can redraw the ticks, which
+        // clears and refills tickPlaces while this loop reads it (F93, R2: "Collection was modified").
+        double? near = null;
+        var best = 1.0;
+        foreach (var (x, tick) in tickPlaces.ToArray())
+            if (Math.Abs(tick.At - at) < best)
+            {
+                best = Math.Abs(tick.At - at);
+                near = x;
+            }
+        if (near is { } place)
+            ShowTickLabel(place);
     }
 #endif
 }

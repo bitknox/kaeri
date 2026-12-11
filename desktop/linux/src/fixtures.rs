@@ -42,120 +42,24 @@ pub fn active() -> bool {
     ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The engine's runtime, for the scene's party server to run on.
+/// The engine's runtime, for the room's fake relays to run on.
 static RUNTIME: std::sync::OnceLock<tokio::runtime::Handle> = std::sync::OnceLock::new();
 
 /// Where the fake AniList serves its art, `http://…/art/`, for shots that draw covers of their own.
 pub static ART_BASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-/// Keep `handle`, the engine's runtime, for [`FakeParty::start`].
+/// The engine's runtime, for the room's fake relays.
+pub fn runtime() -> Option<tokio::runtime::Handle> {
+    RUNTIME.get().cloned()
+}
+
+/// Keep `handle`, the engine's runtime, for the room's fake relays.
 pub fn keep_runtime(handle: tokio::runtime::Handle) {
     ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
     let _ = RUNTIME.set(handle);
 }
 
-/// A Syncplay server on loopback with members the scene plays, so a party can be joined,
-/// steered and left with nothing on the network.
-pub struct FakeParty {
-    server: kaeri_party::fake::FakeServer,
-    members:
-        std::cell::RefCell<std::collections::HashMap<String, kaeri_party::fake::FakeMember>>,
-}
-
-impl FakeParty {
-    /// A server that takes every member, or refuses each with `refuse`.
-    pub fn start(refuse: Option<&str>) -> Option<Self> {
-        use kaeri_party::fake::{FakeOptions, FakeServer};
-        let handle = RUNTIME.get()?;
-        let options =
-            FakeOptions { refuse: refuse.map(str::to_owned), ..FakeOptions::default() };
-        let server = handle
-            .block_on(handle.spawn(FakeServer::start(options)))
-            .ok()?
-            .inspect_err(
-                |e| tracing::warn!(error = %e, "the scene's party server did not start"),
-            )
-            .ok()?;
-        Some(Self { server, members: Default::default() })
-    }
-
-    /// Where to join it, as `host:port`.
-    pub fn server(&self) -> String {
-        self.server.address()
-    }
-
-    fn with(&self, act: impl FnOnce(&kaeri_party::fake::FakeServer)) {
-        let Some(handle) = RUNTIME.get() else { return };
-        let _entered = handle.enter();
-        act(&self.server);
-    }
-
-    fn member(&self, name: &str, act: impl FnOnce(&kaeri_party::fake::FakeMember)) {
-        let Some(handle) = RUNTIME.get() else { return };
-        let _entered = handle.enter();
-        if let Some(member) = self.members.borrow().get(name) {
-            act(member);
-        }
-    }
-
-    /// `name` comes into `room`.
-    pub fn add(&self, room: &str, name: &str) {
-        let mut member = None;
-        self.with(|server| member = Some(server.member(room, name)));
-        if let Some(member) = member {
-            self.members.borrow_mut().insert(name.to_owned(), member);
-        }
-    }
-
-    /// The member opens `file`, `duration` seconds long.
-    pub fn opens(&self, name: &str, file: &str, duration: f64) {
-        self.member(name, |m| m.open(file, duration));
-    }
-
-    /// The member sets the room's playlist: the current episode, then the next.
-    pub fn playlist(&self, name: &str, files: &[&str]) {
-        self.member(name, |m| {
-            m.set_playlist(files);
-            m.set_index(0);
-        });
-    }
-
-    pub fn ready(&self, name: &str, ready: bool) {
-        self.member(name, |m| m.ready(ready));
-    }
-
-    pub fn says(&self, name: &str, message: &str) {
-        self.member(name, |m| m.chat(message));
-    }
-
-    /// The member reacts `at` seconds into the episode.
-    pub fn reacts(&self, name: &str, reaction: kaeri_party::Reaction, at: f64) {
-        self.member(name, |m| m.chat(&kaeri_party::reaction::encode(reaction, at)));
-    }
-
-    /// The server turns chat on or off, and says how long a line may be to members who join
-    /// after this.
-    pub fn set_chat(&self, on: bool, max_length: Option<u32>) {
-        self.with(|server| server.set_chat(on, max_length));
-    }
-
-    /// The server takes chat and sends it to no one, so a sender's line never comes back.
-    pub fn swallow_chat(&self, swallow: bool) {
-        self.with(|server| server.swallow_chat(swallow));
-    }
-
-    /// The server goes away, as one lost does: every connection dropped and none taken.
-    pub fn go_down(&self, down: bool) {
-        self.with(|server| {
-            server.set_down(down);
-            if down {
-                server.drop_connections();
-            }
-        });
-    }
-}
-
-/// An address that takes a connection and never answers, for the form waiting on a room.
+/// An address that takes a connection and never answers, for scenes that wait on a server.
 pub fn silent_server() -> Option<(std::net::TcpListener, String)> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
     let address = listener.local_addr().ok()?.to_string();
@@ -312,6 +216,8 @@ pub struct Scene {
     /// A first launch: the demo is the only source, on, and nothing is watched. It reaches a
     /// server of the scene's that never answers, not Commons.
     pub demo: bool,
+    /// The name rooms show for this device: the cross-device session's platform name.
+    pub room_name: Option<String>,
 }
 
 /// Whether the environment asks for Home's world.
@@ -339,7 +245,7 @@ pub async fn start(root: &Path, scene: &Scene, host: Arc<dyn Host>) -> Result<St
     let paths = paths_under(root);
     let signed_in = scene.home.signed_in();
     if signed_in {
-        write_config(&paths.config_file, scene.demo, scene.home)?;
+        write_config(&paths.config_file, scene.demo, scene.home, scene.room_name.as_deref())?;
     }
     let (config, store, _) = open(&paths)?;
     let clock = Clock::default();
@@ -463,6 +369,8 @@ pub async fn start(root: &Path, scene: &Scene, host: Arc<dyn Host>) -> Result<St
     options.saved = Some(config);
     options.hosted_player = true;
     options.reading = true;
+    // The room calls this device what the app does: "Linux computer" until a name is set.
+    options.room_kind = Some(kaeri_engine::options::RoomKind::Linux);
     options.background = Background::none();
     let provided = world.as_ref().map(HomeWorld::provided).unwrap_or_default();
     let chain = match scene.home {
@@ -746,7 +654,12 @@ fn unsure_source(art: &str, clip: &Stream) -> MockProvider {
 }
 
 /// AniList on, as a signed-in user has it, tokens in files, and skips offered rather than taken.
-fn write_config(file: &Path, demo: bool, home: HomeScene) -> Result<(), String> {
+fn write_config(
+    file: &Path,
+    demo: bool,
+    home: HomeScene,
+    room_name: Option<&str>,
+) -> Result<(), String> {
     if file.exists() {
         return Ok(());
     }
@@ -758,7 +671,7 @@ fn write_config(file: &Path, demo: bool, home: HomeScene) -> Result<(), String> 
                 format!(
                     "[trackers]\nenabled = [\"anilist\"]\ntoken_storage = \"file\"\n\n\
                  [trackers.anilist]\nclient_id = \"fixture\"\nclient_secret = \"fixture\"\n\n\
-                 [playback]\nskip_opening = false\nupscaling = \"off\"\n{}{}",
+                 [playback]\nskip_opening = false\nupscaling = \"off\"\n{}{}{}",
                     if demo { "\n[sources]\ndemo = true\n" } else { "" },
                     match home {
                         HomeScene::Reading | HomeScene::ReadingLong =>
@@ -774,11 +687,34 @@ fn write_config(file: &Path, demo: bool, home: HomeScene) -> Result<(), String> 
                              [providers]\ndisabled = [\"fixture-old-example\"]\n"
                         }
                         _ => "",
-                    }
+                    },
+                    // The cross-device session's: its name in rooms, and the first launch's
+                    // question answered (watching), so nothing covers the player.
+                    room_name.map_or_else(String::new, |name| format!(
+                        "\n[room]\nname = {}\n{}",
+                        toml_string(name),
+                        if !matches!(
+                            home,
+                            HomeScene::Reading
+                                | HomeScene::ReadingLong
+                                | HomeScene::ReadingDownloads
+                                | HomeScene::MissingEpisode
+                                | HomeScene::SourcesLoading
+                        ) {
+                            "\n[reading]\nkaeri_is_for = \"watch\"\n"
+                        } else {
+                            ""
+                        }
+                    )),
                 ),
             )
         })
         .map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// `text` as a TOML basic string.
+fn toml_string(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// The history `scene` describes, the newest watch an hour before `now`.

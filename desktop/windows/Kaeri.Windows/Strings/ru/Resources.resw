@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Нет подключения. Повторите попытку, когда появится сеть.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>Не удалось связаться с AniList, чтобы найти тайтл. Повторите попытку чуть позже.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>У AniList возникла проблема при поиске тайтла. Повторите попытку чуть позже.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>Эпизод {episode} выходит {when}.</value>
   </data>
@@ -614,29 +620,8 @@
   <data name="NoticeKeepNextFull" xml:space="preserve">
     <value>Недостаточно свободного места, чтобы сохранить следующие эпизоды в загрузках. Освободите место, чтобы загрузить больше.</value>
   </data>
-  <data name="PartyNeedsServer" xml:space="preserve">
-    <value>Совместный просмотр: сначала выберите сервер в настройке syncplay.server. Предлагаем {server}, управляется {operator}.</value>
-  </data>
-  <data name="PartyChooseServer" xml:space="preserve">
-    <value>Совместный просмотр: сначала выберите сервер. Предлагаем {server}, управляется {operator}.</value>
-  </data>
   <data name="NoticeNoParty" xml:space="preserve">
     <value>Совместные просмотры недоступны в этой версии Kaeri.</value>
-  </data>
-  <data name="PartyNeedsRoom" xml:space="preserve">
-    <value>Совместный просмотр требует комнату. Сначала выберите её.</value>
-  </data>
-  <data name="PartyServerLost" xml:space="preserve">
-    <value>Совместный просмотр: связь с сервером потеряна. Пробуем снова.</value>
-  </data>
-  <data name="PartyRejoined" xml:space="preserve">
-    <value>Совместный просмотр снова на связи.</value>
-  </data>
-  <data name="PartyLeft" xml:space="preserve">
-    <value>Вы покинули совместный просмотр.</value>
-  </data>
-  <data name="PartyServerUnreachable" xml:space="preserve">
-    <value>Не удалось связаться с {server}. Проверьте сервер или попробуйте ещё раз.</value>
   </data>
   <data name="ReadingNextChapter" xml:space="preserve">
     <value>Глава {chapter}</value>
@@ -2116,9 +2101,6 @@
   </data>
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>Громкость, звук выключен</value>
-  </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Выйти из полноэкранного режима</value>
   </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Аккаунт, {state}</value>
@@ -6611,6 +6593,12 @@
   <data name="PlayerSheetEpisodesLoading" xml:space="preserve">
     <value>Список эпизодов скоро появится.</value>
   </data>
+  <data name="PlayerEnterFullScreen" xml:space="preserve">
+    <value>Перейти в полноэкранный режим</value>
+  </data>
+  <data name="PlayerExitFullScreen" xml:space="preserve">
+    <value>Выйти из полноэкранного режима</value>
+  </data>
   <data name="PrivateMode" xml:space="preserve">
     <value>Приватный режим</value>
   </data>
@@ -8506,6 +8494,90 @@
   </data>
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Читать</value>
+  </data>
+  <data name="RoomStateCatchingUp" xml:space="preserve">
+    <value>Догоняет</value>
+  </data>
+  <data name="RoomMemberKindMac" xml:space="preserve">
+    <value>Mac</value>
+  </data>
+  <data name="RoomMemberKindIphone" xml:space="preserve">
+    <value>iPhone</value>
+  </data>
+  <data name="RoomMemberKindIpad" xml:space="preserve">
+    <value>iPad</value>
+  </data>
+  <data name="RoomMemberKindAndroidPhone" xml:space="preserve">
+    <value>Android-смартфон</value>
+  </data>
+  <data name="RoomMemberKindAndroidTablet" xml:space="preserve">
+    <value>Android-планшет</value>
+  </data>
+  <data name="RoomMemberKindAndroidTv" xml:space="preserve">
+    <value>Android TV</value>
+  </data>
+  <data name="RoomMemberKindLinux" xml:space="preserve">
+    <value>Компьютер с Linux</value>
+  </data>
+  <data name="RoomMemberKindWindows" xml:space="preserve">
+    <value>ПК с Windows</value>
+  </data>
+  <data name="RoomMemberKindTerminal" xml:space="preserve">
+    <value>Компьютер</value>
+  </data>
+  <data name="RoomGuestName" xml:space="preserve">
+    <value>Гость</value>
+  </data>
+  <data name="RoomBarLabel" xml:space="preserve">
+    <value>{show}, вы смотрите вместе с {names}</value>
+  </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} теперь {name}</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>Теперь вы {name}</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Ваше имя в комнатах</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Все в комнате видят это имя, и ваши ссылки-приглашения его передают.</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Если оставить пустым, другие видят {device}.</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Сменить имя…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Сохранить</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Имя</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Сменить имя</value>
+  </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OK: сменить имя</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Другие видят вас как {name}</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Изменить</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>Вас пригласили</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Другие в комнате видят вас как {name}.</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Указать имя</value>
   </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Предыдущий сезон</value>

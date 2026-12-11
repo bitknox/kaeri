@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Bağlantı yok. Çevrimiçi olunca tekrar dene.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>Başlığı aramak için AniList'e ulaşılamadı. Biraz sonra yeniden deneyin.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>AniList başlığı ararken sorun yaşadı. Biraz sonra yeniden deneyin.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>Bölüm {episode}, {when} yayınlanacak.</value>
   </data>
@@ -566,29 +572,8 @@
   <data name="NoticeKeepNextFull" xml:space="preserve">
     <value>Sonraki bölümleri tutmak için yeterli boş alan yok. Daha fazla indirmek için biraz alan açın.</value>
   </data>
-  <data name="PartyNeedsServer" xml:space="preserve">
-    <value>Önce birlikte izleme için bir sunucu seçin, syncplay.server olarak. {server} sunucusu {operator} tarafından işletiliyor.</value>
-  </data>
-  <data name="PartyChooseServer" xml:space="preserve">
-    <value>Önce birlikte izleme için bir sunucu seçin. {server} sunucusu {operator} tarafından işletiliyor.</value>
-  </data>
   <data name="NoticeNoParty" xml:space="preserve">
     <value>Birlikte izlemeler bu Kaeri sürümünde yok.</value>
-  </data>
-  <data name="PartyNeedsRoom" xml:space="preserve">
-    <value>Birlikte izleme için bir oda gerekli. Önce birini seçin.</value>
-  </data>
-  <data name="PartyServerLost" xml:space="preserve">
-    <value>Birlikte izleme sunucusuyla bağlantı koptu. Yeniden deneniyor.</value>
-  </data>
-  <data name="PartyRejoined" xml:space="preserve">
-    <value>Birlikte izlemeye yeniden bağlandı.</value>
-  </data>
-  <data name="PartyLeft" xml:space="preserve">
-    <value>Birlikte izlemeden ayrıldı.</value>
-  </data>
-  <data name="PartyServerUnreachable" xml:space="preserve">
-    <value>{server} sunucusuna ulaşılamadı. Sunucuyu kontrol edin ya da yeniden deneyin.</value>
   </data>
   <data name="ReadingNextChapter" xml:space="preserve">
     <value>Bölüm {chapter}</value>
@@ -1882,9 +1867,6 @@
   </data>
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>Ses, kapalı</value>
-  </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Tam ekrandan çık</value>
   </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Hesap, {state}</value>
@@ -6179,6 +6161,12 @@
   <data name="PlayerSheetEpisodesLoading" xml:space="preserve">
     <value>Bölüm listesi geliyor.</value>
   </data>
+  <data name="PlayerEnterFullScreen" xml:space="preserve">
+    <value>Tam ekrana geç</value>
+  </data>
+  <data name="PlayerExitFullScreen" xml:space="preserve">
+    <value>Tam ekrandan çık</value>
+  </data>
   <data name="PrivateMode" xml:space="preserve">
     <value>Gizli mod</value>
   </data>
@@ -7858,6 +7846,90 @@
   </data>
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Oku</value>
+  </data>
+  <data name="RoomStateCatchingUp" xml:space="preserve">
+    <value>Yetişiyor</value>
+  </data>
+  <data name="RoomMemberKindMac" xml:space="preserve">
+    <value>Mac</value>
+  </data>
+  <data name="RoomMemberKindIphone" xml:space="preserve">
+    <value>iPhone</value>
+  </data>
+  <data name="RoomMemberKindIpad" xml:space="preserve">
+    <value>iPad</value>
+  </data>
+  <data name="RoomMemberKindAndroidPhone" xml:space="preserve">
+    <value>Android telefon</value>
+  </data>
+  <data name="RoomMemberKindAndroidTablet" xml:space="preserve">
+    <value>Android tablet</value>
+  </data>
+  <data name="RoomMemberKindAndroidTv" xml:space="preserve">
+    <value>Android TV</value>
+  </data>
+  <data name="RoomMemberKindLinux" xml:space="preserve">
+    <value>Linux bilgisayar</value>
+  </data>
+  <data name="RoomMemberKindWindows" xml:space="preserve">
+    <value>Windows PC</value>
+  </data>
+  <data name="RoomMemberKindTerminal" xml:space="preserve">
+    <value>Bilgisayar</value>
+  </data>
+  <data name="RoomGuestName" xml:space="preserve">
+    <value>Misafir</value>
+  </data>
+  <data name="RoomBarLabel" xml:space="preserve">
+    <value>{show}, {names} ile birlikte izliyorsun</value>
+  </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} artık {name}</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>Artık {name} adındasın</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Odalardaki adın</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Odadaki herkes bu adı görür ve davet bağlantıların onu taşır.</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Boş bırakılırsa diğerleri {device} görür.</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Adını değiştir…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Kaydet</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Ad</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Adını değiştir</value>
+  </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OK ile adını değiştir</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Diğerleri seni {name} olarak görür</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Değiştir</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>Davet edildin</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Odadaki diğerleri seni {name} olarak görür.</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Bir ad belirle</value>
   </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Önceki sezon</value>

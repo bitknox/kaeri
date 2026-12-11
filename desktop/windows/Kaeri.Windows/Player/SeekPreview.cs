@@ -9,18 +9,23 @@ namespace Kaeri.Windows.Player;
 /// <summary>
 /// The frame under the pointer on the timeline, from a second mpv that is never heard: video
 /// only, paused, no audio or subtitles, opened on the first hover of a file and kept for the
-/// next ones, closed with the file. Seeks are to keyframes, and the newest waits its turn while
-/// mpv works on the last. The other apps do the same (Apple's <c>SeekPreview</c>).
+/// next ones, closed with the file. While the pointer moves it seeks to keyframes; once it rests,
+/// once, exactly, so a file with few keyframes still shows the frame asked for. Only the newest
+/// aim is kept, and none is sent before the first frame (<see cref="PreviewSeeks"/>), as Apple's
+/// and Android's previews do.
 /// </summary>
 sealed class SeekPreview : IDisposable
 {
     /// <summary>The preview's own playback number: the engine knows no such playback and drops its reports.</summary>
     const ulong Playback = 0x7FFF_0000_0001;
 
-    sealed class Quiet : FfiPlayerSink
+    /// <summary>Hears only whether the file has a picture yet and whether a seek is under way.</summary>
+    sealed class Watch(PreviewSeeks seeks) : FfiPlayerSink
     {
         public void Event(FfiPlayerEvent e)
         {
+            if (e is FfiPlayerEvent.State { StateValue: var s })
+                seeks.Said(s.HasPicture, s.Seeking);
         }
     }
 
@@ -32,9 +37,8 @@ sealed class SeekPreview : IDisposable
     PreviewSource? source;
     readonly SwapchainFit fit = new();
     double openedScale;
-    double? target;
+    readonly PreviewSeeks seeks = new();
     bool opened;
-    DateTime lastSeek;
 
     readonly string? cacheDir;
 
@@ -58,7 +62,7 @@ sealed class SeekPreview : IDisposable
         // Its buffers are sized for the scale it opened at, so another display's scale opens it again.
         if (player is null || source != from || Math.Abs(scale - openedScale) > 0.001)
             Open(from, seconds, scale);
-        target = seconds;
+        seeks.Aim(seconds, DateTime.UtcNow);
         if (!pump.IsRunning)
             pump.Start();
     }
@@ -69,7 +73,8 @@ sealed class SeekPreview : IDisposable
         try
         {
             // As Android's preview: software decoding the fast way, and almost no buffer, since it
-            // only ever wants the keyframe under the pointer. With mpv's defaults a stream's
+            // only ever wants the frame under the pointer. hr-seek=no makes a time-pos set land on
+            // the keyframe while the pointer moves; the exact seek asks for exact by itself. With mpv's defaults a stream's
             // preview held about 900 MB beside the player's own. The shaders come from the
             // player's cache, so they are not compiled again for each file.
             player = new FfiPlayer(new FfiPlayerOptions(
@@ -85,15 +90,16 @@ sealed class SeekPreview : IDisposable
                     new MpvOption("vd-lavc-threads", "2"), new MpvOption("vd-lavc-fast", "yes"),
                     new MpvOption("vd-lavc-skiploopfilter", "all"), new MpvOption("demuxer-readahead-secs", "0"),
                     new MpvOption("demuxer-max-bytes", "4MiB"), new MpvOption("demuxer-max-back-bytes", "0"),
-                ]), engine, new Quiet());
+                ]), engine, new Watch(seeks));
             player.CompositionSize((uint)(160 * scale), (uint)(90 * scale));
-            player.Display((uint)(160 * scale), (uint)(90 * scale), scale, null);
+            player.Display((uint)(160 * scale), (uint)(90 * scale), scale, null, SoftwareRenderer.On);
             source = from;
             openedScale = scale;
             MpvOption[] options = [.. from.Options, new MpvOption("start", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture))];
             player.Apply(Playback, [new PlayerOp.Open(false, null, null), new PlayerOp.Load(from.Url, options)]);
+            // The file opens on the keyframe at `start`: the exact frame follows once it shows.
+            seeks.Opened(seconds, DateTime.UtcNow);
             opened = true;
-            lastSeek = DateTime.UtcNow;
         }
         catch (Exception e)
         {
@@ -110,13 +116,13 @@ sealed class SeekPreview : IDisposable
             return;
         }
         Bind();
-        if (target is { } seconds && opened && DateTime.UtcNow - lastSeek > TimeSpan.FromMilliseconds(120))
+        if (opened && seeks.Next(DateTime.UtcNow) is { } seek)
         {
-            target = null;
-            lastSeek = DateTime.UtcNow;
             try
             {
-                player.Apply(Playback, [new PlayerOp.Seek(seconds, true)]);
+                player.Apply(Playback, [seek.Exact
+                    ? new PlayerOp.Seek(seek.Seconds, true)
+                    : new PlayerOp.Set("time-pos", new MpvValue.Double(seek.Seconds))]);
             }
             catch (Exception)
             {
@@ -153,7 +159,6 @@ sealed class SeekPreview : IDisposable
     public void Close()
     {
         pump.Stop();
-        target = null;
         opened = false;
         fit.Reset();
         source = null;

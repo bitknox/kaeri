@@ -98,6 +98,7 @@ import app.kaeri.engine.ffi.airTime
 import app.kaeri.engine.ffi.calendarMark
 import app.kaeri.engine.model.Command
 import app.kaeri.engine.model.Entry
+import app.kaeri.engine.model.EpisodeRow
 import app.kaeri.engine.model.LibrarySegment
 
 /** Whether a title is yours: under way here, or on your Watching or Planning list, and not dropped. */
@@ -161,6 +162,7 @@ internal class CalendarPage(
         private class Made(
             val window: CalendarModel.Window,
             val titles: Map<AnilistId, Entry>,
+            val episodes: Map<AnilistId, List<EpisodeRow>>,
             val mine: Boolean,
             val minute: Long,
             val zone: ZoneId,
@@ -175,21 +177,23 @@ internal class CalendarPage(
          * nothing it was made from has changed within the minute, so a return to Calendar does
          * none of this work in the frame it opens on.
          */
-        fun of(window: CalendarModel.Window, titles: Map<AnilistId, Entry>, mine: Boolean, now: Instant, zone: ZoneId): CalendarPage {
+        fun of(window: CalendarModel.Window, titles: Map<AnilistId, Entry>, episodes: Map<AnilistId, List<EpisodeRow>>, mine: Boolean, now: Instant, zone: ZoneId): CalendarPage {
             val minute = now.epochSecond / 60
             last?.let {
-                if (it.window === window && it.titles === titles && it.mine == mine && it.minute == minute && it.zone == zone) return it.page
+                if (it.window === window && it.titles === titles && it.episodes === episodes && it.mine == mine && it.minute == minute && it.zone == zone) return it.page
             }
-            return make(window, titles, mine, now, zone).also { last = Made(window, titles, mine, minute, zone, it) }
+            return make(window, titles, episodes, mine, now, zone).also { last = Made(window, titles, episodes, mine, minute, zone, it) }
         }
 
-        private fun make(window: CalendarModel.Window, titles: Map<AnilistId, Entry>, mine: Boolean, now: Instant, zone: ZoneId): CalendarPage {
+        private fun make(window: CalendarModel.Window, titles: Map<AnilistId, Entry>, episodes: Map<AnilistId, List<EpisodeRow>>, mine: Boolean, now: Instant, zone: ZoneId): CalendarPage {
             val today = now.atZone(zone).toLocalDate()
-            // The titles as they now stand: progress may have moved since the calendar came.
-            val broadcasts = window.broadcasts(now).map { b ->
+            // The titles as they now stand: progress may have moved since the calendar came, and
+            // an episode watched since is ticked by its table.
+            val broadcasts = window.broadcasts().map { b ->
                 val known = titles[b.entry.id]
-                if (known == null || known.progress == b.entry.progress && known.listStatus == b.entry.listStatus) b
+                val current = if (known == null || known.progress == b.entry.progress && known.listStatus == b.entry.listStatus) b
                 else b.copy(entry = b.entry.copy(progress = known.progress, listStatus = known.listStatus))
+                current.markedBy(episodes[b.entry.id])
             }
             val shown = if (mine) broadcasts.filter { it.entry.isMine() } else broadcasts
             val byDay = shown.groupBy { it.airs.atZone(zone).toLocalDate() }.toSortedMap()
@@ -240,6 +244,7 @@ fun CalendarScreen() {
     val window by store.calendar.window.collectAsStateWithLifecycle()
     val state by store.calendar.list.state.collectAsStateWithLifecycle()
     val titles by store.titles.entries.collectAsStateWithLifecycle()
+    val episodes by store.titles.episodes.collectAsStateWithLifecycle()
     val settings by store.settings.view.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { store.loadCalendar() }
 
@@ -254,7 +259,7 @@ fun CalendarScreen() {
     }
     // Worked out once each time the calendar, the titles, the choice or the minute changes, never
     // again on a frame of a scroll or a transition.
-    val page = remember(window, titles, mine, minute) { CalendarPage.of(window, titles, mine, AppClock.now(), AppClock.zone) }
+    val page = remember(window, titles, episodes, mine, minute) { CalendarPage.of(window, titles, episodes, mine, AppClock.now(), AppClock.zone) }
     val answered = state is ListState.Loaded || state is ListState.Empty
     val offline by store.offline.collectAsStateWithLifecycle()
 
@@ -744,7 +749,7 @@ private fun WeekStrip(page: CalendarPage, selected: () -> LocalDate, onDay: (Loc
 private fun BroadcastRow(broadcast: Broadcast, now: Instant, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val entry = broadcast.entry
-    val seen = (entry.progress?.done ?: 0u) >= broadcast.episode
+    val seen = broadcast.watched
     val seconds = broadcast.airs.epochSecond - now.epochSecond
     val out = seconds <= 0
     // Dub, the only mark, goes with the episode it is about: "Episode 10 · Dub out 2 hours ago".

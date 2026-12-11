@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Hiçbir kaynak ayarlanmadı. Kaynaklar ekranını açıp bir kaynak ekleyin.</string>
     <string name="cause_no_connection">Bağlantı yok. Çevrimiçi olunca tekrar dene.</string>
+    <string name="cause_title_lookup_unreachable">Başlığı aramak için AniList\'e ulaşılamadı. Biraz sonra yeniden deneyin.</string>
+    <string name="cause_title_lookup_trouble">AniList başlığı ararken sorun yaşadı. Biraz sonra yeniden deneyin.</string>
     <string name="notice_not_aired">Bölüm %1$d, %2$s yayınlanacak.</string>
     <string name="notice_not_aired_yet">Bölüm %1$d henüz yayınlanmadı. Bölüm %2$d, %3$s yayınlanacak.</string>
     <string name="cause_airs_today">bugün saat %1$s</string>
@@ -195,14 +197,7 @@
         <item quantity="other">%1$,d bölüm kuyruğa eklendi, sonra durdu. %2$s %3$s</item>
     </plurals>
     <string name="notice_keep_next_full">Sonraki bölümleri tutmak için yeterli boş alan yok. Daha fazla indirmek için biraz alan açın.</string>
-    <string name="party_needs_server">Önce birlikte izleme için bir sunucu seçin, syncplay.server olarak. %1$s sunucusu %2$s tarafından işletiliyor.</string>
-    <string name="party_choose_server">Önce birlikte izleme için bir sunucu seçin. %1$s sunucusu %2$s tarafından işletiliyor.</string>
     <string name="notice_no_party">Birlikte izlemeler bu Kaeri sürümünde yok.</string>
-    <string name="party_needs_room">Birlikte izleme için bir oda gerekli. Önce birini seçin.</string>
-    <string name="party_server_lost">Birlikte izleme sunucusuyla bağlantı koptu. Yeniden deneniyor.</string>
-    <string name="party_rejoined">Birlikte izlemeye yeniden bağlandı.</string>
-    <string name="party_left">Birlikte izlemeden ayrıldı.</string>
-    <string name="party_server_unreachable">%1$s sunucusuna ulaşılamadı. Sunucuyu kontrol edin ya da yeniden deneyin.</string>
     <string name="reading_next_chapter">Bölüm %1$s</string>
     <string name="reading_usually_mondays">Genelde pazartesi</string>
     <string name="reading_usually_tuesdays">Genelde salı</string>
@@ -2475,6 +2470,8 @@
     <string name="player_subs_bg_box">Kutu</string>
     <string name="player_subs_more">Ayarlar\'da daha fazlası…</string>
     <string name="player_sheet_episodes_loading">Bölüm listesi geliyor.</string>
+    <string name="player_enter_full_screen">Tam ekrana geç</string>
+    <string name="player_exit_full_screen">Tam ekrandan çık</string>
     <string name="private_mode">Gizli mod</string>
     <string name="private_mode_detail">İzlediğiniz veya okuduğunuz hiçbir şey, modu kapatana ya da Kaeri uygulamasından çıkana kadar kaydedilmez veya eşitlenmez.</string>
     <string name="private_mode_limits">kaynaklarınız ve birlikte izlemeleriniz açtığınız şeyleri yine de görür.</string>
@@ -3108,6 +3105,34 @@
     </plurals>
     <string name="notif_chapter_hidden">Yeni bölüm</string>
     <string name="notif_chapter_read">Oku</string>
+    <string name="room_state_catching_up">Yetişiyor</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Android telefon</string>
+    <string name="room_member_kind_android_tablet">Android tablet</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Linux bilgisayar</string>
+    <string name="room_member_kind_windows">Windows PC</string>
+    <string name="room_member_kind_terminal">Bilgisayar</string>
+    <string name="room_guest_name">Misafir</string>
+    <string name="room_bar_label">%1$s, %2$s ile birlikte izliyorsun</string>
+    <string name="room_chat_name_changed">%1$s artık %2$s</string>
+    <string name="room_chat_you_name_changed">Artık %1$s adındasın</string>
+    <string name="room_name_title">Odalardaki adın</string>
+    <string name="room_name_line">Odadaki herkes bu adı görür ve davet bağlantıların onu taşır.</string>
+    <string name="room_name_empty">Boş bırakılırsa diğerleri %1$s görür.</string>
+    <string name="room_name_count">%1$d / %2$d</string>
+    <string name="room_name_change">Adını değiştir…</string>
+    <string name="room_name_save">Kaydet</string>
+    <string name="room_name_field">Ad</string>
+    <string name="room_name_own_hint">Adını değiştir</string>
+    <string name="room_name_tv_ok_hint">OK ile adını değiştir</string>
+    <string name="room_invited_as">Diğerleri seni %1$s olarak görür</string>
+    <string name="room_invited_as_change">Değiştir</string>
+    <string name="room_invited">Davet edildin</string>
+    <string name="room_chat_seen_as">Odadaki diğerleri seni %1$s olarak görür.</string>
+    <string name="room_chat_set_name">Bir ad belirle</string>
     <string name="seasonal_previous">Önceki sezon</string>
     <string name="seasonal_next">Sonraki sezon</string>
     <string name="seasonal_loading">Bu sezon yükleniyor</string>

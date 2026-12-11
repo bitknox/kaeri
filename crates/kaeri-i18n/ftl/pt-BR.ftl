@@ -240,6 +240,12 @@ cause-no-sources = Não há fontes configuradas. Adicione uma na tela Fontes.
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = Sem conexão. Tente de novo quando voltar a ficar online.
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = Não foi possível acessar o AniList para buscar o título. Tente de novo em instantes.
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = O AniList teve problemas ao buscar o título. Tente de novo em instantes.
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = O episódio { $episode } vai ao ar { $when }.
 
@@ -547,29 +553,8 @@ notice-episodes-queued-existing-stopped =
 # Toast when keep next found no room for another episode.
 notice-keep-next-full = Não há espaço livre suficiente para manter os próximos episódios baixados. Libere espaço para baixar mais.
 
-# Message when a watch party was asked for with no server chosen. The names are a suggested server and who runs it. Terminal only: the engine never sends it to the apps.
-party-needs-server = Escolha primeiro um servidor para a sessão em grupo, em syncplay.server. { $server } é mantido por { $operator }.
-
-# Message when an app asked for a watch party with no server chosen. The names are a suggested server and who runs it.
-party-choose-server = Escolha primeiro um servidor para a sessão em grupo. { $server } é mantido por { $operator }.
-
 # Toast when a watch party is asked for in a build without watch parties.
 notice-no-party = Sessões em grupo não estão disponíveis nesta versão do Kaeri.
-
-# Message when a watch party was asked for with no room named.
-party-needs-room = Uma sessão em grupo precisa de uma sala. Escolha uma antes.
-
-# Message in a watch party when its server connection dropped and is retried.
-party-server-lost = A conexão com o servidor da sessão em grupo caiu. Tentando de novo.
-
-# Message in a watch party when the connection came back.
-party-rejoined = De volta à sessão em grupo.
-
-# Message when the person left a watch party.
-party-left = Você saiu da sessão em grupo.
-
-# Message when a watch party's server could not be reached, in the lobby or when looking in.
-party-server-unreachable = Não foi possível acessar { $server }. Verifique o servidor ou tente de novo.
 
 # Under a cover: the chapter that is next to read. The chapter is its number, such as 44 or 10.5.
 reading-next-chapter = Capítulo { $chapter }
@@ -1804,14 +1789,6 @@ party-choose-a-source = Escolha uma fonte
 # Line when no source lists the watch party's episode. A plugin store adds plugins, which add sources.
 party-sources-none-listed = Nenhuma fonte lista o episódio { $episode }. As fontes vêm de plugins, que você adiciona de uma loja de plugins.
 
-# Line above the list of sources that have the watch party's episode.
-party-sources-found-line =
-    { $count ->
-        [one] { $count } fonte tem o episódio. A que você escolher reproduz com a sessão em grupo.
-        [many] { $count } fontes têm o episódio. A que você escolher reproduz com a sessão em grupo.
-       *[other] { $count } fontes têm o episódio. A que você escolher reproduz com a sessão em grupo.
-    }
-
 # Notice when the player could not start, or could not be reached to add a track.
 player-could-not-start = O player não iniciou. Tente de novo ou escolha outra fonte.
 
@@ -2243,6 +2220,9 @@ settings-note-cast-tvs-computer = Elas aparecem em Chromecast, em Reproduzir na 
 
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = Com isto ligado, uma TV com Chromecast integrado pode reproduzir torrents. Este computador envia o episódio enquanto ele estiver sendo reproduzido.
+
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Natural
 
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Abrir lojas de plugins
@@ -3208,9 +3188,6 @@ keys-action-toggle-demo = Remover ou adicionar a demo
 keys-action-download-range = Baixar um intervalo de episódios
 
 # Action label in the help overlay and the command palette.
-keys-action-play-party = Reproduzir em uma sessão em grupo
-
-# Action label in the help overlay and the command palette.
 keys-action-toggle-watched = Alternar assistido
 
 # Action label in the help overlay and the command palette.
@@ -3610,24 +3587,18 @@ nav-rail-collapsed = Recolhido
 nav-rail-hidden = Oculto
 
 # Status line hint beside a key, saying what that key does here. Keep it to a word or two.
-keys-hint-ready = Pronto
-
-# Status line hint beside a key, saying what that key does here. Keep it to a word or two.
 keys-hint-copy-link = Copiar link
-
-# Status line hint beside a key, saying what that key does here. Keep it to a word or two.
-keys-hint-leave-party = Sair
 
 # Status line hint beside a key, saying what that key does here. Keep it to a word or two.
 keys-hint-say = Dizer
 
-# Status line hint beside a key, on a watch party member's row: hide their lines and reactions for the party. Keep it to a word or two.
+# Status line hint beside a key, on a room member's row: hide their lines and reactions on this device. Keep it to a word or two.
 keys-hint-mute = Silenciar
 
-# Status line hint beside a key, on a muted watch party member's row: show their lines again. Keep it to a word or two.
+# Status line hint beside a key, on a muted room member's row: show their lines again. Keep it to a word or two.
 keys-hint-unmute = Reativar
 
-# Status line hint beside a key: turns Hide chat on, which keeps chat lines and reactions off the screen in every watch party. Keep it to a word or two.
+# Status line hint beside a key: turns Hide chat on, which keeps chat lines and reactions off the screen in every room. Keep it to a word or two.
 keys-hint-hide-chat = Ocultar chat
 
 # Status line hint beside a key: turns Hide chat off again. Keep it to a word or two.
@@ -4372,9 +4343,6 @@ settings-value-player-ui-mpv = Sua configuração do mpv
 # Value of the download folder setting when no folder is set.
 settings-value-download-dir-default = Mantida com o cache de torrents
 
-# Value of the Syncplay room setting when no room is set.
-settings-value-room-unset = Não definida (necessária para sessões em grupo)
-
 # Value of the seeding ratio setting: seed until the ratio is reached.
 settings-value-seed-ratio = Até a proporção de { $ratio }
 
@@ -4476,15 +4444,6 @@ settings-label-keep-seeding = Continuar compartilhando
 
 # Settings row: a command run when a download finishes.
 settings-label-download-hook = Depois de cada download
-
-# Settings row: Syncplay { -watch-party-pl }.
-settings-label-syncplay = Sessões em grupo do Syncplay
-
-# Settings row: the Syncplay server.
-settings-label-syncplay-server = Servidor do Syncplay
-
-# Settings row: the Syncplay room.
-settings-label-syncplay-room = Sala do Syncplay
 
 # Settings row: whether the app checks for a new version.
 settings-label-update-check = Verificar atualizações
@@ -4593,15 +4552,6 @@ settings-note-keep-seeding = Desativado por padrão para economizar upload; ativ
 
 # Note under the after each download row.
 settings-note-download-hook = Pressione Enter para digitar um comando. Ele roda depois de cada download concluído.
-
-# Note under the Syncplay row. The key is the one that plays a single episode in a { -watch-party }.
-settings-note-syncplay = Pressione { $key } para reproduzir um episódio na sala definida abaixo. Enquanto estiver ativado, toda reprodução vai para lá.
-
-# Note under the Syncplay server row.
-settings-note-syncplay-server = Pressione Enter para digitar host:port. Não há servidor até você escolher um.
-
-# Note under the Syncplay room row.
-settings-note-syncplay-room = Pressione Enter para digitar a sala de um amigo. Deixe vazio para criar uma que ninguém consiga adivinhar.
 
 # Note under the check for updates row.
 settings-note-update-check = Uma requisição em cache por dia, feita ao iniciar.
@@ -5714,12 +5664,6 @@ hint-open-stores = Vá para Fontes e pressione Enter para abrir as lojas de plug
 # What the terminal says beside the notice that Kitsu signs in from the Accounts screen.
 hint-kitsu-credentials = Pressione Enter na linha dele para digitar suas credenciais.
 
-# Toast when a { -watch-party } is joined.
-party-joined = Entrou na sessão em grupo da sala { $room } em { $server }.
-
-# Toast when the party's episode has no { -source } here. The reason says why.
-party-no-source-still-in = { $reason } Você continua na sessão em grupo.
-
 # Status line while the { -source-pl } are rebuilt after a change.
 status-reloading-sources = Recarregando fontes…
 
@@ -5728,15 +5672,6 @@ pin-unavailable = { $name } está fixada para este título, mas não está dispo
 
 # Name of the Together section in the terminal's rail, on the key 0.
 tui-together-section = Assistir juntos
-
-# Prompt of the Join line in the Together section.
-tui-together-join-prompt = link ou código
-
-# Line under "Chat is hidden" in the Together section's conversation, while Hide chat is on.
-tui-together-chat-hidden-line = As mensagens e reações ficam fora do player em todas as sessões.
-
-# Toast when what was typed in the Together section's Join line is neither a link nor a code.
-tui-together-not-a-link = Isso não é um link ou código de sessão.
 
 # Second line of a recent room nobody else was in. The time is already formatted, such as Tuesday.
 tui-together-recent-alone = Episódio { $episode } · { $when }
@@ -9312,6 +9247,12 @@ player-subs-more = Mais em Configurações…
 # Player, the episode list in the Episodes panel or sheet: shown under placeholder rows before the list arrives.
 player-sheet-episodes-loading = A lista de episódios está a caminho.
 
+# Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.
+player-enter-full-screen = Entrar em tela cheia
+
+# Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.
+player-exit-full-screen = Sair da tela cheia
+
 # The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.
 private-mode = Modo privado
 
@@ -11061,6 +11002,82 @@ notif-chapter-hidden = Capítulo novo
 
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Ler
+
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+room-state-catching-up = Alcançando
+
+room-member-kind-mac = Mac
+
+room-member-kind-iphone = iPhone
+
+room-member-kind-ipad = iPad
+
+room-member-kind-android-phone = Celular Android
+
+room-member-kind-android-tablet = Tablet Android
+
+room-member-kind-android-tv = Android TV
+
+room-member-kind-linux = Computador Linux
+
+room-member-kind-windows = PC com Windows
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = Computador
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = Convidado
+
+# Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+room-bar-label = { $show }, assistindo junto com { $names }
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } agora é { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = Agora você é { $name }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Seu nome nas salas
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Todos na sala veem este nome, e seus links de convite o levam.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Vazio, os outros veem { $device }.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Mudar seu nome…
+
+# Button that keeps the new name.
+room-name-save = Salvar
+
+# Label of the name field.
+room-name-field = Nome
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Mudar seu nome
+
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+room-name-tv-ok-hint = OK muda seu nome
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Os outros veem você como { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Mudar
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = Você tem um convite
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Os outros na sala veem você como { $name }.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Escolher um nome
 
 # Button that shows the season before.
 seasonal-previous = Temporada anterior

@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Sem conexão. Tente de novo quando voltar a ficar online.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>Não foi possível acessar o AniList para buscar o título. Tente de novo em instantes.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>O AniList teve problemas ao buscar o título. Tente de novo em instantes.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>O episódio {episode} vai ao ar {when}.</value>
   </data>
@@ -590,29 +596,8 @@
   <data name="NoticeKeepNextFull" xml:space="preserve">
     <value>Não há espaço livre suficiente para manter os próximos episódios baixados. Libere espaço para baixar mais.</value>
   </data>
-  <data name="PartyNeedsServer" xml:space="preserve">
-    <value>Escolha primeiro um servidor para a sessão em grupo, em syncplay.server. {server} é mantido por {operator}.</value>
-  </data>
-  <data name="PartyChooseServer" xml:space="preserve">
-    <value>Escolha primeiro um servidor para a sessão em grupo. {server} é mantido por {operator}.</value>
-  </data>
   <data name="NoticeNoParty" xml:space="preserve">
     <value>Sessões em grupo não estão disponíveis nesta versão do Kaeri.</value>
-  </data>
-  <data name="PartyNeedsRoom" xml:space="preserve">
-    <value>Uma sessão em grupo precisa de uma sala. Escolha uma antes.</value>
-  </data>
-  <data name="PartyServerLost" xml:space="preserve">
-    <value>A conexão com o servidor da sessão em grupo caiu. Tentando de novo.</value>
-  </data>
-  <data name="PartyRejoined" xml:space="preserve">
-    <value>De volta à sessão em grupo.</value>
-  </data>
-  <data name="PartyLeft" xml:space="preserve">
-    <value>Você saiu da sessão em grupo.</value>
-  </data>
-  <data name="PartyServerUnreachable" xml:space="preserve">
-    <value>Não foi possível acessar {server}. Verifique o servidor ou tente de novo.</value>
   </data>
   <data name="ReadingNextChapter" xml:space="preserve">
     <value>Capítulo {chapter}</value>
@@ -1999,9 +1984,6 @@
   </data>
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>Volume, sem som</value>
-  </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Sair da tela inteira</value>
   </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Conta, {state}</value>
@@ -6395,6 +6377,12 @@
   <data name="PlayerSheetEpisodesLoading" xml:space="preserve">
     <value>A lista de episódios está a caminho.</value>
   </data>
+  <data name="PlayerEnterFullScreen" xml:space="preserve">
+    <value>Entrar em tela cheia</value>
+  </data>
+  <data name="PlayerExitFullScreen" xml:space="preserve">
+    <value>Sair da tela cheia</value>
+  </data>
   <data name="PrivateMode" xml:space="preserve">
     <value>Modo privado</value>
   </data>
@@ -8182,6 +8170,90 @@
   </data>
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Ler</value>
+  </data>
+  <data name="RoomStateCatchingUp" xml:space="preserve">
+    <value>Alcançando</value>
+  </data>
+  <data name="RoomMemberKindMac" xml:space="preserve">
+    <value>Mac</value>
+  </data>
+  <data name="RoomMemberKindIphone" xml:space="preserve">
+    <value>iPhone</value>
+  </data>
+  <data name="RoomMemberKindIpad" xml:space="preserve">
+    <value>iPad</value>
+  </data>
+  <data name="RoomMemberKindAndroidPhone" xml:space="preserve">
+    <value>Celular Android</value>
+  </data>
+  <data name="RoomMemberKindAndroidTablet" xml:space="preserve">
+    <value>Tablet Android</value>
+  </data>
+  <data name="RoomMemberKindAndroidTv" xml:space="preserve">
+    <value>Android TV</value>
+  </data>
+  <data name="RoomMemberKindLinux" xml:space="preserve">
+    <value>Computador Linux</value>
+  </data>
+  <data name="RoomMemberKindWindows" xml:space="preserve">
+    <value>PC com Windows</value>
+  </data>
+  <data name="RoomMemberKindTerminal" xml:space="preserve">
+    <value>Computador</value>
+  </data>
+  <data name="RoomGuestName" xml:space="preserve">
+    <value>Convidado</value>
+  </data>
+  <data name="RoomBarLabel" xml:space="preserve">
+    <value>{show}, assistindo junto com {names}</value>
+  </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} agora é {name}</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>Agora você é {name}</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Seu nome nas salas</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Todos na sala veem este nome, e seus links de convite o levam.</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Vazio, os outros veem {device}.</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Mudar seu nome…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Salvar</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Nome</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Mudar seu nome</value>
+  </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OK muda seu nome</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Os outros veem você como {name}</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Mudar</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>Você tem um convite</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Os outros na sala veem você como {name}.</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Escolher um nome</value>
   </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Temporada anterior</value>

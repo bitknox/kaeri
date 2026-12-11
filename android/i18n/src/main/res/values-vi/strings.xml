@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Chưa thiết lập các nguồn. Hãy thêm một nguồn trong mục Các nguồn.</string>
     <string name="cause_no_connection">Không có kết nối. Hãy thử lại khi bạn trực tuyến.</string>
+    <string name="cause_title_lookup_unreachable">Không thể kết nối AniList để tra cứu tựa phim. Hãy thử lại sau giây lát.</string>
+    <string name="cause_title_lookup_trouble">AniList gặp sự cố khi tra cứu tựa phim. Hãy thử lại sau giây lát.</string>
     <string name="notice_not_aired">Tập %1$d sẽ phát sóng %2$s.</string>
     <string name="notice_not_aired_yet">Tập %1$d chưa phát sóng. Tập %2$d sẽ phát sóng %3$s.</string>
     <string name="cause_airs_today">hôm nay lúc %1$s</string>
@@ -187,14 +189,7 @@
         <item quantity="other">Đã thêm %1$,d tập vào hàng chờ, sau đó dừng. %2$s %3$s</item>
     </plurals>
     <string name="notice_keep_next_full">Không đủ dung lượng trống để giữ các tập sau đã tải. Hãy giải phóng thêm dung lượng để tải thêm.</string>
-    <string name="party_needs_server">Hãy chọn máy chủ cho xem chung trước, dưới tên syncplay.server. %1$s do %2$s vận hành.</string>
-    <string name="party_choose_server">Hãy chọn máy chủ cho xem chung trước. %1$s do %2$s vận hành.</string>
     <string name="notice_no_party">Các buổi xem chung không có trong phiên bản Kaeri này.</string>
-    <string name="party_needs_room">Một buổi xem chung cần một phòng để gặp nhau. Hãy chọn phòng trước.</string>
-    <string name="party_server_lost">Mất máy chủ của xem chung. Đang thử lại.</string>
-    <string name="party_rejoined">Đã trở lại xem chung.</string>
-    <string name="party_left">Đã rời xem chung.</string>
-    <string name="party_server_unreachable">Không kết nối được với %1$s. Hãy kiểm tra máy chủ hoặc thử lại.</string>
     <string name="reading_next_chapter">Chương %1$s</string>
     <string name="reading_usually_mondays">Thường ra vào thứ Hai</string>
     <string name="reading_usually_tuesdays">Thường ra vào thứ Ba</string>
@@ -2387,6 +2382,8 @@
     <string name="player_subs_bg_box">Khung</string>
     <string name="player_subs_more">Thêm trong Cài đặt…</string>
     <string name="player_sheet_episodes_loading">Danh sách tập đang được tải.</string>
+    <string name="player_enter_full_screen">Vào toàn màn hình</string>
+    <string name="player_exit_full_screen">Thoát toàn màn hình</string>
     <string name="private_mode">Chế độ riêng tư</string>
     <string name="private_mode_detail">Những gì bạn xem hoặc đọc sẽ không được lưu hay đồng bộ cho đến khi bạn tắt chế độ này hoặc thoát Kaeri.</string>
     <string name="private_mode_limits">các nguồn và các buổi xem chung của bạn vẫn thấy những gì bạn mở.</string>
@@ -2984,6 +2981,34 @@
     </plurals>
     <string name="notif_chapter_hidden">Chương mới</string>
     <string name="notif_chapter_read">Đọc</string>
+    <string name="room_state_catching_up">Đang bắt kịp</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Điện thoại Android</string>
+    <string name="room_member_kind_android_tablet">Máy tính bảng Android</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Máy tính Linux</string>
+    <string name="room_member_kind_windows">Máy tính Windows</string>
+    <string name="room_member_kind_terminal">Máy tính</string>
+    <string name="room_guest_name">Khách</string>
+    <string name="room_bar_label">%1$s, đang xem cùng %2$s</string>
+    <string name="room_chat_name_changed">%1$s giờ là %2$s</string>
+    <string name="room_chat_you_name_changed">Giờ bạn là %1$s</string>
+    <string name="room_name_title">Tên của bạn trong phòng</string>
+    <string name="room_name_line">Mọi người trong phòng đều thấy tên này, và liên kết mời của bạn cũng mang tên này.</string>
+    <string name="room_name_empty">Nếu để trống, người khác thấy %1$s.</string>
+    <string name="room_name_count">%1$d / %2$d</string>
+    <string name="room_name_change">Đổi tên…</string>
+    <string name="room_name_save">Lưu</string>
+    <string name="room_name_field">Tên</string>
+    <string name="room_name_own_hint">Đổi tên</string>
+    <string name="room_name_tv_ok_hint">OK để đổi tên</string>
+    <string name="room_invited_as">Người khác thấy bạn là %1$s</string>
+    <string name="room_invited_as_change">Đổi</string>
+    <string name="room_invited">Bạn được mời</string>
+    <string name="room_chat_seen_as">Người khác trong phòng thấy bạn là %1$s.</string>
+    <string name="room_chat_set_name">Đặt tên</string>
     <string name="seasonal_previous">Mùa trước</string>
     <string name="seasonal_next">Mùa sau</string>
     <string name="seasonal_loading">Đang tải mùa này</string>

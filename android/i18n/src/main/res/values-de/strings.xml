@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Keine Quellen eingerichtet. Füge eine im Bereich Quellen hinzu.</string>
     <string name="cause_no_connection">Keine Verbindung. Versuche es erneut, wenn du wieder online bist.</string>
+    <string name="cause_title_lookup_unreachable">AniList war nicht erreichbar, um den Titel nachzuschlagen. Versuche es gleich noch einmal.</string>
+    <string name="cause_title_lookup_trouble">AniList hatte Probleme, den Titel nachzuschlagen. Versuche es gleich noch einmal.</string>
     <string name="notice_not_aired">Folge %1$d wird %2$s ausgestrahlt.</string>
     <string name="notice_not_aired_yet">Folge %1$d ist noch nicht ausgestrahlt. Folge %2$d wird %3$s ausgestrahlt.</string>
     <string name="cause_airs_today">heute um %1$s</string>
@@ -195,14 +197,7 @@
         <item quantity="other">%1$,d Folgen in die Warteschlange gestellt, dann wurde angehalten. %2$s %3$s</item>
     </plurals>
     <string name="notice_keep_next_full">Nicht genug freier Speicher, um die nächsten Folgen herunterzuladen. Gib Speicherplatz frei, um mehr herunterzuladen.</string>
-    <string name="party_needs_server">Wähle zuerst einen Server für die Watchparty als syncplay.server. %1$s wird von %2$s betrieben.</string>
-    <string name="party_choose_server">Wähle zuerst einen Server für die Watchparty. %1$s wird von %2$s betrieben.</string>
     <string name="notice_no_party">Watchpartys sind in dieser Version von Kaeri nicht verfügbar.</string>
-    <string name="party_needs_room">Eine Watchparty braucht einen Raum zum Treffen. Wähle zuerst einen aus.</string>
-    <string name="party_server_lost">Verbindung zum Server der Watchparty verloren. Neuer Versuch läuft.</string>
-    <string name="party_rejoined">Wieder in der Watchparty.</string>
-    <string name="party_left">Du hast die Watchparty verlassen.</string>
-    <string name="party_server_unreachable">%1$s ist nicht erreichbar. Prüfe den Server oder versuche es erneut.</string>
     <string name="reading_next_chapter">Kapitel %1$s</string>
     <string name="reading_usually_mondays">Meist montags</string>
     <string name="reading_usually_tuesdays">Meist dienstags</string>
@@ -2475,6 +2470,8 @@
     <string name="player_subs_bg_box">Box</string>
     <string name="player_subs_more">Mehr in den Einstellungen…</string>
     <string name="player_sheet_episodes_loading">Die Episodenliste ist unterwegs.</string>
+    <string name="player_enter_full_screen">Vollbild aktivieren</string>
+    <string name="player_exit_full_screen">Vollbild beenden</string>
     <string name="private_mode">Privater Modus</string>
     <string name="private_mode_detail">Nichts, was du schaust oder liest, wird gespeichert oder abgeglichen, bis du ihn ausschaltest oder Kaeri beendest.</string>
     <string name="private_mode_limits">Deine Quellen und Watchpartys sehen weiterhin, was du öffnest.</string>
@@ -3108,6 +3105,34 @@
     </plurals>
     <string name="notif_chapter_hidden">Neues Kapitel</string>
     <string name="notif_chapter_read">Lesen</string>
+    <string name="room_state_catching_up">Holt auf</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Android-Smartphone</string>
+    <string name="room_member_kind_android_tablet">Android-Tablet</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Linux-Computer</string>
+    <string name="room_member_kind_windows">Windows-PC</string>
+    <string name="room_member_kind_terminal">Computer</string>
+    <string name="room_guest_name">Gast</string>
+    <string name="room_bar_label">%1$s, du schaust gemeinsam mit %2$s</string>
+    <string name="room_chat_name_changed">%1$s heißt jetzt %2$s</string>
+    <string name="room_chat_you_name_changed">Du heißt jetzt %1$s</string>
+    <string name="room_name_title">Dein Name in Räumen</string>
+    <string name="room_name_line">Alle im Raum sehen diesen Namen, und deine Einladungslinks enthalten ihn.</string>
+    <string name="room_name_empty">Leer sehen andere %1$s.</string>
+    <string name="room_name_count">%1$d / %2$d</string>
+    <string name="room_name_change">Namen ändern…</string>
+    <string name="room_name_save">Sichern</string>
+    <string name="room_name_field">Name</string>
+    <string name="room_name_own_hint">Namen ändern</string>
+    <string name="room_name_tv_ok_hint">OK ändert deinen Namen</string>
+    <string name="room_invited_as">Andere sehen dich als %1$s</string>
+    <string name="room_invited_as_change">Ändern</string>
+    <string name="room_invited">Du bist eingeladen</string>
+    <string name="room_chat_seen_as">Andere im Raum sehen dich als %1$s.</string>
+    <string name="room_chat_set_name">Namen festlegen</string>
     <string name="seasonal_previous">Vorherige Saison</string>
     <string name="seasonal_next">Nächste Saison</string>
     <string name="seasonal_loading">Saison wird geladen</string>

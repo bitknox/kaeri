@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Brak połączenia. Spróbuj ponownie, gdy wrócisz online.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>Nie udało się połączyć z AniList, aby wyszukać tytuł. Spróbuj ponownie za chwilę.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>AniList miał problem z wyszukaniem tytułu. Spróbuj ponownie za chwilę.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>Odcinek {episode} zostanie wyemitowany {when}.</value>
   </data>
@@ -614,29 +620,8 @@
   <data name="NoticeKeepNextFull" xml:space="preserve">
     <value>Za mało wolnego miejsca, by zachować pobrane kolejne odcinki. Zwolnij trochę miejsca, aby pobrać więcej.</value>
   </data>
-  <data name="PartyNeedsServer" xml:space="preserve">
-    <value>Najpierw wybierz serwer, zanim rozpoczniesz wspólne oglądanie (syncplay.server). {server} jest prowadzony przez {operator}.</value>
-  </data>
-  <data name="PartyChooseServer" xml:space="preserve">
-    <value>Najpierw wybierz serwer, zanim rozpoczniesz wspólne oglądanie. {server} jest prowadzony przez {operator}.</value>
-  </data>
   <data name="NoticeNoParty" xml:space="preserve">
     <value>Wspólne oglądania nie są dostępne w tej wersji Kaeri.</value>
-  </data>
-  <data name="PartyNeedsRoom" xml:space="preserve">
-    <value>Wspólne oglądanie wymaga pokoju, w którym można się spotkać. Najpierw wybierz pokój.</value>
-  </data>
-  <data name="PartyServerLost" xml:space="preserve">
-    <value>Połączenie z serwerem zostało utracone. Trwa ponowna próba.</value>
-  </data>
-  <data name="PartyRejoined" xml:space="preserve">
-    <value>Ponownie połączono. Wspólne oglądanie trwa.</value>
-  </data>
-  <data name="PartyLeft" xml:space="preserve">
-    <value>Opuszczono wspólne oglądanie.</value>
-  </data>
-  <data name="PartyServerUnreachable" xml:space="preserve">
-    <value>Nie można połączyć się z {server}. Sprawdź serwer lub spróbuj ponownie.</value>
   </data>
   <data name="ReadingNextChapter" xml:space="preserve">
     <value>Rozdział {chapter}</value>
@@ -2116,9 +2101,6 @@
   </data>
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>Głośność, wyciszona</value>
-  </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Wyjdź z pełnego ekranu</value>
   </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Konto, {state}</value>
@@ -6611,6 +6593,12 @@
   <data name="PlayerSheetEpisodesLoading" xml:space="preserve">
     <value>Lista odcinków właśnie się wczytuje.</value>
   </data>
+  <data name="PlayerEnterFullScreen" xml:space="preserve">
+    <value>Przejdź do pełnego ekranu</value>
+  </data>
+  <data name="PlayerExitFullScreen" xml:space="preserve">
+    <value>Wyjdź z pełnego ekranu</value>
+  </data>
   <data name="PrivateMode" xml:space="preserve">
     <value>Tryb prywatny</value>
   </data>
@@ -8506,6 +8494,90 @@
   </data>
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Czytaj</value>
+  </data>
+  <data name="RoomStateCatchingUp" xml:space="preserve">
+    <value>Nadrabia</value>
+  </data>
+  <data name="RoomMemberKindMac" xml:space="preserve">
+    <value>Mac</value>
+  </data>
+  <data name="RoomMemberKindIphone" xml:space="preserve">
+    <value>iPhone</value>
+  </data>
+  <data name="RoomMemberKindIpad" xml:space="preserve">
+    <value>iPad</value>
+  </data>
+  <data name="RoomMemberKindAndroidPhone" xml:space="preserve">
+    <value>Telefon z Androidem</value>
+  </data>
+  <data name="RoomMemberKindAndroidTablet" xml:space="preserve">
+    <value>Tablet z Androidem</value>
+  </data>
+  <data name="RoomMemberKindAndroidTv" xml:space="preserve">
+    <value>Android TV</value>
+  </data>
+  <data name="RoomMemberKindLinux" xml:space="preserve">
+    <value>Komputer z Linuksem</value>
+  </data>
+  <data name="RoomMemberKindWindows" xml:space="preserve">
+    <value>Komputer z Windows</value>
+  </data>
+  <data name="RoomMemberKindTerminal" xml:space="preserve">
+    <value>Komputer</value>
+  </data>
+  <data name="RoomGuestName" xml:space="preserve">
+    <value>Gość</value>
+  </data>
+  <data name="RoomBarLabel" xml:space="preserve">
+    <value>{show}, oglądasz razem z {names}</value>
+  </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} to teraz {name}</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>Jesteś teraz {name}</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Twoje imię w pokojach</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Wszyscy w pokoju widzą to imię, a twoje linki z zaproszeniem je zawierają.</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Gdy puste, inni widzą {device}.</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Zmień imię…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Zapisz</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Imię</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Zmień imię</value>
+  </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OK zmienia imię</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Inni widzą cię jako {name}</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Zmień</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>Masz zaproszenie</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Inni w pokoju widzą cię jako {name}.</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Ustaw imię</value>
   </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Poprzedni sezon</value>

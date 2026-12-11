@@ -209,7 +209,7 @@ async fn nothing_rolls_on_from_the_last_episode() {
 async fn an_episode_picked_in_the_player_goes_by_the_tables_name_when_its_list_has_none() {
     let mut h = at_the_table().await;
     playing(&mut h, "4", 200.0).await;
-    let picked = Event::PlayerPlayEpisode { episode: "6".into(), title: None };
+    let picked = Event::PlayerPlayEpisode { episode: "6".into(), title: None, up_next: false };
     h.playback_says(PLAYBACK, FINISHED, "4", picked);
     let updates = h.settle().await;
     assert_eq!(
@@ -233,7 +233,8 @@ async fn step(action: Action, delta: i64, answer: &str) -> Vec<Event> {
         "asked of the playback"
     );
     h.send(task.expect("a step"));
-    let picked = Event::PlayerPlayEpisode { episode: answer.into(), title: None };
+    let picked =
+        Event::PlayerPlayEpisode { episode: answer.into(), title: None, up_next: false };
     h.playback_says(PLAYBACK, FINISHED, "4", picked);
     let updates = h.settle().await;
     assert_eq!(staged(&updates).2, answer);
@@ -362,7 +363,7 @@ async fn a_played_ending_after_a_pick_is_not_rolled_on_from() {
     // has moved on to 6, so 4's ending takes nothing down and starts nothing.
     let mut h = at_the_table().await;
     playing(&mut h, "4", 1_400.0).await;
-    let picked = Event::PlayerPlayEpisode { episode: "6".into(), title: None };
+    let picked = Event::PlayerPlayEpisode { episode: "6".into(), title: None, up_next: false };
     h.playback_says(PLAYBACK, FINISHED, "4", picked);
     h.playback_says(PLAYBACK, FINISHED, "4", complete(Some("5")));
     let updates = h.settle().await;

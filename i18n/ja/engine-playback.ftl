@@ -1,6 +1,8 @@
 notice-reason = { $reason }
 cause-no-sources = { -source-pl }が設定されていません。{ -source-cap-pl }の画面で追加してください。
 cause-no-connection = 接続がありません。オンラインに戻ったらもう一度お試しください。
+cause-title-lookup-unreachable = タイトルを調べるためにAniListに接続できませんでした。しばらくしてからもう一度お試しください。
+cause-title-lookup-trouble = AniListでタイトルを調べる際に問題が起きました。しばらくしてからもう一度お試しください。
 notice-not-aired = 第{ $episode }話は{ $when }に放送予定です。
 notice-not-aired-yet = 第{ $episode }話はまだ放送されていません。第{ $next }話は{ $when }に放送予定です。
 cause-airs-today = 今日{ $time }
@@ -106,11 +108,4 @@ notice-episodes-queued-existing-stopped = { $count ->
    *[other] { $count }件のエピソードを追加しましたが、途中で停止しました。{ $existing }{ $reason }
  }
 notice-keep-next-full = この先のエピソードをダウンロードしたままにするための空き容量が足りません。さらにダウンロードするには、空き容量を確保してください。
-party-needs-server = 先に{ -watch-party }のサーバーを選んでください（syncplay.server）。{ $server }は{ $operator }が運営しています。
-party-choose-server = 先に{ -watch-party }のサーバーを選んでください。{ $server }は{ $operator }が運営しています。
 notice-no-party = このバージョンの{ -app-name }では{ -watch-party-cap-pl }は利用できません。
-party-needs-room = { -watch-party }に参加する部屋を、先に選んでください。
-party-server-lost = { -watch-party }のサーバーから切断されました。再接続しています。
-party-rejoined = { -watch-party }に戻りました。
-party-left = { -watch-party }から退出しました。
-party-server-unreachable = { $server }に接続できません。サーバーを確認するか、もう一度お試しください。

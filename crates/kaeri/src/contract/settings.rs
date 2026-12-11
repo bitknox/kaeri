@@ -94,7 +94,8 @@ async fn an_ordinary_write_lands_in_the_file_and_is_read_back() {
     assert_eq!(toasts(&updates), ["info: Saved auto-play next."]);
     let file = written_config(&h);
     assert_eq!(file, "[playback]\nauto_next = false\n");
-    let row = h.app().setting_rows().into_iter().find(|row| row.key == SettingKey::AutoNext);
+    let row =
+        h.app().setting_rows().into_iter().find(|row| row.key == Some(SettingKey::AutoNext));
     assert_eq!(row.unwrap().value, "Off", "the screen shows the file");
 }
 

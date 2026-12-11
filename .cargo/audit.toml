@@ -13,6 +13,13 @@
 # uses `Seekable` (0398). What it decodes (0403) is its own files in our cache directory,
 # and whoever can write those can already replace the compiled plugin code wasmtime loads
 # from them. Drop these ignores once a wasmtime release moves its cache to zstd 0.14.
+#
+# RUSTSEC-2026-0620 is a scalar multiplication bug in curve25519-dalek's AVX-512 backend,
+# fixed only in 5.1. curve25519-dalek 4.1 (through kaeri-sync, spake2 and ed25519-dalek, which
+# all require 4.x) compiles that backend only on a nightly compiler (its build.rs sets `nightly`
+# and the README: "If compiled on a non-nightly compiler, curve25519-dalek will not include
+# AVX512 code, and therefore will never select it at runtime"). Every Kaeri build uses the stable
+# toolchain pinned in rust-toolchain.toml. Drop this ignore when those crates move to 5.x.
 [advisories]
 ignore = [
     "RUSTSEC-2026-0194",
@@ -20,4 +27,5 @@ ignore = [
     "RUSTSEC-2026-0391",
     "RUSTSEC-2026-0398",
     "RUSTSEC-2026-0403",
+    "RUSTSEC-2026-0620",
 ]

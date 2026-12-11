@@ -20,7 +20,7 @@
 
 use kaeri_model::{
     Msg,
-    party::NoSourceWhy,
+    room::NoSourceWhy,
     starting::{StartFailure, StartStep},
 };
 use std::sync::Arc;
@@ -400,7 +400,9 @@ pub async fn play(
         }),
         servers: Servers::load(&store, &streams).await,
         seat: None,
-        in_party: false,
+        // In a room from the first overlay: the player's own Up next card (and its countdown)
+        // never shows there, even before the file takes its seat (F56).
+        in_party: settings.party.is_open(),
         failed_over_from: None,
         skipping: settings.further.skips(),
         news: settings.switches.take(),
@@ -588,7 +590,11 @@ pub async fn play(
         if player.is_none() {
             tracing::info!("starting the player");
             match opener.open(&request).await {
-                Ok((link, events)) => player = Some(Player::new(link, events)),
+                Ok((link, events)) => {
+                    let mut fresh = Player::new(link, events);
+                    fresh.picture.renderer = slot.renderer();
+                    player = Some(fresh);
+                }
                 Err(e) if last => {
                     let notice = opener.open_failure_notice().unwrap_or_else(|| {
                         Msg::NoticePlayerFailedToStart { reason: e.to_string() }
@@ -670,6 +676,9 @@ pub async fn play(
                 )
             });
         let tap = finder.as_ref().map(found::Finder::options).unwrap_or_default();
+        // A window that played a file before can still be reporting it as this one is asked
+        // for: its positions are heard only once this file has loaded.
+        let reused = std::mem::replace(&mut current.used, true);
         if let Err(e) = load(current.link.as_ref(), &stream, &request, tap).await {
             tracing::warn!(error = %e, "could not hand the stream to mpv");
         }
@@ -692,7 +701,7 @@ pub async fn play(
                 &streams,
                 index,
                 &mut commands,
-                events::Beside { late, finder },
+                events::Beside { late, finder, reused },
             )
             .await;
 
@@ -1301,8 +1310,8 @@ struct Run<'a> {
     servers: Servers,
     /// The seat at the watch party, between files; the file playing holds it while it plays.
     seat: Option<Seat>,
-    /// Whether this playback plays with a party now: what it writes down and whether it rolls
-    /// on go by it.
+    /// Whether this playback plays with a party now: whether it rolls on, offers its own Up next
+    /// and remembers its speed go by it. What it writes down doesn't (F75).
     in_party: bool,
     /// The source of the stream that broke off, while another is failing over for it: the
     /// notice naming the stream that took over is said once that one shows a frame.

@@ -267,6 +267,30 @@ fn episodes(updates: &[Event]) -> Vec<u32> {
     entries.iter().filter_map(|e| e.airing_episode).collect()
 }
 
+/// A week paged in a day after its window came, as on a Mac left open, is dated where
+/// AniList has it. Read against the window's anchor, as the apps read `airing_in`, every row
+/// came a day early, and paging back and forth put shows on the wrong days.
+#[tokio::test]
+async fn a_page_asked_a_day_after_its_window_is_dated_where_anilist_has_it() {
+    let (mut h, now) = crowded().await;
+    let anchor = now - DAY;
+    h.send(Command::LoadCalendarAhead { anchor, page: 1, through: None });
+    let updates = h.settle().await;
+    let Event::CalendarAhead { entries, .. } = &updates[0] else { panic!("{updates:?}") };
+    let first = entries
+        .iter()
+        .find(|e| e.airing_episode == Some(1_000))
+        .unwrap_or_else(|| panic!("{entries:?}"));
+    let airs = now + 10 * DAY;
+    let read_from_anchor = anchor + first.airing_in.unwrap();
+    assert!((airs - read_from_anchor - DAY).abs() < 60, "the old reading is a day early");
+    for entry in entries.iter().filter(|e| (1_000..2_000).contains(&e.airing_episode.unwrap()))
+    {
+        let n = i64::from(entry.airing_episode.unwrap() - 1_000);
+        assert_eq!(entry.airing_at, Some(airs + n * 60), "{entry:?}");
+    }
+}
+
 #[tokio::test]
 async fn the_window_says_how_far_the_calendar_reaches_and_what_is_loaded() {
     let (mut h, _) = crowded().await;

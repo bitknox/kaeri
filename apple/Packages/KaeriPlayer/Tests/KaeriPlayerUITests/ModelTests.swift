@@ -143,6 +143,45 @@ struct ReportTests {
         #expect(rig.reports.last! == (1, .display(width: 3024, height: 1964, scale: 2, refreshHz: 120, edrHeadroom: 4, compute: true)))
     }
 
+    @Test func theSameDisplayIsToldOnceAndAHeadroomRampOnlyByTenths() async throws {
+        let rig = Rig()
+        try await rig.opened()
+        let screen = DisplayInfo(width: 3024, height: 1964, scale: 2, refreshRate: 120, edrHeadroom: 1.2, edrPotential: 16)
+        rig.model.surfaceDisplay(screen)
+        await rig.handedOver()
+        let told = rig.mpv.state.withLock { $0.displays.count }
+        // A ramp's small steps, as macOS posts them many a second: nothing new to tell.
+        for step in 1...20 {
+            var ramp = screen
+            ramp.edrHeadroom = 1.2 - Double(step) * 0.004
+            rig.model.surfaceDisplay(ramp)
+        }
+        rig.model.surfaceDisplay(screen)
+        await rig.handedOver()
+        #expect(rig.mpv.state.withLock { $0.displays.count } == told)
+        // A tenth more headroom, or another rate, is told.
+        var brighter = screen
+        brighter.edrHeadroom = 1.3
+        rig.model.surfaceDisplay(brighter)
+        var slower = brighter
+        slower.refreshRate = 60
+        rig.model.surfaceDisplay(slower)
+        await rig.handedOver()
+        #expect(rig.mpv.state.withLock { $0.displays }.suffix(2) == [brighter, slower])
+    }
+
+    @Test func aSessionRunsPlayerStartsMutedInsideItself() async throws {
+        let rig = Rig()
+        rig.model.startsMuted = true
+        try await rig.opened()
+        #expect(rig.model.muted, "Unmute shows as it is")
+        #expect(rig.mpv.calls.first == .set(property: "mute", value: .flag(true)),
+                "muted before the file loads, the audio output left running")
+        rig.model.toggleMute()
+        await rig.handedOver()
+        #expect(rig.mpv.calls.last == .set(property: "mute", value: .flag(false)))
+    }
+
     @Test func theFirstReportsSayWhatTheDeviceRunsOn() async throws {
         let rig = Rig()
         try await rig.opened()
@@ -220,6 +259,21 @@ struct ClosingTests {
         try await until("mpv shut down") { rig.mpv.ended }
         // Nothing plays any more: ⌘W is the window's again.
         #expect(!rig.model.stopKey(Self.key("w", .command), in: window))
+    }
+
+    @Test func commandWInARoomAsksFirstAndKeepsPlaying() async throws {
+        let rig = Rig()
+        try await rig.opened()
+        let window = Self.window()
+        rig.model.hostWindow = window
+        var asked = 0
+        rig.model.asksBeforeStopping = { asked += 1; return true }
+        // The room asks Leave, Keep the room or Cancel over the player: the key is taken, and
+        // nothing stops until an answer closes it.
+        #expect(rig.model.stopKey(Self.key("w", .command), in: window))
+        #expect(asked == 1)
+        #expect(rig.model.isPresented)
+        #expect(!rig.reports.contains { $0.1 == .closed })
     }
 
     @Test func commandWWhileThePictureFloatsIsTheMainWindows() async throws {
@@ -786,6 +840,31 @@ struct ViewerTests {
         rig.model.setSpeed(1.5)
         rig.model.setSpeed(1)
         #expect(rig.controls == [.speedTo(1.5), .speedTo(1)])
+    }
+
+    @Test func aRoomsNudgeIsNotTheViewersSpeed() async throws {
+        let rig = Rig()
+        try await rig.opened()
+        rig.model.inRoom = true
+        rig.mpv.emit(.property(name: "speed", value: .double(1)))
+        try await until("normal speed") { rig.model.rate == 1 }
+        // The room speeds this member up to catch up: it plays faster, the button still says 1×.
+        rig.mpv.emit(.property(name: "speed", value: .double(1.05)))
+        try await until("the nudge plays") { rig.model.rate == 1.05 }
+        #expect(rig.model.speed == 1)
+        rig.mpv.emit(.property(name: "speed", value: .double(0.95)))
+        try await until("the slow nudge plays") { rig.model.rate == 0.95 }
+        #expect(rig.model.speed == 1)
+        // A speed the viewer picks shows, a nudge rate too, and one outside the band does.
+        rig.model.setSpeed(1.05)
+        rig.mpv.emit(.property(name: "speed", value: .double(1.05)))
+        try await until("the pick shows") { rig.model.speed == 1.05 }
+        rig.mpv.emit(.property(name: "speed", value: .double(1.5)))
+        try await until("1.5 shows") { rig.model.speed == 1.5 }
+        // Out of a room, the speed is whatever plays.
+        rig.model.inRoom = false
+        rig.mpv.emit(.property(name: "speed", value: .double(0.95)))
+        try await until("0.95 out of a room") { rig.model.speed == 0.95 }
     }
 
     @Test func scrubbingSeeksByKeyframesThenExactlyOnRelease() async throws {

@@ -1,0 +1,107 @@
+Kaeri                                                  plugins ●  ·  anilist ⇅ 2
+────────────────────────────────────────────────────────────────────────────────
+ ▸ │    Start in full screen        Off
+ ▤ │    Upscaling                   Natural · ArtCNN
+ ▦ │    Player interface            Kaeri
+ / │    Night mode                  Off
+ ▥ │    Size                        100%
+ ↓ │    Font                        default
+ ◇ │    Text colour                 white
+ ◎ │    Edge                        outline
+▌≡ │    Thickness                   medium
+ ⇄ │    Background                  none
+   │    Opacity                     75%
+   │    Raise subtitles             0% of the picture
+   │    Styled subtitles            keep their look
+   │    Follow system caption style On
+   │
+   │  Watch together  ───────────────────────────────────────────────────────
+   │  ▌ Your name in rooms          Ada
+   │  ────────────────────────────────────────────────────────────────────────
+   │    Everyone in the room sees this name, and your invite links carry it.
+   │
+────────────────────────────────────────────────────────────────────────────────
+plugins · Subbed · 1080p                          d devices   ←→ change   ? keys
+=== styles ===
+colours text=#e4e0d6 text-dim=#a8aec9 rule=#46464d obi=#f2a64b state=#7fc7d9 alert=#f59b85 ground=#1a1b26
+r00 c00-04 fg=text mod=BOLD
+r00 c55-63 fg=state
+r00 c64-65 fg=text-dim
+r00 c66-66 fg=rule
+r00 c67-68 fg=text-dim
+r00 c69-79 fg=state
+r01 c00-79 fg=rule
+r02 c01-01 fg=text-dim
+r02 c03-03 fg=rule
+r02 c08-27 fg=text-dim
+r02 c36-38 fg=text
+r03 c01-01 fg=text-dim
+r03 c03-03 fg=rule
+r03 c08-16 fg=text-dim
+r03 c36-51 fg=text
+r04 c01-01 fg=text-dim
+r04 c03-03 fg=rule
+r04 c08-23 fg=text-dim
+r04 c36-40 fg=text
+r05 c01-01 fg=text-dim
+r05 c03-03 fg=rule
+r05 c08-17 fg=text-dim
+r05 c36-38 fg=text
+r06 c01-01 fg=text-dim
+r06 c03-03 fg=rule
+r06 c08-11 fg=text-dim
+r06 c36-39 fg=text
+r07 c01-01 fg=text-dim
+r07 c03-03 fg=rule
+r07 c08-11 fg=text-dim
+r07 c36-42 fg=text
+r08 c01-01 fg=text-dim
+r08 c03-03 fg=rule
+r08 c08-18 fg=text-dim
+r08 c36-40 fg=text
+r09 c01-01 fg=text-dim
+r09 c03-03 fg=rule
+r09 c08-11 fg=text-dim
+r09 c36-42 fg=text
+r10 c00-00 fg=text-dim
+r10 c01-01 fg=text mod=BOLD
+r10 c03-03 fg=rule
+r10 c08-16 fg=text-dim
+r10 c36-41 fg=text
+r11 c01-01 fg=text-dim
+r11 c03-03 fg=rule
+r11 c08-17 fg=text-dim
+r11 c36-39 fg=text
+r12 c03-03 fg=rule
+r12 c08-14 fg=text-dim
+r12 c36-38 fg=text
+r13 c03-03 fg=rule
+r13 c08-22 fg=text-dim
+r13 c36-52 fg=text
+r14 c03-03 fg=rule
+r14 c08-23 fg=text-dim
+r14 c36-50 fg=text
+r15 c03-03 fg=rule
+r15 c08-34 fg=text-dim
+r15 c36-37 fg=text
+r16 c03-03 fg=rule
+r17 c03-03 fg=rule
+r17 c06-19 fg=text
+r17 c22-76 fg=rule
+r18 c03-03 fg=rule
+r18 c06-06 fg=obi
+r18 c08-25 fg=text
+r18 c36-38 fg=text mod=BOLD
+r19 c03-03 fg=rule
+r19 c06-77 fg=rule
+r20 c03-03 fg=rule
+r20 c08-75 fg=text-dim
+r21 c03-03 fg=rule
+r22 c00-79 fg=rule
+r23 c00-23 fg=text-dim
+r23 c50-50 fg=text
+r23 c51-61 fg=text-dim
+r23 c62-63 fg=text
+r23 c64-73 fg=text-dim
+r23 c74-74 fg=text
+r23 c75-79 fg=text-dim

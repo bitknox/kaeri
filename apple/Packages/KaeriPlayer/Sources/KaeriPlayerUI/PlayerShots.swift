@@ -152,6 +152,13 @@ public enum PlayerShot: String, CaseIterable, Sendable {
     /// The same, with the discussion opened beside the video.
     case discussionOpen = "discussion-open"
 
+    /// The episode played past 90% and rolled on in the same window, by the file's end
+    /// (`roll-end`) or by Next (`roll-next`, what N, Up next and the panel send), then paused a
+    /// few seconds into the next one with the Episodes tab open: what the next episode is
+    /// recorded as, and that it is not finished.
+    case rollEnd = "roll-end"
+    case rollNext = "roll-next"
+
     /// The launch argument that names one: `-KaeriPlayerShot up-next`.
     public static let argument = "-KaeriPlayerShot"
 
@@ -447,6 +454,24 @@ extension PlayerModel {
                 openDiscussion()
                 try? await Task.sleep(for: .seconds(1.5))
             }
+        case .rollEnd, .rollNext:
+            let first = episode?.number
+            let length = duration ?? 60
+            seek(to: length * 0.9)
+            there = await waited(10) { self.position >= length * 0.9 + 0.3 }
+            if shot == .rollNext { control(.playNext) } else { seek(to: length - 0.5) }
+            there = await waited(60) {
+                self.episode?.number != nil && self.episode?.number != first && self.hasPicture && self.position >= 4
+            } && there
+            togglePause()
+            store.loadEpisodes(item.id)
+            _ = await waited(10) { store.titles.episodes[item.id]?.isEmpty == false }
+            try? await Task.sleep(for: .seconds(1))
+            pinnedControls = true
+            panelShot = PanelShot(tab: .episodes)
+            requestMenu(.episodes)
+            try? await Task.sleep(for: .seconds(1.5))
+            Self.note(.info, "shot: rolled from \(first ?? "?") to \(episode?.number ?? "?") at \(position)")
         case .stillWatching:
             seek(to: 33)
             there = await waited(10) { self.position >= 33.5 }

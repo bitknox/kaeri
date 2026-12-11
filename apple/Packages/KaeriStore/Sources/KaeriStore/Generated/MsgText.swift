@@ -166,16 +166,18 @@ extension Msg {
         case .noticeEpisodesQueuedStopped(let count, let reason): L.noticeEpisodesQueuedStopped(count: Int(count), reason: reason.text)
         case .noticeEpisodesQueuedExistingStopped(let count, let existing, let reason): L.noticeEpisodesQueuedExistingStopped(count: Int(count), existing: existing.text, reason: reason.text)
         case .noticeKeepNextFull: L.noticeKeepNextFull
-        case .partyNeedsServer(let server, let `operator`): L.partyNeedsServer(server: server, `operator`: `operator`)
-        case .partyChooseServer(let server, let `operator`): L.partyChooseServer(server: server, `operator`: `operator`)
+        case .roomLookUnreachable: L.roomLookUnreachable
+        case .roomLookReplaced: L.roomLookReplaced
+        case .roomLookNoAnswer: L.roomLookNoAnswer
+        case .roomLookNotAnInvite: L.roomLookNotAnInvite
+        case .roomLookNotKept: L.roomLookNotKept
+        case .roomLookOldInvite: L.roomLookOldInvite
+        case .roomNeedsEpisode: L.roomNeedsEpisode
         case .noticeNoParty: L.noticeNoParty
-        case .partyNeedsRoom: L.partyNeedsRoom
-        case .partyServerLost: L.partyServerLost
-        case .partyRejoined: L.partyRejoined
-        case .partyLeft: L.partyLeft
-        case .partyServerUnreachable(let server): L.partyServerUnreachable(server: server)
         case .cloudLoopbackDone: L.cloudLoopbackDone
         case .syncDeviceRemoved: L.syncDeviceRemoved
+        case .noticeProfileInUse(let name): L.noticeProfileInUse(name: name)
+        case .noticeProfileNotDeleted(let name, let reason): L.noticeProfileNotDeleted(name: name, reason: reason)
         case .noticeSignedIn(let tracker): L.noticeSignedIn(tracker: tracker)
         case .noticeSignedInKeychain(let tracker): L.noticeSignedInKeychain(tracker: tracker)
         case .noticeSignedInFile(let tracker): L.noticeSignedInFile(tracker: tracker)
@@ -559,6 +561,8 @@ extension Cause {
         switch self {
         case .noSources: L.causeNoSources
         case .noConnection: L.causeNoConnection
+        case .titleLookupUnreachable: L.causeTitleLookupUnreachable
+        case .titleLookupTrouble: L.causeTitleLookupTrouble
         case .airsToday(let time): L.causeAirsToday(time: time)
         case .airsTomorrow(let time): L.causeAirsTomorrow(time: time)
         case .airsInDays(let days, let time): L.causeAirsInDays(days: Int(days), time: time)

@@ -370,7 +370,9 @@ fn a_fixtures_cast_plays_on_a_fake_tv_and_one_that_refuses_says_why() {
     // The fake TV's volume is fixed: the TV's own remote sets it, so the card offers no mute.
     assert_eq!(card.volume_control, kaeri_ffi::FfiVolumeControl::Fixed);
     assert!(!card.can_mute);
-    assert!(!sender.cast_state().can_mute);
+    // A play sent to a TV holds no session (the hub's rule since the session came in): the card
+    // is where its volume shows. The session's sheet has nothing to offer here, mute or not.
+    assert_eq!(sender.cast_state().state, kaeri_ffi::FfiCastSessionState::Idle);
     assert!(card.notice.is_none());
     cast.stop();
     until("stopped", || Some(cast.card()).filter(|c| c.card.over));

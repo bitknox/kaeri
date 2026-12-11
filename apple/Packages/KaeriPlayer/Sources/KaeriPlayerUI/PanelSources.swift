@@ -17,20 +17,24 @@ struct PanelSources: View {
     @State private var expanded: Set<String> = []
 
     var body: some View {
-        let id = model.staged?.id
+        // The playing episode's, or with no source in a room the room's.
+        let id = model.panelEpisode?.id
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PanelHeading(title: L.playerPanelPlayingNow, metrics: metrics)
-                    .id(Self.top)
-                playing
-                translation
-                Rectangle()
-                    .fill(Palette.glassRule)
-                    .frame(height: 1)
-                    .padding(.horizontal, metrics.rowPad)
-                    .padding(.top, 10)
-                    .padding(.bottom, 4)
+                // With no source in a room nothing plays: no Playing now, nor a version to switch.
+                if !model.roomNeedsSource {
+                    PanelHeading(title: L.playerPanelPlayingNow, metrics: metrics)
+                        .id(Self.top)
+                    playing
+                    translation
+                    Rectangle()
+                        .fill(Palette.glassRule)
+                        .frame(height: 1)
+                        .padding(.horizontal, metrics.rowPad)
+                        .padding(.top, 10)
+                        .padding(.bottom, 4)
+                }
                 PanelHeading(title: L.playerPanelOtherSources, metrics: metrics)
                     .id(Self.others)
                 others
@@ -165,7 +169,7 @@ struct PanelSources: View {
             })
         var notes: [String] = []
         if let id, let line = store.titles.dubLines[id] { notes.append(line) }
-        if store.party.inParty { notes.append(L.partyVersionOwn) }
+        if store.room.inRoom { notes.append(L.roomVersionOwn) }
         return VStack(alignment: .leading, spacing: 8) {
             Picker(L.playerTranslation, selection: pick) {
                 Text(L.playerStartSubtitled).tag(KaeriKit.Translation.sub)

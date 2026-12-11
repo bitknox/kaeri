@@ -161,6 +161,36 @@ pub fn show_title(text: &str, size: &str) -> gtk::Label {
 }
 
 /// A line of secondary text.
+/// A join under way on `button`: "Joining…" beside a small spinner, in the same colour and at
+/// the same width, until it is set back to `label`.
+pub fn joining(button: &gtk::Button, label: &str, on: bool) {
+    let busy = button.child().is_some_and(|c| c.is::<gtk::Box>());
+    if on == busy {
+        return;
+    }
+    if on {
+        // As wide as it was, or as its own label asks before it is drawn.
+        let width = button.width().max(button.measure(gtk::Orientation::Horizontal, -1).1);
+        if width > 0 {
+            button.set_width_request(width);
+        }
+        let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        inner.set_halign(gtk::Align::Center);
+        let spinner = adw::Spinner::new();
+        spinner.set_size_request(16, 16);
+        inner.append(&spinner);
+        inner.append(&gtk::Label::new(Some(&kaeri_i18n::t::room_joining())));
+        button.set_child(Some(&inner));
+        button.update_property(&[gtk::accessible::Property::Label(
+            &kaeri_i18n::t::room_joining(),
+        )]);
+    } else {
+        button.set_label(label);
+        button.set_width_request(-1);
+        button.update_property(&[gtk::accessible::Property::Label(label)]);
+    }
+}
+
 pub fn haze(text: &str, class: &str) -> gtk::Label {
     let label = gtk::Label::new(Some(text));
     label.add_css_class("haze");

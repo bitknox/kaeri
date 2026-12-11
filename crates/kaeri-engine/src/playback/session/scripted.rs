@@ -68,6 +68,8 @@ fn opening(chapters: &[(&str, f64)]) -> Vec<PlaybackEvent> {
             compute: true,
             refresh_hz: None,
             edr_headroom: None,
+            software: false,
+            older_renderer: false,
         },
     ]
 }
@@ -597,7 +599,13 @@ async fn a_player_that_will_not_open_fails_the_playback_in_words() {
 /// The chain the session should settle on for a 720p source on a 1080p display.
 fn chain_for(on_battery: bool, dir: &std::path::Path) -> Vec<String> {
     let source = Source { width: 1280, height: 720, hdr: None, planar: true };
-    let display = Display { width: 1920, height: 1080, compute: true };
+    let display = Display {
+        width: 1920,
+        height: 1080,
+        compute: true,
+        software: false,
+        older_renderer: false,
+    };
     let chain =
         shaders::choose(Look::Natural, &source, Some(display), Budget { on_battery, eased: 0 });
     shaders::paths(&chain, dir)
@@ -694,7 +702,8 @@ fn chosen(
     dir: &std::path::Path,
 ) -> Vec<String> {
     let source = Source { width: size.0, height: size.1, hdr: None, planar };
-    let display = Display { width: 1920, height: 1080, compute };
+    let display =
+        Display { width: 1920, height: 1080, compute, software: false, older_renderer: false };
     let budget = Budget { on_battery: false, eased };
     shaders::paths(&shaders::choose(Look::Natural, &source, Some(display), budget), dir)
 }
@@ -707,6 +716,8 @@ fn display(compute: bool) -> PlaybackEvent {
         compute,
         refresh_hz: None,
         edr_headroom: None,
+        software: false,
+        older_renderer: false,
     }
 }
 
@@ -716,6 +727,31 @@ async fn a_renderer_without_compute_gets_no_artcnn() {
     let settled = chain_after(display(false), vec![params(P720, "yuv420p")], dir.path()).await;
     assert_eq!(settled, Some(chosen(P720, true, false, 0, dir.path())));
     assert_ne!(settled, Some(chosen(P720, true, true, 0, dir.path())), "ArtCNN is left out");
+}
+
+#[tokio::test]
+async fn a_software_renderer_gets_no_shaders_at_all() {
+    // F27: a VM's WARP, told by the app. A 480p picture would have AniSD and KrigBilateral.
+    let dir = tempfile::tempdir().unwrap();
+    let warp = match display(true) {
+        PlaybackEvent::Display { width, height, compute, refresh_hz, edr_headroom, .. } => {
+            PlaybackEvent::Display {
+                width,
+                height,
+                compute,
+                refresh_hz,
+                edr_headroom,
+                software: true,
+                older_renderer: false,
+            }
+        }
+        _ => unreachable!(),
+    };
+    let settled = chain_after(warp, vec![params(P480, "yuv420p")], dir.path()).await;
+    // No chain is ever set: nothing, or an empty one.
+    assert!(settled.unwrap_or_default().is_empty(), "no chain on a software renderer");
+    let gpu = chain_after(display(true), vec![params(P480, "yuv420p")], dir.path()).await;
+    assert!(!gpu.unwrap_or_default().is_empty(), "the same picture with a GPU runs one");
 }
 
 #[tokio::test]
@@ -746,6 +782,165 @@ async fn a_hook_the_renderer_disabled_steps_the_chain_down_once() {
     let events = vec![params(P480, "yuv420p"), unknown(), unknown()];
     let settled = chain_after(display(true), events, dir.path()).await;
     assert_eq!(settled, Some(chosen(P480, true, true, 1, dir.path())));
+}
+
+#[tokio::test]
+async fn the_older_renderer_never_gets_artcnn_and_the_picture_claims_none() {
+    // F91: Linux's render API draws with mpv's older renderer, where ArtCNN's networks fail and
+    // mpv aborts the app. Natural runs chroma only there, and names no upscaler.
+    let dir = tempfile::tempdir().unwrap();
+    let older = PlaybackEvent::Display {
+        width: 1920,
+        height: 1080,
+        compute: true,
+        refresh_hz: None,
+        edr_headroom: None,
+        software: false,
+        older_renderer: true,
+    };
+    let mut file = opening(&[]);
+    *file.last_mut().expect("the opening ends on the display") = older;
+    file.extend([params(P480, "yuv420p"), PlaybackEvent::Ended { complete: true }]);
+    let rig = Rig::new(vec![file]);
+    let settings = PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings).await;
+
+    let calls = rig.opener.calls();
+    let names = |paths: &[String]| -> Vec<String> {
+        paths.iter().filter_map(|p| p.rsplit(['/', '\\']).next().map(str::to_owned)).collect()
+    };
+    for call in &calls {
+        if let Call::Shaders(paths) = call {
+            assert!(!names(paths).iter().any(|n| n.contains("ArtCNN")), "{paths:?}");
+        }
+    }
+    let settled = last_shaders(&calls).expect("a chain");
+    assert_eq!(names(&settled), ["KrigBilateral.glsl"]);
+    let media = calls.iter().rev().find_map(|c| match c {
+        Call::Overlay(Overlay::Media(media)) => Some(media.clone()),
+        _ => None,
+    });
+    assert_eq!(media.expect("the picture is described").upscaler, None);
+}
+
+#[tokio::test]
+async fn a_shader_the_render_api_could_not_compile_leaves_the_chain_and_says_so() {
+    // F78-linux: the render API (`vo=libmpv`, Linux) draws with mpv's older renderer, which
+    // names no hook when the GL compiler refuses a shader. mpv 0.41's words, with AniSD broken
+    // on purpose: the chain leaves AniSD for the light ArtCNN, and the player says so.
+    let dir = tempfile::tempdir().unwrap();
+    let mut file = opening(&[]);
+    *file.last_mut().expect("the opening ends on the display") = display(true);
+    file.extend([
+        params(P480, "yuv420p"),
+        PlaybackEvent::HookDisabled("fragment shader compile log (status=0):".into()),
+        PlaybackEvent::Ended { complete: true },
+    ]);
+    let rig = Rig::new(vec![file]);
+    let settings = PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings).await;
+
+    let calls = rig.opener.calls();
+    let full = chosen(P480, true, true, 0, dir.path());
+    assert!(full.iter().any(|p| p.ends_with("AniSD_ArtCNN_C4F32_i4.glsl")), "{full:?}");
+    let settled = last_shaders(&calls).expect("a chain");
+    assert_eq!(settled, chosen(P480, true, true, 1, dir.path()));
+    assert!(!settled.iter().any(|p| p.ends_with("AniSD_ArtCNN_C4F32_i4.glsl")), "{settled:?}");
+    let told: Vec<_> = calls
+        .iter()
+        .filter_map(|c| match c {
+            Call::Overlay(Overlay::Toast { text, .. })
+                if text.starts_with("Upscaling eased") =>
+            {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(!told[0].contains("AniSD"), "the toast names the chain that runs: {told:?}");
+}
+
+#[tokio::test]
+async fn a_new_window_starts_on_the_chain_the_renderer_left_in_an_earlier_one() {
+    // F78: AniSD fails on this GPU in the first window, which eases. The episode ends with no
+    // Up next, so the window closes, and the next playback opens a new one: it starts on the
+    // eased chain rather than compile AniSD again and stall the picture while it fails.
+    let dir = tempfile::tempdir().unwrap();
+    let file = |events: Vec<PlaybackEvent>| {
+        let mut file = opening(&[]);
+        *file.last_mut().expect("the opening ends on the display") = display(true);
+        file.extend(events);
+        file.push(PlaybackEvent::Ended { complete: true });
+        file
+    };
+    let refused = PlaybackEvent::HookDisabled("ArtCNN C4F32 (Conv2D-1-ReLU)".into());
+    let rig = Rig::new(vec![
+        file(vec![params(P480, "yuv420p"), refused]),
+        file(vec![params(P480, "yuv420p")]),
+    ]);
+    let settings = || PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings()).await;
+    rig.play(stream(StreamKind::Mp4), context("2", None), settings()).await;
+
+    let calls = rig.opener.calls();
+    let second = calls
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| matches!(c, Call::Open { .. }))
+        .nth(1)
+        .map(|(i, _)| i)
+        .expect("the second playback opens a window of its own");
+    let full = chosen(P480, true, true, 0, dir.path());
+    let eased = chosen(P480, true, true, 1, dir.path());
+    let chains: Vec<_> = calls[second..]
+        .iter()
+        .filter_map(|c| match c {
+            Call::Shaders(paths) => Some(paths.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(!chains.contains(&full), "the refused chain is not tried again: {chains:?}");
+    assert_eq!(chains.last(), Some(&eased), "the new window runs the eased chain");
+}
+
+#[tokio::test]
+async fn a_network_refused_on_an_sd_file_leaves_an_hd_file_its_own() {
+    // F78's review: AniSD refused on an SD file says nothing of C4F16, which HD runs. A step
+    // count carried to the next window would have left the 720p file chroma only.
+    let dir = tempfile::tempdir().unwrap();
+    let file = |events: Vec<PlaybackEvent>| {
+        let mut file = opening(&[]);
+        *file.last_mut().expect("the opening ends on the display") = display(true);
+        file.extend(events);
+        file.push(PlaybackEvent::Ended { complete: true });
+        file
+    };
+    let refused = PlaybackEvent::HookDisabled("ArtCNN C4F32 (Conv2D-1-ReLU)".into());
+    let rig = Rig::new(vec![
+        file(vec![params(P480, "yuv420p"), refused]),
+        file(vec![params(P720, "yuv420p")]),
+    ]);
+    let settings = || PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings()).await;
+    rig.play(stream(StreamKind::Mp4), context("2", None), settings()).await;
+
+    let hd = chosen(P720, true, true, 0, dir.path());
+    assert!(hd.iter().any(|path| path.ends_with("ArtCNN_C4F16.glsl")), "{hd:?}");
+    assert_eq!(last_shaders(&rig.opener.calls()), Some(hd), "the HD file keeps C4F16");
+}
+
+#[tokio::test]
+async fn a_look_picked_again_tries_what_the_renderer_refused() {
+    // The GPU or its driver may have changed since: picking the look clears what was refused.
+    let dir = tempfile::tempdir().unwrap();
+    let refused = PlaybackEvent::HookDisabled("ArtCNN C4F32 (Conv2D-1-ReLU)".into());
+    let pick = PlaybackEvent::Script(ScriptEvent::Choose(kaeri_playback::Choice::Upscaling(
+        Look::Natural.id().to_owned(),
+    )));
+    let events = vec![params(P480, "yuv420p"), refused, pick];
+    let settled = chain_after(display(true), events, dir.path()).await;
+    assert_eq!(settled, Some(chosen(P480, true, true, 0, dir.path())), "AniSD again");
 }
 
 /// The fixture's stream, served from `host`.
@@ -836,9 +1031,11 @@ async fn at_a_party(
     let settings = PlaySettings { party: hub.clone(), ..settings() };
     let driving = async {
         let Some(SeatMessage::Seated(cues)) = party.recv().await else { panic!("no seat") };
-        for cue in
-            [SeatCue::Pause(true), SeatCue::Seek(42.0), SeatCue::Notice("Mika paused".into())]
-        {
+        for cue in [
+            SeatCue::Pause(true),
+            SeatCue::Seek { to: 42.0, cue: None },
+            SeatCue::Notice("Mika paused".into()),
+        ] {
             cues.send(cue).unwrap();
         }
         let asked = |calls: &[Call]| {
@@ -906,16 +1103,41 @@ async fn a_party_steers_the_player_and_hears_what_it_does() {
     );
 }
 
+/// F56: a playback started in a room was told its own Up next card ("auto, from near the end")
+/// before the file took its seat. A player still at the last episode's end counted it down at
+/// once, and its Play next moved the room on a whole episode. In a room, never the card.
 #[tokio::test]
-async fn a_party_play_left_part_way_keeps_no_position() {
-    let (rig, _, reports) = at_a_party(false, 50.0).await;
+async fn a_playback_in_a_room_is_never_offered_its_own_up_next() {
+    let (rig, _, _) = at_a_party(true, RUNTIME - 1.0).await;
+    let calls = rig.opener.calls();
+    assert!(
+        !calls.iter().any(|c| matches!(c, Call::Overlay(Overlay::Next { card: Some(_), .. }))),
+        "{calls:#?}"
+    );
+}
+
+/// F75: a room episode keeps your place as a solo watch does. Left at 40%, Continue resumes
+/// where the room was when you left, not marked watched. The room's paused seek before play
+/// (to 42 s) writes nothing of its own: a file that never played says nothing.
+#[tokio::test]
+async fn a_room_episode_left_at_forty_percent_resumes_there() {
+    let (rig, _, reports) = at_a_party(false, 0.4 * RUNTIME).await;
     assert!(
         matches!(reports.last(), Some(crate::playback::seat::SeatReport::Ended { .. })),
         "{reports:?}"
     );
     let id = AnilistId::new(900_001);
-    assert_eq!(rig.store.resume_position(id, "1").unwrap(), None);
+    assert_eq!(rig.store.resume_position(id, "1").unwrap(), Some(0.4 * RUNTIME));
     assert!(rig.store.completed_episodes(id).unwrap().is_empty());
+}
+
+/// F75: in a room, 85% marks the episode watched, as solo, though the file is left before its
+/// end.
+#[tokio::test]
+async fn a_room_episode_watched_to_eighty_five_percent_is_marked_watched() {
+    let (rig, _, _) = at_a_party(false, (0.86 * RUNTIME).ceil()).await;
+    let id = AnilistId::new(900_001);
+    assert_eq!(rig.store.completed_episodes(id).unwrap(), ["1"]);
 }
 
 /// Until `calls` holds a call `matches` accepts, for a test that reports more once the session
@@ -1944,7 +2166,7 @@ impl crate::playback::further::Lookup for Onward {
         self.asks.lock().unwrap().push((passed, skipped.map(str::to_owned)));
         self.more.lock().unwrap().take().filter(|more| !more.is_empty()).ok_or_else(|| {
             kaeri_model::starting::StartFailure {
-                why: kaeri_model::party::NoSourceWhy::NotFound,
+                why: kaeri_model::room::NoSourceWhy::NotFound,
                 text: kaeri_model::Msg::verbatim("No source has episode 1."),
                 asked: vec!["kodama".into()],
                 unreached: Vec::new(),
@@ -2751,4 +2973,1000 @@ async fn the_other_version_that_shows_no_frame_goes_back_to_the_one_playing() {
     assert_eq!(*text, kaeri_model::Msg::PlayerPanelDubFailed { episode: "1".into() });
     assert_eq!(last_menus(&calls).translation.current, "sub");
     assert!(toasts(&events).is_empty(), "{:?}", toasts(&events));
+}
+
+/// The room's cues wait for the file: a pause or a seek sent to a player that hasn't loaded its
+/// file fails there ("That didn't work"), and the file's own start would undo it.
+#[tokio::test]
+async fn the_rooms_cues_wait_until_the_file_has_loaded() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![Vec::new()]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let paused =
+        |calls: &[Call]| calls.contains(&Call::Set { property: "pause", value: json!(true) });
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        cues.send(SeatCue::Pause(true)).unwrap();
+        cues.send(SeatCue::Seek { to: 35.0, cue: None }).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!paused(&rig.opener.calls()), "{:#?}", rig.opener.calls());
+        let window = rig.opener.window().expect("a window is open");
+        window.send(PlaybackEvent::Loaded).unwrap();
+        for _ in 0..200 {
+            if paused(&rig.opener.calls()) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let calls = rig.opener.calls();
+        assert!(paused(&calls), "{calls:#?}");
+        assert!(calls.contains(&Call::Seek { seconds: 35.0, absolute: true }), "{calls:#?}");
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+    };
+    let _ = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+}
+
+/// The room hears when its seek has landed (Ready with the wait's cue, at the first frame there)
+/// and when the player stalls mid-episode and plays again.
+#[tokio::test]
+async fn the_room_hears_ready_for_its_seek_and_a_stall() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        window
+            .send(PlaybackEvent::Progress { position: 1.0, duration: Some(RUNTIME) })
+            .unwrap();
+        cues.send(SeatCue::Seek { to: 35.0, cue: Some(7) }).unwrap();
+        for _ in 0..200 {
+            if rig.opener.calls().contains(&Call::Seek { seconds: 35.0, absolute: true }) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        window.send(PlaybackEvent::Seeking(true)).unwrap();
+        window.send(PlaybackEvent::Seeking(false)).unwrap();
+        window.send(PlaybackEvent::Buffering(true)).unwrap();
+        window.send(PlaybackEvent::Buffering(false)).unwrap();
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let mut reports = Vec::new();
+        while let Some(message) = room.recv().await {
+            if let SeatMessage::Report(report) = message {
+                let ended = matches!(report, SeatReport::Ended { .. });
+                reports.push(report);
+                if ended {
+                    break;
+                }
+            }
+        }
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    let ready = reports.iter().position(|r| *r == SeatReport::Ready { cue: Some(7) });
+    let stalled = reports.iter().position(|r| *r == SeatReport::Stalled(true));
+    let again = reports.iter().position(|r| *r == SeatReport::Stalled(false));
+    assert!(ready.is_some() && stalled > ready && again > stalled, "{reports:?}");
+}
+
+/// In a room, personal auto-skip stays off: the skip would be taken for the viewer's own seek
+/// and move everyone past the opening.
+#[tokio::test]
+async fn in_a_room_personal_auto_skip_stays_off() {
+    use crate::playback::seat::{PartyHub, SeatMessage};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[("Opening", 0.0), ("Part A", 30.0)])]);
+    let settings = PlaySettings { party: hub.clone(), auto_skip: true, ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        for position in [1.0, 2.0, 3.0, 4.0, 5.0] {
+            window.send(PlaybackEvent::Progress { position, duration: Some(RUNTIME) }).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        drop(cues);
+    };
+    let _ = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    let calls = rig.opener.calls();
+    assert!(!calls.iter().any(|c| matches!(c, Call::Seek { .. })), "{calls:#?}");
+}
+
+/// A room's seek that lands without the player saying it is seeking (inside what it holds)
+/// leaves nothing armed: the viewer's own seek after it is still theirs.
+#[tokio::test]
+async fn a_seek_the_room_cued_that_landed_quietly_never_swallows_the_viewers() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        window.send(at(1.0)).unwrap();
+        cues.send(SeatCue::Seek { to: 35.0, cue: Some(7) }).unwrap();
+        for _ in 0..200 {
+            if rig.opener.calls().contains(&Call::Seek { seconds: 35.0, absolute: true }) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // Landed in what it held: no `seeking`, just the new place.
+        let mut pos = 35.0;
+        for _ in 0..14 {
+            window.send(at(pos)).unwrap();
+            pos += 0.25;
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        // The viewer's own seek, said by the player.
+        window.send(PlaybackEvent::Seeking(true)).unwrap();
+        window.send(at(60.0)).unwrap();
+        window.send(PlaybackEvent::Seeking(false)).unwrap();
+        for i in 1..6 {
+            window.send(at(60.0 + f64::from(i) * 0.25)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let mut reports = Vec::new();
+        while let Some(message) = room.recv().await {
+            if let SeatMessage::Report(report) = message {
+                let ended = matches!(report, SeatReport::Ended { .. });
+                reports.push(report);
+                if ended {
+                    break;
+                }
+            }
+        }
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    assert!(
+        reports.iter().any(|r| matches!(r, SeatReport::Sample { seeked: true, .. })),
+        "{reports:?}"
+    );
+}
+
+/// A short file looping (or restarting at its end) says `seeking` with no room cue behind it:
+/// never the viewer's seek (Android's paused scene, "You jumped from 0:12 to 0:07").
+#[tokio::test]
+async fn a_file_looping_at_its_end_is_never_the_viewers_seek() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), auto_next: false, ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        window.send(at(100.0)).unwrap();
+        cues.send(SeatCue::Pause(false)).unwrap();
+        // Past the opening, playing to the file's end.
+        let mut pos = 100.0;
+        while pos < RUNTIME - 0.5 {
+            window.send(at(pos)).unwrap();
+            pos += 1.25;
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        // It loops: back to the start, said as a seek.
+        window.send(PlaybackEvent::Seeking(true)).unwrap();
+        window.send(at(0.1)).unwrap();
+        window.send(PlaybackEvent::Seeking(false)).unwrap();
+        for i in 1..6 {
+            window.send(at(0.1 + f64::from(i) * 0.25)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let mut reports = Vec::new();
+        while let Some(message) = room.recv().await {
+            if let SeatMessage::Report(report) = message {
+                let ended = matches!(report, SeatReport::Ended { .. });
+                reports.push(report);
+                if ended {
+                    break;
+                }
+            }
+        }
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    assert!(
+        !reports.iter().any(|r| matches!(r, SeatReport::Sample { seeked: true, .. })),
+        "{reports:?}"
+    );
+}
+
+/// Reports of `room` until the playback ends.
+async fn reports_until_ended(
+    room: &mut tokio::sync::mpsc::UnboundedReceiver<crate::playback::seat::SeatMessage>,
+) -> Vec<crate::playback::seat::SeatReport> {
+    use crate::playback::seat::{SeatMessage, SeatReport};
+    let mut reports = Vec::new();
+    while let Some(message) = room.recv().await {
+        if let SeatMessage::Report(report) = message {
+            let ended = matches!(report, SeatReport::Ended { .. });
+            reports.push(report);
+            if ended {
+                break;
+            }
+        }
+    }
+    reports
+}
+
+/// Neon: a room's seek that lands at once in what a paused player holds says no `seeking` and
+/// no further place, so the cue stayed armed and took the viewer's own seek for the room's.
+#[tokio::test]
+async fn a_seek_the_room_cued_that_landed_while_paused_never_swallows_the_viewers() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        for position in [1.0, 1.25, 1.5] {
+            window.send(at(position)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        cues.send(SeatCue::Pause(true)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        window.send(PlaybackEvent::Paused(true)).unwrap();
+        cues.send(SeatCue::Seek { to: 35.0, cue: None }).unwrap();
+        for _ in 0..200 {
+            if rig.opener.calls().contains(&Call::Seek { seconds: 35.0, absolute: true }) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // Landed in what it held, paused: one place, then nothing.
+        window.send(at(35.0)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(3_500)).await;
+        // The viewer's own seek, still paused.
+        window.send(PlaybackEvent::Seeking(true)).unwrap();
+        window.send(at(60.0)).unwrap();
+        window.send(PlaybackEvent::Seeking(false)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
+        window.send(at(60.0)).unwrap();
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let reports = reports_until_ended(&mut room).await;
+        drop(cues);
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    assert!(
+        reports.iter().any(|r| matches!(r, SeatReport::Sample { seeked: true, .. })),
+        "{reports:?}"
+    );
+}
+
+/// Session (Linux, real relays): the viewer's seek from the app's controls came within 10 s of a
+/// seek the room cued that the player never said `seeking` for, so it was taken for the room's
+/// and the room pulled the player back. The controls' word is the viewer's, whatever follows.
+#[tokio::test]
+async fn a_seek_from_the_controls_soon_after_a_cued_one_is_the_viewers() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let (controls, commands) = mpsc::unbounded_channel::<PlayerCommand>();
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        let mut pos = 1.0;
+        for _ in 0..4 {
+            window.send(at(pos)).unwrap();
+            pos += 0.25;
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        cues.send(SeatCue::Seek { to: 35.0, cue: None }).unwrap();
+        for _ in 0..200 {
+            if rig.opener.calls().contains(&Call::Seek { seconds: 35.0, absolute: true }) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // The cued seek is still under way, unsaid, when the viewer seeks with the controls.
+        controls.send(PlayerCommand::SeekTo(60.0)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        window.send(PlaybackEvent::Seeking(true)).unwrap();
+        window.send(at(60.0)).unwrap();
+        window.send(PlaybackEvent::Seeking(false)).unwrap();
+        for i in 1..6 {
+            window.send(at(60.0 + f64::from(i) * 0.25)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let reports = reports_until_ended(&mut room).await;
+        drop(cues);
+        drop(controls);
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play_steered(
+            vec![stream(StreamKind::Mp4)],
+            context("1", Some("2")),
+            settings,
+            commands
+        ),
+        driving
+    );
+    assert!(
+        reports.iter().any(|r| matches!(r, SeatReport::Sample { seeked: true, .. })),
+        "{reports:?}"
+    );
+}
+
+/// Neon: a pause the room cued, with the player's word of the play before it still on its way,
+/// took both for the viewer's presses.
+#[tokio::test]
+async fn a_late_word_of_the_play_before_a_cued_pause_is_never_the_viewers_press() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        for position in [1.0, 1.25, 1.5] {
+            window.send(at(position)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        cues.send(SeatCue::Pause(true)).unwrap();
+        for _ in 0..200 {
+            let pause = Call::Set { property: "pause", value: json!(true) };
+            if rig.opener.calls().contains(&pause) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        window.send(PlaybackEvent::Paused(false)).unwrap();
+        window.send(PlaybackEvent::Paused(true)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let reports = reports_until_ended(&mut room).await;
+        drop(cues);
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    assert!(
+        !reports.iter().any(|r| matches!(r, SeatReport::Sample { pressed: true, .. })),
+        "{reports:?}"
+    );
+}
+
+/// Session F109 (a): the room's wait paused the player and played it again 33 ms later, both
+/// cued before the player's echo of the first. The play cue found the player still playing and
+/// forgot the pause: both echoes went out as the viewer's presses, Playheads to every seat,
+/// whose own players did the same, a storm. Each cued state's echo is the room's; the viewer's
+/// own press after them is still theirs.
+#[tokio::test]
+async fn a_pause_and_play_cued_before_either_echo_are_never_the_viewers_presses() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        for position in [1.0, 1.25, 1.5] {
+            window.send(at(position)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let told = |pause: bool| {
+            let calls = rig.opener.calls();
+            let call = Call::Set { property: "pause", value: json!(pause) };
+            calls.iter().filter(|c| **c == call).count()
+        };
+        let wait_for = |pause: bool, n: usize| async move {
+            for _ in 0..200 {
+                if told(pause) >= n {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            panic!("the player was never told pause={pause}");
+        };
+        let (pauses_told, plays_told) = (told(true), told(false));
+        cues.send(SeatCue::Pause(true)).unwrap();
+        wait_for(true, pauses_told + 1).await;
+        cues.send(SeatCue::Pause(false)).unwrap();
+        wait_for(false, plays_told + 1).await;
+        // The player's echoes of both come after.
+        window.send(PlaybackEvent::Paused(true)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        window.send(PlaybackEvent::Paused(false)).unwrap();
+        for position in [1.75, 2.0, 2.25] {
+            window.send(at(position)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        // Then the viewer pauses, theirs.
+        window.send(PlaybackEvent::Paused(true)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let reports = reports_until_ended(&mut room).await;
+        drop(cues);
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    let presses: Vec<_> = reports
+        .iter()
+        .filter_map(|r| match r {
+            SeatReport::Sample { pressed: true, paused, .. } => Some(*paused),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(presses, [true], "only the viewer's own pause: {reports:?}");
+}
+
+/// Session F109, t1's scrub during a wait: a player that says "playing" again while it plays
+/// (asked to play when it already was, or unasked) changed nothing; the seat took it for the
+/// viewer's press, and that sample, heard just after the room's wait paused it, played the room
+/// on without the member it waited for.
+#[tokio::test]
+async fn a_pause_the_player_says_again_unchanged_is_never_the_viewers_press() {
+    use crate::playback::seat::{PartyHub, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        for position in [1.0, 1.25, 1.5] {
+            window.send(at(position)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        // Playing, it says it plays, twice.
+        for _ in 0..2 {
+            window.send(PlaybackEvent::Paused(false)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        }
+        for position in [1.75, 2.0, 2.25] {
+            window.send(at(position)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        // Then the viewer pauses, theirs.
+        window.send(PlaybackEvent::Paused(true)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let reports = reports_until_ended(&mut room).await;
+        drop(cues);
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    let presses: Vec<_> = reports
+        .iter()
+        .filter_map(|r| match r {
+            SeatReport::Sample { pressed: true, paused, .. } => Some(*paused),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(presses, [true], "only the viewer's own pause: {reports:?}");
+}
+
+/// A player seated before its first frame that the room never cues (opened at the room's place):
+/// a seek `after_ms` past its first frame, and whether the seat heard it as the viewer's.
+async fn seek_in_an_uncued_seat(after_ms: u64) -> bool {
+    seek_in_a_seat(after_ms, false).await
+}
+
+/// As [`seek_in_an_uncued_seat`]; with `noticed`, the room's first cue, a notice, reaches the
+/// player just before the viewer seeks.
+async fn seek_in_a_seat(after_ms: u64, noticed: bool) -> bool {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        let mut pos = 80.0;
+        window.send(at(pos)).unwrap();
+        let first = tokio::time::Instant::now();
+        while first.elapsed() < std::time::Duration::from_millis(after_ms) {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            pos += 0.25;
+            window.send(at(pos)).unwrap();
+        }
+        if noticed {
+            cues.send(SeatCue::Notice("Mika joined".into())).unwrap();
+            until_called(&rig, |c| {
+                matches!(c, Call::Overlay(Overlay::Toast { text, .. }) if text == "Mika joined")
+            })
+            .await;
+        }
+        window.send(PlaybackEvent::Seeking(true)).unwrap();
+        window.send(at(20.0)).unwrap();
+        window.send(PlaybackEvent::Seeking(false)).unwrap();
+        for i in 1..6 {
+            window.send(at(20.0 + f64::from(i) * 0.25)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let reports = reports_until_ended(&mut room).await;
+        drop(cues);
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    reports.iter().any(|r| matches!(r, SeatReport::Sample { seeked: true, .. }))
+}
+
+/// Session F22 (Android): a room player reopened from the bar, seated before its first frame and
+/// never cued, took every viewer seek for drift and was pulled back. Played past its opening, the
+/// viewer's seek is theirs; a seek in its first moments is still its own opening.
+#[tokio::test]
+async fn an_uncued_seat_takes_the_viewers_seek_once_past_its_opening() {
+    assert!(seek_in_an_uncued_seat(4_000).await, "4 s after the first frame");
+    assert!(!seek_in_an_uncued_seat(500).await, "in the opening");
+}
+
+/// Neon 8: a player done opening was opened again by the room's first cue, a chat line or a
+/// notice minutes in, and the viewer's seek just after it was taken for the player's own.
+#[tokio::test]
+async fn a_first_cue_after_the_opening_never_opens_the_player_again() {
+    assert!(seek_in_a_seat(4_000, true).await);
+}
+
+/// Neon: a room started from a player a minute into the episode took the viewer's seek in its
+/// first 3 s for the player's own opening.
+#[tokio::test]
+async fn a_room_started_from_a_playing_player_takes_the_viewers_seek_at_once() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage, SeatReport};
+
+    let hub = PartyHub::default();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        for _ in 0..200 {
+            if rig.opener.window().is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let window = rig.opener.window().expect("a window is open");
+        let at = |position| PlaybackEvent::Progress { position, duration: Some(RUNTIME) };
+        for position in [60.0, 60.25, 60.5] {
+            window.send(at(position)).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        // Watch together, from here.
+        let mut room = hub.open();
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        cues.send(SeatCue::Pause(false)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        window.send(PlaybackEvent::Seeking(true)).unwrap();
+        window.send(at(55.0)).unwrap();
+        window.send(PlaybackEvent::Seeking(false)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
+        window.send(at(56.0)).unwrap();
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        let reports = reports_until_ended(&mut room).await;
+        drop(cues);
+        reports
+    };
+    let (_, reports) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    assert!(
+        reports.iter().any(|r| matches!(r, SeatReport::Sample { seeked: true, .. })),
+        "{reports:?}"
+    );
+}
+
+/// Until the player was told the speed `rate`, or 2 s: whether it was.
+async fn told_speed(rig: &Rig, rate: f64, after: usize) -> bool {
+    let told = |calls: &[Call]| {
+        calls[after.min(calls.len())..]
+            .contains(&Call::Set { property: "speed", value: json!(rate) })
+    };
+    for _ in 0..200 {
+        if told(&rig.opener.calls()) {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    told(&rig.opener.calls())
+}
+
+/// Neon 6c: a player the room had sped up played on at 1.05× after the viewer left the room.
+#[tokio::test]
+async fn a_player_the_room_sped_up_is_at_normal_speed_once_the_room_is_gone() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage};
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[])]);
+    let settings = PlaySettings { party: hub.clone(), ..settings() };
+    let driving = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        window
+            .send(PlaybackEvent::Progress { position: 10.0, duration: Some(RUNTIME) })
+            .unwrap();
+        cues.send(SeatCue::Speed(1.05)).unwrap();
+        assert!(told_speed(&rig, 1.05, 0).await, "{:#?}", rig.opener.calls());
+        let after = rig.opener.calls().len();
+        // The viewer leaves: the room's end of the seat goes.
+        drop(cues);
+        let normal = told_speed(&rig, 1.0, after).await;
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        normal
+    };
+    let (_, normal) = tokio::join!(
+        rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings),
+        driving
+    );
+    assert!(normal, "{:#?}", rig.opener.calls());
+}
+
+/// Neon 6b: the room's speed stayed with the window into the next file, another episode
+/// played from its sources while the room was on.
+#[tokio::test]
+async fn the_rooms_speed_never_carries_into_the_next_file_in_the_window() {
+    use crate::playback::seat::{PartyHub, SeatCue, SeatMessage};
+    use kaeri_model::playback::Successor;
+
+    let hub = PartyHub::default();
+    let mut room = hub.open();
+    let rig = Rig::new(vec![opening(&[]), opening(&[])]);
+    let settings = || PlaySettings { party: hub.clone(), ..settings() };
+    let (controls, commands) = mpsc::unbounded_channel::<PlayerCommand>();
+    let first = async {
+        let Some(SeatMessage::Seated(cues)) = room.recv().await else { panic!("no seat") };
+        let window = rig.opener.window().expect("a window is open");
+        window
+            .send(PlaybackEvent::Progress { position: 10.0, duration: Some(RUNTIME) })
+            .unwrap();
+        cues.send(SeatCue::Speed(1.05)).unwrap();
+        assert!(told_speed(&rig, 1.05, 0).await, "{:#?}", rig.opener.calls());
+        controls
+            .send(PlayerCommand::Handover(Successor {
+                id: AnilistId::new(900_001),
+                title: "Stardust Wayfarer".into(),
+                episode: "4".into(),
+                translation: kaeri_core::media::Translation::Sub,
+                cover_url: None,
+                banner_url: None,
+            }))
+            .unwrap();
+        cues
+    };
+    let (_, cues) = tokio::join!(
+        rig.play_steered(
+            vec![stream(StreamKind::Mp4)],
+            context("1", Some("2")),
+            settings(),
+            commands
+        ),
+        first
+    );
+    let second = async {
+        // What the first file still said comes first.
+        let _cues = loop {
+            match room.recv().await {
+                Some(SeatMessage::Seated(cues)) => break cues,
+                Some(_) => {}
+                None => panic!("no seat"),
+            }
+        };
+        let calls = rig.opener.calls();
+        let loaded = calls.iter().rposition(|c| matches!(c, Call::Load { .. })).unwrap_or(0);
+        let normal = told_speed(&rig, 1.0, loaded).await;
+        let window = rig.opener.window().expect("a window is open");
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+        normal
+    };
+    let (_, normal) =
+        tokio::join!(rig.play(stream(StreamKind::Mp4), context("4", None), settings()), second);
+    drop(cues);
+    let calls = rig.opener.calls();
+    assert_eq!(
+        calls.iter().filter(|c| matches!(c, Call::Open { .. })).count(),
+        1,
+        "one window"
+    );
+    assert!(normal, "{calls:#?}");
+}
+
+#[tokio::test]
+async fn a_file_playing_before_the_older_renderers_display_never_gets_artcnn() {
+    // F91-order: Linux reports its monitor when it knows it, and a file can be playing by then.
+    // Chosen for an unknown display, it got Natural's ArtCNN, and mpv aborted the app before the
+    // display said which renderer draws. The player says so as it is made, with no size yet.
+    let dir = tempfile::tempdir().unwrap();
+    let display = |width, height| PlaybackEvent::Display {
+        width,
+        height,
+        compute: true,
+        refresh_hz: None,
+        edr_headroom: None,
+        software: false,
+        older_renderer: true,
+    };
+    let mut file = vec![display(0, 0)];
+    let mut opened = opening(&[]);
+    opened.pop();
+    file.extend(opened);
+    file.extend([
+        params(P480, "yuv420p"),
+        display(1920, 1080),
+        PlaybackEvent::Ended { complete: true },
+    ]);
+    let rig = Rig::new(vec![file]);
+    let settings = PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings).await;
+
+    let calls = rig.opener.calls();
+    let names = |paths: &[String]| -> Vec<String> {
+        paths.iter().filter_map(|p| p.rsplit(['/', '\\']).next().map(str::to_owned)).collect()
+    };
+    let chains: Vec<Vec<String>> = calls
+        .iter()
+        .filter_map(|c| match c {
+            Call::Shaders(paths) => Some(names(paths)),
+            _ => None,
+        })
+        .collect();
+    assert!(!chains.is_empty(), "no chain at all");
+    for chain in &chains {
+        assert!(!chain.iter().any(|n| n.contains("ArtCNN")), "{chains:?}");
+    }
+}
+
+/// F78b: AniSD refused in an earlier window, a new one runs C4F16 on its SD file, and Stats for
+/// nerds named AniSD anyway: it chose without the refused set the chain is chosen with. It names
+/// the chain that runs.
+#[tokio::test]
+async fn stats_never_name_a_shader_the_renderer_refused() {
+    use kaeri_model::hosted::PlayerStats;
+
+    let dir = tempfile::tempdir().unwrap();
+    let opened = || {
+        let mut file = opening(&[]);
+        *file.last_mut().expect("the opening ends on the display") = display(true);
+        file
+    };
+    let mut first = opened();
+    first.extend([
+        params(P480, "yuv420p"),
+        PlaybackEvent::HookDisabled("ArtCNN C4F32 (Conv2D-1-ReLU)".into()),
+        PlaybackEvent::Ended { complete: true },
+    ]);
+    let rig = Rig::new(vec![first, opened()]);
+    let settings = || PlaySettings { shader_dir: Some(dir.path().to_owned()), ..settings() };
+    rig.play(stream(StreamKind::Mp4), context("1", None), settings()).await;
+
+    let (controls, commands) = mpsc::unbounded_channel::<PlayerCommand>();
+    let upscaling = |call: &Call| match call {
+        Call::Overlay(Overlay::Stats(PlayerStats { rows, .. })) => {
+            rows.iter().find(|r| r.label == "Upscaling").map(|r| r.value.clone())
+        }
+        _ => None,
+    };
+    let driving = async {
+        // The second playback's load: the first's is in the calls already.
+        for _ in 0..500 {
+            let loads =
+                rig.opener.calls().iter().filter(|c| matches!(c, Call::Load { .. })).count();
+            if loads >= 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let window = rig.opener.window().expect("a window is open");
+        window.send(params(P480, "yuv420p")).unwrap();
+        window
+            .send(PlaybackEvent::Progress { position: 5.0, duration: Some(RUNTIME) })
+            .unwrap();
+        controls.send(PlayerCommand::Stats(true)).unwrap();
+        until_called(&rig, |call| upscaling(call).is_some()).await;
+        window.send(PlaybackEvent::Ended { complete: false }).unwrap();
+    };
+    tokio::join!(
+        rig.play_steered(
+            vec![stream(StreamKind::Mp4)],
+            context("2", None),
+            settings(),
+            commands
+        ),
+        driving
+    );
+    let said: Vec<String> = rig.opener.calls().iter().filter_map(upscaling).collect();
+    assert!(!said.is_empty(), "no Upscaling row");
+    for value in &said {
+        assert!(!value.contains("AniSD"), "Stats name the refused AniSD: {said:?}");
+    }
+    assert!(said.iter().any(|v| v.contains("C4F16")), "{said:?}");
+}
+
+/// The next episode's file as a window that played another reports it: the last positions of
+/// the file it played arrive after the new playback took the window and before the new file
+/// loads, then the new file plays `to` seconds in and is left there.
+fn rolled_into(stale_at: f64, to: u32) -> Vec<PlaybackEvent> {
+    let mut events = vec![
+        PlaybackEvent::Progress { position: stale_at, duration: Some(RUNTIME) },
+        PlaybackEvent::Progress { position: stale_at + 0.04, duration: Some(RUNTIME) },
+        PlaybackEvent::Replaced,
+    ];
+    events.extend(opening(&[]));
+    events.extend(
+        (0..=to).map(|s| PlaybackEvent::Progress {
+            position: f64::from(s),
+            duration: Some(RUNTIME),
+        }),
+    );
+    events.push(PlaybackEvent::Ended { complete: false });
+    events
+}
+
+/// What `episode` of the test show has written down: each row's position and whether it
+/// finished the episode.
+fn rows(rig: &Rig, episode: &str) -> Vec<(f64, bool)> {
+    rig.store
+        .events_for(AnilistId::new(900_001), 1000)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.episode == episode)
+        .map(|e| (e.position_secs, e.completed))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_episode_rolled_on_at_the_end_starts_unwatched_where_its_own_file_starts() {
+    let rig = Rig::new(vec![file(&[], (1920, 1080)), rolled_into(119.5, 40)]);
+    let first = rig.play(stream(StreamKind::Mp4), context("1", Some("2")), settings()).await;
+    assert_eq!(ending(&first), Some(Ending::Complete { next: Some("2".into()) }));
+
+    rig.play(stream(StreamKind::Mp4), context("2", None), settings()).await;
+    let completed = rig.store.completed_episodes(AnilistId::new(900_001)).unwrap();
+    assert_eq!(completed, ["1"], "episode 2 was left 40 s in: {:?}", rows(&rig, "2"));
+    let two = rows(&rig, "2");
+    assert!(two.iter().all(|(at, _)| *at <= 40.0), "episode 1's place written as 2's: {two:?}");
+}
+
+#[tokio::test]
+async fn an_episode_picked_in_the_player_starts_unwatched_where_its_own_file_starts() {
+    use kaeri_model::playback::Successor;
+    // Episode 1 plays to 93 % and is left there for 2: Next, Up next, the Episodes panel and a
+    // party's roll all hand the window over the same way.
+    let mut one = opening(&[]);
+    one.extend(
+        (0..=111).map(|s| PlaybackEvent::Progress {
+            position: f64::from(s),
+            duration: Some(RUNTIME),
+        }),
+    );
+    let rig = Rig::new(vec![one, rolled_into(111.0, 40)]);
+    let (controls, commands) = mpsc::unbounded_channel::<PlayerCommand>();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let playing = rig.play_heard(
+        vec![stream(StreamKind::Mp4)],
+        context("1", Some("2")),
+        settings(),
+        commands,
+        tx,
+    );
+    let driving = async {
+        until_called(&rig, |call| *call == Call::Overlay(Overlay::Playing)).await;
+        // Once the tracker has the file where it was left.
+        while let Some(event) = rx.recv().await {
+            if matches!(event, Event::Playback { position, .. } if position >= 111.0) {
+                break;
+            }
+        }
+        controls
+            .send(PlayerCommand::Handover(Successor {
+                id: AnilistId::new(900_001),
+                title: "Stardust Wayfarer".into(),
+                episode: "2".into(),
+                translation: Translation::Sub,
+                cover_url: None,
+                banner_url: None,
+            }))
+            .unwrap();
+    };
+    tokio::join!(playing, driving);
+    assert_eq!(rig.store.completed_episodes(AnilistId::new(900_001)).unwrap(), ["1"]);
+
+    rig.play(stream(StreamKind::Mp4), context("2", None), settings()).await;
+    let calls = rig.opener.calls();
+    assert_eq!(
+        calls.iter().filter(|c| matches!(c, Call::Open { .. })).count(),
+        1,
+        "one window"
+    );
+    let completed = rig.store.completed_episodes(AnilistId::new(900_001)).unwrap();
+    assert_eq!(completed, ["1"], "episode 2 was left 40 s in: {:?}", rows(&rig, "2"));
+    let two = rows(&rig, "2");
+    assert!(two.iter().all(|(at, _)| *at <= 40.0), "episode 1's place written as 2's: {two:?}");
+}
+
+#[tokio::test]
+async fn another_stream_for_the_same_episode_takes_no_position_from_the_one_it_replaced() {
+    // A stream that breaks off at 600 s is replaced in the same window. A report the window
+    // made before the new stream loaded, as a front end's player can still be sending when the
+    // next file is asked for, is the old file's and must not finish the episode.
+    let mut broke = opening(&[]);
+    broke.extend((0..=60).map(|s| at_second(f64::from(s) * 10.0)));
+    broke.push(PlaybackEvent::Ended { complete: false });
+    let mut next = vec![at_second(1400.0)];
+    next.extend(opening(&[]));
+    next.extend((600..=605).map(|s| at_second(f64::from(s))));
+    next.push(PlaybackEvent::Ended { complete: false });
+    let rig = failing_rig(vec![broke, next], &[0]);
+    let streams =
+        vec![from("yamabiko", "cdn-a.example", 1080), from("kodama", "cdn-b.example", 1080)];
+    rig.play_all(streams, context("1", None), settings()).await;
+    assert_eq!(
+        loads(&rig.opener.calls()).len(),
+        2,
+        "the other stream loads in the same window"
+    );
+    assert!(
+        rig.store.completed_episodes(AnilistId::new(900_001)).unwrap().is_empty(),
+        "{:?}",
+        rows(&rig, "1")
+    );
 }

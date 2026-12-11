@@ -32,3 +32,4 @@ controller-help-title = Denetleyici
 controller-help-buttons = Denetleyici düğmeleri
 settings-note-cast-tvs-computer = Bunlar, TV'de oynat grubunda Chromecast altında görünür. Bölümü bu bilgisayar onlara gönderir.
 settings-note-torrents-while-casting-computer = Bu açıkken yerleşik Chromecast'li bir TV torrent oynatabilir. Bölüm oynadığı sürece onu bu bilgisayar gönderir.
+settings-upscaling-natural-plain = Doğal

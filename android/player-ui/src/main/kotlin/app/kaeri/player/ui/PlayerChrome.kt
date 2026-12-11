@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,6 +68,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -113,6 +115,15 @@ import app.kaeri.player.SeekSegment
 /** The 1 dp shadow the board puts under the controls' text and icons, for a bright frame. */
 private val ControlShadow = Shadow(Color(0xB30A0C18), Offset(0f, 2.6f), 2.6f)
 
+/**
+ * The room's full screen button on a phone, at the end of the seek row: Enter full screen upright
+ * ([on] false), which turns the phone sideways, and Exit full screen after it, which turns it back.
+ */
+class FullScreenButton(val on: Boolean, val onClick: () -> Unit)
+
+/** Narrower than this, the player folds its header's extras into More and hangs the times under the seek line. */
+internal val NARROW_PLAYER = 560.dp
+
 /** The player's More menu entry for the episode's discussion: how many comments, when known. */
 class DiscussionEntry(val comments: UInt?, val onOpen: () -> Unit)
 
@@ -130,28 +141,38 @@ fun PlayerChrome(
     onPlayOnTv: (() -> Unit)? = null,
     /** The discussion in the More menu, from the point the episode counts as watched. */
     discussion: DiscussionEntry? = null,
-    /** Watch together's people, while this device is in a party. */
+    /** Watch together: starts a room with what plays. Null in a room, and with nothing to start one with. */
     onPeople: (() -> Unit)? = null,
-    /** Watch together's Chat, after People: opens the field. Null while chat is off or hidden. */
-    onChat: (() -> Unit)? = null,
-    /** Where on the seek line somebody reacted, in seconds. */
-    ticks: List<Double> = emptyList(),
+    /** Where on the seek line somebody reacted, and what TalkBack says of it. */
+    ticks: List<ReactionTick> = emptyList(),
+    /** Full screen in a room on a phone; null elsewhere. */
+    fullScreen: FullScreenButton? = null,
+    /** False with nothing to seek in (no source in a room): the top bar alone. */
+    seekable: Boolean = true,
 ) {
-    Box(Modifier.fillMaxSize()) {
+    // Upright in a room the seek row takes more of the video's width, so the seek line keeps its
+    // length beside the full screen button.
+    val side = if (fullScreen?.on == false) 16.dp else 48.dp
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // A narrow player (a phone held upright): the title keeps its room, with Play on TV and
+        // Subtitles in the More menu, and the times hang under the seek line, which takes the
+        // row's width. As on Apple, under 560 wide.
+        val narrow = maxWidth < NARROW_PLAYER
+        val top = if (narrow) 16.dp else 48.dp
         PlayerScrim()
         TopBar(
             model, onClose, onTracks, onEpisodes, onSkipTimes, onPlayOnTv, discussion,
-            Modifier.align(Alignment.TopStart).padding(start = 48.dp, end = 48.dp, top = 16.dp).fillMaxWidth().heightIn(min = 48.dp),
+            Modifier.align(Alignment.TopStart).padding(start = top, end = top, top = 16.dp).fillMaxWidth().heightIn(min = 48.dp),
             onPeople,
-            onChat,
+            folded = narrow,
         )
-        // The four reactions stand at the trailing edge, where the thumb rests, clear of the subtitles.
-        if (onChat != null) ReactionColumn(Modifier.align(Alignment.TopEnd).padding(end = 48.dp, top = 76.dp))
-        BottomBar(
+        if (seekable) BottomBar(
             model,
             preview,
             ticks,
-            Modifier.align(Alignment.BottomStart).padding(start = 48.dp, end = 48.dp, bottom = 28.dp).fillMaxWidth().heightIn(min = 48.dp),
+            Modifier.align(Alignment.BottomStart).padding(start = side, end = side, bottom = 28.dp).fillMaxWidth().heightIn(min = 48.dp),
+            fullScreen,
+            timesUnder = narrow,
         )
     }
 }
@@ -167,7 +188,8 @@ private fun TopBar(
     discussion: DiscussionEntry?,
     modifier: Modifier,
     onPeople: (() -> Unit)? = null,
-    onChat: (() -> Unit)? = null,
+    /** Narrow: Play on TV and Subtitles go into the More menu, so the title and episode read whole. */
+    folded: Boolean = false,
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ControlButton(PlayerIcons.Back, stringResource(R.string.action_back), onClick = onClose)
@@ -215,18 +237,24 @@ private fun TopBar(
                 }
             }
         }
-        onPlayOnTv?.let { ControlButton(PlayerIcons.Tv, stringResource(R.string.tv_play_on), onClick = it) }
+        if (!folded) onPlayOnTv?.let { ControlButton(PlayerIcons.Tv, stringResource(R.string.tv_play_on), onClick = it) }
         onPeople?.let { ControlButton(PlayerIcons.People, stringResource(R.string.together_people_button), onClick = it) }
-        onChat?.let { ControlButton(app.kaeri.design.ChatGlyphs.Chat, Strings.partyChatTitle(LocalContext.current), onClick = it) }
-        ControlButton(PlayerIcons.Subtitles, stringResource(R.string.player_subtitles_audio_picture), onClick = onTracks)
+        if (!folded) ControlButton(PlayerIcons.Subtitles, stringResource(R.string.player_subtitles_audio_picture), onClick = onTracks)
         ControlButton(PlayerIcons.Episodes, stringResource(R.string.player_episodes), onClick = onEpisodes)
-        MoreMenu(model, discussion, onSkipTimes)
+        MoreMenu(model, discussion, onSkipTimes, if (folded) onPlayOnTv else null, if (folded) onTracks else null)
     }
 }
 
 /** The More button and its menu, which holds the controls up while it is open. */
 @Composable
-private fun MoreMenu(model: PlayerModel, discussion: DiscussionEntry?, onSkipTimes: () -> Unit) {
+private fun MoreMenu(
+    model: PlayerModel,
+    discussion: DiscussionEntry?,
+    onSkipTimes: () -> Unit,
+    /** Folded in from a narrow header, first, with their icons: Play on TV and Subtitles. */
+    onPlayOnTv: (() -> Unit)? = null,
+    onTracks: (() -> Unit)? = null,
+) {
     var open by remember { mutableStateOf(false) }
     DisposableEffect(open) {
         model.hold("more", open) // i18n-skip
@@ -238,6 +266,22 @@ private fun MoreMenu(model: PlayerModel, discussion: DiscussionEntry?, onSkipTim
             ControlButton(PlayerIcons.More, stringResource(R.string.action_more)) { open = true }
         }
         Menu(expanded = open, onDismissRequest = { open = false }) {
+            if (onPlayOnTv != null) DropdownMenuItem(
+                text = { Text(stringResource(R.string.tv_play_on)) },
+                leadingIcon = { Icon(PlayerIcons.Tv, contentDescription = null) },
+                onClick = {
+                    open = false
+                    onPlayOnTv()
+                },
+            )
+            if (onTracks != null) DropdownMenuItem(
+                text = { Text(stringResource(R.string.player_subtitles_audio_picture)) },
+                leadingIcon = { Icon(PlayerIcons.Subtitles, contentDescription = null) },
+                onClick = {
+                    open = false
+                    onTracks()
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.player_mark_skip_times)) },
                 onClick = {
@@ -289,7 +333,15 @@ private fun MoreMenu(model: PlayerModel, discussion: DiscussionEntry?, onSkipTim
 }
 
 @Composable
-private fun BottomBar(model: PlayerModel, preview: SeekPreview?, ticks: List<Double>, modifier: Modifier) {
+private fun BottomBar(
+    model: PlayerModel,
+    preview: SeekPreview?,
+    ticks: List<ReactionTick>,
+    modifier: Modifier,
+    fullScreen: FullScreenButton? = null,
+    /** Narrow: the times hang under the seek line, which stays level with the buttons and takes their width. */
+    timesUnder: Boolean = false,
+) {
     val time = MaterialTheme.typography.labelLarge.tabular().copy(shadow = ControlShadow)
     val duration = model.duration ?: 0.0
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -300,16 +352,38 @@ private fun BottomBar(model: PlayerModel, preview: SeekPreview?, ticks: List<Dou
         }
         Spacer(Modifier.width(4.dp))
         StepButton(PlayerIcons.Forward, stringResource(R.string.player_forward_10)) { model.seekBy(10.0) }
-        Spacer(Modifier.width(8.dp))
-        Text(PlayerClock.label(model.position), style = time, color = ObiSilk.Silk, modifier = Modifier.widthIn(min = 44.dp))
-        SeekSlider(model, preview, ticks, Modifier.weight(1f).padding(horizontal = 12.dp))
-        Text(
-            PlayerClock.remaining(maxOf(0.0, duration - model.position)),
-            style = time,
-            color = ObiSilk.Silk,
-            textAlign = TextAlign.End,
-            modifier = Modifier.widthIn(min = 52.dp),
-        )
+        if (timesUnder) {
+            Box(Modifier.weight(1f)) {
+                SeekSlider(model, preview, ticks, Modifier.padding(horizontal = 12.dp))
+                // Under the handle, hanging past the row (the row keeps its height): the handle is 44 dp
+                // on the slider's 48, so it reaches 2 dp above the slider's bottom, and the times start
+                // 2 dp under it. Any higher and the handle crosses them at either end of the line.
+                Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp).offset(y = 20.dp)) {
+                    Text(PlayerClock.label(model.position), style = time, color = ObiSilk.Silk)
+                    Spacer(Modifier.weight(1f))
+                    Text(PlayerClock.remaining(maxOf(0.0, duration - model.position)), style = time, color = ObiSilk.Silk, textAlign = TextAlign.End)
+                }
+            }
+        } else {
+            Spacer(Modifier.width(8.dp))
+            Text(PlayerClock.label(model.position), style = time, color = ObiSilk.Silk, modifier = Modifier.widthIn(min = 44.dp))
+            SeekSlider(model, preview, ticks, Modifier.weight(1f).padding(horizontal = 12.dp))
+            Text(
+                PlayerClock.remaining(maxOf(0.0, duration - model.position)),
+                style = time,
+                color = ObiSilk.Silk,
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(min = 52.dp),
+            )
+        }
+        if (fullScreen != null) {
+            Spacer(Modifier.width(4.dp))
+            ControlButton(
+                if (fullScreen.on) PlayerIcons.ExitFullScreen else PlayerIcons.FullScreen,
+                stringResource(if (fullScreen.on) R.string.player_exit_full_screen else R.string.player_enter_full_screen),
+                onClick = fullScreen.onClick,
+            )
+        }
     }
 }
 
@@ -336,6 +410,22 @@ private fun StepButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
+/** A reaction's tick on the seek line: where, and what TalkBack says of it ("You laughed at 10:17"). */
+data class ReactionTick(val at: Double, val label: String) {
+    companion object {
+        /** The ticks by place on a line [width] px long: those within [near] px share one place, said in turn. */
+        fun grouped(ticks: List<ReactionTick>, duration: Double, width: Float, near: Float): List<Pair<Float, String>> {
+            val places = mutableListOf<Pair<Float, MutableList<String>>>()
+            for (tick in ticks.sortedBy { it.at }) {
+                val x = (tick.at / duration).toFloat().coerceIn(0f, 1f) * width
+                val last = places.lastOrNull()
+                if (last != null && x - last.first < near) last.second += tick.label else places += x to mutableListOf(tick.label)
+            }
+            return places.map { (x, words) -> x to words.joinToString(", ") } // i18n-skip
+        }
+    }
+}
+
 /**
  * The Expressive slider with the board's track: 16 dp, 24 while touched, amber up to the handle,
  * #727892 after it with the opening and the ending in haze, 2 dp gaps between the stretches and
@@ -344,8 +434,11 @@ private fun StepButton(icon: ImageVector, label: String, onClick: () -> Unit) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<Double>, modifier: Modifier) {
+internal fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<ReactionTick>, modifier: Modifier) {
     val haptics = LocalHapticFeedback.current
+    // A line that leaves the screen mid-drag never hears the release: the scrub would stay on,
+    // the controls held and the bubble up for good (F64). The finger never let go, so it drops.
+    DisposableEffect(model) { onDispose { model.cancelScrub() } }
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val dragged by touch.collectIsDraggedAsState()
@@ -398,8 +491,8 @@ private fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<Do
         Canvas(Modifier.fillMaxWidth().height(48.dp)) {
             val handle = (model.position / duration).toFloat().coerceIn(0f, 1f) * size.width
             var last = -100f
-            for (at in ticks) {
-                val x = (at / duration).toFloat().coerceIn(0f, 1f) * size.width
+            for (tick in ticks) {
+                val x = (tick.at / duration).toFloat().coerceIn(0f, 1f) * size.width
                 if (x - last < 4.dp.toPx() || kotlin.math.abs(x - handle) < 8.dp.toPx()) continue
                 last = x
                 drawRoundRect(ObiSilk.Haze, Offset(x - 1.dp.toPx(), 6.dp.toPx()), Size(2.dp.toPx(), 6.dp.toPx()), CornerRadius(1.dp.toPx()))
@@ -488,6 +581,22 @@ private fun SeekSlider(model: PlayerModel, preview: SeekPreview?, ticks: List<Do
         },
         track = { SeekTrack(it, segments, model.buffered, duration, trackHeight, model.provisional) },
     )
+    // What the ticks say to TalkBack, with nothing drawn: a node over each, and ticks within 4 dp
+    // one node naming each reaction. Where the handle hides a tick, it is still said. Over the
+    // slider, not under it: TalkBack never sees a node that a later one covers whole, and the
+    // slider covers its 48 dp. They take no touches, so the slider still gets every one.
+    if (ticks.isNotEmpty() && sliderWidth > 0) {
+        val near = with(density) { 4.dp.toPx() }
+        val said = remember(ticks, sliderWidth, duration, near) { ReactionTick.grouped(ticks, duration, sliderWidth.toFloat(), near) }
+        for ((x, words) in said) {
+            Box(
+                Modifier
+                    .offset { IntOffset((x - 4.dp.toPx()).roundToInt(), 4.dp.roundToPx()) }
+                    .size(8.dp, 10.dp)
+                    .semantics { contentDescription = words },
+            )
+        }
+    }
     }
 }
 

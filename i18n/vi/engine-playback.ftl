@@ -1,6 +1,8 @@
 notice-reason = { $reason }
 cause-no-sources = Chưa thiết lập { -source-pl }. Hãy thêm một { -source } trong mục { -source-cap-pl }.
 cause-no-connection = Không có kết nối. Hãy thử lại khi bạn trực tuyến.
+cause-title-lookup-unreachable = Không thể kết nối AniList để tra cứu tựa phim. Hãy thử lại sau giây lát.
+cause-title-lookup-trouble = AniList gặp sự cố khi tra cứu tựa phim. Hãy thử lại sau giây lát.
 notice-not-aired = Tập { $episode } sẽ phát sóng { $when }.
 notice-not-aired-yet = Tập { $episode } chưa phát sóng. Tập { $next } sẽ phát sóng { $when }.
 cause-airs-today = hôm nay lúc { $time }
@@ -106,11 +108,4 @@ notice-episodes-queued-existing-stopped = { $count ->
    *[other] Đã thêm { $count } tập vào hàng chờ, sau đó dừng. { $existing } { $reason }
  }
 notice-keep-next-full = Không đủ dung lượng trống để giữ các tập sau đã tải. Hãy giải phóng thêm dung lượng để tải thêm.
-party-needs-server = Hãy chọn máy chủ cho { -watch-party } trước, dưới tên syncplay.server. { $server } do { $operator } vận hành.
-party-choose-server = Hãy chọn máy chủ cho { -watch-party } trước. { $server } do { $operator } vận hành.
 notice-no-party = { -watch-party-cap-pl } không có trong phiên bản { -app-name } này.
-party-needs-room = Một buổi { -watch-party } cần một phòng để gặp nhau. Hãy chọn phòng trước.
-party-server-lost = Mất máy chủ của { -watch-party }. Đang thử lại.
-party-rejoined = Đã trở lại { -watch-party }.
-party-left = Đã rời { -watch-party }.
-party-server-unreachable = Không kết nối được với { $server }. Hãy kiểm tra máy chủ hoặc thử lại.

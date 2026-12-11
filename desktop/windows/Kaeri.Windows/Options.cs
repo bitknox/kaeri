@@ -34,13 +34,16 @@ namespace Kaeri.Windows;
 /// <param name="Send">Testing build: a Send to e-reader dialog in a state for a screenshot: preparing, waiting, failed or ready.</param>
 /// <param name="Feed">Testing build: the feed pane told as on or paused, never switched on.</param>
 /// <param name="Still">Testing build: a still shot at that many seconds (<c>24</c>, <c>0.3</c>) on the engine's still clock. With <c>--show=starting-&lt;state&gt;</c> the made-up start is held at that moment, as a <c>-&lt;seconds&gt;</c> suffix holds it; with any other scene the scene's made-up waits (mock sources, a slow fake AniList) are held there from the start, as <c>KAERI_STILL_AT</c> holds them. Without it everything runs on the wall clock, as recordings need.</param>
+/// <param name="RoomLive">Testing build: <c>--room-live</c>, for the cross-device session. Rooms use the release's public relays (<c>testing_room_public_relays</c>, called before the engine starts). Every episode of the watching scene streams <c>--media</c>. No fake room starts, and the session driver's pipe (<see cref="SessionDrive"/>) opens.</param>
+/// <param name="Muted">Testing build: <c>--muted</c>, the player starts with mpv's own mute on (<c>mute=yes</c>) and its audio output running, so a session's apps play silently without anything touching the machine's volume.</param>
+/// <param name="Home">Testing build: <c>--home=&lt;dir&gt;</c>, a fixture scene's root kept between runs instead of a new temporary one, so a relaunch finds the last run's store (the session's F5 check). A full path; never the profile's own folders (<see cref="Kaeri.App.AppDirs.ScratchRoot"/>).</param>
 /// <param name="Opens">The link the app was opened with, a <c>kaeri://</c> link, a magnet link or a torrent file, as the installer's <c>kaeri.exe "%1"</c> hands it over.</param>
 public sealed record Options(
     string? Scene, string? Media, string? Page, uint? Title, string? Query, bool Play,
     string? Pane, int? Width, int? Height, bool KeepControls, bool Downloads, bool AskClose,
     bool Showcase = false, bool Join = false, string? Select = null, string? Show = null,
     bool Welcome = false, bool Offline = false, bool Shortcuts = false, string? Opens = null, string? UpdateFrom = null, string? Language = null, string? Hide = null, string? UpNext = null, bool CrashProbe = false,
-    string? Work = null, string? Read = null, string? Send = null, string? Feed = null, string? Still = null)
+    string? Work = null, string? Read = null, string? Send = null, string? Feed = null, string? Still = null, bool RoomLive = false, bool Muted = false, string? Home = null)
 {
     public bool Fixture => Scene is not null;
 
@@ -52,11 +55,11 @@ public sealed record Options(
     public static Options Parse(IEnumerable<string> args)
     {
         string? scene = null, media = null, page = null, query = null, pane = null, select = null, show = null, updateFrom = null, language = null, hide = null, upNext = null;
-        string? work = null, read = null, send = null, feed = null, still = null;
+        string? work = null, read = null, send = null, feed = null, still = null, home = null;
         uint? title = null;
         int? width = null, height = null;
         bool play = false, keep = false, downloads = false, askClose = false, showcase = false, join = false;
-        bool welcome = false, offline = false, shortcuts = false, crashProbe = false;
+        bool welcome = false, offline = false, shortcuts = false, crashProbe = false, roomLive = false, muted = false;
         var opens = Kaeri.App.Link.InArguments(args);
         foreach (var arg in args)
         {
@@ -91,9 +94,14 @@ public sealed record Options(
                 case "--send": send = value; break;
                 case "--feed": feed = value; break;
                 case "--still": still = value; break;
+                case "--room-live": roomLive = true; break;
+                case "--muted": muted = true; break;
+                case "--home": home = value; break;
                 // A change AniList kept refusing until it stopped being sent, which the scene
                 // reads from the environment, for the one-time notice's shots.
                 case "--dropped": Environment.SetEnvironmentVariable("KAERI_FIXTURES_DROPPED", "1"); break;
+                // Every fade and ease this many times slower, for a motion run shot a second apart.
+                case "--motion-scale": Environment.SetEnvironmentVariable("KAERI_MOTION_SCALE", value); break;
 #endif
                 case "--size":
                     if (value.Split('x') is [var w, var h] && int.TryParse(w, out var wi) && int.TryParse(h, out var hi))
@@ -101,6 +109,6 @@ public sealed record Options(
                     break;
             }
         }
-        return new(scene, media, page, title, query, play, pane, width, height, keep, downloads, askClose, showcase, join, select, show, welcome, offline, shortcuts, opens, updateFrom, language, hide, upNext, crashProbe, work, read, send, feed, still);
+        return new(scene, media, page, title, query, play, pane, width, height, keep, downloads, askClose, showcase, join, select, show, welcome, offline, shortcuts, opens, updateFrom, language, hide, upNext, crashProbe, work, read, send, feed, still, roomLive, muted, home);
     }
 }

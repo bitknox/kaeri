@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">Belum ada sumber-sumber yang diatur. Tambahkan satu di layar Sumber-sumber.</string>
     <string name="cause_no_connection">Tidak ada koneksi. Coba lagi saat kamu kembali online.</string>
+    <string name="cause_title_lookup_unreachable">Tidak bisa menghubungi AniList untuk mencari judulnya. Coba lagi sebentar lagi.</string>
+    <string name="cause_title_lookup_trouble">AniList mengalami masalah saat mencari judulnya. Coba lagi sebentar lagi.</string>
     <string name="notice_not_aired">Episode %1$d tayang %2$s.</string>
     <string name="notice_not_aired_yet">Episode %1$d belum tayang. Episode %2$d tayang %3$s.</string>
     <string name="cause_airs_today">hari ini pukul %1$s</string>
@@ -187,14 +189,7 @@
         <item quantity="other">%1$,d episode masuk antrean, lalu berhenti. %2$s %3$s</item>
     </plurals>
     <string name="notice_keep_next_full">Ruang kosong tidak cukup untuk menyimpan episode setelahnya. Kosongkan ruang untuk mengunduh lebih banyak.</string>
-    <string name="party_needs_server">Pilih server untuk nonton bareng dulu, sebagai syncplay.server. %1$s dijalankan oleh %2$s.</string>
-    <string name="party_choose_server">Pilih server untuk nonton bareng dulu. %1$s dijalankan oleh %2$s.</string>
     <string name="notice_no_party">Nonton bareng tidak tersedia di versi Kaeri ini.</string>
-    <string name="party_needs_room">Untuk nonton bareng diperlukan ruangan. Pilih satu dulu.</string>
-    <string name="party_server_lost">Koneksi ke server nonton bareng terputus. Mencoba lagi.</string>
-    <string name="party_rejoined">Kembali ke nonton bareng.</string>
-    <string name="party_left">Keluar dari nonton bareng.</string>
-    <string name="party_server_unreachable">Tidak bisa menjangkau %1$s. Periksa servernya, atau coba lagi.</string>
     <string name="reading_next_chapter">Bab %1$s</string>
     <string name="reading_usually_mondays">Biasanya hari Senin</string>
     <string name="reading_usually_tuesdays">Biasanya hari Selasa</string>
@@ -2387,6 +2382,8 @@
     <string name="player_subs_bg_box">Kotak</string>
     <string name="player_subs_more">Selengkapnya di Pengaturan…</string>
     <string name="player_sheet_episodes_loading">Daftar episode sedang dimuat.</string>
+    <string name="player_enter_full_screen">Masuk ke layar penuh</string>
+    <string name="player_exit_full_screen">Keluar dari layar penuh</string>
     <string name="private_mode">Mode pribadi</string>
     <string name="private_mode_detail">Apa pun yang Anda tonton atau baca tidak disimpan atau disinkronkan sampai mode ini dimatikan atau Kaeri ditutup.</string>
     <string name="private_mode_limits">sumber-sumber dan nonton bareng Anda tetap melihat apa yang Anda buka.</string>
@@ -2984,6 +2981,34 @@
     </plurals>
     <string name="notif_chapter_hidden">Bab baru</string>
     <string name="notif_chapter_read">Baca</string>
+    <string name="room_state_catching_up">Mengejar</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Ponsel Android</string>
+    <string name="room_member_kind_android_tablet">Tablet Android</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Komputer Linux</string>
+    <string name="room_member_kind_windows">PC Windows</string>
+    <string name="room_member_kind_terminal">Komputer</string>
+    <string name="room_guest_name">Tamu</string>
+    <string name="room_bar_label">%1$s, menonton bersama %2$s</string>
+    <string name="room_chat_name_changed">%1$s sekarang %2$s</string>
+    <string name="room_chat_you_name_changed">Sekarang kamu %1$s</string>
+    <string name="room_name_title">Namamu di ruang</string>
+    <string name="room_name_line">Semua orang di ruang melihat nama ini, dan tautan undanganmu membawanya.</string>
+    <string name="room_name_empty">Jika kosong, orang lain melihat %1$s.</string>
+    <string name="room_name_count">%1$d / %2$d</string>
+    <string name="room_name_change">Ganti namamu…</string>
+    <string name="room_name_save">Simpan</string>
+    <string name="room_name_field">Nama</string>
+    <string name="room_name_own_hint">Ganti namamu</string>
+    <string name="room_name_tv_ok_hint">OK untuk ganti namamu</string>
+    <string name="room_invited_as">Orang lain melihatmu sebagai %1$s</string>
+    <string name="room_invited_as_change">Ganti</string>
+    <string name="room_invited">Kamu diundang</string>
+    <string name="room_chat_seen_as">Orang lain di ruang melihatmu sebagai %1$s.</string>
+    <string name="room_chat_set_name">Atur nama</string>
     <string name="seasonal_previous">Musim sebelumnya</string>
     <string name="seasonal_next">Musim berikutnya</string>
     <string name="seasonal_loading">Memuat musim ini</string>

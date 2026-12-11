@@ -8,7 +8,12 @@ namespace Kaeri.App;
 /// <summary>One broadcast: a title's episode and when it airs, in Unix seconds.</summary>
 public sealed record Broadcast(Entry Entry, uint Episode, long Airs, long? Was)
 {
-    public bool Watched => Entry.Progress is { } p && p.Done >= Episode;
+    /// <summary>
+    /// This episode is watched, as the engine marks the row from history (<c>airing_watched</c>).
+    /// Never the title's count of watched episodes, which ran past episodes not yet aired once one
+    /// was watched out of order or outside the numbering.
+    /// </summary>
+    public bool Watched => Entry.AiringWatched;
 
     /// <summary>Aired and not watched: the water dot.</summary>
     public bool IsNew(long now) => Airs <= now && !Watched;
@@ -77,20 +82,29 @@ public static class Calendar
         entry.ListStatus is not LibrarySegment.Dropped &&
         (entry.Progress is not null || entry.ListStatus is LibrarySegment.Watching or LibrarySegment.Planning);
 
-    /// <summary>The broadcasts in <paramref name="rows"/>, oldest first, each title as it now stands.</summary>
-    public static List<Broadcast> Broadcasts(IEnumerable<Entry> rows, long anchor, Known known, bool mine)
+    /// <summary>
+    /// The broadcasts in <paramref name="rows"/>, oldest first, each title as it now stands. Each
+    /// is dated by its own instant (<c>airing_at</c>), never the window's anchor plus
+    /// <c>AiringIn</c>: that counts from when the engine built the row, so a page loaded later
+    /// landed early by however long after the anchor it was asked for.
+    /// </summary>
+    public static List<Broadcast> Broadcasts(IEnumerable<Entry> rows, Known known, bool mine)
     {
         var list = new List<Broadcast>();
         foreach (var row in rows)
         {
-            if (row.AiringIn is not { } airingIn || row.AiringEpisode is not { } episode)
+            if (row.AiringAt is not { } airs || row.AiringEpisode is not { } episode)
                 continue;
             var entry = row;
             if (known.Entry(row.Id) is { } now)
                 entry = row with { Progress = now.Progress, ListStatus = now.ListStatus ?? row.ListStatus };
+            // An episode watched since the calendar came is ticked by the title's table.
+            if (known.Episodes.TryGetValue(row.Id, out var table) &&
+                table.FirstOrDefault(e => e.Number.Trim() == episode.ToString(CultureInfo.InvariantCulture)) is { } mark)
+                entry = entry with { AiringWatched = mark.Completed };
             if (mine && !IsMine(entry))
                 continue;
-            list.Add(new Broadcast(entry, episode, anchor + airingIn, row.DelayedFrom));
+            list.Add(new Broadcast(entry, episode, airs, row.DelayedFrom));
         }
         list.Sort((a, b) => a.Airs.CompareTo(b.Airs));
         return list;

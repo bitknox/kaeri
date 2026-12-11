@@ -18,12 +18,7 @@ impl Command {
     /// Play `episode` of `id` from where it was left, or the start when it was not: see
     /// [`Command::Play`].
     pub fn play(id: AnilistId, episode: impl Into<String>) -> Self {
-        Self::Play { id, episode: episode.into(), from_start: false }
-    }
-
-    /// Play `episode` of `id` with a party set up in the settings: see [`Command::PlayParty`].
-    pub fn play_party(id: AnilistId, episode: impl Into<String>) -> Self {
-        Self::PlayParty { id, episode: episode.into(), server: None, room: None, name: None }
+        Self::Play { id, episode: episode.into(), from_start: false, translation: None }
     }
 
     /// What to call this in the activity row, or `None` for work nobody waits on: writes that
@@ -64,7 +59,6 @@ impl Command {
             Self::Play { episode, .. } | Self::PlaySource { episode, .. } => {
                 format!("starting ep {episode}")
             }
-            Self::PlayParty { episode, .. } => format!("starting ep {episode} for the party"),
             Self::CastTo { episode, .. } => format!("casting ep {episode}"),
             Self::LoadSources { episode, .. } => format!("listing sources for ep {episode}"),
             Self::LoadSourceOptions(_) => "checking sources".into(),
@@ -456,11 +450,19 @@ pub enum Command {
     /// [`Event::Resumed`](crate::event::Event::Resumed), unless `from_start`: then it opens at
     /// the beginning, as "Play from the beginning" asks, and says nothing of where it was left.
     /// Either way the stored position follows the playback from there, as it plays.
+    ///
+    /// `translation` is sub or dub for this play, as the viewer chose it after a start that
+    /// failed: it goes for this title as a pick in the player does (the episodes it rolls on
+    /// to, and the player's Sources), over the show's own setting, until another is picked.
+    /// Nothing session-wide changes: Settings keep theirs, and every other title plays by
+    /// them. `None` plays as the title would.
     Play {
         id: AnilistId,
         episode: String,
         #[cfg_attr(feature = "ffi", uniffi(default))]
         from_start: bool,
+        #[cfg_attr(feature = "ffi", uniffi(default))]
+        translation: Option<kaeri_core::media::Translation>,
     },
     /// Cast an episode to a TV with Chromecast built in, as a play does: the streams are found
     /// here, and the TV plays what this device serves it or fetches by itself. `device` is the
@@ -476,55 +478,8 @@ pub enum Command {
     },
     /// Stop casting: the TV goes back to what it showed, and plays open here again.
     StopCasting,
-    /// Play an episode with a watch party: join the room on a Syncplay server, then resolve the
-    /// episode from this device's own sources and play it, kept with the room. Answered with
-    /// [`Event::PartyJoined`] once in the room, and [`Event::PartyLeft`] with why when the server
-    /// can't be reached or refuses.
-    ///
-    /// An episode none of the sources has leaves this device in the room without playing, with
-    /// [`Event::PartyNoSource`] for the dialog that offers Choose source; any play after that
-    /// plays with the room.
-    ///
-    /// Each of `server`, `room` and `name` left out is the party's already joined, or else the
-    /// settings': the last server used, a room set there or a new one, and the name. What the
-    /// terminal sends, from its settings.
-    ///
-    /// [`Event::PartyJoined`]: crate::event::Event::PartyJoined
-    /// [`Event::PartyLeft`]: crate::event::Event::PartyLeft
-    /// [`Event::PartyNoSource`]: crate::event::Event::PartyNoSource
-    PlayParty {
-        id: AnilistId,
-        episode: String,
-        /// `host:port`, or a host on Syncplay's port.
-        #[cfg_attr(feature = "ffi", uniffi(default))]
-        server: Option<String>,
-        #[cfg_attr(feature = "ffi", uniffi(default))]
-        room: Option<String>,
-        /// The name the room sees.
-        #[cfg_attr(feature = "ffi", uniffi(default))]
-        name: Option<String>,
-    },
-    /// Ask for what the form that starts a party opens with: answered with
-    /// [`Event::PartyForm`](crate::event::Event::PartyForm).
-    LoadPartyForm,
-    /// Join a party without starting anything: what is playing now plays with the room, and so
-    /// does every play after, until [`Command::PartyLeave`]. What the player's people button
-    /// starts. Joining another room leaves the one before.
-    PartyJoin {
-        server: String,
-        room: String,
-        /// The settings' name when `None`.
-        #[cfg_attr(feature = "ffi", uniffi(default))]
-        name: Option<String>,
-    },
-    /// Say whether this member is ready. When every member is, play starts.
-    PartyReady {
-        ready: bool,
-    },
-    /// Leave the party. What is playing goes on from where it is, as a private session.
-    PartyLeave,
-    /// The lobby and the rooms kept: see [`PartyCommand`](crate::party::PartyCommand).
-    Party(crate::party::PartyCommand),
+    // The room: see `RoomCommand`.
+    Room(crate::room::RoomCommand),
     /// List the selectable releases for one episode, for the Sources overlay.
     LoadSources {
         id: AnilistId,

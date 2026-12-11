@@ -240,6 +240,12 @@ cause-no-sources = Hiçbir kaynak ayarlanmadı. Kaynaklar ekranını açıp bir 
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = Bağlantı yok. Çevrimiçi olunca tekrar dene.
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = Başlığı aramak için AniList'e ulaşılamadı. Biraz sonra yeniden deneyin.
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = AniList başlığı ararken sorun yaşadı. Biraz sonra yeniden deneyin.
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = Bölüm { $episode }, { $when } yayınlanacak.
 
@@ -539,29 +545,8 @@ notice-episodes-queued-existing-stopped =
 # Toast when keep next found no room for another episode.
 notice-keep-next-full = Sonraki bölümleri tutmak için yeterli boş alan yok. Daha fazla indirmek için biraz alan açın.
 
-# Message when a watch party was asked for with no server chosen. The names are a suggested server and who runs it. Terminal only: the engine never sends it to the apps.
-party-needs-server = Önce birlikte izleme için bir sunucu seçin, syncplay.server olarak. { $server } sunucusu { $operator } tarafından işletiliyor.
-
-# Message when an app asked for a watch party with no server chosen. The names are a suggested server and who runs it.
-party-choose-server = Önce birlikte izleme için bir sunucu seçin. { $server } sunucusu { $operator } tarafından işletiliyor.
-
 # Toast when a watch party is asked for in a build without watch parties.
 notice-no-party = Birlikte izlemeler bu Kaeri sürümünde yok.
-
-# Message when a watch party was asked for with no room named.
-party-needs-room = Birlikte izleme için bir oda gerekli. Önce birini seçin.
-
-# Message in a watch party when its server connection dropped and is retried.
-party-server-lost = Birlikte izleme sunucusuyla bağlantı koptu. Yeniden deneniyor.
-
-# Message in a watch party when the connection came back.
-party-rejoined = Birlikte izlemeye yeniden bağlandı.
-
-# Message when the person left a watch party.
-party-left = Birlikte izlemeden ayrıldı.
-
-# Message when a watch party's server could not be reached, in the lobby or when looking in.
-party-server-unreachable = { $server } sunucusuna ulaşılamadı. Sunucuyu kontrol edin ya da yeniden deneyin.
 
 # Under a cover: the chapter that is next to read. The chapter is its number, such as 44 or 10.5.
 reading-next-chapter = Bölüm { $chapter }
@@ -1766,13 +1751,6 @@ party-choose-a-source = Bir kaynak seçin
 # Line when no source lists the watch party's episode. A plugin store adds plugins, which add sources.
 party-sources-none-listed = Hiçbir kaynak { $episode }. bölümü listelemiyor. Kaynaklar, bir eklenti mağazasından eklediğiniz eklentilerden gelir.
 
-# Line above the list of sources that have the watch party's episode.
-party-sources-found-line =
-    { $count ->
-        [one] Bir kaynak bu bölümü içeriyor. Seçtiğiniz birlikte izleme ile oynar.
-       *[other] { $count } kaynak bu bölümü içeriyor. Seçtiğiniz birlikte izleme ile oynar.
-    }
-
 # Notice when the player could not start, or could not be reached to add a track.
 player-could-not-start = Oynatıcı başlatılamadı. Yeniden deneyin ya da başka bir kaynak seçin.
 
@@ -2198,6 +2176,9 @@ settings-note-cast-tvs-computer = Bunlar, TV'de oynat grubunda Chromecast altın
 
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = Bu açıkken yerleşik Chromecast'li bir TV torrent oynatabilir. Bölüm oynadığı sürece onu bu bilgisayar gönderir.
+
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Doğal
 
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Eklenti mağazalarını aç
@@ -3151,9 +3132,6 @@ keys-action-toggle-demo = Demoyu kaldır ya da ekle
 keys-action-download-range = Bölüm aralığını indir
 
 # Action label in the help overlay and the command palette.
-keys-action-play-party = Birlikte izlemede oynat
-
-# Action label in the help overlay and the command palette.
 keys-action-toggle-watched = İzlendi durumunu değiştir
 
 # Action label in the help overlay and the command palette.
@@ -3553,24 +3531,18 @@ nav-rail-collapsed = Dar
 nav-rail-hidden = Gizli
 
 # Status line hint beside a key, saying what that key does here. Keep it to a word or two.
-keys-hint-ready = Hazır
-
-# Status line hint beside a key, saying what that key does here. Keep it to a word or two.
 keys-hint-copy-link = Bağlantıyı kopyala
-
-# Status line hint beside a key, saying what that key does here. Keep it to a word or two.
-keys-hint-leave-party = Ayrıl
 
 # Status line hint beside a key, saying what that key does here. Keep it to a word or two.
 keys-hint-say = Söyle
 
-# Status line hint beside a key, on a watch party member's row: hide their lines and reactions for the party. Keep it to a word or two.
+# Status line hint beside a key, on a room member's row: hide their lines and reactions on this device. Keep it to a word or two.
 keys-hint-mute = Sustur
 
-# Status line hint beside a key, on a muted watch party member's row: show their lines again. Keep it to a word or two.
+# Status line hint beside a key, on a muted room member's row: show their lines again. Keep it to a word or two.
 keys-hint-unmute = Sesi aç
 
-# Status line hint beside a key: turns Hide chat on, which keeps chat lines and reactions off the screen in every watch party. Keep it to a word or two.
+# Status line hint beside a key: turns Hide chat on, which keeps chat lines and reactions off the screen in every room. Keep it to a word or two.
 keys-hint-hide-chat = Sohbeti gizle
 
 # Status line hint beside a key: turns Hide chat off again. Keep it to a word or two.
@@ -4309,9 +4281,6 @@ settings-value-player-ui-mpv = Sizin mpv yapılandırmanız
 # Value of the download folder setting when no folder is set.
 settings-value-download-dir-default = Torrent önbelleğinde tutulur
 
-# Value of the Syncplay room setting when no room is set.
-settings-value-room-unset = Ayarlanmadı (birlikte izlemeler için gerekli)
-
 # Value of the seeding ratio setting: seed until the ratio is reached.
 settings-value-seed-ratio = Oran { $ratio } olana kadar
 
@@ -4413,15 +4382,6 @@ settings-label-keep-seeding = Paylaşmaya devam et
 
 # Settings row: a command run when a download finishes.
 settings-label-download-hook = Her indirmeden sonra
-
-# Settings row: Syncplay { -watch-party-pl }.
-settings-label-syncplay = Syncplay birlikte izlemeler
-
-# Settings row: the Syncplay server.
-settings-label-syncplay-server = Syncplay sunucusu
-
-# Settings row: the Syncplay room.
-settings-label-syncplay-room = Syncplay odası
 
 # Settings row: whether the app checks for a new version.
 settings-label-update-check = Güncellemeleri denetle
@@ -4530,15 +4490,6 @@ settings-note-keep-seeding = Yükleme tasarrufu için varsayılan olarak kapalı
 
 # Note under the after each download row.
 settings-note-download-hook = Bir komut yazmak için Enter tuşuna basın. Her tamamlanan indirmeden sonra çalışır.
-
-# Note under the Syncplay row. The key is the one that plays a single episode in a { -watch-party }.
-settings-note-syncplay = Aşağıda ayarlanan odada tek bir bölümü oynatmak için { $key } tuşuna basın. Açıkken her oynatma oraya gider.
-
-# Note under the Syncplay server row.
-settings-note-syncplay-server = host:port yazmak için Enter tuşuna basın. Siz seçene kadar sunucu yoktur.
-
-# Note under the Syncplay room row.
-settings-note-syncplay-room = Bir arkadaşınızın odasını yazmak için Enter tuşuna basın. Kimsenin tahmin edemeyeceği bir oda başlatmak için boş bırakın.
 
 # Note under the check for updates row.
 settings-note-update-check = Başlangıçta günde bir kez, önbelleğe alınmış tek bir istek yapılır.
@@ -5640,12 +5591,6 @@ hint-open-stores = Kaynaklar bölümüne gidin ve eklenti mağazaları açmak i�
 # What the terminal says beside the notice that Kitsu signs in from the Accounts screen.
 hint-kitsu-credentials = Kimlik bilgilerinizi girmek için satırında Enter'a basın.
 
-# Toast when a { -watch-party } is joined.
-party-joined = { $server } üzerindeki { $room } odasındaki birlikte izlemeye katıldınız.
-
-# Toast when the party's episode has no { -source } here. The reason says why.
-party-no-source-still-in = { $reason } Hâlâ birlikte izlemedesiniz.
-
 # Status line while the { -source-pl } are rebuilt after a change.
 status-reloading-sources = kaynaklar yeniden yükleniyor…
 
@@ -5654,15 +5599,6 @@ pin-unavailable = { $name } bu başlık için sabitlendi ama kullanılamıyor. D
 
 # Name of the Together section in the terminal's rail, on the key 0.
 tui-together-section = Birlikte
-
-# Prompt of the Join line in the Together section.
-tui-together-join-prompt = bağlantı ya da kod
-
-# Line under "Chat is hidden" in the Together section's conversation, while Hide chat is on.
-tui-together-chat-hidden-line = Satırlar ve tepkiler hiçbir partide oynatıcıda görünmez.
-
-# Toast when what was typed in the Together section's Join line is neither a link nor a code.
-tui-together-not-a-link = Bu bir parti bağlantısı ya da kodu değil.
 
 # Second line of a recent room nobody else was in. The time is already formatted, such as Tuesday.
 tui-together-recent-alone = { $episode }. bölüm · { $when }
@@ -9214,6 +9150,12 @@ player-subs-more = Ayarlar'da daha fazlası…
 # Player, the episode list in the Episodes panel or sheet: shown under placeholder rows before the list arrives.
 player-sheet-episodes-loading = Bölüm listesi geliyor.
 
+# Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.
+player-enter-full-screen = Tam ekrana geç
+
+# Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.
+player-exit-full-screen = Tam ekrandan çık
+
 # The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.
 private-mode = Gizli mod
 
@@ -10927,6 +10869,82 @@ notif-chapter-hidden = Yeni bölüm
 
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Oku
+
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+room-state-catching-up = Yetişiyor
+
+room-member-kind-mac = Mac
+
+room-member-kind-iphone = iPhone
+
+room-member-kind-ipad = iPad
+
+room-member-kind-android-phone = Android telefon
+
+room-member-kind-android-tablet = Android tablet
+
+room-member-kind-android-tv = Android TV
+
+room-member-kind-linux = Linux bilgisayar
+
+room-member-kind-windows = Windows PC
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = Bilgisayar
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = Misafir
+
+# Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+room-bar-label = { $show }, { $names } ile birlikte izliyorsun
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } artık { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = Artık { $name } adındasın
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Odalardaki adın
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Odadaki herkes bu adı görür ve davet bağlantıların onu taşır.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Boş bırakılırsa diğerleri { $device } görür.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Adını değiştir…
+
+# Button that keeps the new name.
+room-name-save = Kaydet
+
+# Label of the name field.
+room-name-field = Ad
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Adını değiştir
+
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+room-name-tv-ok-hint = OK ile adını değiştir
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Diğerleri seni { $name } olarak görür
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Değiştir
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = Davet edildin
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Odadaki diğerleri seni { $name } olarak görür.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Bir ad belirle
 
 # Button that shows the season before.
 seasonal-previous = Önceki sezon

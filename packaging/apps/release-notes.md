@@ -67,6 +67,9 @@ kaeri:// links. The installer is not code-signed, so SmartScreen stops it the fi
 choose More info, then Run anyway. A new release installs over the one before and keeps your
 library and settings.
 
+On a PC without a graphics card, or wherever the picture is drawn in software, upscaling turns
+itself off so that playback keeps up.
+
 ### Linux
 
 `Kaeri-@VERSION@-x86_64.AppImage`, or `Kaeri-@VERSION@-aarch64.AppImage` on

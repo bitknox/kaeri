@@ -57,9 +57,6 @@ pub fn label(key: SettingKey) -> String {
         K::MergeSubtitles => t::settings_label_merge_subtitles(),
         K::KeepSeeding => t::settings_label_keep_seeding(),
         K::DownloadHook => t::settings_label_download_hook(),
-        K::Syncplay => t::settings_label_syncplay(),
-        K::SyncplayServer => t::settings_label_syncplay_server(),
-        K::SyncplayRoom => t::settings_label_syncplay_room(),
         K::UpdateCheck => t::settings_label_update_check(),
         K::UpdateBeta => t::updates_beta(),
         K::Presence => t::settings_label_presence(),
@@ -182,7 +179,6 @@ pub fn is_switch(key: SettingKey) -> bool {
             | K::Presence
             | K::PresenceTitle
             | K::Torrents
-            | K::Syncplay
             | K::UpdateCheck
             | K::UpdateBeta
             | K::SpoilerProtection
@@ -258,7 +254,8 @@ pub fn choices(key: SettingKey) -> Vec<Choice> {
             .collect(),
         K::Upscaling => strs(&[
             ("off", "off", t::value_off()),
-            ("natural", "natural · ArtCNN", t::settings_value_upscaling_natural()), // i18n-skip
+            // Linux's renderer runs no ArtCNN (F91): the look alone, no shader named.
+            ("natural", "natural · ArtCNN", t::settings_upscaling_natural_plain()), // i18n-skip
             ("sharp", "sharp · Anime4K", t::settings_value_upscaling_sharp()),      // i18n-skip
         ]),
         K::Translation => {
@@ -484,6 +481,16 @@ mod tests {
         let view = SettingsView::default();
         assert!(is_on(&row(&view, SettingKey::AutoNext)));
         assert!(!is_on(&row(&view, SettingKey::Torrents)));
+    }
+
+    #[test]
+    fn natural_names_no_shader_on_linux() {
+        // F91: Linux's renderer runs no ArtCNN, so Natural's label names none; the engine's
+        // row still says "natural · ArtCNN", and finds the choice by it.
+        let labels: Vec<String> =
+            choices(SettingKey::Upscaling).iter().map(Choice::label).collect();
+        assert!(labels.iter().all(|l| !l.contains("ArtCNN")), "{labels:?}");
+        assert!(labels.contains(&"Natural".to_owned()), "{labels:?}");
     }
 
     #[test]

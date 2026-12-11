@@ -58,5 +58,9 @@ internal object PlayerIcons {
 
     val Check = icon("Check", listOf("M5 12.5 L10 17.5 L19 7"))
     val Close = icon("Close", listOf("M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5"))
+    /** Full screen: two arrows out to the corners. */
+    val FullScreen = icon("FullScreen", listOf("M14 4 H20 V10 M20 4 L14 10", "M10 20 H4 V14 M4 20 L10 14"))
+    /** Exit full screen: the two arrows back in from the corners. */
+    val ExitFullScreen = icon("ExitFullScreen", listOf("M14 4 V10 H20 M14 10 L20 4", "M10 20 V14 H4 M10 14 L4 20"))
     val SkipNext = icon("SkipNext", listOf("M17.5 6 V18"), listOf("M6 6.5 V17.5 L14 12 Z"))
 }

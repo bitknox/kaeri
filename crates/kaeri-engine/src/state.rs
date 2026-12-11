@@ -149,9 +149,20 @@ pub struct EngineState {
     /// The episode discussion open, and the episodes whose threads were looked up: see
     /// [`crate::discussion`].
     pub discussion: crate::discussion::Discussions,
-    /// The watch party going, if one is: see [`crate::party`].
-    #[cfg(feature = "party")]
-    pub party: Option<crate::party::Running>,
+    /// The room going, if one is: see [`crate::room`].
+    #[cfg(feature = "room")]
+    pub room: Option<crate::room::Running>,
+    /// The kept rooms being told this device left them, by room id: see
+    /// [`crate::room::farewell`]. A rejoin of one calls its farewell off.
+    #[cfg(feature = "room")]
+    pub room_farewells: std::collections::HashMap<String, crate::room::Farewell>,
+    /// The member ids this device's room looks spoke as, which a join hears as its own
+    /// (session F96).
+    #[cfg(feature = "room")]
+    pub room_looks: crate::room::OwnLooks,
+    /// What kind of device this is, for the name a room knows it by when the person chose none:
+    /// see [`crate::options::EngineOptions::room_kind`].
+    pub room_kind: Option<crate::options::RoomKind>,
     /// Whether reading is in this build, the edition, and the medium: see [`crate::reading`].
     pub reading: crate::reading::ReadingState,
     /// The open reader session and the page worker: see [`crate::reading::session`].
@@ -214,8 +225,13 @@ impl EngineState {
             hover: Default::default(),
             rechecks: Default::default(),
             discussion: Default::default(),
-            #[cfg(feature = "party")]
-            party: None,
+            #[cfg(feature = "room")]
+            room: None,
+            #[cfg(feature = "room")]
+            room_farewells: std::collections::HashMap::new(),
+            #[cfg(feature = "room")]
+            room_looks: Default::default(),
+            room_kind: None,
             reading: Default::default(),
             reader: Default::default(),
         }

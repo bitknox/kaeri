@@ -553,13 +553,34 @@ pub fn entries_from_airings<'a>(
     let airings: Vec<&AiringEntry> = airings.into_iter().collect();
     let seen: Vec<_> = airings.iter().map(|a| (a.media.id, a.episode, a.airing_at)).collect();
     let moved = remember_airings(store, &seen, now);
-    airings
+    let mut entries: Vec<Entry> = airings
         .into_iter()
         .map(|airing| Entry {
             delayed_from: moved.get(&(airing.media.id, airing.episode)).copied(),
             ..entry_from_airing(airing, now, Some(store))
         })
-        .collect()
+        .collect();
+    mark_watched(&mut entries, store);
+    entries
+}
+
+/// Mark each calendar row of `entries` whose episode the history has finished, by the number
+/// the history keeps it under: [`Entry::airing_watched`]. One read of the history per title.
+pub fn mark_watched(entries: &mut [Entry], store: &Store) {
+    let mut finished: std::collections::HashMap<kaeri_core::ids::AnilistId, Vec<u32>> =
+        std::collections::HashMap::new();
+    for entry in entries {
+        let Some(episode) = entry.airing_episode else { continue };
+        let numbers = finished.entry(entry.id).or_insert_with(|| {
+            let episodes = store.completed_episodes(entry.id).unwrap_or_else(|error| {
+                tracing::warn!(id = %entry.id, %error, "could not read the episodes watched");
+                Vec::new()
+            });
+            // As `continue_from` reads them: "OVA" and "12.5" are no broadcast's number.
+            episodes.iter().filter_map(|e| e.trim().parse::<u32>().ok()).collect()
+        });
+        entry.airing_watched = numbers.contains(&episode);
+    }
 }
 
 /// [`Store::remember_airings`], or no delays when the database cannot say: a schedule shown
@@ -683,6 +704,9 @@ pub fn entry_from_airing(airing: &AiringEntry, now: i64, store: Option<&Store>) 
         // whole is what lets a row about an episode that just aired still say when the one after
         // it is due.
         airing_in: Some(airing.airing_at.saturating_sub(now)),
+        // The instant itself, which a calendar dates the row by: `airing_in` counts from `now`,
+        // which the front end never learns.
+        airing_at: Some(airing.airing_at),
         // The calendar is about *this* episode, so the row carries its number — beside the
         // title, not in it, where truncation took it first and the Title page inherited it.
         airing_episode: Some(airing.episode),
@@ -2283,6 +2307,49 @@ mod tests {
         // heading show, and neither is about one episode.
         assert_eq!(e.title, entry_from(&media(), None).title);
         assert_eq!(e.airing_in, Some(600));
+    }
+
+    #[test]
+    fn a_calendar_row_is_dated_by_its_own_instant_whenever_it_was_built() {
+        // A page of the week ahead built a day after the window it belongs to was anchored.
+        const ANCHOR: i64 = 1_800_000_000;
+        const DAY: i64 = 86_400;
+        let airs = ANCHOR + 3 * DAY;
+        let airing = AiringEntry { episode: 9, airing_at: airs, media: media() };
+        let later = entry_from_airing(&airing, ANCHOR + DAY, None);
+        // The apps read `airing_in` against the window's anchor, and put the row a day early.
+        assert_eq!(ANCHOR + later.airing_in.unwrap(), airs - DAY);
+        assert_eq!(later.airing_at, Some(airs));
+        assert_eq!(entry_from_airing(&airing, ANCHOR, None).airing_at, Some(airs));
+    }
+
+    #[test]
+    fn a_calendar_row_is_watched_only_when_its_own_episode_was_finished() {
+        // Episodes 1 to 3 finished, then 10, skipped ahead to, and two outside the numbering:
+        // six finished in all.
+        let store = Store::open_in_memory().unwrap();
+        for (at, episode) in ["1", "2", "3", "10", "12.5", "OVA"].into_iter().enumerate() {
+            watch(&store, episode, 1400.0, true, at as i64);
+        }
+        const NOW: i64 = 1_800_000_000;
+        let airings: Vec<AiringEntry> = [3, 4, 5, 10, 11]
+            .into_iter()
+            .map(|episode| AiringEntry {
+                episode,
+                // Episode 4 airs now, a week after 3, and 5 a week on.
+                airing_at: NOW + (i64::from(episode) - 4) * 7 * 86_400,
+                media: media(),
+            })
+            .collect();
+        let rows = entries_from_airings(&airings, NOW, &store);
+        let watched: Vec<(u32, bool)> =
+            rows.iter().map(|r| (r.airing_episode.unwrap(), r.airing_watched)).collect();
+        assert_eq!(watched, [(3, true), (4, false), (5, false), (10, true), (11, false)]);
+        // The count the apps read it from says six, which marked episodes 4 and 5 watched,
+        // 5 in the week ahead.
+        let done = rows[0].progress.unwrap().done;
+        assert_eq!(done, 6);
+        assert!(rows[2].airing_in.unwrap() > 0 && done >= rows[2].airing_episode.unwrap());
     }
 
     #[test]

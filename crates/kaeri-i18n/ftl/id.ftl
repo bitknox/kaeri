@@ -240,6 +240,12 @@ cause-no-sources = Belum ada sumber-sumber yang diatur. Tambahkan satu di layar 
 # Reason: the play waited two minutes for a connection and the device stayed offline. Shown in a toast and on the failure screen.
 cause-no-connection = Tidak ada koneksi. Coba lagi saat kamu kembali online.
 
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList couldn't be reached or took too long. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-unreachable = Tidak bisa menghubungi AniList untuk mencari judulnya. Coba lagi sebentar lagi.
+
+# Reason: a play couldn't look the title up on AniList, the metadata service: AniList answered with an error of its own. Shown in a toast and on the failure screen, with Try again.
+cause-title-lookup-trouble = AniList mengalami masalah saat mencari judulnya. Coba lagi sebentar lagi.
+
 # A play's explanation: the episode's broadcast is still ahead. The "when" says today, tomorrow or a date.
 notice-not-aired = Episode { $episode } tayang { $when }.
 
@@ -531,29 +537,8 @@ notice-episodes-queued-existing-stopped =
 # Toast when keep next found no room for another episode.
 notice-keep-next-full = Ruang kosong tidak cukup untuk menyimpan episode setelahnya. Kosongkan ruang untuk mengunduh lebih banyak.
 
-# Message when a watch party was asked for with no server chosen. The names are a suggested server and who runs it. Terminal only: the engine never sends it to the apps.
-party-needs-server = Pilih server untuk nonton bareng dulu, sebagai syncplay.server. { $server } dijalankan oleh { $operator }.
-
-# Message when an app asked for a watch party with no server chosen. The names are a suggested server and who runs it.
-party-choose-server = Pilih server untuk nonton bareng dulu. { $server } dijalankan oleh { $operator }.
-
 # Toast when a watch party is asked for in a build without watch parties.
 notice-no-party = Nonton bareng tidak tersedia di versi Kaeri ini.
-
-# Message when a watch party was asked for with no room named.
-party-needs-room = Untuk nonton bareng diperlukan ruangan. Pilih satu dulu.
-
-# Message in a watch party when its server connection dropped and is retried.
-party-server-lost = Koneksi ke server nonton bareng terputus. Mencoba lagi.
-
-# Message in a watch party when the connection came back.
-party-rejoined = Kembali ke nonton bareng.
-
-# Message when the person left a watch party.
-party-left = Keluar dari nonton bareng.
-
-# Message when a watch party's server could not be reached, in the lobby or when looking in.
-party-server-unreachable = Tidak bisa menjangkau { $server }. Periksa servernya, atau coba lagi.
 
 # Under a cover: the chapter that is next to read. The chapter is its number, such as 44 or 10.5.
 reading-next-chapter = Bab { $chapter }
@@ -1728,12 +1713,6 @@ party-choose-a-source = Pilih sumber
 # Line when no source lists the watch party's episode. A plugin store adds plugins, which add sources.
 party-sources-none-listed = Tidak ada sumber dengan episode { $episode }. Sumber-sumber berasal dari plugin-plugin yang Anda tambahkan dari toko plugin.
 
-# Line above the list of sources that have the watch party's episode.
-party-sources-found-line =
-    { $count ->
-       *[other] { $count } sumber memilikinya. Yang Anda pilih akan diputar dalam nonton bareng.
-    }
-
 # Notice when the player could not start, or could not be reached to add a track.
 player-could-not-start = Pemutar tidak bisa dimulai. Coba lagi, atau pilih sumber lain.
 
@@ -2153,6 +2132,9 @@ settings-note-cast-tvs-computer = Muncul di bawah Chromecast pada Putar di TV. K
 
 # Note under the Torrents while casting setting, shown while torrents are on.
 settings-note-torrents-while-casting-computer = Jika ini aktif, TV dengan Chromecast bawaan bisa memutar torrent. Komputer ini mengirim episode selama TV memutarnya.
+
+# Value of the upscaling setting on Linux: the natural look, with no shader named. Linux's renderer can't run the ArtCNN shader that other apps name after the dot, so only the look's name shows. Use the same word as settings-value-upscaling-natural, without " · ArtCNN".
+settings-upscaling-natural-plain = Alami
 
 # Button on a notice that asks to open the plugin stores.
 shell-open-stores = Buka toko-toko plugin
@@ -3094,9 +3076,6 @@ keys-action-toggle-demo = Hapus atau tambah demo
 keys-action-download-range = Unduh rentang episode
 
 # Action label in the help overlay and the command palette.
-keys-action-play-party = Putar di nonton bareng
-
-# Action label in the help overlay and the command palette.
 keys-action-toggle-watched = Ubah status ditonton
 
 # Action label in the help overlay and the command palette.
@@ -3496,24 +3475,18 @@ nav-rail-collapsed = Diciutkan
 nav-rail-hidden = Disembunyikan
 
 # Status line hint beside a key, saying what that key does here. Keep it to a word or two.
-keys-hint-ready = Siap
-
-# Status line hint beside a key, saying what that key does here. Keep it to a word or two.
 keys-hint-copy-link = Salin tautan
-
-# Status line hint beside a key, saying what that key does here. Keep it to a word or two.
-keys-hint-leave-party = Keluar
 
 # Status line hint beside a key, saying what that key does here. Keep it to a word or two.
 keys-hint-say = Tulis
 
-# Status line hint beside a key, on a watch party member's row: hide their lines and reactions for the party. Keep it to a word or two.
+# Status line hint beside a key, on a room member's row: hide their lines and reactions on this device. Keep it to a word or two.
 keys-hint-mute = Bisukan
 
-# Status line hint beside a key, on a muted watch party member's row: show their lines again. Keep it to a word or two.
+# Status line hint beside a key, on a muted room member's row: show their lines again. Keep it to a word or two.
 keys-hint-unmute = Suarakan
 
-# Status line hint beside a key: turns Hide chat on, which keeps chat lines and reactions off the screen in every watch party. Keep it to a word or two.
+# Status line hint beside a key: turns Hide chat on, which keeps chat lines and reactions off the screen in every room. Keep it to a word or two.
 keys-hint-hide-chat = Sembunyikan chat
 
 # Status line hint beside a key: turns Hide chat off again. Keep it to a word or two.
@@ -4246,9 +4219,6 @@ settings-value-player-ui-mpv = Pengaturan mpv Anda
 # Value of the download folder setting when no folder is set.
 settings-value-download-dir-default = Disimpan di cache torrent
 
-# Value of the Syncplay room setting when no room is set.
-settings-value-room-unset = Belum diatur (diperlukan untuk nonton bareng)
-
 # Value of the seeding ratio setting: seed until the ratio is reached.
 settings-value-seed-ratio = Sampai rasio { $ratio }
 
@@ -4350,15 +4320,6 @@ settings-label-keep-seeding = Tetap seeding
 
 # Settings row: a command run when a download finishes.
 settings-label-download-hook = Setelah setiap unduhan
-
-# Settings row: Syncplay { -watch-party-pl }.
-settings-label-syncplay = Syncplay nonton bareng
-
-# Settings row: the Syncplay server.
-settings-label-syncplay-server = Server Syncplay
-
-# Settings row: the Syncplay room.
-settings-label-syncplay-room = Ruang Syncplay
 
 # Settings row: whether the app checks for a new version.
 settings-label-update-check = Periksa pembaruan
@@ -4467,15 +4428,6 @@ settings-note-keep-seeding = Nonaktif secara bawaan untuk menghemat unggahan; ak
 
 # Note under the after each download row.
 settings-note-download-hook = Tekan Enter untuk mengetik perintah. Perintah dijalankan setelah setiap unduhan selesai.
-
-# Note under the Syncplay row. The key is the one that plays a single episode in a { -watch-party }.
-settings-note-syncplay = Tekan { $key } untuk memutar satu episode di ruang yang diatur di bawah. Saat aktif, setiap pemutaran dikirim ke sana.
-
-# Note under the Syncplay server row.
-settings-note-syncplay-server = Tekan Enter untuk mengetik host:port. Belum ada server sampai Anda memilih satu.
-
-# Note under the Syncplay room row.
-settings-note-syncplay-room = Tekan Enter untuk mengetik ruang teman. Kosongkan untuk membuat ruang yang tidak bisa ditebak siapa pun.
 
 # Note under the check for updates row.
 settings-note-update-check = Satu permintaan tersimpan per hari, dibuat saat mulai.
@@ -5566,12 +5518,6 @@ hint-open-stores = Buka Sumber-sumber, lalu tekan Enter untuk membuka toko plugi
 # What the terminal says beside the notice that Kitsu signs in from the Accounts screen.
 hint-kitsu-credentials = Tekan Enter pada barisnya untuk memasukkan kredensial Anda.
 
-# Toast when a { -watch-party } is joined.
-party-joined = Bergabung ke nonton bareng di ruang { $room } pada { $server }.
-
-# Toast when the party's episode has no { -source } here. The reason says why.
-party-no-source-still-in = { $reason } Anda masih berada di nonton bareng.
-
 # Status line while the { -source-pl } are rebuilt after a change.
 status-reloading-sources = Memuat ulang sumber-sumber…
 
@@ -5580,15 +5526,6 @@ pin-unavailable = { $name } disematkan untuk judul ini tetapi tidak tersedia. Me
 
 # Name of the Together section in the terminal's rail, on the key 0.
 tui-together-section = Nonton bareng
-
-# Prompt of the Join line in the Together section.
-tui-together-join-prompt = tautan atau kode
-
-# Line under "Chat is hidden" in the Together section's conversation, while Hide chat is on.
-tui-together-chat-hidden-line = Pesan dan reaksi tidak muncul di pemutar di semua sesi.
-
-# Toast when what was typed in the Together section's Join line is neither a link nor a code.
-tui-together-not-a-link = Itu bukan tautan atau kode nonton bareng.
 
 # Second line of a recent room nobody else was in. The time is already formatted, such as Tuesday.
 tui-together-recent-alone = Episode { $episode } · { $when }
@@ -9116,6 +9053,12 @@ player-subs-more = Selengkapnya di Pengaturan…
 # Player, the episode list in the Episodes panel or sheet: shown under placeholder rows before the list arrives.
 player-sheet-episodes-loading = Daftar episode sedang dimuat.
 
+# Button in the player's controls, and its screen reader label: enters full screen. On a phone in a room, it turns the player sideways from the upright room.
+player-enter-full-screen = Masuk ke layar penuh
+
+# Button in the player's controls, and its screen reader label: leaves full screen. On a phone in a room, it turns the player back upright.
+player-exit-full-screen = Keluar dari layar penuh
+
 # The private mode switch: under the account card on phones, first in Settings › Accounts on the desktops and the TV, and a check item in the Linux main menu.
 private-mode = Mode pribadi
 
@@ -10793,6 +10736,82 @@ notif-chapter-hidden = Bab baru
 
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Baca
+
+# State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
+room-state-catching-up = Mengejar
+
+room-member-kind-mac = Mac
+
+room-member-kind-iphone = iPhone
+
+room-member-kind-ipad = iPad
+
+room-member-kind-android-phone = Ponsel Android
+
+room-member-kind-android-tablet = Tablet Android
+
+room-member-kind-android-tv = Android TV
+
+room-member-kind-linux = Komputer Linux
+
+room-member-kind-windows = PC Windows
+
+# The terminal app, on whatever computer it runs.
+room-member-kind-terminal = Komputer
+
+# Your name in a room when you never set one and the app doesn't know what kind of device it runs on. A neutral word for a person; never the app's name.
+room-guest-name = Tamu
+
+# Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
+room-bar-label = { $show }, menonton bersama { $names }
+
+# Chat line: someone in the room changed their name. Their earlier lines keep the old one.
+room-chat-name-changed = { $old } sekarang { $name }
+
+# Chat line on your own device after you changed your name.
+room-chat-you-name-changed = Sekarang kamu { $name }
+
+# Settings row and the editor's title: the name others see in watch-together rooms.
+room-name-title = Namamu di ruang
+
+# Under the name field in Settings and the editor. Plain privacy note, no warning tone.
+room-name-line = Semua orang di ruang melihat nama ini, dan tautan undanganmu membawanya.
+
+# Under the field while it is empty: what others see instead, this device's kind ("Mac").
+room-name-empty = Jika kosong, orang lain melihat { $device }.
+
+# Character counter under the field: "20 / 24".
+room-name-count = { $count } / { $max }
+
+# Menu item on your own row or face in a room, and in the room's More menu on phones.
+room-name-change = Ganti namamu…
+
+# Button that keeps the new name.
+room-name-save = Simpan
+
+# Label of the name field.
+room-name-field = Nama
+
+# Accessibility hint on your own row or face in a room: activating it opens the editor.
+room-name-own-hint = Ganti namamu
+
+# TV room rail, under the people while no name is chosen: pressing OK on your own row opens the name entry.
+room-name-tv-ok-hint = OK untuk ganti namamu
+
+# Invite screen, under Join the room: the name you'll join under.
+room-invited-as = Orang lain melihatmu sebagai { $name }
+
+# Link after "Others see you as Mac" on the invite screen.
+room-invited-as-change = Ganti
+
+# First line of the room when an invite with no sender's name opened it.
+room-invited = Kamu diundang
+
+# Your own device only, under the room's first line, while you have no name set. Never sent.
+room-chat-seen-as = Orang lain di ruang melihatmu sebagai { $name }.
+
+# Button after "Others in the room see you as Mac."
+room-chat-set-name = Atur nama
 
 # Button that shows the season before.
 seasonal-previous = Musim sebelumnya

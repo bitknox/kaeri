@@ -292,6 +292,17 @@ pub(crate) fn options(
     Ok(options)
 }
 
+/// Rooms on the public relays a release uses, spares too, in place of the testing build's
+/// made-up ones, and each sync step written to the log (target `kaeri_room::session`): for the
+/// Fixtures apps' cross-device session, with the Fixtures library and media kept. Call it before
+/// the engine starts, and start no fake room in the same process. Once on, it stays on for the
+/// process. Only in a build with the `testing` and `room` features.
+#[cfg(feature = "room")]
+#[uniffi::export]
+pub fn testing_room_public_relays() {
+    kaeri_engine::room::testing_public_relays();
+}
+
 /// Send the still clock ([`kaeri_providers::still`]) to `at_ms` and hold it there: through each
 /// of the fixture scenes' made-up waits due on the way, in order, and at once when none is. It
 /// never goes back. The first call turns the clock on. An app's replay of made-up events (a

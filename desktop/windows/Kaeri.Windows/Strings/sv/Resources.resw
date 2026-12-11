@@ -275,6 +275,12 @@
   <data name="CauseNoConnection" xml:space="preserve">
     <value>Ingen anslutning. Försök igen när du är online.</value>
   </data>
+  <data name="CauseTitleLookupUnreachable" xml:space="preserve">
+    <value>Kunde inte nå AniList för att slå upp titeln. Försök igen om en stund.</value>
+  </data>
+  <data name="CauseTitleLookupTrouble" xml:space="preserve">
+    <value>AniList hade problem att slå upp titeln. Försök igen om en stund.</value>
+  </data>
   <data name="NoticeNotAired" xml:space="preserve">
     <value>Avsnitt {episode} sänds {when}.</value>
   </data>
@@ -566,29 +572,8 @@
   <data name="NoticeKeepNextFull" xml:space="preserve">
     <value>Inte tillräckligt med ledigt utrymme för att hålla kommande avsnitt nedladdade. Frigör lite utrymme för att ladda ner fler.</value>
   </data>
-  <data name="PartyNeedsServer" xml:space="preserve">
-    <value>Välj först en server för watch party, som syncplay.server. {server} drivs av {operator}.</value>
-  </data>
-  <data name="PartyChooseServer" xml:space="preserve">
-    <value>Välj först en server för watch party. {server} drivs av {operator}.</value>
-  </data>
   <data name="NoticeNoParty" xml:space="preserve">
     <value>Watch partyn finns inte i den här versionen av Kaeri.</value>
-  </data>
-  <data name="PartyNeedsRoom" xml:space="preserve">
-    <value>En watch party behöver ett rum att träffas i. Välj ett först.</value>
-  </data>
-  <data name="PartyServerLost" xml:space="preserve">
-    <value>Servern för watch party tappades. Försöker igen.</value>
-  </data>
-  <data name="PartyRejoined" xml:space="preserve">
-    <value>Tillbaka i watch party.</value>
-  </data>
-  <data name="PartyLeft" xml:space="preserve">
-    <value>Lämnade watch party.</value>
-  </data>
-  <data name="PartyServerUnreachable" xml:space="preserve">
-    <value>Kunde inte nå {server}. Kontrollera servern eller försök igen.</value>
   </data>
   <data name="ReadingNextChapter" xml:space="preserve">
     <value>Kapitel {chapter}</value>
@@ -1882,9 +1867,6 @@
   </data>
   <data name="PlayerVolumeMuted" xml:space="preserve">
     <value>Volym, ljud av</value>
-  </data>
-  <data name="PlayerExitFullscreen" xml:space="preserve">
-    <value>Avsluta helskärm</value>
   </data>
   <data name="AccountsPaneName" xml:space="preserve">
     <value>Konto, {state}</value>
@@ -6179,6 +6161,12 @@
   <data name="PlayerSheetEpisodesLoading" xml:space="preserve">
     <value>Avsnittslistan är på väg.</value>
   </data>
+  <data name="PlayerEnterFullScreen" xml:space="preserve">
+    <value>Gå till helskärm</value>
+  </data>
+  <data name="PlayerExitFullScreen" xml:space="preserve">
+    <value>Avsluta helskärm</value>
+  </data>
   <data name="PrivateMode" xml:space="preserve">
     <value>Privat läge</value>
   </data>
@@ -7858,6 +7846,90 @@
   </data>
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Läs</value>
+  </data>
+  <data name="RoomStateCatchingUp" xml:space="preserve">
+    <value>Kommer ikapp</value>
+  </data>
+  <data name="RoomMemberKindMac" xml:space="preserve">
+    <value>Mac</value>
+  </data>
+  <data name="RoomMemberKindIphone" xml:space="preserve">
+    <value>iPhone</value>
+  </data>
+  <data name="RoomMemberKindIpad" xml:space="preserve">
+    <value>iPad</value>
+  </data>
+  <data name="RoomMemberKindAndroidPhone" xml:space="preserve">
+    <value>Android-telefon</value>
+  </data>
+  <data name="RoomMemberKindAndroidTablet" xml:space="preserve">
+    <value>Android-surfplatta</value>
+  </data>
+  <data name="RoomMemberKindAndroidTv" xml:space="preserve">
+    <value>Android TV</value>
+  </data>
+  <data name="RoomMemberKindLinux" xml:space="preserve">
+    <value>Linuxdator</value>
+  </data>
+  <data name="RoomMemberKindWindows" xml:space="preserve">
+    <value>Windows-dator</value>
+  </data>
+  <data name="RoomMemberKindTerminal" xml:space="preserve">
+    <value>Dator</value>
+  </data>
+  <data name="RoomGuestName" xml:space="preserve">
+    <value>Gäst</value>
+  </data>
+  <data name="RoomBarLabel" xml:space="preserve">
+    <value>{show}, du tittar tillsammans med {names}</value>
+  </data>
+  <data name="RoomChatNameChanged" xml:space="preserve">
+    <value>{old} heter nu {name}</value>
+  </data>
+  <data name="RoomChatYouNameChanged" xml:space="preserve">
+    <value>Du heter nu {name}</value>
+  </data>
+  <data name="RoomNameTitle" xml:space="preserve">
+    <value>Ditt namn i rum</value>
+  </data>
+  <data name="RoomNameLine" xml:space="preserve">
+    <value>Alla i rummet ser det här namnet, och dina inbjudningslänkar bär det.</value>
+  </data>
+  <data name="RoomNameEmpty" xml:space="preserve">
+    <value>Lämnas det tomt ser andra {device}.</value>
+  </data>
+  <data name="RoomNameCount" xml:space="preserve">
+    <value>{count} / {max}</value>
+  </data>
+  <data name="RoomNameChange" xml:space="preserve">
+    <value>Byt namn…</value>
+  </data>
+  <data name="RoomNameSave" xml:space="preserve">
+    <value>Spara</value>
+  </data>
+  <data name="RoomNameField" xml:space="preserve">
+    <value>Namn</value>
+  </data>
+  <data name="RoomNameOwnHint" xml:space="preserve">
+    <value>Byt namn</value>
+  </data>
+  <data name="RoomNameTvOkHint" xml:space="preserve">
+    <value>OK byter namn</value>
+  </data>
+  <data name="RoomInvitedAs" xml:space="preserve">
+    <value>Andra ser dig som {name}</value>
+  </data>
+  <data name="RoomInvitedAsChange" xml:space="preserve">
+    <value>Ändra</value>
+  </data>
+  <data name="RoomInvited" xml:space="preserve">
+    <value>Du är inbjuden</value>
+  </data>
+  <data name="RoomChatSeenAs" xml:space="preserve">
+    <value>Andra i rummet ser dig som {name}.</value>
+  </data>
+  <data name="RoomChatSetName" xml:space="preserve">
+    <value>Välj ett namn</value>
   </data>
   <data name="SeasonalPrevious" xml:space="preserve">
     <value>Föregående säsong</value>

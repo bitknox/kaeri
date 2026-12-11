@@ -195,6 +195,13 @@ pub struct Display {
     /// Whether the renderer runs compute shaders, which ArtCNN C4F16's passes are: libplacebo
     /// has none on OpenGL ES.
     pub compute: bool,
+    /// The renderer draws in software (Direct3D's WARP or the Basic Render Driver, a VM or a
+    /// remote session with no GPU): no shader chain keeps up there, whatever the setting.
+    pub software: bool,
+    /// The renderer is mpv's older one, not libplacebo: libmpv's render API, Linux's (F91).
+    /// ArtCNN's networks fail there on any GPU, C4F16 to compile and AniSD to link, and mpv
+    /// aborts when a hook fails; Anime4K, KrigBilateral and SSimDownscaler run.
+    pub older_renderer: bool,
 }
 
 /// What the machine can spend.
@@ -259,7 +266,13 @@ fn tier(source: &Source) -> Tier {
 /// Assumed when mpv cannot say. 1080p is the commonest panel and the conservative guess:
 /// it never runs a network on a 1080p source that may already be native, while SD and
 /// 720p sources need upscaling on any display that size or larger.
-const FALLBACK_DISPLAY: Display = Display { width: 1920, height: 1080, compute: true };
+const FALLBACK_DISPLAY: Display = Display {
+    width: 1920,
+    height: 1080,
+    compute: true,
+    software: false,
+    older_renderer: false,
+};
 
 /// Below this scale factor nothing CNN-sized runs. It is ArtCNN's own `//!WHEN` threshold,
 /// so the chooser and the shaders agree on what "needs upscaling" means.
@@ -267,6 +280,10 @@ const CNN_MIN_SCALE: f64 = 1.3;
 
 /// Steps below full before only chroma is left. Matches the governor's default cap.
 const LEVELS: u8 = 2;
+
+/// The step past chroma only: no shaders at all. The governor takes it only when frames stopped
+/// altogether (a frozen picture says the renderer can run no chain), never for drops.
+pub const STOPPED: u8 = LEVELS + 1;
 
 /// Pick the chain. The rules, in order:
 ///
@@ -303,27 +320,59 @@ const LEVELS: u8 = 2;
 ///    Natural: mode A (HQ) drops frames at real time on the M4 Pro, Fast holds 2×. The
 ///    presets carry their own AutoDownscalePre passes, so they need no SSimDownscaler.
 /// 7. **Budget.** Battery starts one step down; each governor step goes one more. Past the
-///    lightest network is chroma only. Nothing below chroma: if KrigBilateral alone drops
-///    frames, shaders are not the problem.
+///    lightest network is chroma only. Drops never take it below chroma: if KrigBilateral alone
+///    drops frames, shaders are not the problem. Frames that stop altogether do
+///    ([`STOPPED`]): then no shader runs.
 /// 8. **What the renderer can run.** Without compute shaders ArtCNN C4F16 is no rung: HD and
 ///    1080p go to chroma only rather than to Anime4K, which would be another look, and SD keeps
 ///    AniSD, a fragment shader. Without planar frames there is nothing for a LUMA or CHROMA
 ///    hook to read, so ArtCNN, AniSD and KrigBilateral are out: Natural has nothing left but
 ///    SSimDownscaler taking an oversized picture down, and Sharp, whose Anime4K hooks MAIN,
 ///    runs as ever.
+/// 9. **A software renderer** (WARP, the Basic Render Driver) runs none, whatever the look.
 pub fn choose(look: Look, source: &Source, display: Option<Display>, budget: Budget) -> Chain {
+    choose_avoiding(look, source, display, budget, &[])
+}
+
+/// [`choose`], passing over every chain with a file in `refused`: what the renderer would not
+/// run in this app's run (`slot::RendererMemory`). The budget's level counts the chains that
+/// are left, so a refused network gives way to the next one down on whichever tier has it,
+/// and a tier without it is untouched (F78). Chroma only drops a refused pass of its own.
+pub fn choose_avoiding(
+    look: Look,
+    source: &Source,
+    display: Option<Display>,
+    budget: Budget,
+    refused: &[&str],
+) -> Chain {
+    let runs = |chain: &Chain| !chain.files.iter().any(|file| refused.contains(file));
+    let without = |mut files: Vec<&'static str>| {
+        files.retain(|file| !refused.contains(file));
+        files
+    };
     if look == Look::Off {
         return Chain::off();
+    }
+    // A software renderer runs no chain in real time; frames that stopped under the lightest
+    // one say the same of this machine. Neither keeps even KrigBilateral.
+    if display.is_some_and(|d| d.software) {
+        return Chain::new(Vec::new(), "Software renderer: none", None);
+    }
+    if budget.eased >= STOPPED {
+        return Chain::new(Vec::new(), "Frames stopped: none", None);
     }
     match source.hdr {
         Some(HdrKind::DolbyVision) => {
             return Chain::new(Vec::new(), "Dolby Vision: none", None);
         }
         Some(_) if !source.planar => return Chain::new(Vec::new(), "HDR: none", None),
-        Some(_) => return Chain::new(vec![KRIG], "HDR: chroma only", None),
+        Some(_) => return Chain::new(without(vec![KRIG]), "HDR: chroma only", None),
         None => {}
     }
 
+    // Which renderer draws is known before the display's size: the player says it as it is
+    // made, with no size yet (F91-order), and a first file must not reach ArtCNN meanwhile.
+    let older_renderer = display.is_some_and(|d| d.older_renderer);
     let display = display.filter(|d| d.width > 0 && d.height > 0).unwrap_or(FALLBACK_DISPLAY);
     let scale = if source.width == 0 || source.height == 0 {
         1.0
@@ -335,17 +384,21 @@ pub fn choose(look: Look, source: &Source, display: Option<Display>, budget: Bud
     let tier = tier(source);
 
     let chroma = || match (source.planar, scale < 1.0) {
-        (true, true) => Chain::new(vec![KRIG, SSIM], "Chroma only", None),
-        (true, false) => Chain::new(vec![KRIG], "Chroma only", None),
+        (true, true) => Chain::new(without(vec![KRIG, SSIM]), "Chroma only", None),
+        (true, false) => Chain::new(without(vec![KRIG]), "Chroma only", None),
         // No chroma plane for KrigBilateral to rebuild; SSimDownscaler works on the scaled
         // picture, which there still is.
-        (false, true) => Chain::new(vec![SSIM], "Downscale only", None),
+        (false, true) => Chain::new(without(vec![SSIM]), "Downscale only", None),
         (false, false) => Chain::new(Vec::new(), "Zero-copy frames: none", None),
     };
 
     if scale <= CNN_MIN_SCALE {
         return match look {
-            Look::Sharp if scale >= 1.0 => sharp_native(tier, level).unwrap_or_else(chroma),
+            Look::Sharp if scale >= 1.0 => sharp_native(tier)
+                .into_iter()
+                .filter(runs)
+                .nth(usize::from(level))
+                .unwrap_or_else(chroma),
             _ => chroma(),
         };
     }
@@ -354,6 +407,8 @@ pub fn choose(look: Look, source: &Source, display: Option<Display>, budget: Bud
         Look::Off => Chain::off(),
         // Every Natural network hooks LUMA.
         Look::Natural if !source.planar => chroma(),
+        // ArtCNN fails on mpv's older renderer, and mpv aborts the app when it does (F91).
+        Look::Natural if older_renderer => chroma(),
         Look::Natural => {
             let rungs: &[(&str, &str)] = match (tier, display.compute) {
                 (Tier::Sd, true) => &[(ANISD, "ArtCNN AniSD"), (ARTCNN_LIGHT, "ArtCNN C4F16")],
@@ -361,14 +416,18 @@ pub fn choose(look: Look, source: &Source, display: Option<Display>, budget: Bud
                 (Tier::Hd | Tier::Fhd, true) => &[(ARTCNN_LIGHT, "ArtCNN C4F16")],
                 (Tier::Hd | Tier::Fhd, false) => &[],
             };
-            let Some(&(model, label)) = rungs.get(usize::from(level)) else {
-                return chroma();
-            };
-            let mut files = vec![model, KRIG];
-            if scale < 2.0 {
-                files.push(SSIM);
-            }
-            Chain::new(files, label, Some("ArtCNN"))
+            rungs
+                .iter()
+                .map(|&(model, label)| {
+                    let mut files = vec![model, KRIG];
+                    if scale < 2.0 {
+                        files.push(SSIM);
+                    }
+                    Chain::new(files, label, Some("ArtCNN"))
+                })
+                .filter(runs)
+                .nth(usize::from(level))
+                .unwrap_or_else(chroma)
         }
         Look::Sharp => {
             // `true` is HQ (VL networks), `false` Fast (M).
@@ -377,10 +436,12 @@ pub fn choose(look: Look, source: &Source, display: Option<Display>, budget: Bud
                 Tier::Hd => (Mode::B, &[true, false]),
                 Tier::Fhd => (Mode::A, &[false]),
             };
-            match rungs.get(usize::from(level)) {
-                Some(&hq) => Chain::new(mode.chain(hq), mode.label(hq), Some("Anime4K")),
-                None => chroma(),
-            }
+            rungs
+                .iter()
+                .map(|&hq| Chain::new(mode.chain(hq), mode.label(hq), Some("Anime4K")))
+                .filter(runs)
+                .nth(usize::from(level))
+                .unwrap_or_else(chroma)
         }
     }
 }
@@ -438,21 +499,26 @@ impl Mode {
     }
 }
 
-/// Sharp at native size: the mode's restore pass alone. Mode C has none (it starts with an
-/// upscaler, which would skip itself), so SD falls through to chroma only.
-fn sharp_native(tier: Tier, level: u8) -> Option<Chain> {
-    let restore = match (tier, level) {
-        (Tier::Fhd, 0) => ("Anime4K_Restore_CNN_VL.glsl", "Anime4K A restore (HQ)"),
-        (Tier::Fhd, 1) => ("Anime4K_Restore_CNN_M.glsl", "Anime4K A restore (Fast)"),
-        (Tier::Hd, 0) => ("Anime4K_Restore_CNN_Soft_VL.glsl", "Anime4K B restore (HQ)"),
-        (Tier::Hd, 1) => ("Anime4K_Restore_CNN_Soft_M.glsl", "Anime4K B restore (Fast)"),
-        _ => return None,
+/// Sharp at native size: the mode's restore pass alone, HQ then Fast. Mode C has none (it
+/// starts with an upscaler, which would skip itself), so SD falls through to chroma only.
+fn sharp_native(tier: Tier) -> Vec<Chain> {
+    let restores: &[(&'static str, &'static str)] = match tier {
+        Tier::Fhd => &[
+            ("Anime4K_Restore_CNN_VL.glsl", "Anime4K A restore (HQ)"),
+            ("Anime4K_Restore_CNN_M.glsl", "Anime4K A restore (Fast)"),
+        ],
+        Tier::Hd => &[
+            ("Anime4K_Restore_CNN_Soft_VL.glsl", "Anime4K B restore (HQ)"),
+            ("Anime4K_Restore_CNN_Soft_M.glsl", "Anime4K B restore (Fast)"),
+        ],
+        Tier::Sd => &[],
     };
-    Some(Chain::new(
-        vec!["Anime4K_Clamp_Highlights.glsl", restore.0],
-        restore.1,
-        Some("Anime4K"),
-    ))
+    restores
+        .iter()
+        .map(|&(file, label)| {
+            Chain::new(vec!["Anime4K_Clamp_Highlights.glsl", file], label, Some("Anime4K"))
+        })
+        .collect()
 }
 
 // --- Files on disk -----------------------------------------------------------------------
@@ -555,6 +621,25 @@ pub fn hook_file(hook: &str) -> Option<&'static str> {
         .map(|shader| shader.name)
 }
 
+/// The network a running chain is named for, from its paths: its first file that is not a pass
+/// every chain of its look shares (KrigBilateral, SSimDownscaler, Anime4K's clamp and
+/// downscale passes). What a hook the renderer disabled without naming it is put down to.
+pub fn lead_network(paths: &[String]) -> Option<&'static str> {
+    const SHARED: &[&str] = &[
+        KRIG,
+        SSIM,
+        "Anime4K_Clamp_Highlights.glsl",
+        "Anime4K_AutoDownscalePre_x2.glsl",
+        "Anime4K_AutoDownscalePre_x4.glsl",
+    ];
+    paths
+        .iter()
+        .filter_map(|path| Path::new(path).file_name()?.to_str())
+        .filter_map(|name| SHADERS.iter().find(|shader| shader.name == name))
+        .map(|shader| shader.name)
+        .find(|name| !SHARED.contains(name))
+}
+
 /// Absolute paths for `glsl-shaders`, in chain order. Set them as one native array over
 /// IPC — no list separator, so no escaping of `:` or `;` in a path.
 pub fn paths(chain: &Chain, dir: &Path) -> Vec<String> {
@@ -588,9 +673,27 @@ mod tests {
     const FHD: Source = Source { width: 1920, height: 1080, hdr: None, planar: true };
     const HD: Source = Source { width: 1280, height: 720, hdr: None, planar: true };
     const SD: Source = Source { width: 854, height: 480, hdr: None, planar: true };
-    const MAC: Display = Display { width: 3024, height: 1964, compute: true };
-    const UHD: Display = Display { width: 3840, height: 2160, compute: true };
-    const QHD: Display = Display { width: 2560, height: 1440, compute: true };
+    const MAC: Display = Display {
+        width: 3024,
+        height: 1964,
+        compute: true,
+        software: false,
+        older_renderer: false,
+    };
+    const UHD: Display = Display {
+        width: 3840,
+        height: 2160,
+        compute: true,
+        software: false,
+        older_renderer: false,
+    };
+    const QHD: Display = Display {
+        width: 2560,
+        height: 1440,
+        compute: true,
+        software: false,
+        older_renderer: false,
+    };
     const FULL: Budget = Budget { on_battery: false, eased: 0 };
 
     fn vendored(name: &str) -> bool {
@@ -730,10 +833,33 @@ mod tests {
     }
 
     #[test]
+    fn the_older_renderer_said_before_the_displays_size_keeps_natural_to_chroma() {
+        // F91-order: the player says its renderer as it is made, with no size yet.
+        let sizeless = Some(Display {
+            width: 0,
+            height: 0,
+            compute: true,
+            software: false,
+            older_renderer: true,
+        });
+        for source in [&SD, &HD, &FHD] {
+            let chain = choose(Look::Natural, source, sizeless, FULL);
+            assert!(!chain.files.iter().any(|f| f.contains("ArtCNN")), "{chain:?}");
+            assert_eq!(chain.upscaler, None);
+        }
+    }
+
+    #[test]
     fn an_unknown_display_is_treated_as_1080p() {
         assert_eq!(choose(Look::Natural, &FHD, None, FULL).files, [KRIG]);
         assert_eq!(choose(Look::Natural, &HD, None, FULL).files[0], ARTCNN_LIGHT);
-        let zero = Some(Display { width: 0, height: 0, compute: true });
+        let zero = Some(Display {
+            width: 0,
+            height: 0,
+            compute: true,
+            software: false,
+            older_renderer: false,
+        });
         assert_eq!(
             choose(Look::Natural, &HD, zero, FULL),
             choose(Look::Natural, &HD, None, FULL)
@@ -767,7 +893,9 @@ mod tests {
         assert_eq!(at(false, 1), [ARTCNN_LIGHT, KRIG]);
         assert_eq!(at(true, 1), [KRIG]);
         assert_eq!(at(false, 2), [KRIG]);
-        assert_eq!(at(false, 200), [KRIG]);
+        // Drops stop there (the governor's cap); only frames that stopped go past it, to none.
+        assert_eq!(at(false, STOPPED - 1), [KRIG]);
+        assert!(at(false, STOPPED).is_empty());
         // 1080p starts at the light network, so its first step is chroma.
         let fhd = choose(Look::Natural, &FHD, Some(MAC), Budget { on_battery: true, eased: 0 });
         assert_eq!(fhd.files, [KRIG]);
@@ -780,15 +908,71 @@ mod tests {
     }
 
     #[test]
+    fn a_software_renderer_runs_no_shaders_whatever_the_look() {
+        // A VM's Basic Render Driver at 1080p: Natural would run ArtCNN on SD and HD, Sharp
+        // Anime4K, HDR KrigBilateral; WARP keeps up with none of them.
+        let warp = Display {
+            width: 1920,
+            height: 1080,
+            compute: true,
+            software: true,
+            older_renderer: false,
+        };
+        let hdr = Source { hdr: Some(HdrKind::Hdr10), ..HD };
+        for look in [Look::Natural, Look::Sharp] {
+            for source in [&SD, &HD, &FHD, &hdr] {
+                let chain = choose(look, source, Some(warp), FULL);
+                assert!(chain.is_empty(), "{look:?} on {source:?}: {:?}", chain.files);
+                assert_eq!(chain.label, "Software renderer: none");
+                assert_eq!(chain.upscaler, None);
+            }
+        }
+        // The same display with a GPU runs the chain as ever.
+        let gpu = Display { software: false, ..warp };
+        assert!(!choose(Look::Natural, &SD, Some(gpu), FULL).is_empty());
+    }
+
+    #[test]
+    fn frames_that_stopped_take_the_chain_past_chroma_only_to_none() {
+        let at = |look, source: &Source, eased| {
+            choose(look, source, Some(QHD), Budget { on_battery: false, eased })
+        };
+        // Drops alone end at chroma only (the governor's cap); the step past it is none.
+        assert_eq!(at(Look::Natural, &SD, LEVELS).files, [KRIG]);
+        for look in [Look::Natural, Look::Sharp] {
+            for source in [&SD, &HD, &FHD] {
+                let chain = at(look, source, STOPPED);
+                assert!(chain.is_empty(), "{look:?} on {source:?}: {:?}", chain.files);
+                assert_eq!(chain.label, "Frames stopped: none");
+            }
+        }
+        // On battery the start is one step lighter, never already stopped.
+        let battery = Budget { on_battery: true, eased: LEVELS };
+        assert_eq!(choose(Look::Natural, &SD, Some(QHD), battery).files, [KRIG]);
+    }
+
+    #[test]
     fn without_compute_natural_steps_to_chroma_only_and_never_to_anime4k() {
         // A phone's GLES renderer, on its 2400 × 1080 panel.
-        let gles = Display { width: 2400, height: 1080, compute: false };
+        let gles = Display {
+            width: 2400,
+            height: 1080,
+            compute: false,
+            software: false,
+            older_renderer: false,
+        };
         let at = |source: &Source, eased| {
             choose(Look::Natural, source, Some(gles), Budget { on_battery: false, eased })
         };
         // HD and 1080p had ArtCNN C4F16 alone: chroma only now, said so, and no badge. 1080p
         // on a 4K tablet, where it would have doubled.
-        let tablet = Display { width: 3840, height: 2160, compute: false };
+        let tablet = Display {
+            width: 3840,
+            height: 2160,
+            compute: false,
+            software: false,
+            older_renderer: false,
+        };
         for chain in [at(&HD, 0), choose(Look::Natural, &FHD, Some(tablet), FULL)] {
             assert_eq!((chain.files.as_slice(), chain.label), (&[KRIG][..], "Chroma only"));
             assert_eq!(chain.upscaler, None);
@@ -847,6 +1031,76 @@ mod tests {
         assert_eq!(hook_file("'KrigBilateral Upscaling UV'"), Some(KRIG));
         assert_eq!(hook_file("some user shader"), None);
         assert_eq!(hook_file(""), None);
+    }
+
+    #[test]
+    fn a_refused_network_gives_way_on_its_own_tier_and_nowhere_else() {
+        // F78: AniSD refused on an SD file. SD steps to C4F16, which this GPU runs; an HD file
+        // keeps C4F16 too, where a step count carried over would have left it chroma only.
+        let refused = [ANISD];
+        let sd = choose_avoiding(Look::Natural, &SD, Some(MAC), FULL, &refused);
+        assert_eq!(sd, choose(Look::Natural, &SD, Some(MAC), Budget { eased: 1, ..FULL }));
+        assert_eq!(sd.files[0], ARTCNN_LIGHT);
+        let hd = choose_avoiding(Look::Natural, &HD, Some(MAC), FULL, &refused);
+        assert_eq!(hd, choose(Look::Natural, &HD, Some(MAC), FULL));
+        assert_eq!(hd.files[0], ARTCNN_LIGHT);
+
+        // Sharp HQ refused on SD: SD runs Fast, and a 1080p file keeps its own Fast chain.
+        let refused = ["Anime4K_Upscale_Denoise_CNN_x2_VL.glsl"];
+        let sd = choose_avoiding(Look::Sharp, &SD, Some(MAC), FULL, &refused);
+        assert_eq!(sd.label, "Anime4K C (Fast)");
+        let fhd = choose_avoiding(Look::Sharp, &FHD, Some(UHD), FULL, &refused);
+        assert_eq!(fhd, choose(Look::Sharp, &FHD, Some(UHD), FULL));
+        assert_eq!(fhd.label, "Anime4K A (Fast)");
+    }
+
+    #[test]
+    fn a_network_refused_on_battery_is_not_tried_again_on_mains() {
+        let battery = Budget { on_battery: true, eased: 0 };
+        let on_battery = choose(Look::Natural, &SD, Some(MAC), battery);
+        assert_eq!(on_battery.files[0], ARTCNN_LIGHT, "battery starts a step down");
+        let refused = [ARTCNN_LIGHT];
+        let mains = choose_avoiding(Look::Natural, &SD, Some(MAC), FULL, &refused);
+        assert_eq!(
+            mains.files[0], ANISD,
+            "mains runs the heavier network, never the refused one"
+        );
+        let still_battery = choose_avoiding(Look::Natural, &SD, Some(MAC), battery, &refused);
+        assert_eq!(still_battery.label, "Chroma only");
+        for chain in [mains, still_battery] {
+            assert!(!chain.files.contains(&ARTCNN_LIGHT), "{chain:?}");
+        }
+    }
+
+    #[test]
+    fn a_refused_pass_leaves_chroma_only_without_it() {
+        let chain = choose_avoiding(Look::Natural, &SD, Some(MAC), FULL, &[KRIG]);
+        assert_eq!(chain.label, "Chroma only");
+        assert!(!chain.files.contains(&KRIG), "{chain:?}");
+    }
+
+    #[test]
+    fn a_running_chain_is_put_down_to_its_lead_network() {
+        let dir = Path::new("/shaders");
+        let paths = |chain: Chain| super::paths(&chain, dir);
+        assert_eq!(
+            lead_network(&paths(choose(Look::Natural, &SD, Some(MAC), FULL))),
+            Some(ANISD)
+        );
+        assert_eq!(
+            lead_network(&paths(choose(Look::Sharp, &FHD, Some(UHD), FULL))),
+            Some("Anime4K_Restore_CNN_M.glsl")
+        );
+        assert_eq!(
+            lead_network(&paths(choose(
+                Look::Natural,
+                &SD,
+                Some(MAC),
+                Budget { eased: 2, ..FULL }
+            ))),
+            None
+        );
+        assert_eq!(lead_network(&["/elsewhere/user.glsl".to_owned()]), None);
     }
 
     #[test]

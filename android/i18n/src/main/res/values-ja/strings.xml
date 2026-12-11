@@ -82,6 +82,8 @@
     <string name="notice_reason">%1$s</string>
     <string name="cause_no_sources">ソースが設定されていません。ソースの画面で追加してください。</string>
     <string name="cause_no_connection">接続がありません。オンラインに戻ったらもう一度お試しください。</string>
+    <string name="cause_title_lookup_unreachable">タイトルを調べるためにAniListに接続できませんでした。しばらくしてからもう一度お試しください。</string>
+    <string name="cause_title_lookup_trouble">AniListでタイトルを調べる際に問題が起きました。しばらくしてからもう一度お試しください。</string>
     <string name="notice_not_aired">第%1$d話は%2$sに放送予定です。</string>
     <string name="notice_not_aired_yet">第%1$d話はまだ放送されていません。第%2$d話は%3$sに放送予定です。</string>
     <string name="cause_airs_today">今日%1$s</string>
@@ -187,14 +189,7 @@
         <item quantity="other">%1$,d件のエピソードを追加しましたが、途中で停止しました。%2$s%3$s</item>
     </plurals>
     <string name="notice_keep_next_full">この先のエピソードをダウンロードしたままにするための空き容量が足りません。さらにダウンロードするには、空き容量を確保してください。</string>
-    <string name="party_needs_server">先に同時視聴のサーバーを選んでください（syncplay.server）。%1$sは%2$sが運営しています。</string>
-    <string name="party_choose_server">先に同時視聴のサーバーを選んでください。%1$sは%2$sが運営しています。</string>
     <string name="notice_no_party">このバージョンのKaeriでは同時視聴は利用できません。</string>
-    <string name="party_needs_room">同時視聴に参加する部屋を、先に選んでください。</string>
-    <string name="party_server_lost">同時視聴のサーバーから切断されました。再接続しています。</string>
-    <string name="party_rejoined">同時視聴に戻りました。</string>
-    <string name="party_left">同時視聴から退出しました。</string>
-    <string name="party_server_unreachable">%1$sに接続できません。サーバーを確認するか、もう一度お試しください。</string>
     <string name="reading_next_chapter">第%1$s話</string>
     <string name="reading_usually_mondays">たいてい月曜更新</string>
     <string name="reading_usually_tuesdays">たいてい火曜更新</string>
@@ -2387,6 +2382,8 @@
     <string name="player_subs_bg_box">ボックス</string>
     <string name="player_subs_more">設定でさらに表示…</string>
     <string name="player_sheet_episodes_loading">エピソード一覧を読み込んでいます。</string>
+    <string name="player_enter_full_screen">フルスクリーンにする</string>
+    <string name="player_exit_full_screen">フルスクリーンを終了</string>
     <string name="private_mode">プライベートモード</string>
     <string name="private_mode_detail">オフにするかKaeriを終了するまで、視聴や閲覧の記録は保存も同期もされません。</string>
     <string name="private_mode_limits">ソースや同時視聴には、開いたものが引き続き見えます。</string>
@@ -2984,6 +2981,34 @@
     </plurals>
     <string name="notif_chapter_hidden">新しい章</string>
     <string name="notif_chapter_read">読む</string>
+    <string name="room_state_catching_up">追いつき中</string>
+    <string name="room_member_kind_mac">Mac</string>
+    <string name="room_member_kind_iphone">iPhone</string>
+    <string name="room_member_kind_ipad">iPad</string>
+    <string name="room_member_kind_android_phone">Android スマートフォン</string>
+    <string name="room_member_kind_android_tablet">Android タブレット</string>
+    <string name="room_member_kind_android_tv">Android TV</string>
+    <string name="room_member_kind_linux">Linux パソコン</string>
+    <string name="room_member_kind_windows">Windows パソコン</string>
+    <string name="room_member_kind_terminal">パソコン</string>
+    <string name="room_guest_name">ゲスト</string>
+    <string name="room_bar_label">%1$s、%2$s と一緒に視聴中</string>
+    <string name="room_chat_name_changed">%1$s は %2$s になりました</string>
+    <string name="room_chat_you_name_changed">%1$s になりました</string>
+    <string name="room_name_title">ルームでの名前</string>
+    <string name="room_name_line">ルームの全員にこの名前が表示され、招待リンクにも含まれます。</string>
+    <string name="room_name_empty">空欄のままだと、ほかの人には「%1$s」と表示されます。</string>
+    <string name="room_name_count">%1$d / %2$d</string>
+    <string name="room_name_change">名前を変更…</string>
+    <string name="room_name_save">保存</string>
+    <string name="room_name_field">名前</string>
+    <string name="room_name_own_hint">名前を変更</string>
+    <string name="room_name_tv_ok_hint">OKで名前を変更</string>
+    <string name="room_invited_as">ほかの人には %1$s と表示されます</string>
+    <string name="room_invited_as_change">変更</string>
+    <string name="room_invited">招待が届いています</string>
+    <string name="room_chat_seen_as">ルームのほかの人には %1$s と表示されています。</string>
+    <string name="room_chat_set_name">名前を設定</string>
     <string name="seasonal_previous">前のシーズン</string>
     <string name="seasonal_next">次のシーズン</string>
     <string name="seasonal_loading">シーズンを読み込んでいます</string>

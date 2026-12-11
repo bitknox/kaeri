@@ -889,3 +889,19 @@ player-panel-more = More
 # Player panel: button under a synopsis shown whole after More, that folds it back to three lines.
 # @max 16
 player-panel-less = Less
+
+# Line above the list of sources that have the episode, in the Choose a source dialog outside a room (the player, casting).
+# @arg count: int
+# @max 90
+player-sources-found-line = { $count ->
+    [one] One { -source } has it. Choose it to play.
+   *[other] { $count } { -source-pl } have it. Choose the one to play.
+}
+
+# Button in the player's controls, and its screen reader label: enters full screen. On a phone in
+# a room, it turns the player sideways from the upright room.
+player-enter-full-screen = Enter full screen
+
+# Button in the player's controls, and its screen reader label: leaves full screen. On a phone in
+# a room, it turns the player back upright.
+player-exit-full-screen = Exit full screen

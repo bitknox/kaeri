@@ -22,7 +22,7 @@ struct AccessibilityTests {
         #expect(aired.spoken(now: now) == "Episode 8, out 19 hours ago")
         let coming = Broadcast(entry: e, episode: 9, airs: now.addingTimeInterval(90 * 60))
         #expect(coming.spoken(now: now) == "Episode 9 at \(CalendarWords.time(coming.airs)), in 1 hour, 30 minutes")
-        e.progress = TitleProgress(done: 8, next: 9)
+        e.airingWatched = true
         #expect(Broadcast(entry: e, episode: 8, airs: aired.airs).spoken(now: now) == "Episode 8, watched")
     }
 
