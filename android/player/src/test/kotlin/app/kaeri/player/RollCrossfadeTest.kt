@@ -10,6 +10,7 @@ import app.kaeri.engine.model.Event
 import app.kaeri.engine.model.NextEpisode
 import app.kaeri.engine.model.PlayerCommand
 import app.kaeri.engine.model.PlayerOp
+import app.kaeri.engine.model.PlayerReport
 import app.kaeri.engine.model.PlayerUi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -78,6 +79,75 @@ class RollCrossfadeTest {
         advanceTimeBy(PlayerModel.HELD_FADE + 1)
         rig.settle()
         assertNull(rig.model.heldPicture)
+    }
+
+    private val freeze = MpvCall.Set("pause", MpvValue.Flag(true))
+    private val thaw = MpvCall.Set("pause", MpvValue.Flag(false))
+
+    private fun Rig.pauseReports() = reports.count { (_, r) -> r is PlayerReport.Property && r.name == "pause" }
+
+    @Test
+    fun atZeroMpvStopsThePictureBeforeTheCopySoNothingStepsBack() = runTest {
+        val rig = counting()
+        rig.playhead(52.0)
+        rig.settle()
+        assertEquals("paused once, before the copy", listOf(freeze), rig.mpv.calls.filter { it == freeze || it == thaw })
+
+        // mpv's echo of that pause: neither the model nor the engine (and so no room) hears it.
+        val said = rig.pauseReports()
+        rig.emit(MpvEvent.property("pause", MpvValue.Flag(true)))
+        assertFalse(rig.model.paused)
+        assertEquals(said, rig.pauseReports())
+
+        // The next file loads unpaused: the pause is undone before the load.
+        rig.nextLoads()
+        val calls = rig.mpv.calls
+        assertTrue(calls.indexOf(thaw) in 0 until calls.indexOfFirst { it is MpvCall.Load })
+        rig.emit(MpvEvent.property("pause", MpvValue.Flag(false)))
+        assertFalse(rig.model.paused)
+        assertEquals(said, rig.pauseReports())
+
+        // The viewer's own pause afterwards is heard as ever.
+        rig.emit(MpvEvent.property("pause", MpvValue.Flag(true)))
+        assertTrue(rig.model.paused)
+        assertEquals(said + 1, rig.pauseReports())
+    }
+
+    @Test
+    fun theRoomsRollLoadingAtOnceStillKeepsItsPauseQuiet() = runTest {
+        val rig = counting()
+        rig.playhead(52.0)
+        rig.nextLoads()
+        // mpv's word of the pause comes after it was undone: still not the viewer's.
+        val said = rig.pauseReports()
+        rig.emit(MpvEvent.property("pause", MpvValue.Flag(true)))
+        assertFalse(rig.model.paused)
+        assertEquals(said, rig.pauseReports())
+        // mpv folded the two into that one word: a real pause later is heard.
+        advanceTimeBy(PlayerModel.THAW_QUIET + 1)
+        rig.emit(MpvEvent.property("pause", MpvValue.Flag(false)))
+        rig.emit(MpvEvent.property("pause", MpvValue.Flag(true)))
+        assertTrue(rig.model.paused)
+    }
+
+    @Test
+    fun aRollTheEngineKeptFromPlaysOnUnpaused() = runTest {
+        val rig = counting()
+        rig.playhead(52.0)
+        rig.settle()
+        rig.model.apply(Event.PlaybackKept)
+        rig.settle()
+        assertEquals(listOf(freeze, thaw), rig.mpv.calls.filter { it == freeze || it == thaw })
+    }
+
+    @Test
+    fun playNowWhilePausedLeavesThePauseAlone() = runTest {
+        val rig = counting()
+        rig.emit(MpvEvent.property("pause", MpvValue.Flag(true)))
+        rig.model.playNext()
+        rig.settle()
+        assertTrue(rig.model.rollHeld)
+        assertTrue(rig.mpv.calls.none { it == freeze || it == thaw })
     }
 
     @Test

@@ -680,6 +680,8 @@ class PlayerModel(
                 }
                 val call = step.call
                 if (call is MpvCall.Load) {
+                    // The next file plays, not paused as the roll left mpv.
+                    thaw()
                     loads.addLast(PendingLoad(playback))
                     sources[playback] = call
                     hasPicture = false
@@ -1046,6 +1048,9 @@ class PlayerModel(
 
     private fun teardown(awaitingVerdict: Boolean = false, showing: Boolean = false) {
         stopMpv()
+        // mpv is gone with its pause; the next one starts unpaused.
+        rollFrozen = false
+        thawedAt = null
         closedThrough = listOfNotNull(playback, current, opened, loads.maxOfOrNull { it.playback }).maxOrNull()
         opened = null
         current = null
@@ -1174,7 +1179,10 @@ class PlayerModel(
                 return
             }
             MpvNative.Event.LOG_MESSAGE -> disabledHook(event)?.let { report(PlayerReport.HookDisabled(it)) }
-            MpvNative.Event.PROPERTY_CHANGE -> update(event.name ?: return, event.value)
+            MpvNative.Event.PROPERTY_CHANGE -> {
+                if (event.name == "pause" && quietPause(event.value.bool)) return
+                update(event.name ?: return, event.value)
+            }
         }
         reportOf(event)?.let(::report)
         // After the engine hears the file is in, which a seek waits for.
@@ -1712,6 +1720,16 @@ class PlayerModel(
     /** mpv ended the file: what is on the surface is no longer its picture. */
     private var fileEnded = false
 
+    /**
+     * A roll paused mpv itself so the picture under the held copy stops where the copy was taken:
+     * a copy takes a while, and the video playing on under it would step back at zero. Neither the
+     * model nor the engine hears this pause.
+     */
+    private var rollFrozen = false
+
+    /** When the roll's pause was undone: mpv's late word of it, either way, is not news either. */
+    private var thawedAt: Long? = null
+
     private var holdSerial = 0
     private var heldRelease: Job? = null
 
@@ -1925,6 +1943,7 @@ class PlayerModel(
             }
             note(if (rollHeld) "roll: no picture to hold" else "switch: no picture to hold")
             rollHeld = false
+            thaw()
             return
         }
         heldPicture = HeldPicture(bitmap, serial)
@@ -1950,6 +1969,11 @@ class PlayerModel(
         heldRelease?.cancel()
         holdSerial += 1
         if (playing) {
+            // Stop the picture first, then copy it: the copy is what stays on screen.
+            if (!paused) {
+                rollFrozen = true
+                enqueue(MpvCall.Set("pause", MpvValue.Flag(true)))
+            }
             work?.trySend(Work.Hold(holdSerial))
         } else {
             heldPicture = HeldPicture(end!!, holdSerial)
@@ -1957,11 +1981,36 @@ class PlayerModel(
         note("roll: holding the last frame")
     }
 
+    /** Undo the roll's own pause of mpv, if it made one. */
+    private fun thaw() {
+        if (!rollFrozen) return
+        rollFrozen = false
+        thawedAt = now()
+        enqueue(MpvCall.Set("pause", MpvValue.Flag(false)))
+    }
+
+    /**
+     * Whether mpv's `pause` [value] is only the echo of the roll's own pause: while it holds, and
+     * after it is undone until mpv says unpaused or [THAW_QUIET] passes (mpv may fold the two into
+     * one word, or none).
+     */
+    private fun quietPause(value: Boolean?): Boolean {
+        if (rollFrozen) return true
+        val at = thawedAt ?: return false
+        if (now() - at >= THAW_QUIET) {
+            thawedAt = null
+            return false
+        }
+        if (value == false) thawedAt = null
+        return true
+    }
+
     /**
      * Let the held picture go: the new picture is up (or the old one again), and the held one
      * crossfades away over it before it is dropped.
      */
     private fun releaseHold(fade: Boolean) {
+        thaw()
         if (!holding && !rollHeld && heldPicture == null) return
         holding = false
         rollHeld = false
@@ -2511,6 +2560,9 @@ class PlayerModel(
 
         /** How long the held picture stays over the new one once a switch lands: the crossfade's length. */
         const val HELD_FADE = 400L
+
+        /** How long after a roll undoes its pause mpv's late word of that pause is still ignored. */
+        const val THAW_QUIET = 1_000L
 
         /** How near the file's end its picture is copied, for a roll after mpv ended the file. */
         const val END_FRAME_BEFORE_S = 0.5
