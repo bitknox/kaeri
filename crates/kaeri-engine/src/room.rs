@@ -1057,11 +1057,17 @@ async fn info(meta: &Meta, ep: &Ep, fallback: Option<&str>) -> RoomEpisodeInfo {
             .as_ref()
             .map(|m| m.title.display().to_owned())
             .or_else(|| fallback.map(str::to_owned))
-            .unwrap_or_else(|| format!("Title {id}")),
+            .unwrap_or_else(|| stand_in_title(id)),
         name: None,
         banner_url: media.as_ref().and_then(|m| m.banner_image.clone()),
         cover_url: media.as_ref().and_then(|m| m.cover_image.best().map(str::to_owned)),
     }
+}
+
+/// The card's words for a title no lookup or invite named. Never passed on in an invite: the
+/// invitee would show it in place of its own lookup's fallback (session F107).
+fn stand_in_title(id: AnilistId) -> String {
+    format!("Title {id}") // i18n-skip: a stand-in id, shown only until a lookup lands
 }
 
 fn ep_of(e: &RoomEpisode) -> Ep {
@@ -1976,10 +1982,12 @@ impl Task {
             // An invite made with no name set carries none: "You're invited", not "Mac invited
             // you".
             by: self.env.name_chosen.then(|| self.name.clone()),
+            // Rebuilt with every view, so the title comes in once its lookup lands (F107); a
+            // stand-in from a failed one is no title.
             title: head
                 .and_then(|h| self.infos.get(&h.ep))
-                .map(|i| i.title.clone())
-                .filter(|t| !t.is_empty()),
+                .filter(|i| !i.title.is_empty() && i.title != stand_in_title(i.id))
+                .map(|i| i.title.clone()),
             episode: head.map(|h| h.ep.1.clone()),
         };
         RoomView {
