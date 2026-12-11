@@ -189,6 +189,14 @@ public enum RoomCopy {
     public static func nameEmpty(_ device: String) -> String { L.roomNameEmpty(device: device) }
     /// "20 / 24"
     public static func nameCount(_ count: Int, _ max: Int) -> String { L.roomNameCount(count: count, max: max) }
+    /// "24 of 24 characters": the counter as VoiceOver says it.
+    public static func nameCountSpoken(_ count: Int, _ max: Int) -> String { L.roomNameCountSpoken(count: count, max: max) }
+    /// "Shortened to 24 characters.": said when a paste is cut to fit.
+    public static func nameCut(_ max: Int) -> String { L.roomNameCut(max: max) }
+    /// The name field's hint: who sees the name, then, while it is empty, what others see instead.
+    public static func nameHint(empty: Bool, device: String) -> String {
+        empty ? nameLine + " " + nameEmpty(device) : nameLine
+    }
     /// "Change your name…": your row's menu and More.
     public static var changeName: String { L.roomNameChange }
     public static var save: String { L.roomNameSave }

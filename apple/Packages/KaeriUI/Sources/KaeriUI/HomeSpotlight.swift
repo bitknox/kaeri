@@ -12,8 +12,15 @@ struct HomeSpotlightView: View {
     @Environment(AppStore.self) private var store
     @Environment(Navigator.self) private var navigator
     @Environment(\.homeLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
     let spot: Spotlight
     let contentWidth: CGFloat
+
+    /// One line for the other title, the facts and the line at the standard sizes, as Details
+    /// names them whole; at the accessibility sizes nothing on the card is cut.
+    private func lines(_ standard: Int) -> Int? {
+        typeSize.isAccessibilitySize ? nil : standard
+    }
 
     var body: some View {
         let entry = store.titles[spot.entry.id] ?? spot.entry
@@ -101,7 +108,7 @@ struct HomeSpotlightView: View {
                 .font(.showTitle(size: layout.spotTitle.size, relativeTo: .largeTitle))
                 .fixedLineHeight(layout.spotTitle.line, relativeTo: .largeTitle)
                 .foregroundStyle(.silk)
-                .lineLimit(2)
+                .lineLimit(lines(2))
                 .dynamicTypeSize(...DynamicTypeSize.accessibility3)
                 .fixedSize(horizontal: false, vertical: true)
             if let other = entry.otherTitles.first {
@@ -109,7 +116,8 @@ struct HomeSpotlightView: View {
                     .font(.ui(layout.spotOther.size))
                     .fixedLineHeight(layout.spotOther.line, relativeTo: .footnote)
                     .foregroundStyle(.haze)
-                    .lineLimit(1)
+                    .lineLimit(lines(1))
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
             }
             if !entry.hoverFacts.isEmpty {
@@ -118,7 +126,8 @@ struct HomeSpotlightView: View {
                     .tracking(0.88)
                     .fixedLineHeight(16, relativeTo: .caption2)
                     .foregroundStyle(.haze)
-                    .lineLimit(1)
+                    .lineLimit(lines(1))
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 10)
             }
             HomeSynopsis(entry: entry, lines: layout.synopsisLines, source: spotSource(entry))
@@ -160,13 +169,14 @@ struct HomeSpotlightView: View {
             }
             .font(.ui(layout.secondary))
             // The device that played last may not fit beside the meter: the line takes a second row.
-            .lineLimit(elsewhere == nil ? 1 : 2)
-            .fixedSize(horizontal: false, vertical: elsewhere != nil)
+            .lineLimit(lines(elsewhere == nil ? 1 : 2))
+            .fixedSize(horizontal: false, vertical: elsewhere != nil || typeSize.isAccessibilitySize)
         } else if let line = line ?? HomeWords.starts(spot.starts) {
             Text(line)
                 .font(.ui(layout.secondary))
                 .foregroundStyle(.haze)
-                .lineLimit(1)
+                .lineLimit(lines(1))
+                .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
         }
     }
 

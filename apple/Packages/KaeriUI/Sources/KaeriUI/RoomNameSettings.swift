@@ -7,8 +7,8 @@ import KaeriStore
 import SwiftUI
 
 /// Watch together's first row on Mac and iPad. The privacy line is its note, since an invite
-/// link carries the name as plain text; the field keeps its own label, Name, and that line as
-/// its hint.
+/// link carries the name as plain text. The field is called by the row's title, with that line
+/// and, while empty, what others see as its hint; the title and note are one stop with it.
 struct RoomNameSettingRow: View {
     var body: some View {
         SettingsRow(title: RoomCopy.nameTitle, note: RoomCopy.nameLine, contains: true) { RoomNameSettingField() }
@@ -19,6 +19,8 @@ struct RoomNameSettingField: View {
     @Environment(AppStore.self) private var store
     /// iPhone's inline row: plain text on the row's trailing side, no box.
     var phone = false
+    /// iPhone at accessibility sizes: under the title, full width and leading.
+    var leading = false
     var width: CGFloat = 210
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -47,10 +49,10 @@ struct RoomNameSettingField: View {
         #endif
         .onSubmit(save)
         .onChange(of: focused) { _, on in if !on { save() } }
-        .accessibilityLabel(RoomCopy.nameField)
-        .accessibilityHint(RoomCopy.nameLine)
+        .accessibilityLabel(RoomCopy.nameTitle)
+        .accessibilityHint(RoomCopy.nameHint(empty: text.trimmingCharacters(in: .whitespaces).isEmpty, device: room.deviceWord))
         .accessibilityIdentifier("room-name-setting")
-        .modifier(Box(phone: phone, width: width, focused: focused))
+        .modifier(Box(phone: phone, leading: leading, width: width, focused: focused))
         .onAppear {
             room.loadName()
             text = room.name?.chosen ?? ""
@@ -68,14 +70,15 @@ struct RoomNameSettingField: View {
 
     private struct Box: ViewModifier {
         let phone: Bool
+        let leading: Bool
         let width: CGFloat
         let focused: Bool
 
         func body(content: Content) -> some View {
             if phone {
                 content
-                    .font(.system(size: 17))
-                    .multilineTextAlignment(.trailing)
+                    .font(.ui(17))
+                    .multilineTextAlignment(leading ? .leading : .trailing)
             } else {
                 content
                     .font(.mac(13))

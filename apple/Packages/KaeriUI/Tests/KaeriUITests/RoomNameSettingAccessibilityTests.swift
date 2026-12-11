@@ -1,10 +1,12 @@
-// Settings' Your name in rooms row on the Mac (as on iPad): the field speaks as Name, with the
-// privacy line as its hint, rather than the row taking both over and leaving the field only its
-// placeholder (the room name board's api.md).
+// Settings rows that hold a text field, on the Mac (as on iPad): the field is the row's one stop.
+// Your name in rooms speaks as the row's title, with the privacy line and, while empty, what
+// others see as its hint (the 0.6.1 name a11y board); the title and note are not stops of their
+// own. Devices' Name keeps its own label rather than the row taking it over.
 
 import AppKit
 @testable import KaeriStore
 @testable import KaeriUI
+import KaeriStrings
 import SwiftUI
 import Testing
 
@@ -21,14 +23,28 @@ struct RoomNameSettingAccessibilityTests {
         let identifier: String
     }
 
-    @Test func theFieldIsNameWithThePrivacyLineAsItsHint() throws {
-        let fields = elements(RoomNameSettingRow(), size: NSSize(width: 560, height: 120))
-            .filter { $0.role == NSAccessibility.Role.textField.rawValue }
+    @Test func theFieldIsTheRowsTitleWithThePrivacyAndEmptyLinesAsItsHint() throws {
+        let all = elements(RoomNameSettingRow(), size: NSSize(width: 560, height: 120))
+        let fields = all.filter { $0.role == NSAccessibility.Role.textField.rawValue }
         #expect(fields.count == 1)
         let field = try #require(fields.first)
-        #expect(field.label == RoomCopy.nameField)
-        #expect(field.help == RoomCopy.nameLine)
+        #expect(field.label == RoomCopy.nameTitle)
+        #expect(field.help == RoomCopy.nameHint(empty: true, device: store.room.deviceWord))
+        #expect(field.help.hasPrefix(RoomCopy.nameLine))
         #expect(field.identifier == "room-name-setting")
+        // The title and the privacy note are said by the field, not as text of their own.
+        let texts = all.filter { $0.role == NSAccessibility.Role.staticText.rawValue }
+        #expect(!texts.contains { $0.label == RoomCopy.nameTitle || $0.label == RoomCopy.nameLine })
+    }
+
+    @Test func devicesNameIsATextFieldCalledName() throws {
+        let all = elements(SettingsRow(title: L.devicesName, contains: true) { DeviceNameField() },
+                           size: NSSize(width: 560, height: 80))
+        let fields = all.filter { $0.role == NSAccessibility.Role.textField.rawValue }
+        #expect(fields.count == 1)
+        #expect(try #require(fields.first).label == L.devicesName)
+        let texts = all.filter { $0.role == NSAccessibility.Role.staticText.rawValue }
+        #expect(!texts.contains { $0.label == L.devicesName })
     }
 
     /// Every element in the accessibility tree of `view`, hosted in a window off the screen.

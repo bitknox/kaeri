@@ -114,7 +114,8 @@ struct RoomMacVideoPanel: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(invited ? RoomCopy.roomIsWatching : RoomCopy.upInTheRoom)
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(.haze)
-                Text(title).font(.macShowTitle(size: 40)).lineLimit(1).padding(.top, 6)
+                // The show wraps rather than cuts, at any text size and in a narrow window.
+                Text(title).font(.macShowTitle(size: 40)).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
                 Text(episodeLine).font(.system(size: 17)).padding(.top, 4)
                 HStack(spacing: 8) {
                     Circle().fill(Palette.water).frame(width: 7, height: 7)
@@ -135,7 +136,7 @@ struct RoomMacVideoPanel: View {
             .frame(maxWidth: 640, alignment: .leading)
         case .noSource:
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.macShowTitle(size: 28)).lineLimit(1)
+                Text(title).font(.macShowTitle(size: 28)).fixedSize(horizontal: false, vertical: true)
                 Text(RoomCopy.noneHas(number)).font(.system(size: 17, weight: .semibold)).padding(.top, 6)
                 Text(RoomCopy.lookedIn(room.sourceCount)).font(.system(size: 14)).foregroundStyle(.haze)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 4)

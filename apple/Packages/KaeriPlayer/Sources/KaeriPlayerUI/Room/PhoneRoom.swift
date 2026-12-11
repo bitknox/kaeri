@@ -156,7 +156,9 @@ struct PhoneRoomUpright: View {
     private var headerLine: String { room.headerLine }
 
     private var titleRow: some View {
-        HStack(spacing: 8) {
+        // The show and its line wrap with no limit at any text size, so the title is never cut;
+        // the buttons stay at the top, and a short title sits centred on them as before.
+        HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
                 if room.invitation != nil {
                     // The card over the video names the show and episode, once (call 17).
@@ -166,14 +168,14 @@ struct PhoneRoomUpright: View {
                 } else {
                     Text(room.view?.title ?? "")
                         .font(.showTitle(size: 15))
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(headerLine)
                         .font(.system(size: 13))
                         .foregroundStyle(.haze)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             if room.inRoom {
                 glassCircle("person.badge.plus", RoomCopy.invite) { room.popover = .invite }
                 Menu {
@@ -475,7 +477,7 @@ struct PhoneRoomVideoPanel: View {
             case .beforePlay(let invited):
                 if invited {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(room.invitation?.title ?? "").font(.showTitle(size: 20)).lineLimit(1)
+                        Text(room.invitation?.title ?? "").font(.showTitle(size: 20)).lineLimit(2)
                         Text(episodeLine).font(.system(size: 13))
                     }
                     .overVideoText()

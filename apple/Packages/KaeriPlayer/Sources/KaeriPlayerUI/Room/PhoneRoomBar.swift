@@ -61,12 +61,26 @@ public struct PhoneRoomBar: View {
                 }
                 .padding(.leading, placement == .inline ? 16 : 8)
                 .padding(.trailing, 8)
+                // The bar keeps its height: its text grows no larger than xxxLarge, as the
+                // player's own controls, one line each. At the accessibility sizes a long press
+                // shows the banner, the whole show and the room's line large, as a tab bar does.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .accessibilityShowsLargeContentViewer {
+                    if let banner = banner(view.episodeId) { Image(decorative: banner, scale: 1) }
+                    Text(view.title + "\n" + status.title)
+                }
                 .contentShape(.rect)
                 .onTapGesture { room.openPlayer() }
                 .accessibilityElement(children: .contain)
                 .accessibilityAction(named: RoomCopy.openThePlayer) { room.openPlayer() }
             }
         }
+    }
+
+    /// The episode's art the bar shows, once it has loaded, for the large content viewer.
+    private func banner(_ id: AnilistId?) -> CGImage? {
+        guard let entry = id.flatMap({ store.titles[$0] }), let url = store.heroArt(entry).url else { return nil }
+        return store.artwork.image(url)
     }
 }
 #endif
