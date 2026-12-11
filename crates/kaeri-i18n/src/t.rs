@@ -20157,6 +20157,16 @@ pub fn room_name_count(count: i64, max: i64) -> String {
     text("room-name-count", &[("count", Arg::Plain(count)), ("max", Arg::Plain(max))])
 }
 
+/// Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count ("24 / 24"). Not an error.
+pub fn room_name_count_spoken(count: i64, max: i64) -> String {
+    text("room-name-count-spoken", &[("count", Arg::Plain(count)), ("max", Arg::Int(max))])
+}
+
+/// Said by the screen reader when a pasted name is cut to fit the limit. Not an error.
+pub fn room_name_cut(max: i64) -> String {
+    text("room-name-cut", &[("max", Arg::Int(max))])
+}
+
 /// Menu item on your own row or face in a room, and in the room's More menu on phones.
 pub fn room_name_change() -> String {
     text("room-name-change", &[])

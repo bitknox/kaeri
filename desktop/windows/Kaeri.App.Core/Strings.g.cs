@@ -9009,6 +9009,12 @@ public static partial class T
     /// <summary>Character counter under the field: "20 / 24".</summary>
     public static string RoomNameCount(long count, long max) => Fill(Get("RoomNameCount"), ("count", count.ToString(System.Globalization.CultureInfo.CurrentCulture)), ("max", max.ToString(System.Globalization.CultureInfo.CurrentCulture)));
 
+    /// <summary>Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count ("24 / 24"). Not an error.</summary>
+    public static string RoomNameCountSpoken(long count, long max) => Fill(GetPlural("RoomNameCountSpoken", max), ("count", count.ToString(System.Globalization.CultureInfo.CurrentCulture)), ("max", max.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
+
+    /// <summary>Said by the screen reader when a pasted name is cut to fit the limit. Not an error.</summary>
+    public static string RoomNameCut(long max) => Fill(GetPlural("RoomNameCut", max), ("max", max.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
+
     /// <summary>Menu item on your own row or face in a room, and in the room's More menu on phones.</summary>
     public static string RoomNameChange => Get("RoomNameChange");
 
@@ -16612,6 +16618,10 @@ public static partial class T
         ["RoomNameLine"] = "Everyone in the room sees this name, and your invite links carry it.",
         ["RoomNameEmpty"] = "Left empty, others see {device}.",
         ["RoomNameCount"] = "{count} / {max}",
+        ["RoomNameCountSpoken_one"] = "{count} of {max} character",
+        ["RoomNameCountSpoken_other"] = "{count} of {max} characters",
+        ["RoomNameCut_one"] = "Shortened to {max} character.",
+        ["RoomNameCut_other"] = "Shortened to {max} characters.",
         ["RoomNameChange"] = "Change your name…",
         ["RoomNameSave"] = "Save",
         ["RoomNameField"] = "Name",

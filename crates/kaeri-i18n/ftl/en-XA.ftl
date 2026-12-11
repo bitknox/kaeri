@@ -12738,6 +12738,20 @@ room-name-empty = [Ļéƒţ éɱþţý, öţĥéŕš šéé { $device }.~~~~~~~~
 # Character counter under the field: "20 / 24".
 room-name-count = [{ $count } / { $max }~~~]
 
+# Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count ("24 / 24"). Not an error.
+room-name-count-spoken =
+    { $max ->
+        [one] [{ $count } öƒ { $max } çĥàŕàçţéŕ~~~~~~]
+       *[other] [{ $count } öƒ { $max } çĥàŕàçţéŕš~~~~~~~]
+    }
+
+# Said by the screen reader when a pasted name is cut to fit the limit. Not an error.
+room-name-cut =
+    { $max ->
+        [one] [Šĥöŕţéñéð ţö { $max } çĥàŕàçţéŕ.~~~~~~~~~]
+       *[other] [Šĥöŕţéñéð ţö { $max } çĥàŕàçţéŕš.~~~~~~~~~]
+    }
+
 # Menu item on your own row or face in a room, and in the room's More menu on phones.
 room-name-change = [Çĥàñĝé ýöüŕ ñàɱé…~~~~~~]
 

@@ -12604,6 +12604,22 @@
     <value>[{count} / {max}~~~]</value>
     <comment>Character counter under the field: "20 / 24".</comment>
   </data>
+  <data name="RoomNameCountSpoken_one" xml:space="preserve">
+    <value>[{count} öƒ {max} çĥàŕàçţéŕ~~~~~~]</value>
+    <comment>Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count ("24 / 24"). Not an error.</comment>
+  </data>
+  <data name="RoomNameCountSpoken_other" xml:space="preserve">
+    <value>[{count} öƒ {max} çĥàŕàçţéŕš~~~~~~~]</value>
+    <comment>Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count ("24 / 24"). Not an error.</comment>
+  </data>
+  <data name="RoomNameCut_one" xml:space="preserve">
+    <value>[Šĥöŕţéñéð ţö {max} çĥàŕàçţéŕ.~~~~~~~~~]</value>
+    <comment>Said by the screen reader when a pasted name is cut to fit the limit. Not an error.</comment>
+  </data>
+  <data name="RoomNameCut_other" xml:space="preserve">
+    <value>[Šĥöŕţéñéð ţö {max} çĥàŕàçţéŕš.~~~~~~~~~]</value>
+    <comment>Said by the screen reader when a pasted name is cut to fit the limit. Not an error.</comment>
+  </data>
   <data name="RoomNameChange" xml:space="preserve">
     <value>[Çĥàñĝé ýöüŕ ñàɱé…~~~~~~]</value>
     <comment>Menu item on your own row or face in a room, and in the room's More menu on phones.</comment>

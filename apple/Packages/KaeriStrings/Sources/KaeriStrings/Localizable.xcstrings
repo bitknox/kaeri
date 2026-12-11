@@ -260853,6 +260853,74 @@
         }
       }
     },
+    "room-name-count-spoken" : {
+      "comment" : "Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count (\"24 / 24\"). Not an error. Argument 1: count (Plain). Argument 2: max (Int).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@max@"
+          },
+          "substitutions" : {
+            "max" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%1$@ of %2$lld character"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%1$@ of %2$lld characters"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "room-name-cut" : {
+      "comment" : "Said by the screen reader when a pasted name is cut to fit the limit. Not an error. Argument 1: max (Int).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@max@"
+          },
+          "substitutions" : {
+            "max" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Shortened to %1$lld character."
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Shortened to %1$lld characters."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "room-name-empty" : {
       "comment" : "Under the field while it is empty: what others see instead, this device's kind (\"Mac\"). Argument 1: device (Text).",
       "extractionState" : "manual",

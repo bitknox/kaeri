@@ -1212,6 +1212,22 @@ room-name-empty = Left empty, others see { $device }.
 # @arg max: plain
 room-name-count = { $count } / { $max }
 
+# Said by the screen reader, once, when the name reaches its limit; the screen keeps
+# room-name-count ("24 / 24"). Not an error.
+# @arg count: plain
+# @arg max: int
+room-name-count-spoken = { $max ->
+    [one] { $count } of { $max } character
+   *[other] { $count } of { $max } characters
+}
+
+# Said by the screen reader when a pasted name is cut to fit the limit. Not an error.
+# @arg max: int
+room-name-cut = { $max ->
+    [one] Shortened to { $max } character.
+   *[other] Shortened to { $max } characters.
+}
+
 # Menu item on your own row or face in a room, and in the room's More menu on phones.
 # @max 32
 room-name-change = Change your name…

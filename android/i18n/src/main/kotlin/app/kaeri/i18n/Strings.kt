@@ -13432,6 +13432,14 @@ object Strings {
     fun roomNameCount(context: Context, count: Int, max: Int): String =
         context.getString(R.string.room_name_count, count, max)
 
+    /** Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count ("24 / 24"). Not an error. */
+    fun roomNameCountSpoken(context: Context, count: Int, max: Int): String =
+        context.resources.getQuantityString(R.plurals.room_name_count_spoken, max, count, max)
+
+    /** Said by the screen reader when a pasted name is cut to fit the limit. Not an error. */
+    fun roomNameCut(context: Context, max: Int): String =
+        context.resources.getQuantityString(R.plurals.room_name_cut, max, max)
+
     /** Menu item on your own row or face in a room, and in the room's More menu on phones. */
     fun roomNameChange(context: Context): String =
         context.getString(R.string.room_name_change)

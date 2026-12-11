@@ -12220,6 +12220,16 @@ public enum L {
         Self.format("room-name-count", fallback: "%1$@ / %2$@", String(count), String(max))
     }
 
+    /// Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count ("24 / 24"). Not an error.
+    public static func roomNameCountSpoken(count: Int, max: Int) -> String {
+        Self.format("room-name-count-spoken", fallback: "%1$@ of %2$lld characters", String(count), max)
+    }
+
+    /// Said by the screen reader when a pasted name is cut to fit the limit. Not an error.
+    public static func roomNameCut(max: Int) -> String {
+        Self.format("room-name-cut", fallback: "Shortened to %1$lld characters.", max)
+    }
+
     /// Menu item on your own row or face in a room, and in the room's More menu on phones.
     public static var roomNameChange: String { string("room-name-change", fallback: "Change your name…") }
 

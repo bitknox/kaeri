@@ -7186,6 +7186,16 @@
     <string name="room_name_empty">Left empty, others see %1$s.</string>
     <!-- Character counter under the field: "20 / 24". -->
     <string name="room_name_count">%1$d / %2$d</string>
+    <!-- Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count ("24 / 24"). Not an error. -->
+    <plurals name="room_name_count_spoken">
+        <item quantity="one">%1$d of %2$,d character</item>
+        <item quantity="other">%1$d of %2$,d characters</item>
+    </plurals>
+    <!-- Said by the screen reader when a pasted name is cut to fit the limit. Not an error. -->
+    <plurals name="room_name_cut">
+        <item quantity="one">Shortened to %1$,d character.</item>
+        <item quantity="other">Shortened to %1$,d characters.</item>
+    </plurals>
     <!-- Menu item on your own row or face in a room, and in the room's More menu on phones. -->
     <string name="room_name_change">Change your name…</string>
     <!-- Button that keeps the new name. -->
