@@ -18850,6 +18850,16 @@ pub fn room_line_paused_at(at: &str) -> String {
     text("room-line-paused-at", &[("at", Arg::Text(at))])
 }
 
+/// Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+pub fn room_line_moved_to(name: &str, at: &str) -> String {
+    text("room-line-moved-to", &[("name", Arg::Text(name)), ("at", Arg::Text(at))])
+}
+
+/// Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.
+pub fn room_line_you_moved_to(at: &str) -> String {
+    text("room-line-you-moved-to", &[("at", Arg::Text(at))])
+}
+
 /// Second line while one of the room's relays is not answering.
 pub fn room_line_relays_down(count: i64, total: i64) -> String {
     text("room-line-relays-down", &[("count", Arg::Int(count)), ("total", Arg::Int(total))])

@@ -1,3 +1,5 @@
+room-line-moved-to = { $name }: комната перемотана на { $at }
+room-line-you-moved-to = Вы перемотали комнату на { $at }
 room-state-catching-up = Догоняет
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone

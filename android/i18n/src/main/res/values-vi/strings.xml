@@ -2981,6 +2981,8 @@
     </plurals>
     <string name="notif_chapter_hidden">Chương mới</string>
     <string name="notif_chapter_read">Đọc</string>
+    <string name="room_line_moved_to">%1$s đã chuyển phòng đến %2$s</string>
+    <string name="room_line_you_moved_to">Bạn đã chuyển phòng đến %1$s</string>
     <string name="room_state_catching_up">Đang bắt kịp</string>
     <string name="room_member_kind_mac">Mac</string>
     <string name="room_member_kind_iphone">iPhone</string>

@@ -411,6 +411,7 @@ mod tests {
             joined_ms_ago: 0,
             heard_ms_ago: None,
             gone: false,
+            kd: String::new(),
         };
         let good = entry(
             ren.mid(),
@@ -468,6 +469,7 @@ mod tests {
             joined_ms_ago: 0,
             heard_ms_ago: None,
             gone: false,
+            kd: String::new(),
         };
         let mut answer = body(
             &mika_s,
@@ -508,6 +510,7 @@ mod tests {
             joined_ms_ago: 0,
             heard_ms_ago: None,
             gone: false,
+            kd: String::new(),
         };
         let answer = |roster: Vec<RosterEntry>| {
             body(

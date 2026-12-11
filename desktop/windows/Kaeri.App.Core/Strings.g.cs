@@ -8228,6 +8228,12 @@ public static partial class T
     /// <summary>Second line while the room is paused: the place it paused at.</summary>
     public static string RoomLinePausedAt(string at) => Fill(Get("RoomLinePausedAt"), ("at", at));
 
+    /// <summary>Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.</summary>
+    public static string RoomLineMovedTo(string name, string at) => Fill(Get("RoomLineMovedTo"), ("name", name), ("at", at));
+
+    /// <summary>Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.</summary>
+    public static string RoomLineYouMovedTo(string at) => Fill(Get("RoomLineYouMovedTo"), ("at", at));
+
     /// <summary>Second line while one of the room's relays is not answering.</summary>
     public static string RoomLineRelaysDown(long count, long total) => Fill(GetPlural("RoomLineRelaysDown", count), ("count", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)), ("total", total.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
@@ -16344,6 +16350,8 @@ public static partial class T
         ["RoomLinePausedBy"] = "{name} paused",
         ["RoomLineYouPaused"] = "You paused",
         ["RoomLinePausedAt"] = "at {at}",
+        ["RoomLineMovedTo"] = "{name} moved it to {at}",
+        ["RoomLineYouMovedTo"] = "You moved it to {at}",
         ["RoomLineRelaysDown_one"] = "{count} of {total} relays isn't answering · the room carries on",
         ["RoomLineRelaysDown_other"] = "{count} of {total} relays aren't answering · the room carries on",
         ["RoomLineReconnecting"] = "Reconnecting to the room",

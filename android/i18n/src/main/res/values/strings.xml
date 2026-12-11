@@ -6635,6 +6635,10 @@
     <string name="room_line_you_paused">You paused</string>
     <!-- Second line while the room is paused: the place it paused at. -->
     <string name="room_line_paused_at">at %1$s</string>
+    <!-- Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room. -->
+    <string name="room_line_moved_to">%1$s moved it to %2$s</string>
+    <!-- Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room. -->
+    <string name="room_line_you_moved_to">You moved it to %1$s</string>
     <!-- Second line while one of the room's relays is not answering. -->
     <plurals name="room_line_relays_down">
         <item quantity="one">%1$,d of %2$,d relays isn\'t answering · the room carries on</item>

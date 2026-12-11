@@ -10870,6 +10870,12 @@ notif-chapter-hidden = Nytt kapitel
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Läs
 
+# Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+room-line-moved-to = { $name } flyttade rummet till { $at }
+
+# Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.
+room-line-you-moved-to = Du flyttade rummet till { $at }
+
 # State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
 room-state-catching-up = Kommer ikapp
 

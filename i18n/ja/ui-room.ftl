@@ -1,3 +1,5 @@
+room-line-moved-to = { $name } が { $at } に移動しました
+room-line-you-moved-to = { $at } に移動しました
 room-state-catching-up = 追いつき中
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone

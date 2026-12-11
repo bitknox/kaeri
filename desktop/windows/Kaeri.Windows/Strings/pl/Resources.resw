@@ -8495,6 +8495,12 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Czytaj</value>
   </data>
+  <data name="RoomLineMovedTo" xml:space="preserve">
+    <value>{name} przenosi pokój do {at}</value>
+  </data>
+  <data name="RoomLineYouMovedTo" xml:space="preserve">
+    <value>Przenosisz pokój do {at}</value>
+  </data>
   <data name="RoomStateCatchingUp" xml:space="preserve">
     <value>Nadrabia</value>
   </data>

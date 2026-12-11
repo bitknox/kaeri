@@ -11217,6 +11217,16 @@ public enum L {
         Self.format("room-line-paused-at", fallback: "at %1$@", at)
     }
 
+    /// Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+    public static func roomLineMovedTo(name: String, at: String) -> String {
+        Self.format("room-line-moved-to", fallback: "%1$@ moved it to %2$@", name, at)
+    }
+
+    /// Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.
+    public static func roomLineYouMovedTo(at: String) -> String {
+        Self.format("room-line-you-moved-to", fallback: "You moved it to %1$@", at)
+    }
+
     /// Second line while one of the room's relays is not answering.
     public static func roomLineRelaysDown(count: Int, total: Int) -> String {
         Self.format("room-line-relays-down", fallback: "%1$lld of %2$lld relays aren't answering · the room carries on", count, total)

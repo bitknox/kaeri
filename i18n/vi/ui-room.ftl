@@ -1,3 +1,5 @@
+room-line-moved-to = { $name } đã chuyển phòng đến { $at }
+room-line-you-moved-to = Bạn đã chuyển phòng đến { $at }
 room-state-catching-up = Đang bắt kịp
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone

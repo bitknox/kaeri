@@ -7523,6 +7523,12 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Đọc</value>
   </data>
+  <data name="RoomLineMovedTo" xml:space="preserve">
+    <value>{name} đã chuyển phòng đến {at}</value>
+  </data>
+  <data name="RoomLineYouMovedTo" xml:space="preserve">
+    <value>Bạn đã chuyển phòng đến {at}</value>
+  </data>
   <data name="RoomStateCatchingUp" xml:space="preserve">
     <value>Đang bắt kịp</value>
   </data>
