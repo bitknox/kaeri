@@ -37,7 +37,7 @@ class RoomPlaceKeeper {
      * [playerId] and [playerEpisode] are what the player shows, [loaded] whether it has a file
      * (a duration), [playerS] its position.
      */
-    fun place(view: RoomView, nowMs: Long, playerId: ULong?, playerEpisode: String?, loaded: Boolean, playerS: Double): Double {
+    fun place(view: RoomView, nowMs: Long, playerId: UInt?, playerEpisode: String?, loaded: Boolean, playerS: Double): Double {
         val room = view.episode
         if (room != keptFor) {
             kept = null
