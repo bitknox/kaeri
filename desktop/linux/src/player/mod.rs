@@ -1628,13 +1628,17 @@ impl PlayerView {
                 self.wake();
             }
             PlayerUi::StallCleared => self.stall_over(),
-            PlayerUi::Alert { text, kind, .. } => {
-                let toast = self.ctx.alert_toast(&crate::catalog::shown(text));
+            PlayerUi::Alert { text, from_room, .. } => {
+                let text = crate::catalog::shown(text);
                 if self.in_room() {
-                    // A room line (a member's act or words) comes as information; an alert of
-                    // the player's own is kept as it is.
-                    let line = *kind == kaeri_model::notice::NoticeKind::Info;
+                    // A room line (a member's act or words) the engine marks as one; an alert
+                    // of the player's own, information too, is kept as it is (F110).
+                    let line = *from_room;
+                    let priority = self.room_toasts.priority(line);
+                    let toast = self.ctx.room_toast(&text, priority);
                     self.room_toasts.add(&self.ctx.notices, &toast, line);
+                } else {
+                    self.ctx.alert_toast(&text);
                 }
             }
             PlayerUi::Thumbnails { url } => self.preview.thumbnails(url.as_deref()),
