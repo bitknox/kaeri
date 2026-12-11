@@ -11189,6 +11189,11 @@ public enum L {
         Self.format("room-line-still-buffering", fallback: "%1$@ are still buffering", names, count)
     }
 
+    /// First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+    public static func roomLineStillReconnecting(names: String, count: Int) -> String {
+        Self.format("room-line-still-reconnecting", fallback: "%1$@ are still reconnecting", names, count)
+    }
+
     /// Second line once the room has waited as long as it will.
     public static func roomLineWaited(seconds: Int) -> String {
         Self.format("room-line-waited", fallback: "The room has waited %1$lld s", seconds)
@@ -12042,6 +12047,11 @@ public enum L {
     /// Chat line: the room waits for people catching up after a jump.
     public static func roomChatPausedForSeeking(names: String) -> String {
         Self.format("room-chat-paused-for-seeking", fallback: "Paused for %1$@ · catching up", names)
+    }
+
+    /// Chat line: the room waits for people who stopped answering (their device may be offline).
+    public static func roomChatPausedForReconnecting(names: String) -> String {
+        Self.format("room-chat-paused-for-reconnecting", fallback: "Paused for %1$@ · reconnecting", names)
     }
 
     /// Chat line: this device's player was moved to stay with the room.

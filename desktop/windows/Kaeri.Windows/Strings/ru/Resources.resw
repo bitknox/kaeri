@@ -8543,6 +8543,9 @@
   <data name="RoomChatYouPickedUp" xml:space="preserve">
     <value>Вы снова открыли комнату · Эпизод {episode}</value>
   </data>
+  <data name="RoomChatPausedForReconnecting" xml:space="preserve">
+    <value>Пауза: ждём {names} · переподключение</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} теперь {name}</value>
   </data>

@@ -12364,6 +12364,10 @@ object Strings {
     fun roomLineStillBuffering(context: Context, names: String, count: Int): String =
         context.resources.getQuantityString(R.plurals.room_line_still_buffering, count, names, count)
 
+    /** First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for. */
+    fun roomLineStillReconnecting(context: Context, names: String, count: Int): String =
+        context.resources.getQuantityString(R.plurals.room_line_still_reconnecting, count, names, count)
+
     /** Second line once the room has waited as long as it will. */
     fun roomLineWaited(context: Context, seconds: Int): String =
         context.getString(R.string.room_line_waited, seconds)
@@ -13271,6 +13275,10 @@ object Strings {
     /** Chat line: the room waits for people catching up after a jump. */
     fun roomChatPausedForSeeking(context: Context, names: String): String =
         context.getString(R.string.room_chat_paused_for_seeking, names)
+
+    /** Chat line: the room waits for people who stopped answering (their device may be offline). */
+    fun roomChatPausedForReconnecting(context: Context, names: String): String =
+        context.getString(R.string.room_chat_paused_for_reconnecting, names)
 
     /** Chat line: this device's player was moved to stay with the room. */
     fun roomChatCorrected(context: Context): String =

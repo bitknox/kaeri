@@ -8171,6 +8171,15 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Leer</value>
   </data>
+  <data name="RoomLineStillReconnecting_one" xml:space="preserve">
+    <value>{names} sigue reconectándose</value>
+  </data>
+  <data name="RoomLineStillReconnecting_many" xml:space="preserve">
+    <value>{names} siguen reconectándose</value>
+  </data>
+  <data name="RoomLineStillReconnecting_other" xml:space="preserve">
+    <value>{names} siguen reconectándose</value>
+  </data>
   <data name="RoomLineMovedTo" xml:space="preserve">
     <value>{name} movió la sala a {at}</value>
   </data>
@@ -8218,6 +8227,9 @@
   </data>
   <data name="RoomChatYouPickedUp" xml:space="preserve">
     <value>Retomaste la sala · Episodio {episode}</value>
+  </data>
+  <data name="RoomChatPausedForReconnecting" xml:space="preserve">
+    <value>En pausa por {names} · reconectando</value>
   </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} ahora es {name}</value>

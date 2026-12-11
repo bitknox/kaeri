@@ -7523,6 +7523,9 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>読む</value>
   </data>
+  <data name="RoomLineStillReconnecting_other" xml:space="preserve">
+    <value>{names} は再接続中です</value>
+  </data>
   <data name="RoomLineMovedTo" xml:space="preserve">
     <value>{name} が {at} に移動しました</value>
   </data>
@@ -7570,6 +7573,9 @@
   </data>
   <data name="RoomChatYouPickedUp" xml:space="preserve">
     <value>ルームを再開しました · 第{episode}話</value>
+  </data>
+  <data name="RoomChatPausedForReconnecting" xml:space="preserve">
+    <value>{names} を待って一時停止中 · 再接続中</value>
   </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} は {name} になりました</value>

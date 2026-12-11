@@ -18820,6 +18820,11 @@ pub fn room_line_still_buffering(names: &str, count: i64) -> String {
     text("room-line-still-buffering", &[("names", Arg::Text(names)), ("count", Arg::Int(count))])
 }
 
+/// First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+pub fn room_line_still_reconnecting(names: &str, count: i64) -> String {
+    text("room-line-still-reconnecting", &[("names", Arg::Text(names)), ("count", Arg::Int(count))])
+}
+
 /// Second line once the room has waited as long as it will.
 pub fn room_line_waited(seconds: i64) -> String {
     text("room-line-waited", &[("seconds", Arg::Int(seconds))])
@@ -19955,6 +19960,11 @@ pub fn room_chat_jumped(name: &str, from: &str, to: &str) -> String {
 /// Chat line: the room waits for people catching up after a jump.
 pub fn room_chat_paused_for_seeking(names: &str) -> String {
     text("room-chat-paused-for-seeking", &[("names", Arg::Text(names))])
+}
+
+/// Chat line: the room waits for people who stopped answering (their device may be offline).
+pub fn room_chat_paused_for_reconnecting(names: &str) -> String {
+    text("room-chat-paused-for-reconnecting", &[("names", Arg::Text(names))])
 }
 
 /// Chat line: this device's player was moved to stay with the room.

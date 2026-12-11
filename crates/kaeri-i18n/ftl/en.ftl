@@ -11895,6 +11895,13 @@ room-line-still-buffering =
        *[other] { $names } are still buffering
     }
 
+# First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+room-line-still-reconnecting =
+    { $count ->
+        [one] { $names } is still reconnecting
+       *[other] { $names } are still reconnecting
+    }
+
 # Second line once the room has waited as long as it will.
 room-line-waited = The room has waited { $seconds } s
 
@@ -12605,6 +12612,9 @@ room-chat-jumped = { $name } jumped from { $from } to { $to }
 
 # Chat line: the room waits for people catching up after a jump.
 room-chat-paused-for-seeking = Paused for { $names } · catching up
+
+# Chat line: the room waits for people who stopped answering (their device may be offline).
+room-chat-paused-for-reconnecting = Paused for { $names } · reconnecting
 
 # Chat line: this device's player was moved to stay with the room.
 room-chat-corrected = Moved to stay with the room

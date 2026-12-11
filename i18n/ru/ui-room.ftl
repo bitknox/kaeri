@@ -14,6 +14,7 @@ room-guest-name = Гость
 room-bar-label = { $show }, вы смотрите вместе с { $names }
 room-chat-picked-up = { $name }: комната снова открыта · Эпизод { $episode }
 room-chat-you-picked-up = Вы снова открыли комнату · Эпизод { $episode }
+room-chat-paused-for-reconnecting = Пауза: ждём { $names } · переподключение
 room-chat-name-changed = { $old } теперь { $name }
 room-chat-you-name-changed = Теперь вы { $name }
 room-name-title = Ваше имя в комнатах

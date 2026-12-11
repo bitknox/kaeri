@@ -11043,6 +11043,9 @@ room-chat-picked-up = { $name } a relancé le salon · Épisode { $episode }
 # Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
 room-chat-you-picked-up = Vous avez relancé le salon · Épisode { $episode }
 
+# Chat line: the room waits for people who stopped answering (their device may be offline).
+room-chat-paused-for-reconnecting = En pause pour { $names } · reconnexion
+
 # Chat line: someone in the room changed their name. Their earlier lines keep the old one.
 room-chat-name-changed = { $old } s’appelle maintenant { $name }
 

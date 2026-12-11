@@ -7523,6 +7523,9 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Baca</value>
   </data>
+  <data name="RoomLineStillReconnecting_other" xml:space="preserve">
+    <value>{names} masih menyambung ulang</value>
+  </data>
   <data name="RoomLineMovedTo" xml:space="preserve">
     <value>{name} memindahkan ruang ke {at}</value>
   </data>
@@ -7570,6 +7573,9 @@
   </data>
   <data name="RoomChatYouPickedUp" xml:space="preserve">
     <value>Kamu membuka ruang lagi · Episode {episode}</value>
+  </data>
+  <data name="RoomChatPausedForReconnecting" xml:space="preserve">
+    <value>Dijeda untuk {names} · menyambung ulang</value>
   </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} sekarang {name}</value>

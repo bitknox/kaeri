@@ -1,3 +1,7 @@
+room-line-still-reconnecting = { $count ->
+    [one] { $names } verbindet sich noch neu
+   *[other] { $names } verbinden sich noch neu
+ }
 room-line-moved-to = { $name } hat den Raum auf { $at } gesetzt
 room-line-you-moved-to = Du hast den Raum auf { $at } gesetzt
 room-state-catching-up = Holt auf
@@ -14,6 +18,7 @@ room-guest-name = Gast
 room-bar-label = { $show }, du schaust gemeinsam mit { $names }
 room-chat-picked-up = { $name } hat den Raum wieder aufgenommen · Folge { $episode }
 room-chat-you-picked-up = Du hast den Raum wieder aufgenommen · Folge { $episode }
+room-chat-paused-for-reconnecting = Pausiert für { $names } · verbindet neu
 room-chat-name-changed = { $old } heißt jetzt { $name }
 room-chat-you-name-changed = Du heißt jetzt { $name }
 room-name-title = Dein Name in Räumen

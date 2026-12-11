@@ -8219,6 +8219,9 @@
   <data name="RoomChatYouPickedUp" xml:space="preserve">
     <value>Vous avez relancé le salon · Épisode {episode}</value>
   </data>
+  <data name="RoomChatPausedForReconnecting" xml:space="preserve">
+    <value>En pause pour {names} · reconnexion</value>
+  </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} s’appelle maintenant {name}</value>
   </data>

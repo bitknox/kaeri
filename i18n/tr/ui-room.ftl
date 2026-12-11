@@ -1,3 +1,7 @@
+room-line-still-reconnecting = { $count ->
+    [one] { $names } hâlâ yeniden bağlanıyor
+   *[other] { $names } hâlâ yeniden bağlanıyor
+ }
 room-line-moved-to = { $name } odayı { $at } noktasına aldı
 room-line-you-moved-to = Odayı { $at } noktasına aldın
 room-state-catching-up = Yetişiyor
@@ -14,6 +18,7 @@ room-guest-name = Misafir
 room-bar-label = { $show }, { $names } ile birlikte izliyorsun
 room-chat-picked-up = { $name } odayı yeniden açtı · { $episode }. bölüm
 room-chat-you-picked-up = Odayı yeniden açtın · { $episode }. bölüm
+room-chat-paused-for-reconnecting = { $names } için duraklatıldı · yeniden bağlanıyor
 room-chat-name-changed = { $old } artık { $name }
 room-chat-you-name-changed = Artık { $name } adındasın
 room-name-title = Odalardaki adın

@@ -14,6 +14,7 @@ room-guest-name = Invité
 room-bar-label = { $show }, vous regardez avec { $names }
 room-chat-picked-up = { $name } a relancé le salon · Épisode { $episode }
 room-chat-you-picked-up = Vous avez relancé le salon · Épisode { $episode }
+room-chat-paused-for-reconnecting = En pause pour { $names } · reconnexion
 room-chat-name-changed = { $old } s’appelle maintenant { $name }
 room-chat-you-name-changed = Vous êtes maintenant { $name }
 room-name-title = Votre nom dans les salons
