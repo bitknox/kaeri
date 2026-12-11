@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -100,7 +101,9 @@ fun RoomFace(
             NameFade(initial, contentAlignment = Alignment.Center) { letter ->
                 Text(
                     letter,
-                    style = TextStyle(fontSize = (disc.value * 0.42f).sp, fontWeight = FontWeight.SemiBold, color = ObiSilk.Silk),
+                    // Sized by the disc, not the font scale: the letter stays inside its ring at any text size
+                    // (F105); the name beside or under the face, and TalkBack, carry the words.
+                    style = TextStyle(fontSize = with(LocalDensity.current) { (disc * 0.42f).toSp() }, fontWeight = FontWeight.SemiBold, color = ObiSilk.Silk),
                     maxLines = 1,
                 )
             }
@@ -132,7 +135,7 @@ fun MoreFace(label: String, disc: Dp, modifier: Modifier = Modifier) {
             Modifier.offset(inset, inset).size(disc).clip(CircleShape).background(ObiSilk.Raised).border(1.dp, ObiSilk.Rule, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, style = TextStyle(fontSize = (disc.value * 0.36f).sp, fontWeight = FontWeight.SemiBold, color = ObiSilk.Haze), maxLines = 1)
+            Text(label, style = TextStyle(fontSize = with(LocalDensity.current) { (disc * 0.36f).toSp() }, fontWeight = FontWeight.SemiBold, color = ObiSilk.Haze), maxLines = 1)
         }
     }
 }

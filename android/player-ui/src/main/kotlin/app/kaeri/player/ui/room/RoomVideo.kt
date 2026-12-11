@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -272,8 +273,9 @@ fun LoadingPanel(seconds: Int, canDontWait: Boolean, modifier: Modifier = Modifi
 /**
  * The room's bar above the navigation bar once the room is closed to it: the still, the show,
  * the line's title, the faces overlapping, and the room's glyph (F111: the same in every state,
- * so nothing at its end looks like a pause button). At least 64 dp, it grows to fit its two
- * lines at large font sizes (F105). Tapping it opens the room.
+ * so nothing at its end looks like a pause button). At least 64 dp, it grows to fit its lines
+ * (F105): from font scale 1.3 the show wraps whole, and the status always wraps. Tapping it
+ * opens the room.
  */
 @Composable
 fun RoomBar(room: RoomModel, positionS: Double, still: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier, onOpen: () -> Unit = {}) {
@@ -299,9 +301,12 @@ fun RoomBar(room: RoomModel, positionS: Double, still: @Composable (Modifier) ->
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         still(Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(10.dp)))
+        // One line for the show at standard sizes; from 1.3 it wraps whole, as the bar grows to fit.
+        // The status always wraps: it never drops a name.
+        val large = LocalDensity.current.fontScale >= 1.3f
         Column(Modifier.weight(1f)) {
-            Text(show, style = ShowTitle.caption.copy(lineHeight = 18.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(line.title, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp).tabular(), color = if (waiting) ObiSilk.Silk else ObiSilk.Haze, maxLines = 1)
+            Text(show, style = ShowTitle.caption.copy(lineHeight = 18.sp), color = ObiSilk.Silk, maxLines = if (large) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+            Text(line.title, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp).tabular(), color = if (waiting) ObiSilk.Silk else ObiSilk.Haze)
         }
         Row {
             val (shown, _) = RoomWords.capped(members.filter { it.state != MemberState.LEFT })

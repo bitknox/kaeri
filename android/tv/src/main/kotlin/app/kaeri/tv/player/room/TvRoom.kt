@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.clickable
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -333,6 +335,9 @@ private fun TvRail(
     val c = tvRoomCopy()
     val line = RoomWords.line(c, view, members, now, positionS)
     var ownFocused by remember { mutableStateOf(false) }
+    // From 1.3 the text grows: long names wrap, state words are never cut, and the D-pad hint moves
+    // to the foot of the room's column, since the show's two lines fill the 126 dp under the video.
+    val large = LocalDensity.current.fontScale >= 1.3f
     Box(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 27.dp)) {
         Column(Modifier.width(640.dp)) {
             // The video's place: TvRoom draws the one picture over it.
@@ -346,7 +351,7 @@ private fun TvRail(
             Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(ObiSilk.Silk.copy(alpha = 0.25f))) {
                 Box(Modifier.fillMaxWidth(if (durationS > 0) (positionS / durationS).toFloat().coerceIn(0f, 1f) else 0f).height(6.dp).background(ObiSilk.Silk))
             }
-            Text(c.TV_HINT, fontSize = 14.sp, lineHeight = 20.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 10.dp))
+            if (!large) Text(c.TV_HINT, fontSize = 14.sp, lineHeight = 20.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 10.dp))
         }
         Column(Modifier.align(Alignment.TopEnd).width(200.dp).fillMaxHeight()) {
             TvLineBlock(line)
@@ -364,7 +369,7 @@ private fun TvRail(
                 val quiet = if (focused) ObiSilk.RaisedSelected else ObiSilk.Haze
                 Row(
                     // 8 past the column each side, as the board's focused row is, its words still on the column.
-                    Modifier.height(56.dp).requiredWidth(216.dp)
+                    Modifier.heightIn(min = 56.dp).requiredWidth(216.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .then(
                             if (m.you) {
@@ -395,15 +400,15 @@ private fun TvRail(
                                     append(shownName)
                                     if (m.you) withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = quiet)) { append(" " + c.YOU_MARKER) } // i18n-skip: a space
                                 },
-                                fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = ink, maxLines = if (large) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(word, style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = quiet).tabular(), maxLines = 1)
+                        Text(word, style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = quiet).tabular())
                     }
                 }
             }
             if (hidden.isNotEmpty()) {
-                Row(Modifier.height(56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     MoreFace(c.plus(hidden.size), 36.dp)
                     Column {
                         Text(c.MORE, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = ObiSilk.Silk)
@@ -416,6 +421,7 @@ private fun TvRail(
             // On your own row the line says what OK does there; elsewhere, where to write.
             val hideChat = LocalAppStore.current.room.hideChat.collectAsStateWithLifecycle().value
             if (ownFocused || !hideChat) Text(if (ownFocused) c.NAME_TV_OK_HINT else c.WRITE_ON_PHONE, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
+            if (large) Text(c.TV_HINT, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
