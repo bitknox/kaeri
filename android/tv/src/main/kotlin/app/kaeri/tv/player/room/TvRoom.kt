@@ -335,15 +335,17 @@ private fun TvRail(
     val c = tvRoomCopy()
     val line = RoomWords.line(c, view, members, now, positionS)
     var ownFocused by remember { mutableStateOf(false) }
-    // From 1.3 the text grows: long names wrap, state words are never cut, and the D-pad hint moves
-    // to the foot of the room's column, since the show's two lines fill the 126 dp under the video.
-    val large = LocalDensity.current.fontScale >= 1.3f
+    // From 1.3 the text grows: long names wrap and state words are never cut. Where the D-pad hint
+    // goes and how many lines the show takes follow the font scale (tvRailText).
+    val fontScale = LocalDensity.current.fontScale
+    val large = fontScale >= 1.3f
+    val text = tvRailText(fontScale)
     Box(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 27.dp)) {
         Column(Modifier.width(640.dp)) {
             // The video's place: TvRoom draws the one picture over it.
             Spacer(Modifier.size(640.dp, 360.dp))
             Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(RoomWords.show(view), style = ShowTitle.page.copy(lineHeight = 30.sp), color = ObiSilk.Silk, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(RoomWords.show(view), style = ShowTitle.page.copy(lineHeight = 30.sp), color = ObiSilk.Silk, maxLines = text.showLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Text(episodeLine, fontSize = 16.sp, color = ObiSilk.Silk, maxLines = 1)
                 Spacer(Modifier.weight(1f))
                 Text(RoomWords.clock(positionS) + " / " + RoomWords.clock(durationS), style = TextStyle(fontSize = 16.sp, color = ObiSilk.Haze).tabular()) // i18n-skip
@@ -351,7 +353,7 @@ private fun TvRail(
             Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(ObiSilk.Silk.copy(alpha = 0.25f))) {
                 Box(Modifier.fillMaxWidth(if (durationS > 0) (positionS / durationS).toFloat().coerceIn(0f, 1f) else 0f).height(6.dp).background(ObiSilk.Silk))
             }
-            if (!large) Text(c.TV_HINT, fontSize = 14.sp, lineHeight = 20.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 10.dp))
+            if (text.hintUnderProgress) Text(c.TV_HINT, fontSize = 14.sp, lineHeight = 20.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 10.dp))
         }
         Column(Modifier.align(Alignment.TopEnd).width(200.dp).fillMaxHeight()) {
             TvLineBlock(line)
@@ -421,9 +423,26 @@ private fun TvRail(
             // On your own row the line says what OK does there; elsewhere, where to write.
             val hideChat = LocalAppStore.current.room.hideChat.collectAsStateWithLifecycle().value
             if (ownFocused || !hideChat) Text(if (ownFocused) c.NAME_TV_OK_HINT else c.WRITE_ON_PHONE, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
-            if (large) Text(c.TV_HINT, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
+            if (!text.hintUnderProgress) Text(c.TV_HINT, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
         }
     }
+}
+
+/** How many lines the TV rail's show takes, and whether the D-pad hint sits under the progress bar. */
+internal data class TvRailText(val showLines: Int, val hintUnderProgress: Boolean)
+
+/**
+ * The TV rail's show and hint by font scale, measured on the 960×540 dp canvas (the content ends at
+ * 513 dp). Up to 1.3 the show takes two lines and the hint sits under the progress bar, as on the
+ * board. At 1.3 the show's two lines leave 28 dp under the bar, and the hint needs 36, so the hint
+ * goes to the foot of the room's column. From 1.5 that column is full too (four people end at
+ * 491 dp at 2.0), so the show takes one line, as on main. That leaves room under the bar for the
+ * hint (484 to 503 dp at 2.0).
+ */
+internal fun tvRailText(fontScale: Float): TvRailText = when {
+    fontScale >= 1.5f -> TvRailText(showLines = 1, hintUnderProgress = true)
+    fontScale >= 1.3f -> TvRailText(showLines = 2, hintUnderProgress = false)
+    else -> TvRailText(showLines = 2, hintUnderProgress = true)
 }
 
 @Composable
