@@ -215,6 +215,15 @@ public final class PlayerModel {
     /// The picture held, once mpv has handed it over; it stays a moment after the hold ends, for
     /// the crossfade.
     public internal(set) var heldPicture: HeldPicture?
+    /// Holding the last frame over the video through a roll-on, from its load to the next
+    /// episode's first frame: the two crossfade, never through black or the ground (U1).
+    public internal(set) var rollHeld = false
+    /// When the roll-on's hold began: its loading line shows after a second of it.
+    @ObservationIgnored var rollHeldSince: ContinuousClock.Instant?
+    /// A roll-on began and its load has not come yet.
+    @ObservationIgnored private var rollAwaitsLoad = false
+    /// Something is held over the video: a switch's picture or a roll-on's last frame.
+    public var pictureHeld: Bool { holding || rollHeld }
     @ObservationIgnored var holdSerial = 0
     @ObservationIgnored var heldRelease: Task<Void, Never>?
     public private(set) var skip: SkipOffer?
@@ -529,6 +538,9 @@ public final class PlayerModel {
             walk?.take(step, line: line, at: time.now())
             holdLine()
         case .playbackEnded(_, let ending, let rollingOn, let said):
+            // The rolled-on episode ended before its first frame (failed, or stopped): the held
+            // frame goes at once, and the player's own error or close follows as always.
+            if rollHeld, !rollingOn { releaseHold(fade: false) }
             if rollingOn {
                 // Not when the viewer sought into the ending: someone was there.
                 rollPending = !(upNext?.sought ?? false)
@@ -638,9 +650,15 @@ public final class PlayerModel {
             if case .load(let url, let options) = call {
                 loads.append(Load(playback: playback))
                 sources[playback] = PreviewSource(url: url, options: PreviewSource.reaching(options))
+                // A roll-on's load, with the last episode's picture still up: keep it until the
+                // next one's first frame (U1).
+                if rollAwaitsLoad, hasPicture, !holding { holdForRoll() }
+                rollAwaitsLoad = false
                 hasPicture = false
                 enqueue(.load(playback, url: url, options: options))
             } else {
+                // The roll-on stops the last file first, which clears the picture too.
+                if call == .command(["stop"]), rollAwaitsLoad, hasPicture, !holding { holdForRoll() }
                 enqueue(.call(call))
             }
         case .fullScreen(let on):
@@ -842,6 +860,9 @@ public final class PlayerModel {
                         case .hold(let serial):
                             let image = await backend.snapshot()
                             self?.took(image, forHold: serial)
+                            // A roll-on's frame is on screen before mpv's loadfile clears the
+                            // picture under it: a few frames' wait at the end of an episode.
+                            if self?.rollHeld == true { try? await Task.sleep(for: .milliseconds(50)) }
                         case .subtitleHeader(let track):
                             let reports = try? await backend.perform(.restate(property: "sub-ass-extradata"))
                             var header: String?
@@ -1106,6 +1127,7 @@ public final class PlayerModel {
         panelEpisodeChanged()
         playingSource = nil
         releaseHold(fade: false)
+        rollAwaitsLoad = false
         holdRelease?.cancel()
         rollOnAt = nil
         rollOnShowsAt = nil
@@ -1243,6 +1265,9 @@ public final class PlayerModel {
     /// The file's first picture is up: the starting screen fades from it.
     private func firstFrame() {
         hasPicture = true
+        // The next episode's first frame is up under the last one's: the held frame fades away
+        // over it.
+        if rollHeld { releaseHold(fade: true) }
         walk?.sawPicture()
         let size = layer.map { "\(Int($0.drawableSize.width))×\(Int($0.drawableSize.height))" } ?? "no layer"
         Self.note(.info, "#\(current.map(String.init) ?? "?") first frame, drawn at \(size)\(elapsed)")
@@ -1641,6 +1666,8 @@ public final class PlayerModel {
     /// while stats for nerds shows a file's rows: its Buffer row says it, the one amber mark.
     public var showsBufferingLine: Bool {
         if statsPanel != nil, statsWaitingSince == nil { return false }
+        // A roll-on's next episode is slow to come: the line shows over the held frame.
+        if rollHeld { return PlayerTiming.showsBufferingLine(since: rollHeldSince, at: clock, starting: false) }
         return PlayerTiming.showsBufferingLine(since: bufferingSince, at: clock, starting: starting != nil)
     }
 
@@ -1779,6 +1806,7 @@ public final class PlayerModel {
 
     /// A roll-on began: the end of Up next's countdown or Play now, or the engine's own at the end.
     private func rolledOn(at now: ContinuousClock.Instant) {
+        rollAwaitsLoad = true
         if let at = rollOnAt, now - at < PlayerTiming.rollOnLapses { return }
         rollOnAt = now
     }
@@ -2591,20 +2619,39 @@ extension PlayerModel {
         enqueue(.hold(holdSerial))
     }
 
+    /// Hold the last episode's frame through a roll-on: the starting screen stays away, and the
+    /// loading line shows over the frame after a second, until the next episode's first frame.
+    private func holdForRoll() {
+        Self.note(.info, "roll-on: holding the last frame")
+        rollAwaitsLoad = false
+        rollHeld = true
+        rollHeldSince = time.now()
+        // Its starting screen never shows: nothing of the quiet or the screen's hold is left.
+        rollOnShowsAt = nil
+        rollOnTimer?.cancel()
+        startingQuiet = false
+        startingHeld = false
+        heldRelease?.cancel()
+        holdSerial += 1
+        enqueue(.hold(holdSerial))
+    }
+
     /// mpv's picture for hold `serial`, if that hold is still on.
     fileprivate func took(_ image: CGImage?, forHold serial: Int) {
-        guard holding, serial == holdSerial, let image else {
-            if holding, serial == holdSerial { Self.note(.info, "switch: no picture to hold") }
+        guard pictureHeld, serial == holdSerial, let image else {
+            if pictureHeld, serial == holdSerial { Self.note(.info, "\(rollHeld ? "roll-on" : "switch"): no picture to hold") }
             return
         }
-        heldPicture = HeldPicture(image: image, serial: serial)
+        heldPicture = HeldPicture(image: image, serial: serial, roll: rollHeld)
     }
 
     /// Let the held picture go: the new picture is up (or the old one again), and the held one
     /// crossfades away over it before it is dropped.
     func releaseHold(fade: Bool) {
-        guard holding || heldPicture != nil else { return }
+        guard pictureHeld || heldPicture != nil else { return }
         holding = false
+        rollHeld = false
+        rollHeldSince = nil
         holdAt = nil
         heldRelease?.cancel()
         guard fade else {
@@ -2613,7 +2660,7 @@ extension PlayerModel {
         }
         heldRelease = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled, let self, !self.holding else { return }
+            guard !Task.isCancelled, let self, !self.pictureHeld else { return }
             self.heldPicture = nil
         }
     }
