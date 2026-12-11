@@ -7158,3 +7158,97 @@ fn reaction_marks_leave_the_timeline_with_their_episode() {
     std::mem::forget(room);
     engine.shutdown();
 }
+
+/// What a refresh of the relays showed here, in the events `read`: every drop to Reconnecting,
+/// every relay read down, and every time this device's own row read Reconnecting.
+fn a_refresh_showed(read: &[Event]) -> Vec<String> {
+    let mut shown = Vec::new();
+    for event in read {
+        match event {
+            Event::RoomJoined(v) | Event::RoomState(v) => {
+                if matches!(v.connection, RoomConnection::Reconnecting { .. }) {
+                    shown.push(format!("connection {:?}", v.connection));
+                }
+                let down = v.relays.iter().filter(|r| !r.healthy).count();
+                if down > 0 {
+                    shown.push(format!("{down} of {} relays down", v.relays.len()));
+                }
+            }
+            Event::RoomMembers(m) if your_row(m) == Some(MemberState::Reconnecting) => {
+                shown.push("your row Reconnecting".to_owned());
+            }
+            _ => {}
+        }
+    }
+    shown
+}
+
+/// Watching in a room whose relays refresh as a real pool does, the answers to this device's
+/// asks 1.5 s late, settled: the view, members, and Mika's fake.
+fn watching_with_refreshing_relays(
+    engine: &Arc<FfiEngine>,
+) -> (Arc<kaeri_ffi::FfiFakeRoom>, Option<RoomView>, Vec<RoomMember>) {
+    let room = Arc::clone(engine).start_fake_room();
+    room.relays_refresh_like_a_pool();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(engine, |v, m, _| {
+        v.playing
+            && v.position.is_some()
+            && your_row(m).is_some_and(|s| s != MemberState::Reconnecting)
+    });
+    thread::sleep(Duration::from_secs(2));
+    room.answers_late(1_500);
+    (room, Some(view), members)
+}
+
+/// 0.6.1 A4: back in the foreground, the app's sockets open again (a refresh closes them all at
+/// once), and this device asked the room where it was afresh. The room read Reconnecting for
+/// the reopen, and this device's own row read Reconnecting until the answer came, though
+/// nothing had gone wrong.
+#[test]
+fn coming_back_to_the_app_reads_as_nothing_happened() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_with_refreshing_relays(&engine);
+    engine.send(Command::AppPhase {
+        phase: kaeri_model::command::AppState::Background { playing: true },
+    });
+    thread::sleep(Duration::from_millis(300));
+    engine.send(Command::AppPhase { phase: kaeri_model::command::AppState::Foreground });
+    thread::sleep(Duration::from_secs(3));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, read) = until_from(&engine, (view, members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let shown = a_refresh_showed(&read);
+    assert!(shown.is_empty(), "the return showed {shown:?}");
+    // It still asked, and took the room's place.
+    let here = view_position(&view).unwrap();
+    let there = room.member_room_position("Mika".into()).unwrap();
+    assert!((here - there).abs() < 1.0, "this room {here:.3} against Mika's {there:.3}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// 0.6.1 E22 (R1r step 8b): 4.3 s after Android's network came back, all three relays dropped
+/// together and were back within 0.47 s. The phone reported a second path change (another
+/// transport took over), and every path change refreshes the relays: the room showed "2 of 3
+/// relays aren't answering" and Reconnecting for a reopen it made itself.
+#[test]
+fn a_network_change_reopens_the_relays_without_showing_a_drop() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_with_refreshing_relays(&engine);
+    engine.send(Command::NetworkPath { cellular: true, constrained: false, offline: false });
+    thread::sleep(Duration::from_secs(3));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, read) = until_from(&engine, (view, members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let shown = a_refresh_showed(&read);
+    assert!(shown.is_empty(), "the path change showed {shown:?}");
+    assert_eq!(view.connection, RoomConnection::Connected);
+    assert!(view.relays.iter().all(|r| r.healthy), "{:?}", view.relays);
+    std::mem::forget(room);
+    engine.shutdown();
+}

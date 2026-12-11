@@ -491,6 +491,12 @@ mod fake {
             self.run(|f| f.relays_open_like_a_pool());
         }
 
+        /// Links opened from now on refresh as a real pool does: every relay down at once, then
+        /// up again 400 ms on.
+        pub fn relays_refresh_like_a_pool(&self) {
+            self.run(|f| f.relays_refresh_like_a_pool());
+        }
+
         /// Every relay of every room on the fake's network stops answering, or answers again: a
         /// room this device started is on a bus of its own.
         pub fn relays_down_everywhere(&self, down: bool) {

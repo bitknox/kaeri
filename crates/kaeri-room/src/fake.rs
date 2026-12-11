@@ -51,6 +51,9 @@ struct Net {
     /// The runtimes whose links say their relays as a real pool does: none up at first, then
     /// the ones that are (session F67). Per runtime, so one test's asking reaches no other.
     pool_like: std::collections::HashSet<tokio::runtime::Id>,
+    /// Runtimes whose links refresh as a real pool does: every socket closes at once and opens
+    /// again a moment later.
+    refresh_like: std::collections::HashSet<tokio::runtime::Id>,
 }
 
 /// The runtime this runs on, when it runs on one: each test's engine has its own.
@@ -70,6 +73,7 @@ fn net<T>(f: impl FnOnce(&mut Net) -> T) -> T {
         clock: None,
         dead: Vec::new(),
         pool_like: std::collections::HashSet::new(),
+        refresh_like: std::collections::HashSet::new(),
     });
     f(net)
 }
@@ -416,6 +420,7 @@ impl Bus {
     fn subscribe(self: &Arc<Self>, secret: [u8; 16], relays: Vec<String>) -> Link {
         let here = runtime();
         let like_a_pool = net(|net| here.is_some_and(|id| net.pool_like.contains(&id)));
+        let refreshes = net(|net| here.is_some_and(|id| net.refresh_like.contains(&id)));
         let (tx, heard) = mpsc::unbounded_channel();
         let (out, mut rx) = mpsc::unbounded_channel::<Out>();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -500,6 +505,33 @@ impl Bus {
                         }
                         Out::Rekey(secret) => {
                             net(|net| net.buses.insert(secret, Arc::clone(&bus)));
+                        }
+                        Out::Refresh if refreshes => {
+                            // A pool's refresh: every socket closes at once, and each opens again
+                            // a moment later. What was sent meanwhile still goes.
+                            let Some(tx) = bus.lock().devices.get(&id).map(|d| d.tx.clone())
+                            else {
+                                continue;
+                            };
+                            let relays = bus.lock().relays.clone();
+                            let down = relays
+                                .iter()
+                                .map(|r| RelayState {
+                                    healthy: false,
+                                    rtt_ms: None,
+                                    ..r.clone()
+                                })
+                                .collect();
+                            let _ = tx.send(Heard::Relays(down));
+                            let _ = tx.send(Heard::Up { relays_up: 0 });
+                            let bus = Arc::clone(&bus);
+                            tokio::spawn(async move {
+                                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                                let relays = bus.lock().relays.clone();
+                                let up = relays.iter().filter(|r| r.healthy).count() as u32;
+                                let _ = tx.send(Heard::Relays(relays));
+                                let _ = tx.send(Heard::Up { relays_up: up });
+                            });
                         }
                         Out::Refresh | Out::Relays(_) => {}
                     }
@@ -1510,6 +1542,14 @@ impl FakeRoom {
     pub fn relays_open_like_a_pool(&self) {
         if let Some(id) = self.runtime {
             net(|net| net.pool_like.insert(id));
+        }
+    }
+
+    /// Links opened from now on refresh as a real pool does (the app back in the foreground, a
+    /// network path change): none up at once, then every relay again 400 ms on (0.6.1 A4, E22).
+    pub fn relays_refresh_like_a_pool(&self) {
+        if let Some(id) = self.runtime {
+            net(|net| net.refresh_like.insert(id));
         }
     }
 
