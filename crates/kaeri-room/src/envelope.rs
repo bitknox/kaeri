@@ -409,6 +409,7 @@ mod tests {
             idsig,
             st: Status::default(),
             joined_ms_ago: 0,
+            heard_ms_ago: None,
             gone: false,
             kd: String::new(),
         };
@@ -466,6 +467,7 @@ mod tests {
             idsig: ren.prove(&old_s.pubkey(), &keys.room_id()),
             st: Status::default(),
             joined_ms_ago: 0,
+            heard_ms_ago: None,
             gone: false,
             kd: String::new(),
         };
@@ -506,6 +508,7 @@ mod tests {
             idsig: ada.prove(&ada_s.pubkey(), &keys.room_id()),
             st: Status::default(),
             joined_ms_ago: 0,
+            heard_ms_ago: None,
             gone: false,
             kd: String::new(),
         };
