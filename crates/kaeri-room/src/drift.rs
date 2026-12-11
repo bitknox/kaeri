@@ -64,6 +64,20 @@ pub const LANDING_NEAR: f64 = 0.5;
 /// The most a seat's seeks are led by, seconds: a measured landing later than this is no seek's
 /// own latency.
 pub const MAX_LEAD: f64 = 1.5;
+/// A gap under [`NUDGE_THRESHOLD`] is trimmed once it has held this long, ms: session F108 (R1r)
+/// saw players sit 0.07 to 0.12 s off for the rest of a run (a landing, a correction that ended
+/// at [`NUDGE_RESET`], a player that gave up 50 ms), and two such seats can be a quarter second
+/// apart.
+pub const TRIM_FOR_MS: i64 = 5_000;
+/// A gap held within this is left alone, seconds: what samples taken between frames show.
+pub const TRIM_FLOOR: f64 = 0.05;
+/// A gap is held only while its samples stay within this of each other, seconds: a mean of
+/// samples that wobble is no gap (F69), and one outlier waits out a fresh hold.
+pub const TRIM_SPREAD: f64 = 0.1;
+/// After a trim, none again for this long, ms: what is left of the gap meanwhile is noise.
+pub const TRIM_REST_MS: i64 = 30_000;
+/// The most samples a held gap is judged by.
+const TRIM_KEPT: usize = 25;
 /// Behind past this many seconds...
 pub const BEHIND_SECONDS: f64 = 3.0;
 /// ...for this long, ms.
@@ -132,6 +146,12 @@ pub struct Drift {
     /// The last gaps judged for a correction, newest last (at most [`NUDGE_CONFIRM`]); emptied
     /// whenever nothing is judged (paused, settling, a seek awaited).
     recent: Vec<f64>,
+    /// The gaps at normal speed since `steady_since`, newest last (at most [`TRIM_KEPT`]), for a
+    /// trim; emptied with `recent`, and by any correction.
+    steady: Vec<f64>,
+    steady_since: Option<i64>,
+    /// No trim before this, ms.
+    trim_rest_until: i64,
     /// The engine slept (its tick came late): the player was put to normal speed, and nothing
     /// is corrected until the room is heard again.
     held: bool,
@@ -154,6 +174,9 @@ struct Landing {
     to: f64,
     /// How far ahead of the room's place `to` was aimed.
     lead: f64,
+    /// Whether its landing teaches the seat's lead: a seek from playing, not from a pause at
+    /// the place.
+    learn: bool,
     /// The first sample at the place, while it plays.
     first: Option<(f64, i64)>,
     /// Whether this is already a second seek for the same landing.
@@ -183,11 +206,24 @@ impl Drift {
     /// so the player lands on the room, and measured once it lands (session F108: Linux's seek
     /// and first frame took 0.4 s while the room played on, and the player stayed 0.4 s behind
     /// for good, under every threshold). Returns the place to tell the player.
+    ///
+    /// A player paused at the place (a wait's end, a resume, a carry-on) is cued to the place
+    /// itself: its seek takes no time the room plays on through (session F108, R1r step 7:
+    /// Android, paused at the room's place, was cued 0.445 s past it and played on that far
+    /// ahead). Its landing is still measured and closed, but says nothing of the seat's lead.
     pub fn cued_seek_playing(&mut self, place: f64, now: i64) -> f64 {
-        let to = place + self.lead;
+        let resting = self.last.is_some_and(|l| l.paused && (l.pos - place).abs() <= LANDED);
+        let lead = if resting { 0.0 } else { self.lead };
+        let to = place + lead;
         self.cued_seek(to, now);
-        self.landing =
-            Some(Landing { to, lead: self.lead, first: None, again: false, gaps: Vec::new() });
+        self.landing = Some(Landing {
+            to,
+            lead,
+            learn: !resting,
+            first: None,
+            again: false,
+            gaps: Vec::new(),
+        });
         to
     }
 
@@ -263,11 +299,15 @@ impl Drift {
         now: i64,
         out: &mut Vec<Act>,
     ) -> bool {
-        self.lead = (landing.lead - ahead).clamp(0.0, MAX_LEAD);
+        if landing.learn {
+            self.lead = (landing.lead - ahead).clamp(0.0, MAX_LEAD);
+        }
         // Landed: drift judges this player from here, with no seek still awaited.
         self.expect_seek = None;
         self.settle_until = now;
         self.recent.clear();
+        self.steady.clear();
+        self.steady_since = None;
         if ahead.abs() <= NUDGE_RESET || ahead.abs() > JUMP_THRESHOLD {
             return false;
         }
@@ -288,8 +328,14 @@ impl Drift {
         }
         let to = room_pos + self.lead;
         self.cued_seek(to, now);
-        self.landing =
-            Some(Landing { to, lead: self.lead, first: None, again: true, gaps: Vec::new() });
+        self.landing = Some(Landing {
+            to,
+            lead: self.lead,
+            learn: true,
+            first: None,
+            again: true,
+            gaps: Vec::new(),
+        });
         out.push(Act::Seek(to));
         true
     }
@@ -317,6 +363,8 @@ impl Drift {
             || std::mem::take(&mut self.speed_owed)
             || self.last.is_some_and(|l| l.speed != 1.0);
         self.recent.clear();
+        self.steady.clear();
+        self.steady_since = None;
         self.held = true;
         // Samples from before the sleep say nothing of now.
         self.last = None;
@@ -354,6 +402,21 @@ impl Drift {
         Some(self.recent.iter().sum::<f64>() / self.recent.len() as f64)
     }
 
+    /// The small gap the samples at normal speed have held for [`TRIM_FOR_MS`], steady within
+    /// [`TRIM_SPREAD`], past [`TRIM_FLOOR`]: their mean.
+    fn held_small_gap(&self, now: i64) -> Option<f64> {
+        let since = self.steady_since?;
+        if now - since < TRIM_FOR_MS || self.steady.len() < NUDGE_CONFIRM {
+            return None;
+        }
+        let (lo, hi) = self
+            .steady
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), g| (lo.min(*g), hi.max(*g)));
+        let gap = self.steady.iter().sum::<f64>() / self.steady.len() as f64;
+        (hi - lo <= TRIM_SPREAD && gap.abs() > TRIM_FLOOR).then_some(gap)
+    }
+
     pub fn behind(&self) -> bool {
         self.behind
     }
@@ -372,6 +435,8 @@ impl Drift {
     /// close: normal speed on the next sample, however small the seek.
     pub fn cued_seek(&mut self, to: f64, now: i64) {
         self.recent.clear();
+        self.steady.clear();
+        self.steady_since = None;
         self.landing = None;
         if self.nudged.take().is_some() {
             self.rest_until = now + NUDGE_REST_MS;
@@ -513,11 +578,23 @@ impl Drift {
             || (self.expect_seek.is_some() && !landed_far)
         {
             self.recent.clear();
+            self.steady.clear();
+            self.steady_since = None;
             return out;
         }
         self.recent.push(ahead);
         if self.recent.len() > NUDGE_CONFIRM {
             self.recent.remove(0);
+        }
+        if speed == 1.0 && self.nudged.is_none() {
+            self.steady_since.get_or_insert(now);
+            self.steady.push(ahead);
+            if self.steady.len() > TRIM_KEPT {
+                self.steady.remove(0);
+            }
+        } else {
+            self.steady.clear();
+            self.steady_since = None;
         }
         if ahead.abs() > JUMP_THRESHOLD {
             let to = if ahead > 0.0 { room_pos } else { room_pos + FASTFORWARD_EXTRA };
@@ -552,6 +629,19 @@ impl Drift {
                 self.nudged =
                     Some(Nudge { rate, until: now + Self::hold_ms(gap.abs()), landing: false });
                 out.push(Act::Speed(rate));
+            }
+            // A small gap that held: trimmed once, closed to the room like a landing's.
+            None if now >= self.rest_until && now >= self.trim_rest_until => {
+                if let Some(gap) = self.held_small_gap(now) {
+                    let rate = if gap > 0.0 { SLOWDOWN_RATE } else { SPEEDUP_RATE };
+                    self.nudged = Some(Nudge {
+                        rate,
+                        until: now + Self::hold_ms(gap.abs()),
+                        landing: true,
+                    });
+                    self.trim_rest_until = now + TRIM_REST_MS;
+                    out.push(Act::Speed(rate));
+                }
             }
             None => {}
         }
@@ -810,11 +900,8 @@ mod tests {
             assert!(!acts.iter().any(|(_, a)| matches!(a, Act::Seek(_))), "{off}: {acts:?}");
             assert!(left.abs() <= 0.15, "{off}: still {left:.2} off: {acts:?}");
             let rate = if off < 0.0 { SPEEDUP_RATE } else { SLOWDOWN_RATE };
-            assert_eq!(
-                acts.iter().map(|(_, a)| *a).collect::<Vec<_>>(),
-                [Act::Speed(rate), Act::Speed(1.0)],
-                "{off}: one nudge and back"
-            );
+            assert!(acts.iter().all(|(_, a)| matches!(a, Act::Speed(_))), "{off}: {acts:?}");
+            corrected_once(&acts, rate, &format!("{off}: one nudge and back: {acts:?}"));
         }
     }
 
@@ -1169,6 +1256,15 @@ mod tests {
             .collect()
     }
 
+    /// One correction at `rate` and back to normal speed, then at most one trim of what it left
+    /// (a correction ends [`NUDGE_RESET`] short, session F108): never more, so never back and
+    /// forth.
+    fn corrected_once(acts: &[(i64, Act)], rate: f64, said: &str) {
+        let speeds = speeds(acts);
+        assert!(speeds.len() >= 2 && speeds[..2] == [rate, 1.0], "{said}");
+        assert!(speeds.len() == 2 || (speeds.len() == 4 && speeds[3] == 1.0), "{said}");
+    }
+
     #[test]
     fn a_player_off_by_a_second_or_two_is_brought_back_by_speed_alone() {
         // Real players sat 1.4 s behind for 6 minutes under the old thresholds.
@@ -1181,7 +1277,7 @@ mod tests {
                 let said = format!("gap {gap} lag {lag}: {acts:?}");
                 assert!(!acts.iter().any(|(_, a)| matches!(a, Act::Seek(_))), "{said}");
                 // One correction, one way, then normal speed: no flipping between rates.
-                assert_eq!(speeds(&acts), vec![rate, 1.0], "{said}");
+                corrected_once(&acts, rate, &said);
                 // Within about 30 s for a gap of 1.5 s or less, even a player 2 s late.
                 let back = gaps.iter().find(|(_, g)| g.abs() <= 0.25).map(|(t, _)| *t);
                 if gap.abs() <= 1.5 && lag <= 2_000 {
@@ -1199,11 +1295,15 @@ mod tests {
     }
 
     #[test]
-    fn a_player_a_little_off_is_left_alone() {
-        // Linux sat steady at -0.25 for 12 minutes (R1, all-12), its samples ±0.03 about it.
+    fn a_player_a_little_off_is_trimmed_once() {
+        // Linux sat steady at -0.25 for 12 minutes (R1, all-12), under the bar: left alone until
+        // 0.6.1, now trimmed once to the room by speed (session F108).
         for gap in [0.25, -0.25, 0.28, -0.28] {
-            let (acts, _) = follow(gap, 0, 60);
-            assert!(acts.is_empty(), "{gap}: {acts:?}");
+            let (acts, gaps) = follow(gap, 0, 60);
+            let rate = if gap < 0.0 { SPEEDUP_RATE } else { SLOWDOWN_RATE };
+            assert_eq!(speeds(&acts), vec![rate, 1.0], "{gap}: {acts:?}");
+            let end = gaps.last().unwrap().1;
+            assert!(end.abs() <= TRIM_FLOOR + 0.01, "{gap} ends {end:.3}: {acts:?}");
         }
     }
 
@@ -1215,7 +1315,7 @@ mod tests {
         for gap in [-0.37_f64, 0.37] {
             let (acts, gaps) = follow(gap, 0, 60);
             let rate = if gap < 0.0 { SPEEDUP_RATE } else { SLOWDOWN_RATE };
-            assert_eq!(speeds(&acts), vec![rate, 1.0], "{gap}: {acts:?}");
+            corrected_once(&acts, rate, &format!("{gap}: {acts:?}"));
             assert!(!acts.iter().any(|(_, a)| matches!(a, Act::Seek(_))), "{acts:?}");
             let end = gaps.last().unwrap().1;
             assert!(end.abs() <= NUDGE_RESET, "{gap} ends {end:.3}: {gaps:?}");
@@ -1223,14 +1323,15 @@ mod tests {
     }
 
     /// F69: one sample's spike past the bar (players' reports jump up to ~0.27 s) starts no
-    /// correction: only a gap the last few samples hold does.
+    /// correction: only a gap the last few samples hold does. (The steady gap is within the
+    /// trim's floor, so nothing else corrects it either.)
     #[test]
     fn one_outlier_sample_past_the_bar_starts_no_nudge() {
         let mut drift = Drift::default();
         let mut acts = Vec::new();
         for s in 0..60_i64 {
             let room = 100.0 + s as f64;
-            let off = if s == 30 { -0.4 } else { -0.1 };
+            let off = if s == 30 { -0.4 } else { -0.04 };
             acts.extend(drift.sample(room + off, false, 1.0, s * 1_000, Some((room, true))));
         }
         assert!(acts.is_empty(), "{acts:?}");
@@ -1486,7 +1587,11 @@ mod tests {
         let t0 = t;
         let room = |t: i64| 300.0 + (t - t0) as f64 / 1000.0;
         let to = drift.cued_seek_playing(room(t0 + 14), t0 + 14);
-        assert!((to - room(t0 + 14)).abs() <= 0.001, "aimed {:+.3} past the room", to - room(t0));
+        assert!(
+            (to - room(t0 + 14)).abs() <= 0.001,
+            "aimed {:+.3} past the room",
+            to - room(t0)
+        );
         // It seeks at once and plays 30 ms after the cue.
         let mut acts = Vec::new();
         let mut t = t0 + 200;
@@ -1543,7 +1648,8 @@ mod tests {
     #[test]
     fn a_trim_never_corrects_wobble_or_a_gap_within_the_floor() {
         for (base, wobble) in [(0.0, 0.03), (-0.04, 0.02), (0.15, 0.12), (-0.2, 0.25)] {
-            let (_, acts) = trimmed(120, |t| base + if t % 400 == 0 { wobble } else { -wobble });
+            let (_, acts) =
+                trimmed(120, |t| base + if t % 400 == 0 { wobble } else { -wobble });
             assert!(acts.is_empty(), "{base:+.3} ±{wobble}: {acts:?}");
         }
         // Trimmed once, the same player is left alone for the next two minutes.
