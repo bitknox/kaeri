@@ -370,6 +370,7 @@ public sealed partial class PlayerView : UserControl
         foreach (var layer in new UIElement[] { BufferingRing, StillLayer, Starting, SkipSlot, UndoCard, UpNextCard, StallCard, AlertCard, ResumeNote, Flash, StatsLayer, ChatFieldSlot, TickLabel })
             Motion.Set(layer, false);
         alertUp = false;
+        roomAlertWaiting = null;
         ChatClear();
         cornerCard = null;
         DrawTimeline();
@@ -894,8 +895,8 @@ public sealed partial class PlayerView : UserControl
                 break;
             case PlayerUi.Alert alert:
                 // A chat line has its own place on the video, in the column.
-                if (!ChatEcho(alert.Text))
-                    Alert(alert.Text);
+                if (!alert.FromRoom || !ChatEcho(alert.Text))
+                    Alert(alert.Text, alert.FromRoom);
                 break;
             case PlayerUi.Resumed resumed:
                 resumedAt = resumed.Position;
@@ -960,13 +961,29 @@ public sealed partial class PlayerView : UserControl
     TextBlock? alertFront;
     int alertsSaid;
 
+    /// <summary>The alert up is a room's line (a member's act or words), not the player's own.</summary>
+    bool alertFromRoom;
+
+    /// <summary>A room's line that came while the player's own alert was up: it follows once that has had its time.</summary>
+    string? roomAlertWaiting;
+
     /// <summary>
     /// An alert for 4 s. One that comes while another is up crossfades over it in place, and the
     /// card eases to its new width; each alert keeps its own full time, even the same words again.
+    /// A room's line never takes the place of the player's own alert (F110): it waits for its
+    /// time to end, the newest one only, while the player's own replaces a room's line as any other.
     /// </summary>
-    async void Alert(string text)
+    async void Alert(string text, bool fromRoom = false)
     {
+        if (PlayerAlerts.Waits(fromRoom, alertUp && AlertCard.Visibility == Visibility.Visible, alertFromRoom))
+        {
+            roomAlertWaiting = text;
+            return;
+        }
         var mine = ++alertsSaid;
+        alertFromRoom = fromRoom;
+        if (!fromRoom)
+            roomAlertWaiting = null;
         var front = alertFront ?? AlertText;
         if (!alertUp || AlertCard.Visibility != Visibility.Visible)
         {
@@ -1001,7 +1018,13 @@ public sealed partial class PlayerView : UserControl
         }
         Announce(front);
         await Task.Delay(TimeSpan.FromSeconds(4 * NoticeTime.Scale(DeviceWatch.ScreenReaderRunning())));
-        if (mine == alertsSaid && alertUp)
+        if (mine == alertsSaid && alertUp && roomAlertWaiting is { } waiting)
+        {
+            roomAlertWaiting = null;
+            alertFromRoom = true;
+            Alert(waiting, fromRoom: true);
+        }
+        else if (mine == alertsSaid && alertUp)
         {
             Motion.Hide(AlertCard);
             alertUp = false;

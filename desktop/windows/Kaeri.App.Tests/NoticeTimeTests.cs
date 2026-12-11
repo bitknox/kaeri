@@ -36,4 +36,15 @@ public class NoticeTimeTests
         Assert.Equal(TimeSpan.FromSeconds(8), NoticeTime.Timed("Someone else is using the TV now", screenReader: false));
         Assert.Equal(TimeSpan.FromSeconds(16), NoticeTime.Timed("Someone else is using the TV now", screenReader: true));
     }
+
+    /// <summary>F110: a room's line never takes the place of the player's own alert; the player's own takes a room's line's.</summary>
+    [Fact]
+    public void ARoomsLineWaitsForThePlayersOwnAlert()
+    {
+        Assert.True(PlayerAlerts.Waits(fromRoom: true, up: true, upFromRoom: false));
+        Assert.False(PlayerAlerts.Waits(fromRoom: true, up: true, upFromRoom: true), "a room's line over a room's line");
+        Assert.False(PlayerAlerts.Waits(fromRoom: true, up: false, upFromRoom: false), "nothing up");
+        Assert.False(PlayerAlerts.Waits(fromRoom: false, up: true, upFromRoom: true), "the player's own over a room's line");
+        Assert.False(PlayerAlerts.Waits(fromRoom: false, up: true, upFromRoom: false));
+    }
 }
