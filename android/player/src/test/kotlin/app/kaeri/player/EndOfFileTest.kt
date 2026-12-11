@@ -15,6 +15,7 @@ import app.kaeri.engine.model.PlayerEnd
 import app.kaeri.engine.model.PlayerOp
 import app.kaeri.engine.model.PlayerReport
 import app.kaeri.engine.model.PlayerUi
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -25,9 +26,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class EndOfFileTest {
     private val nearEnd = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
     private val last = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
@@ -38,7 +41,7 @@ class EndOfFileTest {
 
     /** Past the wait at the end for mpv's last frames to show, so the hold's copy is taken. */
     private fun TestScope.afterTheSettleOf(rig: Rig) {
-        testScheduler.advanceTimeBy(PlayerModel.END_SETTLE + 1)
+        testScheduler.advanceTimeBy(PlayerModel.END_SETTLE_MAX + PlayerModel.END_COPY_GAP + 1)
         rig.settle()
     }
 
@@ -47,6 +50,7 @@ class EndOfFileTest {
     /** Episode 7, 60 s long, playing up to its end. */
     private fun TestScope.toTheEnd(): Rig {
         val rig = Rig(this)
+        rig.model.compareOn = EmptyCoroutineContext
         rig.opened()
         rig.emit(MpvEvent.of(MpvNative.Event.PLAYBACK_RESTART))
         rig.emit(MpvEvent.property("duration", MpvValue.Real(60.0)))
@@ -120,22 +124,59 @@ class EndOfFileTest {
         assertFalse(rig.model.startingUp)
     }
 
-    @Test
-    fun theCopyAtTheEndWaitsForMpvsLastFramesToShow() = runTest {
-        // mpv says its end with its last frames still queued for the surface: a copy at once took
-        // a frame up to 3 back (0.125 s), which stepped back under the hold.
-        val rig = toTheEnd()
-        val queued = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
-        rig.model.snapshot = { queued }
+    /** A picture of its own colour: two of them match only when [shade] is the same. */
+    private fun picture(shade: Int) = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF000000.toInt() or shade) }
+
+    private fun TestScope.startingNext(rig: Rig) {
         rig.ui(1u, PlayerUi.Starting(900_001u, "Stardust Wayfarer", "8", null, null, null))
         rig.settle()
+    }
+
+    @Test
+    fun theCopyAtTheEndWaitsForTheSurfaceToSettle() = runTest {
+        // mpv says its end with its last frames still on their way to the surface: a copy at once
+        // took a frame 1-3 back, which stepped back under the hold (42-125 ms on the emulator).
+        val rig = toTheEnd()
+        val settled = picture(0x3366)
+        val shown = mutableListOf(picture(0x11), picture(0x22), picture(0x33))
+        var copies = 0
+        rig.model.snapshot = { copies += 1; shown.removeFirstOrNull() ?: settled }
+        startingNext(rig)
         assertTrue(rig.model.rollHeld)
-        assertEquals("nothing copied yet: the surface still shows mpv's last frame", null, rig.model.heldPicture)
-        testScheduler.advanceTimeBy(PlayerModel.END_SETTLE / 2)
-        rig.model.snapshot = { last }
-        testScheduler.advanceTimeBy(PlayerModel.END_SETTLE)
+        assertEquals("not held until two copies match: the surface shows mpv's last frame meanwhile", null, rig.model.heldPicture)
+        afterTheSettleOf(rig)
+        assertEquals(settled, rig.model.heldPicture?.bitmap)
+        assertTrue("three on their way, then the last one twice: $copies", copies >= 5)
+    }
+
+    @Test
+    fun aStillPictureAtTheEndIsHeldAtItsSecondCopy() = runTest {
+        val rig = toTheEnd()
+        var copies = 0
+        rig.model.snapshot = { copies += 1; picture(0x4455) }
+        startingNext(rig)
+        testScheduler.advanceTimeBy(PlayerModel.END_COPY_GAP + 1)
         rig.settle()
-        assertEquals(last, rig.model.heldPicture?.bitmap)
+        assertEquals(2, copies)
+        assertTrue(rig.model.heldPicture?.bitmap?.sameAs(picture(0x4455)) == true)
+    }
+
+    @Test
+    fun aPictureThatNeverSettlesIsHeldAsItsNewestCopyAtTheCap() = runTest {
+        val rig = toTheEnd()
+        val made = mutableListOf<Bitmap>()
+        rig.model.snapshot = { picture(made.size + 1).also { made += it } }
+        startingNext(rig)
+        testScheduler.advanceTimeBy(PlayerModel.END_SETTLE_MAX - 1)
+        rig.settle()
+        assertEquals("still copying before the cap", null, rig.model.heldPicture)
+        afterTheSettleOf(rig)
+        val copies = made.size
+        assertTrue("about one copy a frame up to the cap, not more: $copies", copies <= (PlayerModel.END_SETTLE_MAX / PlayerModel.END_COPY_GAP + 2).toInt())
+        assertEquals("the newest copy stands", made.last(), rig.model.heldPicture?.bitmap)
+        testScheduler.advanceTimeBy(PlayerModel.END_SETTLE_MAX)
+        rig.settle()
+        assertEquals("and copying stopped", copies, made.size)
     }
 
     @Test
