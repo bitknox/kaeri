@@ -321,11 +321,14 @@ impl TitleCache {
         kind: PlayKind,
     ) -> PlayHints {
         let rows = self.listed(id).unwrap_or_default();
-        let next = progress::next_up(rows, episode, skip_filler).map(|row| NextEpisode {
-            number: row.number.clone(),
-            title: row.title.clone(),
-            thumbnail: row.thumbnail.clone(),
-        });
+        let next =
+            progress::next_up(rows, episode, skip_filler, crate::now_epoch()).map(|row| {
+                NextEpisode {
+                    number: row.number.clone(),
+                    title: row.title.clone(),
+                    thumbnail: row.thumbnail.clone(),
+                }
+            });
         let episodes = rows
             .iter()
             .map(|row| EpisodeEntry {
