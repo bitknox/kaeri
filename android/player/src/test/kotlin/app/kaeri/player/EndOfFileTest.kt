@@ -161,6 +161,35 @@ class EndOfFileTest {
         assertTrue(rig.model.heldPicture?.bitmap?.sameAs(picture(0x4455)) == true)
     }
 
+    /** When the hold at the end takes its second copy, for a file of [fps] (null: none said). */
+    private fun TestScope.secondCopyAt(fps: Double?): Long {
+        val rig = toTheEnd()
+        fps?.let { rig.emit(MpvEvent.property("container-fps", MpvValue.Real(it))) }
+        var copies = 0
+        rig.model.snapshot = { copies += 1; picture(0x4455) }
+        startingNext(rig)
+        val from = testScheduler.currentTime
+        while (copies < 2 && testScheduler.currentTime - from < PlayerModel.END_SETTLE_MAX) {
+            testScheduler.advanceTimeBy(1)
+            rig.settle()
+        }
+        return testScheduler.currentTime - from
+    }
+
+    @Test
+    fun copiesAtTheEndAreAFrameAndAHalfApart() = runTest {
+        // Two copies within one frame's time can both catch a frame that is about to be replaced:
+        // at 24 fps a frame is up about 42 ms, so copies 40 ms apart once held one frame back.
+        assertTrue("24 fps: about 62 ms apart", secondCopyAt(24.0) in 61L..64L)
+        assertTrue("60 fps: about 25 ms apart", secondCopyAt(60.0) in 24L..27L)
+    }
+
+    @Test
+    fun copiesAtTheEndOfAFileWithNoFrameRateAreAFrameAndAHalfOf24Apart() = runTest {
+        val at = secondCopyAt(null)
+        assertTrue("no frame rate: as at 24 fps, $at ms", at in 61L..64L)
+    }
+
     @Test
     fun aPictureThatNeverSettlesIsHeldAsItsNewestCopyAtTheCap() = runTest {
         val rig = toTheEnd()
