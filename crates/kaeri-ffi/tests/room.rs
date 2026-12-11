@@ -1526,6 +1526,56 @@ fn a_seek_while_paused_keeps_who_paused_the_room() {
     engine.shutdown();
 }
 
+/// 0.6.1 E12 (R1f, F109c): the iPhone froze, the room waited for it, and after Carry on its
+/// row read Watching until it thawed: its last status, though it never reached the room's place.
+/// A member carried past and not yet ready for that wait is still coming: Loading, and named
+/// in "carried on · Ren joins when ready", until its device says it caught up.
+#[test]
+fn a_frozen_member_carried_past_reads_loading_until_it_catches_up() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    room.member_freezes("Ren".into());
+    room.member_seeks("Mika".into(), 600.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        v.can_carry_on
+            && v.waiting.iter().any(|w| w.name == "Ren")
+            && state(m, "Ren") == Some(MemberState::Loading)
+    });
+    engine.send(Command::Room(RoomCommand::CarryOn));
+    let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.playing && v.carried_on.is_some()
+    });
+    thread::sleep(Duration::from_secs(2));
+    room.member_says("Mika".into(), "marker".into());
+    let (view, members, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let rows: Vec<_> = read
+        .iter()
+        .chain(&later)
+        .filter_map(|e| match e {
+            Event::RoomMembers(m) => Some(m),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        rows.iter().all(|m| state(m, "Ren") != Some(MemberState::Watching)),
+        "Ren read Watching while frozen: {rows:?}"
+    );
+    assert_eq!(state(&members, "Ren"), Some(MemberState::Loading), "{members:?}");
+    let carried = view.carried_on.as_ref().expect("the carry-on line");
+    assert_eq!(carried.past, ["Ren"], "{carried:?}");
+    // Thawed, it catches up: Watching.
+    room.member_returns("Ren".into());
+    room.member_ready("Ren".into());
+    let _ = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ren") == Some(MemberState::Watching)
+    });
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// 0.6.1 E11 (R1r step 12): in ep 8's first second, Android's row read 'On episode 7' on
 /// Linux: its last status named the room's last episode until its next one came, a relay hop
 /// later. Right after a roll, a member still on the room's last episode is on its way: Loading,

@@ -439,6 +439,11 @@ mod fake {
             self.run(|f| f.member_dies(&name));
         }
 
+        /// `name`'s device freezes: silent, ready for no wait, not yet Reconnecting.
+        pub fn member_freezes(&self, name: String) {
+            self.run(|f| f.member_freezes(&name));
+        }
+
         pub fn member_returns(&self, name: String) {
             self.run(|f| f.member_returns(&name));
         }

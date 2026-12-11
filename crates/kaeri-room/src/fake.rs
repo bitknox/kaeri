@@ -1339,6 +1339,15 @@ impl FakeRoom {
         }
     }
 
+    /// `name`'s device freezes: it sends nothing and readies for no wait, and the others still
+    /// heard it lately (no Reconnecting yet). [`FakeRoom::member_returns`] thaws it.
+    pub fn member_freezes(&self, name: &str) {
+        let mut state = self.bus.lock();
+        let Some(m) = state.members.get_mut(name) else { return };
+        m.silent = true;
+        m.auto_ready = false;
+    }
+
     pub fn member_drops(&self, name: &str) {
         let mut state = self.bus.lock();
         let Some(m) = state.members.get_mut(name) else { return };
