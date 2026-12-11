@@ -56,7 +56,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -185,14 +184,13 @@ fun PlayerScreen(
     val previewSource = model.previewSource
     DisposableEffect(previewSource) { onDispose { preview.close() } }
 
-    // At Up Next's zero the picture fades into the ground, and out of it on the next first frame,
-    // never through black (T5).
+    // At Up Next's zero the card fades; the last frame stays over the video until the next
+    // episode's first frame and crossfades into it (U1, HeldPictureLayer), never through black.
     var through by remember { mutableStateOf(false) }
     LaunchedEffect(model.upNext?.played) { if (model.upNext?.played == true) through = true }
     LaunchedEffect(model.hasPicture, model.playback) { if (model.hasPicture) through = false }
-    // Read in the layers that draw it, so the fade redraws them and composes nothing.
+    // Read as the card draws, so the fade redraws it and composes nothing.
     val ground = animateFloatAsState(if (through) 1f else 0f, if (through) ThroughGround else Motion.fadeIn(), label = "ground") // i18n-skip
-    val groundUp by remember { derivedStateOf { ground.value > 0f } }
 
     val appRoom = LocalAppStore.current.room
     val roomed = appRoom.view.collectAsStateWithLifecycle().value != null
@@ -388,8 +386,6 @@ fun PlayerScreen(
                 HeldPictureLayer(model, Modifier.fillMaxSize())
             }
 
-            // The ground the picture fades through between episodes.
-            if (groundUp) Box(Modifier.fillMaxSize().graphicsLayer { alpha = ground.value }.background(ObiSilk.Ground))
 
             // Waiting for data mid-episode: the thin amber line along the video's top edge, from 1 s
             // in until playback goes on. The stall prompt comes at 8 s, as ever.

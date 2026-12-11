@@ -930,15 +930,20 @@ private fun ChoiceRow(
 }
 
 /**
- * The picture held while a switch loads: over the video until the new stream's first frame, then
- * faded out as the new picture comes up under it (0.2 s, a fade alone).
+ * The picture held while a switch loads, or an episode's last frame as Up next rolls on: over the
+ * video until the new picture's first frame, then faded out as it comes up under it. A switch's is
+ * a plain 0.3 s fade; a roll's crossfades on the standard curve, Remove animations or not (U1).
  */
 @Composable
 internal fun HeldPictureLayer(model: PlayerModel, modifier: Modifier) {
     var last by remember { mutableStateOf<HeldPicture?>(null) }
     val held = model.heldPicture
     if (held != null) last = held
-    val alpha by animateFloatAsState(if (model.holding && held != null) 1f else 0f, if (model.holding) snap() else tween(PlayerModel.HELD_FADE.toInt() - 100), label = "held") // i18n-skip
+    val alpha by animateFloatAsState(
+        if (model.holdsPicture && held != null) 1f else 0f,
+        if (model.holdsPicture) snap() else if (model.heldForRoll) app.kaeri.design.Motion.standard() else tween(PlayerModel.HELD_FADE.toInt() - 100),
+        label = "held", // i18n-skip
+    )
     val shown = last ?: return
     if (alpha == 0f && held == null) return
     val image = remember(shown) { shown.bitmap.asImageBitmap() }

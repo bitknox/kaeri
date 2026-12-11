@@ -356,7 +356,7 @@ fun StillWatching(model: PlayerModel) {
     }
 }
 
-/** The 250 ms fade into the ground at Up Next's zero, and out of it on the next first frame (T5). */
+/** The Up Next card's 250 ms fade at its zero, as the last frame holds for the next episode (U1). */
 internal val ThroughGround = tween<Float>(250, easing = FastOutLinearInEasing)
 
 /** The semantics of a control drawn over the video, for TalkBack. */

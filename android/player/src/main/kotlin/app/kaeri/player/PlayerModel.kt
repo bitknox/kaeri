@@ -116,6 +116,8 @@ class PlayerModel(
         data class Call(val call: MpvCall) : Work
         /** Copy the picture on screen for hold [serial], before the switch's load clears it. */
         data class Hold(val serial: Int) : Work
+        /** Copy the picture near the file's end, for a roll that comes after the file is gone. */
+        data class EndFrame(val file: Int) : Work
     }
 
     // The player
@@ -548,6 +550,8 @@ class PlayerModel(
                 if (!again) {
                     progress = StartProgress(event.id, event.episode, now(), event.resume)
                     rollOnQuietUntil = if (rollingOn) now() + RollOnStart.QUIET else null
+                    // A roll staged into a player still up (the room's Up next) keeps its last frame too.
+                    if (rollingOn || inRoom || upNext?.played == true) holdForRoll()
                 }
                 rollingOn = false
                 present()
@@ -558,6 +562,7 @@ class PlayerModel(
                 event.rollingOn -> {
                     rollPending = upNext?.sought != true
                     rollingOn = true
+                    holdForRoll()
                 }
                 mpv == null && event.ending == Ending.Failed && isPresented && startingEpisode != null -> {
                     // It never played: no stream was found, or none showed a frame. Say so where the
@@ -572,6 +577,8 @@ class PlayerModel(
                     progress = null
                     failedWith = null
                     failedMsg = null
+                    // A roll's held frame goes under the failure as it comes up, as any start's would.
+                    if (rollHeld) releaseHold(fade = true)
                     // A release build's logcat says why too, as the engine's own log is the app's.
                     note("couldn't play episode ${failure?.episode}" + (failure?.reason?.let { ": $it" } ?: ""))
                 }
@@ -620,6 +627,7 @@ class PlayerModel(
                 starting = null
                 progress = null
                 rollingOn = false
+                if (rollHeld) releaseHold(fade = true)
             }
             is Event.StartingStep -> {
                 val step = event.step
@@ -859,6 +867,7 @@ class PlayerModel(
             for (item in work) {
                 when (item) {
                     is Work.Hold -> took(snapshot?.let { take -> withTimeoutOrNull(HOLD_WAIT) { runCatching { take() }.getOrNull() } }, item.serial)
+                    is Work.EndFrame -> tookEnd(snapshot?.let { take -> withTimeoutOrNull(HOLD_WAIT) { runCatching { take() }.getOrNull() } }, item.file)
                     is Work.Call -> try {
                         when (val call = if (item.call is MpvCall.Load) ready(item.call) else item.call) {
                             is MpvCall.Load -> loadedAs(mpv, mpv.load(call))
@@ -1015,6 +1024,7 @@ class PlayerModel(
             starting = null
             progress = null
             failure = card
+            if (rollHeld) releaseHold(fade = true)
             changed()
         }
     }
@@ -1111,6 +1121,9 @@ class PlayerModel(
     }
 
     private fun resetFile() {
+        fileEnded = false
+        endFile += 1
+        endFrame = null
         // A switch loads the episode again where it was: the seek line stays there meanwhile.
         position = if (holding) holdAt ?: 0.0 else 0.0
         playhead = position
@@ -1151,7 +1164,10 @@ class PlayerModel(
                 // peers, is no stalled decoder.
                 if (!hasPicture) watch(from)
             }
-            MpvNative.Event.END_FILE -> note("#$current file ended: ${event.value["reason"].string}")
+            MpvNative.Event.END_FILE -> {
+                fileEnded = true
+                note("#$current file ended: ${event.value["reason"].string}")
+            }
             MpvNative.Event.SHUTDOWN -> {
                 note("mpv went away by itself")
                 failed(from)
@@ -1225,6 +1241,8 @@ class PlayerModel(
         progress = null
         // The roll-on's start is over: a later wait in this episode shows the starting screen at once.
         rollOnQuietUntil = null
+        // The next episode's first frame is up: the last one crossfades away over it (U1).
+        if (rollHeld) releaseHold(fade = true)
         if (stillWatchingAfter > 0 && rolledOn >= stillWatchingAfter && !stillWatching) {
             stillWatching = true
             if (!paused) control(PlayerCommand.TogglePause)
@@ -1288,6 +1306,12 @@ class PlayerModel(
      * viewer scrubs, whose keyframe seeks move the playhead under the finger.
      */
     private fun played() {
+        // Near the file's end, its picture is copied once: a roll after the file is gone holds it.
+        val ends = knownDuration
+        if (ends != null && endFrameFor != endFile && loads.isEmpty() && playhead >= ends - END_FRAME_BEFORE_S) {
+            endFrameFor = endFile
+            work?.trySend(Work.EndFrame(endFile))
+        }
         val card = upNext
         // Not while a file is replacing this one: the playhead is still the old file's.
         if (card != null && !card.played && !assisted && scrubbing == null && loads.isEmpty()) {
@@ -1298,6 +1322,7 @@ class PlayerModel(
                 // nobody watching.
                 rollPending = !card.sought
                 rollingOn = true
+                holdForRoll()
                 control(PlayerCommand.PlayNext)
             }
         }
@@ -1509,6 +1534,8 @@ class PlayerModel(
      */
     val showsBuffering: Boolean
         get() {
+            // A roll's next episode loading under its held last frame: the same wait, over that frame.
+            rollHeldAt?.let { at -> return failure == null && clock - at >= PlayerTiming.BUFFERING_AFTER }
             if (starting != null || !hasPicture) return false
             if (stall != null) return true
             val since = bufferingSince ?: return false
@@ -1649,6 +1676,41 @@ class PlayerModel(
     /** The picture held over the video while a switch loads, and for the crossfade after it. */
     var heldPicture by mutableStateOf<HeldPicture?>(null)
         private set
+
+    /**
+     * Up next rolls on (U1): the last frame stays over the video until the next episode's first
+     * frame, then crossfades away over it. Never black or empty between them.
+     */
+    var rollHeld by mutableStateOf(false)
+        private set
+
+    /** The last hold was a roll's, whose crossfade is the standard curve; a switch's is a plain fade. */
+    var heldForRoll by mutableStateOf(false)
+        private set
+
+    /** When the roll's hold began, while it holds: its loading counts from here. */
+    private var rollHeldAt by mutableStateOf<Long?>(null)
+
+    /**
+     * Whether the starting screen is up: a start under way with no picture to show, or a failure.
+     * A roll's held frame stands in for it while the next episode loads (U1).
+     */
+    val startingUp: Boolean
+        get() = failure != null || !rollHeld && (starting != null || !hasPicture && !holding)
+
+    /** A picture is held over the video: a switch's or a roll's. */
+    val holdsPicture: Boolean
+        get() = holding || rollHeld
+
+    /** The file's picture near its end, for a roll after the file is gone (mpv shows black then). */
+    private var endFrame: android.graphics.Bitmap? = null
+
+    /** Which file [endFrame] was asked for; a count of the files started. */
+    private var endFrameFor = -1
+    private var endFile = 0
+
+    /** mpv ended the file: what is on the surface is no longer its picture. */
+    private var fileEnded = false
 
     private var holdSerial = 0
     private var heldRelease: Job? = null
@@ -1845,6 +1907,7 @@ class PlayerModel(
     /** Hold what is on screen: the picture is copied before the switch's load, which comes next in the queue and clears it. */
     private fun hold(at: Double) {
         holding = true
+        heldForRoll = false
         holdAt = at
         heldRelease?.cancel()
         holdSerial += 1
@@ -1853,12 +1916,45 @@ class PlayerModel(
 
     /** The picture for hold [serial], if that hold is still on. */
     private fun took(bitmap: android.graphics.Bitmap?, serial: Int) {
-        if (!holding || serial != holdSerial) return
+        if (!holdsPicture || serial != holdSerial) return
         if (bitmap == null) {
-            note("switch: no picture to hold")
+            val end = endFrame
+            if (rollHeld && end != null) {
+                heldPicture = HeldPicture(end, serial)
+                return
+            }
+            note(if (rollHeld) "roll: no picture to hold" else "switch: no picture to hold")
+            rollHeld = false
             return
         }
         heldPicture = HeldPicture(bitmap, serial)
+    }
+
+    /** The picture near file [file]'s end, kept while that file is the one up. */
+    private fun tookEnd(bitmap: android.graphics.Bitmap?, file: Int) {
+        if (bitmap != null && file == endFile) endFrame = bitmap
+    }
+
+    /**
+     * Up next rolls on: keep the last frame over the video. While the file still plays its picture
+     * is copied before the next episode's load; once mpv ended it, the copy from near its end.
+     */
+    private fun holdForRoll() {
+        if (rollHeld || holding || mpv == null) return
+        val playing = hasPicture && loads.isEmpty() && !fileEnded
+        val end = endFrame
+        if (!playing && end == null) return
+        rollHeld = true
+        rollHeldAt = now()
+        heldForRoll = true
+        heldRelease?.cancel()
+        holdSerial += 1
+        if (playing) {
+            work?.trySend(Work.Hold(holdSerial))
+        } else {
+            heldPicture = HeldPicture(end!!, holdSerial)
+        }
+        note("roll: holding the last frame")
     }
 
     /**
@@ -1866,8 +1962,10 @@ class PlayerModel(
      * crossfades away over it before it is dropped.
      */
     private fun releaseHold(fade: Boolean) {
-        if (!holding && heldPicture == null) return
+        if (!holding && !rollHeld && heldPicture == null) return
         holding = false
+        rollHeld = false
+        rollHeldAt = null
         holdAt = null
         heldRelease?.cancel()
         if (!fade) {
@@ -1877,7 +1975,7 @@ class PlayerModel(
         // The new stream's first frame shows from here, or the old one's again: hasPicture says so.
         heldRelease = scope.launch {
             delay(HELD_FADE)
-            if (!holding) heldPicture = null
+            if (!holdsPicture) heldPicture = null
         }
     }
 
@@ -2273,6 +2371,7 @@ class PlayerModel(
         if (card.played) return
         upNext = card.copy(played = true)
         rollingOn = true
+        holdForRoll()
         control(PlayerCommand.PlayNext)
     }
 
@@ -2412,6 +2511,9 @@ class PlayerModel(
 
         /** How long the held picture stays over the new one once a switch lands: the crossfade's length. */
         const val HELD_FADE = 400L
+
+        /** How near the file's end its picture is copied, for a roll after mpv ended the file. */
+        const val END_FRAME_BEFORE_S = 0.5
 
         /**
          * How long a switch's load waits for the picture to be copied before it goes ahead without

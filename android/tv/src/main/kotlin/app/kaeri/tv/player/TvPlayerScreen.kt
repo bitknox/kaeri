@@ -200,7 +200,8 @@ fun TvPlayerScreen(
     LaunchedEffect(screenReader) { model.assisted = screenReader }
 
     // A playback that failed keeps the starting screen up, saying so.
-    val starting = model.starting != null || !model.hasPicture && !model.holding || model.failure != null
+    // A roll's held last frame stands in for it while the next episode loads (U1).
+    val starting = model.startingUp
     // In a room a pause is the room's, and its strip says why: the picture stays full, so Down
     // and Up still reach the rail and Carry on.
     // "Leave the room?" up: the controls stay down behind it, whatever key the question takes.
