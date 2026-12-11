@@ -3068,13 +3068,30 @@ impl Task {
                     }
                     Sampled::Pressed(true) => {
                         self.last_pause_at = Some(self.now());
+                        // The room rests where the viewer stopped the player, not where the room
+                        // had played on to by the time the press came (session F108, R1r: the
+                        // iPad rested 0.27 s short of its own room's pause, the others moved
+                        // there). Everyone else is moved to it as to any pause; the pauser's
+                        // frame stays put. A player far from the room (behind, still loading) is
+                        // not where the room is: the room keeps its own place, and the player
+                        // goes there.
+                        let room_at = self.room.position(now);
+                        let near = room_at
+                            .is_none_or(|r| (position - r).abs() <= kaeri_room::drift::LANDED);
                         self.write(
                             |h| {
                                 h.play = false;
                                 h.cause = Cause::Pause;
+                                if near {
+                                    h.pos = position;
+                                }
                             },
                             None,
                         );
+                        if !near && let Some(at) = room_at {
+                            self.drift.cued_seek(at, now);
+                            self.cue(SeatCue::Seek { to: at, cue: None });
+                        }
                     }
                     Sampled::Pressed(false) => self.play(),
                 }
