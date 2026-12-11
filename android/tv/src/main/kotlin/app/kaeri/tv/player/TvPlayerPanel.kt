@@ -7,6 +7,7 @@
 
 package app.kaeri.tv.player
 
+import app.kaeri.design.rememberHeldFade
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -965,13 +966,11 @@ internal fun TvHeldPicture(model: PlayerModel, modifier: Modifier) {
     var last by remember { mutableStateOf<HeldPicture?>(null) }
     val held = model.heldPicture
     if (held != null) last = held
-    val alpha by animateFloatAsState(
-        if (model.holdsPicture && held != null) 1f else 0f,
-        if (model.holdsPicture) snap() else if (model.heldForRoll) app.kaeri.design.Motion.standard() else tween(PlayerModel.HELD_FADE.toInt() - 100),
-        label = "held", // i18n-skip
-    )
+    val up = model.holdsPicture && held != null
+    // A roll's crossfade stays a crossfade with Remove animations on (U1).
+    val alpha = rememberHeldFade(up, model.heldForRoll, PlayerModel.HELD_FADE.toInt() - 100)
     val shown = last ?: return
-    if (alpha == 0f && held == null) return
+    if (!up && alpha() == 0f && held == null) return
     val image = remember(shown) { shown.bitmap.asImageBitmap() }
-    Image(image, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = modifier.graphicsLayer { this.alpha = alpha })
+    Image(image, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = modifier.graphicsLayer { this.alpha = alpha() })
 }
