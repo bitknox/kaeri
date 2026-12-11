@@ -338,7 +338,7 @@ private fun TvRail(
             // The video's place: TvRoom draws the one picture over it.
             Spacer(Modifier.size(640.dp, 360.dp))
             Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(view.roomEpisode?.title ?: view.name, style = ShowTitle.page.copy(lineHeight = 30.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(view.roomEpisode?.title ?: view.name, style = ShowTitle.page.copy(lineHeight = 30.sp), color = ObiSilk.Silk, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Text(episodeLine, fontSize = 16.sp, color = ObiSilk.Silk, maxLines = 1)
                 Spacer(Modifier.weight(1f))
                 Text(RoomWords.clock(positionS) + " / " + RoomWords.clock(durationS), style = TextStyle(fontSize = 16.sp, color = ObiSilk.Haze).tabular()) // i18n-skip

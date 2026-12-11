@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -269,7 +271,9 @@ fun LoadingPanel(seconds: Int, canDontWait: Boolean, modifier: Modifier = Modifi
 
 /**
  * The room's bar above the navigation bar once the room is closed to it: the still, the show,
- * the line's title, the faces overlapping, and Play/Pause. Tapping it opens the room.
+ * the line's title, the faces overlapping, and the room's glyph (F111: the same in every state,
+ * so nothing at its end looks like a pause button). At least 64 dp, it grows to fit its two
+ * lines at large font sizes (F105). Tapping it opens the room.
  */
 @Composable
 fun RoomBar(room: RoomModel, positionS: Double, still: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier, onOpen: () -> Unit = {}) {
@@ -287,10 +291,10 @@ fun RoomBar(room: RoomModel, positionS: Double, still: @Composable (Modifier) ->
     val head = if (others.isEmpty()) show else c.barLabel(show, others)
     val spoken = if (others.isEmpty() || line.title != c.WATCH_TOGETHER) "$head. ${line.title}" else head // i18n-skip
     Row(
-        modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(16.dp)).background(ObiSilk.RaisedHigh)
+        modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp)).background(ObiSilk.RaisedHigh)
             .clickable(role = Role.Button, onClickLabel = c.OPEN_PLAYER, onClick = onOpen)
             .clearAndSetSemantics { contentDescription = spoken }
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -303,8 +307,9 @@ fun RoomBar(room: RoomModel, positionS: Double, still: @Composable (Modifier) ->
             val (shown, _) = RoomWords.capped(members.filter { it.state != MemberState.LEFT })
             shown.forEachIndexed { i, m -> PersonFace(v, m, now, 22.dp, Modifier.offset(x = (-6 * i).dp), ground = ObiSilk.RaisedHigh) }
         }
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            Icon(if (v.playing) RoomGlyphs.Pause else RoomGlyphs.Play, contentDescription = null, tint = ObiSilk.Silk, modifier = Modifier.size(22.dp))
+        // The end slot is 48 wide but only as tall as the glyph, so the still sets the 64 dp.
+        Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+            Icon(RoomGlyphs.People, contentDescription = null, tint = ObiSilk.Silk, modifier = Modifier.size(22.dp))
         }
     }
 }

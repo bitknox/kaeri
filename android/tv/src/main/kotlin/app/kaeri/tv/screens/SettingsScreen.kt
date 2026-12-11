@@ -46,6 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -331,7 +333,8 @@ private fun LazyListScope.playback(store: AppStore, view: SettingsView?, memory:
 
 /**
  * Watch together's Your name in rooms: the name, or the kind of device while none is set, and
- * the privacy line. OK opens the full-screen entry with the TV's keyboard.
+ * the privacy line. OK opens the full-screen entry with the TV's keyboard. TalkBack hears "Change
+ * your name" as its action, and while no name is set what that means rather than the device word.
  */
 @Composable
 private fun RoomNameRow(store: AppStore, memory: FocusMemory) {
@@ -347,7 +350,13 @@ private fun RoomNameRow(store: AppStore, memory: FocusMemory) {
         supporting = listOfNotNull(shown?.shown, c.NAME_LINE).joinToString(" · "), // i18n-skip: the separator
         supportingLines = 2,
         height = 88.dp,
-        modifier = Modifier.remembered(memory, "row/room-name"),
+        modifier = Modifier.semantics {
+            if (shown != null) {
+                contentDescription = listOf(c.NAME_TITLE + ",", shown.chosen?.let { "$it." } ?: c.nameEmpty(shown.device), c.NAME_LINE).joinToString(" ") // i18n-skip: sentences joined
+                // First in the chain, so it names the row's own click.
+                onClick(label = c.NAME_OWN_HINT, action = null)
+            }
+        }.remembered(memory, "row/room-name"),
     )
     if (editing && shown != null) {
         app.kaeri.tv.ui.TvNameEntry(shown, onSave = { store.room.rename(it); editing = false }, onCancel = { editing = false })

@@ -250,6 +250,12 @@ class RoomCopy(private val context: Context) {
     val YOU_MARKER get() = Strings.roomYouMarker(x)
     fun nameEmpty(device: String) = Strings.roomNameEmpty(x, device)
     fun nameCount(count: Int, max: Int) = Strings.roomNameCount(x, count, max)
+
+    /** The count in words, said once the name is full: "24 of 24 characters". */
+    fun nameCountSpoken(count: Int, max: Int) = Strings.roomNameCountSpoken(x, count, max)
+
+    /** Said when a paste is cut to fit: "Shortened to 24 characters." */
+    fun nameCut(max: Int) = Strings.roomNameCut(x, max)
     fun invitedAs(name: String) = Strings.roomInvitedAs(x, name)
     fun seenAs(name: String) = Strings.roomChatSeenAs(x, name)
 

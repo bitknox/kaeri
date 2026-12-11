@@ -129,7 +129,7 @@ fun TogetherScreen(nav: TvNavigator, memory: FocusMemory) {
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AmberButton(onClick = { room.send(RoomCommand.OpenPlayer) }, modifier = Modifier.firstFocus(memory, "together/open")) {
+                    AmberButton(onClick = { room.send(RoomCommand.OpenPlayer) }, icon = TvIcons.People, modifier = Modifier.firstFocus(memory, "together/open")) {
                         ButtonLabel(Strings.roomOpenPlayer(context))
                     }
                     TonalButton(onClick = { leaving = true }, modifier = Modifier.remembered(memory, "together/leave").focusRequester(leaveFocus)) {

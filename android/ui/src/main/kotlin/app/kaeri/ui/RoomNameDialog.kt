@@ -1,6 +1,7 @@
 // Your name in rooms, the phone's editor: one Material dialog for Settings, the room and the
-// invite screen. The privacy line above an outlined field labelled Name, Material's counter
-// always, and what an empty name means; Cancel and Save.
+// invite screen. The privacy line above an outlined field labelled Name, the counter from 20
+// characters, and what an empty name means; Cancel and Save. TalkBack hears the title, the
+// field (which says the privacy line and, while empty, what that means), then the buttons.
 
 package app.kaeri.ui
 
@@ -12,6 +13,10 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kaeri.design.NameFade
 import app.kaeri.design.RoomGlyphs
@@ -75,6 +80,11 @@ fun RoomNameDialog(name: RoomName, onSave: (String) -> Unit, onDismiss: () -> Un
     val changed = typed.text != start
     val count = RoomNames.count(typed.text)
     val full = count >= name.max
+    // Set when a paste was cut to fit, said once by the counter's polite live region; the next edit clears it.
+    var cut by remember { mutableStateOf(false) }
+    val empty = typed.text.isEmpty()
+    // What the field says after its label: who sees the name, then what an empty one means.
+    val hint = if (empty) "${c.NAME_LINE} ${c.nameEmpty(name.device)}" else c.NAME_LINE // i18n-skip: two sentences
     val save = { onSave(typed.text) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -85,27 +95,41 @@ fun RoomNameDialog(name: RoomName, onSave: (String) -> Unit, onDismiss: () -> Un
         title = { Text(c.NAME_TITLE, color = ObiSilk.Silk) },
         text = {
             Column {
-                Text(c.NAME_LINE, color = ObiSilk.Haze)
+                // Heard from the field, not as a stop of its own.
+                Text(c.NAME_LINE, color = ObiSilk.Haze, modifier = Modifier.clearAndSetSemantics {})
                 OutlinedTextField(
                     value = typed,
-                    onValueChange = { typed = cleaned(it) },
+                    onValueChange = {
+                        val next = cleaned(it)
+                        // A paste, not one more letter typed at the limit (the count said that).
+                        cut = next.text != it.text && RoomNames.count(it.text) > name.max && RoomNames.count(it.text) - count > 1
+                        typed = next
+                    },
                     label = { Text(c.NAME_FIELD) },
                     placeholder = { Text(name.device, color = ObiSilk.Haze) },
                     singleLine = true,
                     supportingText = {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(if (typed.text.isEmpty()) c.nameEmpty(name.device) else "", Modifier.weight(1f), color = ObiSilk.Haze)
-                            // The count is read out once the name is full, not at every letter.
-                            val counter = c.nameCount(count, name.max)
-                            Text(
-                                counter,
-                                style = androidx.compose.material3.LocalTextStyle.current.tabular(),
-                                color = if (full) ObiSilk.Silk else ObiSilk.Haze,
-                                modifier = Modifier.clearAndSetSemantics {
-                                    contentDescription = if (full) counter else ""
-                                    liveRegion = LiveRegionMode.Polite
-                                },
-                            )
+                            // The field says it; on screen it stays where it was.
+                            Text(if (empty) c.nameEmpty(name.device) else "", Modifier.weight(1f).clearAndSetSemantics {}, color = ObiSilk.Haze)
+                            // The counter from 20, as on every platform, so the empty line has the
+                            // row; said once in words when the name is full, not at every letter.
+                            if (count >= COUNTER_FROM) {
+                                Text(
+                                    c.nameCount(count, name.max),
+                                    style = androidx.compose.material3.LocalTextStyle.current.tabular(),
+                                    color = if (full) ObiSilk.Silk else ObiSilk.Haze,
+                                    modifier = Modifier.clearAndSetSemantics {
+                                        // A cut paste is always full: "Shortened to 24 characters." says both.
+                                        contentDescription = when {
+                                            cut -> c.nameCut(name.max)
+                                            full -> c.nameCountSpoken(count, name.max)
+                                            else -> ""
+                                        }
+                                        liveRegion = LiveRegionMode.Polite
+                                    },
+                                )
+                            }
                         }
                     },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, autoCorrectEnabled = false, imeAction = ImeAction.Done),
@@ -117,7 +141,7 @@ fun RoomNameDialog(name: RoomName, onSave: (String) -> Unit, onDismiss: () -> Un
                         focusedTextColor = ObiSilk.Silk,
                         unfocusedTextColor = ObiSilk.Silk,
                     ),
-                    modifier = Modifier.fillMaxWidth().padding(top = 20.dp).focusRequester(focus),
+                    modifier = Modifier.fillMaxWidth().padding(top = 20.dp).focusRequester(focus).semantics { stateDescription = hint },
                 )
             }
         },
@@ -126,10 +150,14 @@ fun RoomNameDialog(name: RoomName, onSave: (String) -> Unit, onDismiss: () -> Un
     )
 }
 
+/** The counter shows from this many characters, as on every other platform. */
+internal const val COUNTER_FROM = 20
+
 /**
  * Settings ▸ Playback ▸ Watch together's first row: Your name in rooms, then the name, or the
  * kind of device dimmed while none is set, then the privacy line, with a pen. It opens the same
- * dialog as the room.
+ * dialog as the room. TalkBack hears it as one button, "Change your name", and while no name is
+ * set it says what that means rather than the device word as if it were the name.
  */
 @Composable
 internal fun RoomNameRow(place: Place) {
@@ -143,11 +171,20 @@ internal fun RoomNameRow(place: Place) {
     RowFrame(
         place,
         onClick = if (shown != null) ({ editing = true }) else null,
-        modifier = Modifier.heightIn(min = 72.dp).semantics(mergeDescendants = true) {},
+        // The label goes first in the chain so it names the frame's own click.
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            if (shown != null) {
+                role = Role.Button
+                onClick(label = c.NAME_OWN_HINT, action = null)
+            }
+        }.heightIn(min = 72.dp),
     ) { selected ->
         val secondary = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(1f)) {
+            val spoken = shown?.let { n ->
+                listOf(c.NAME_TITLE + ",", n.chosen?.let { "$it." } ?: c.nameEmpty(n.device), c.NAME_LINE).joinToString(" ") // i18n-skip: sentences joined
+            } ?: c.NAME_TITLE
+            Column(Modifier.weight(1f).clearAndSetSemantics { contentDescription = spoken }) {
                 Text(c.NAME_TITLE, style = MaterialTheme.typography.titleMedium, color = LocalContentColor.current)
                 if (shown != null) {
                     NameFade(shown.chosen to shown.device) { (chosen, device) ->
