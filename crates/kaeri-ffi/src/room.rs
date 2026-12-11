@@ -174,6 +174,10 @@ mod fake {
         UpNext,
         /// Ada's file reached its end first: "Waiting for Ren to finish".
         UpNextWaiting,
+        /// Watching, with Mika and Ren already at their Up next point: when Ada's player plays
+        /// the clip to its end, Up next counts for everyone and the room moves on to episode 10
+        /// (the F119 recording: the player kept through the count, and the move on in it).
+        UpNextAtTheEnd,
         /// Mika skipped the opening.
         SkippedOpening,
         /// The chat: lines, reactions, and the room's own lines.
@@ -845,6 +849,10 @@ mod fake {
                 S::UpNextWaiting => self.run(|f| {
                     f.member_reaches_up_next("Mika");
                     f.pose_you(StateCode::Watching, 0.0, None, None, true);
+                }),
+                S::UpNextAtTheEnd => self.run(|f| {
+                    f.member_reaches_up_next("Mika");
+                    f.member_reaches_up_next("Ren");
                 }),
                 S::SkippedOpening => {
                     self.run(|f| f.member_skips_opening("Mika", super::scene::OPENING_ENDS));
