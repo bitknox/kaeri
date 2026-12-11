@@ -70,8 +70,10 @@ class RollCrossfadeTest {
         rig.settle()
         assertTrue("a slow load shows the loading line over it", rig.model.showsBuffering)
 
-        // The next episode's first frame: the crossfade starts, on the roll's curve.
+        // The next episode's first frame, and its pictures moving: the crossfade starts, on the
+        // roll's curve.
         rig.emit(MpvEvent.of(MpvNative.Event.PLAYBACK_RESTART))
+        rig.flows()
         assertTrue(rig.model.hasPicture)
         assertFalse(rig.model.rollHeld)
         assertTrue(rig.model.heldForRoll)
@@ -174,6 +176,60 @@ class RollCrossfadeTest {
         assertFalse(rig.model.upNextShown)
         rig.playhead(58.0)
         assertTrue(rig.model.upNextShown)
+    }
+
+    /** The next episode's pictures after its first: two more frames. */
+    private fun Rig.flows() {
+        playhead(0.0)
+        playhead(0.042)
+        playhead(0.083)
+    }
+
+    @Test
+    fun theCrossfadeWaitsForTheNextPicturesToMove() = runTest {
+        val rig = counting()
+        rig.playhead(52.0)
+        rig.settle()
+        rig.nextLoads()
+        // The first frame is up, but a decoder still starting may hold it: no fade yet.
+        rig.emit(MpvEvent.of(MpvNative.Event.PLAYBACK_RESTART))
+        rig.playhead(0.0)
+        assertTrue("held over a picture not yet moving", rig.model.rollHeld)
+        rig.playhead(0.042)
+        assertTrue(rig.model.rollHeld)
+        rig.playhead(0.083)
+        assertFalse("two frames on: the crossfade runs", rig.model.rollHeld)
+        assertTrue(rig.model.heldForRoll)
+    }
+
+    @Test
+    fun aNextEpisodeThatStaysStillLetsTheFrameGoAfterAWhile() = runTest {
+        val rig = counting()
+        rig.playhead(52.0)
+        rig.settle()
+        rig.nextLoads()
+        rig.emit(MpvEvent.of(MpvNative.Event.PLAYBACK_RESTART))
+        rig.playhead(0.0)
+        advanceTimeBy(PlayerModel.FLOW_WAIT - 1)
+        rig.settle()
+        assertTrue(rig.model.rollHeld)
+        advanceTimeBy(2)
+        rig.settle()
+        assertFalse(rig.model.rollHeld)
+        assertTrue("still a crossfade", rig.model.heldForRoll)
+    }
+
+    @Test
+    fun aNextEpisodeStartingPausedLetsTheFrameGoAtItsFirstFrame() = runTest {
+        val rig = counting()
+        rig.model.playNext()
+        rig.settle()
+        rig.nextLoads()
+        advanceTimeBy(PlayerModel.THAW_QUIET + 1)
+        rig.emit(MpvEvent.property("pause", MpvValue.Flag(true)))
+        assertTrue(rig.model.paused)
+        rig.emit(MpvEvent.of(MpvNative.Event.PLAYBACK_RESTART))
+        assertFalse(rig.model.rollHeld)
     }
 
     @Test
