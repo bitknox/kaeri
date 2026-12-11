@@ -186,9 +186,17 @@ private fun UndoNote(model: PlayerModel) {
  */
 @Composable
 private fun UpNextCard(model: PlayerModel) {
-    val card = model.upNext ?: return
+    // Fading out, the card keeps what it showed: at a roll the next episode's own Up next comes at
+    // once, and is not this card's.
+    var kept by remember { mutableStateOf(model.upNext) }
+    var keptCountdown by remember { mutableStateOf(model.countdown) }
+    if (model.corner == Corner.UpNext) {
+        kept = model.upNext
+        keptCountdown = model.countdown
+    }
+    val card = kept ?: return
     val haptics = LocalHapticFeedback.current
-    val countdown = model.countdown
+    val countdown = keptCountdown
     val upNextTitle = stringResource(R.string.player_up_next)
     // In a room the room's line counts down to Up next for everyone, so this card stays away.
     val inRoom by app.kaeri.ui.LocalAppStore.current.room.view.collectAsStateWithLifecycle()
@@ -356,7 +364,7 @@ fun StillWatching(model: PlayerModel) {
     }
 }
 
-/** The 250 ms fade into the ground at Up Next's zero, and out of it on the next first frame (T5). */
+/** The Up Next card's 250 ms fade at its zero, as the last frame holds for the next episode (U1). */
 internal val ThroughGround = tween<Float>(250, easing = FastOutLinearInEasing)
 
 /** The semantics of a control drawn over the video, for TalkBack. */

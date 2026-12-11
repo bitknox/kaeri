@@ -561,7 +561,7 @@ internal fun RoomHeader(view: RoomView, count: Int, onBack: () -> Unit, onInvite
         }
         // Two lines of text centre on the 48 dp buttons at 1.0; larger, they start at the top.
         Column(Modifier.weight(1f).heightIn(min = 48.dp).padding(start = 4.dp), verticalArrangement = Arrangement.Center) {
-            Text(heading ?: view.roomEpisode?.title ?: view.name, style = ShowTitle.row.copy(lineHeight = 22.sp), color = ObiSilk.Silk)
+            Text(heading ?: RoomWords.show(view), style = ShowTitle.row.copy(lineHeight = 22.sp), color = ObiSilk.Silk)
             if (heading == null) Text(
                 c.inTheRoom(view.episode?.episode ?: "", count),
                 style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp).tabular(),

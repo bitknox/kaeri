@@ -20,6 +20,7 @@ import app.kaeri.engine.model.Event
 import app.kaeri.engine.model.MemberState
 import app.kaeri.engine.model.RoomConnection
 import app.kaeri.engine.model.RoomEpisode
+import app.kaeri.engine.model.RoomEpisodeInfo
 import app.kaeri.engine.model.RoomMember
 import app.kaeri.engine.model.RoomView
 import app.kaeri.store.room.RoomModel
@@ -41,7 +42,7 @@ class RoomBarSpokenTest {
 
     private fun view(pausedBy: String? = null) = RoomView(
         roomId = "room-1",
-        name = "Stardust Wayfarer",
+        name = "Ada's phone",
         episode = RoomEpisode(900001u, "9"),
         position = 12.0,
         positionAtMs = 0,
@@ -49,6 +50,7 @@ class RoomBarSpokenTest {
         link = "https://kaeri.app/r#v1.room-1",
         playing = pausedBy == null,
         pausedBy = pausedBy,
+        roomEpisode = RoomEpisodeInfo(900001u, "9", "Stardust Wayfarer", "The Long Leg", null, null),
     )
 
     private val people = listOf(

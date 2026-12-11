@@ -235,7 +235,7 @@ fun TvRoom(
             // Before play the room waits on this screen: Play for everyone shows on the full picture too,
             // focused, so OK starts the room rather than this player alone.
             if (v != null && v.beforePlay) {
-                TvBeforePlay(v.roomEpisode?.title ?: v.name, episodeLine, started = v.startsAtMs != null || v.waiting.isNotEmpty()) { room.send(RoomCommand.Play(true)) }
+                TvBeforePlay(RoomWords.show(v), episodeLine, started = v.startsAtMs != null || v.waiting.isNotEmpty()) { room.send(RoomCommand.Play(true)) }
             }
         }
         val top = moving(stripTop, "tv-strip-top") // i18n-skip
@@ -343,7 +343,7 @@ private fun TvRail(
             // The video's place: TvRoom draws the one picture over it.
             Spacer(Modifier.size(640.dp, 360.dp))
             Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(view.roomEpisode?.title ?: view.name, style = ShowTitle.page.copy(lineHeight = 30.sp), color = ObiSilk.Silk, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(RoomWords.show(view), style = ShowTitle.page.copy(lineHeight = 30.sp), color = ObiSilk.Silk, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Text(episodeLine, fontSize = 16.sp, color = ObiSilk.Silk, maxLines = 1)
                 Spacer(Modifier.weight(1f))
                 Text(RoomWords.clock(positionS) + " / " + RoomWords.clock(durationS), style = TextStyle(fontSize = 16.sp, color = ObiSilk.Haze).tabular()) // i18n-skip

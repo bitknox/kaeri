@@ -119,7 +119,7 @@ fun TogetherScreen(nav: TvNavigator, memory: FocusMemory) {
             if (v != null) {
                 Heading(Strings.roomPlaceYours(context))
                 val info = v.roomEpisode
-                val title = info?.id?.let { titles[it]?.title } ?: info?.title ?: v.name
+                val title = info?.id?.let { titles[it]?.title } ?: RoomWords.show(v)
                 Text(title, style = MaterialTheme.typography.titleMedium, color = ObiSilk.Silk)
                 val line = RoomWords.line(c, v, members, System.currentTimeMillis(), v.position ?: 0.0)
                 Text(

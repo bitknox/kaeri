@@ -41,9 +41,12 @@ class RoomBarLabelTest {
     }
 
     @Test
-    fun anEmptyTitleFallsBackToTheRoomsName() {
-        assertEquals("Ada's room. ${c.WATCH_TOGETHER}", RoomWords.barSpoken(c, view(""), emptyList(), c.WATCH_TOGETHER)) // i18n-skip
-        assertEquals(c.barLabel("Ada's room", listOf("Mika")), RoomWords.barSpoken(c, view(null), listOf("Mika"), c.WATCH_TOGETHER))
+    fun withNoShowYetItNeverSaysThisDevicesOwnName() {
+        for (title in listOf("", null)) for (others in listOf(emptyList(), listOf("Mika"))) {
+            val said = RoomWords.barSpoken(c, view(title, name = "Ada's phone"), others, c.WATCH_TOGETHER)
+            assertEquals(c.WATCH_TOGETHER, said)
+            assertFalse(said.contains("Ada's phone"))
+        }
     }
 
     @Test
