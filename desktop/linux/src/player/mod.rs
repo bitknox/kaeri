@@ -135,6 +135,8 @@ pub struct PlayerView {
     gl: Rc<Cell<Option<(i32, i32, bool)>>>,
     /// The last frame, copied on the GPU while a roll is near (U1).
     frame_keep: Rc<crate::video::FrameKeep>,
+    /// A source switch is being found: the picture is copied for its load to hold.
+    switch_copying: Cell<bool>,
     ui: Ui,
     shown: Cell<bool>,
     idle: RefCell<Option<glib::SourceId>>,
@@ -565,6 +567,7 @@ impl PlayerView {
             held_fade: RefCell::default(),
             roll_frame: RefCell::default(),
             frame_keep,
+            switch_copying: Cell::new(false),
             #[cfg(feature = "fixtures")]
             last_load: RefCell::default(),
             episode_line: RefCell::default(),
@@ -2070,7 +2073,7 @@ impl PlayerView {
         let copies = state.has_picture
             && self.start.borrow().is_none()
             && matches!((state.position, state.duration), (Some(p), Some(d)) if near(p, d));
-        self.frame_keep.want(copies);
+        self.frame_keep.want(copies || self.switch_copying.get());
         let ui = &self.ui;
         let (icon, tip) = if state.paused {
             ("media-playback-start-symbolic", t::action_play())
@@ -4441,6 +4444,17 @@ impl PlayerView {
     /// picture holds from its load until it lands or fails.
     fn switched(&self, state: &kaeri_model::playback::SourceSwitch) {
         use kaeri_model::playback::SourceSwitch;
+        match panel_state::switch_frame(state) {
+            panel_state::SwitchFrame::Copy => {
+                self.switch_copying.set(true);
+                self.frame_keep.want(true);
+            }
+            panel_state::SwitchFrame::Hold => {}
+            panel_state::SwitchFrame::LetGo => {
+                self.switch_copying.set(false);
+                self.frame_keep.discard();
+            }
+        }
         match state {
             SourceSwitch::Finding { to } => {
                 tracing::info!(provider = %to.provider_id, "switch: finding");

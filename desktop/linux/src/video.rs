@@ -114,6 +114,13 @@ impl FrameKeep {
     /// Copy each frame from now (a roll is near), or stop copying. The last copy stays for
     /// the roll: the file's end can come just before it.
     pub fn want(&self, on: bool) {
+        // A paused picture draws no new frame: the area draws it again for the copy.
+        if on
+            && !self.wanted.replace(true)
+            && let Some(area) = self.area.borrow().upgrade()
+        {
+            area.queue_render();
+        }
         self.wanted.set(on);
     }
 
