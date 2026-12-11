@@ -3609,6 +3609,13 @@ impl PlayerView {
                 // The room left above settles first.
                 std::thread::sleep(Duration::from_millis(600));
                 let _ = done.send_blocking(staged.stage(scene));
+                // Up next's recording: the room's count runs on, and moves on, as it would.
+                if scene == Scene::UpNextEnd {
+                    for _ in 0..240 {
+                        staged.tick();
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                }
             }
         });
         let me = Rc::downgrade(self);

@@ -448,6 +448,8 @@ fn stage(shell: &Rc<Shell>, shot: &str) -> f64 {
         let player = Rc::clone(&shell.player);
         // An invite whose relays don't answer: the alert comes after the relays' 8 s.
         let unreachable = shot == "room-unreachable";
+        // Up next's recording: the clip plays out, the room counts and moves on.
+        let played_out = shot == "room-upnext-end";
         let shot = shot.to_owned();
         let first = !shell.is_player();
         glib::timeout_add_local_once(
@@ -460,6 +462,7 @@ fn stage(shell: &Rc<Shell>, shot: &str) -> f64 {
         return match (first, morph) {
             (_, true) => 24.0,
             (_, false) if unreachable => 18.0,
+            (_, false) if played_out => 52.0,
             (true, _) => 18.0,
             _ => 13.0,
         };
