@@ -1371,8 +1371,9 @@ async fn apply_cue(link: &dyn PlayerLink, cue: SeatCue) {
         SeatCue::Seek { to, .. } => link.seek(to, true).await,
         SeatCue::Speed(speed) => link.set("speed", speed.into()).await,
         SeatCue::Notice(text) => {
+            // The room's own line: an app keeps it from taking the player's alert's place.
             let level = kaeri_playback::companion::Level::Info;
-            link.overlay(Overlay::Toast { text, level, from_room: false }).await
+            link.overlay(Overlay::Toast { text, level, from_room: true }).await
         }
         SeatCue::Chat { who, you, text, notice } => {
             link.overlay(Overlay::ChatLine { who, you, text, notice }).await
