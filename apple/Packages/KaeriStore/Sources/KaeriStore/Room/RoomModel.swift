@@ -450,6 +450,15 @@ public final class RoomModel {
         }
     }
 
+    /// A face on the folded bar (the room board's bar). Folding closes your player, so the others
+    /// see you as Player closed; on your own bar you are still with the room, so your face takes
+    /// the room's ring at full strength: haze while the room is paused, water otherwise.
+    public func barLook(_ member: RoomMember, now: Int64) -> RoomFaceLook {
+        guard member.you, member.state == .playerClosed else { return look(member, now: now) }
+        let paused = members.contains { !$0.you && $0.state == .paused }
+        return RoomFaceLook(ring: paused ? .paused : .with, dim: 1, pauseBadge: false, error: false)
+    }
+
     /// Whether the member is with the room: watching (or ready before play).
     public static func isWatching(_ member: RoomMember) -> Bool {
         member.state == .watching || member.state == .ready
@@ -712,10 +721,19 @@ public final class RoomModel {
     /// Asks the engine for the name: Settings and the invite screen opening.
     public func loadName() { send(.room(.loadName)) }
 
+    /// What opened the name editor: VoiceOver focus goes back to it when the editor closes (the
+    /// room name board's focus order).
+    public enum NameOpener: Sendable {
+        case more, you, seenAs, invited
+    }
+
+    public private(set) var nameOpener: NameOpener?
+
     /// Opens the editor on the name as it is.
-    public func editName() {
+    public func editName(from opener: NameOpener? = nil) {
         if name == nil { loadName() }
         nameDraft = name?.chosen ?? ""
+        nameOpener = opener
         naming = true
     }
 

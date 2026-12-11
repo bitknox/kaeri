@@ -163,7 +163,9 @@ struct PhoneRoomUpright: View {
     private var headerLine: String { room.headerLine }
 
     private var titleRow: some View {
-        HStack(spacing: 8) {
+        // The show and its line wrap with no limit at any text size, so the title is never cut;
+        // the buttons stay at the top, and a short title sits centred on them as before.
+        HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
                 if room.invitation != nil {
                     // The card over the video names the show and episode, once (call 17).
@@ -173,14 +175,14 @@ struct PhoneRoomUpright: View {
                 } else {
                     Text(room.view?.title ?? "")
                         .font(.showTitle(size: 15))
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(headerLine)
                         .font(.system(size: 13))
                         .foregroundStyle(.haze)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             if room.inRoom {
                 glassCircle("person.badge.plus", RoomCopy.invite) { room.popover = .invite }
                 Menu {
@@ -188,7 +190,7 @@ struct PhoneRoomUpright: View {
                     Divider()
                     Button(RoomCopy.details, systemImage: "info.circle") { room.popover = .details }
                     Button(RoomCopy.copyInviteLink, systemImage: "doc.on.doc") { RoomPasteboard.copy(room.view?.link ?? "") }
-                    Button(RoomCopy.changeName, systemImage: "pencil") { room.editName() }
+                    Button(RoomCopy.changeName, systemImage: "pencil") { room.editName(from: .more) }
                     Button(RoomCopy.moveToNewDots, systemImage: "person.2") { room.startMove() }
                     Button(L.playerSubtitlesAndAudio, systemImage: "captions.bubble") { tracks() }
                     Button(L.playerEpisodes, systemImage: "list.bullet") { episodes() }
@@ -198,6 +200,7 @@ struct PhoneRoomUpright: View {
                         .frame(width: 44, height: 44)
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
+                .returnsNameFocus(room, .more)
                 .accessibilityLabel(RoomCopy.more)
                 // A room scene's More is named once the scene is staged: a menu opened while
                 // the stream still opens closes as its picture comes.
@@ -242,11 +245,11 @@ struct PhoneRoomUpright: View {
                     // A tap opens the editor; a long press lifts the face over the blurred room,
                     // with your whole name over Change your name…. The preview is drawn, so the
                     // lifted face is the face and the menu hangs under it.
-                    Button { room.editName() } label: { face.contentShape(.rect) }
+                    Button { room.editName(from: .you) } label: { face.contentShape(.rect) }
                         .buttonStyle(.plain)
                         .contextMenu {
                             Section(member.name) {
-                                Button(RoomCopy.changeName, systemImage: "pencil") { room.editName() }
+                                Button(RoomCopy.changeName, systemImage: "pencil") { room.editName(from: .you) }
                             }
                         } preview: {
                             face
@@ -260,7 +263,8 @@ struct PhoneRoomUpright: View {
                         .accessibilityLabel(RoomCopy.ownLabel(member.name, room.word(member, now: now)))
                         .accessibilityHint(RoomCopy.ownHint)
                         .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { room.editName() }
+                        .accessibilityAction { room.editName(from: .you) }
+                        .returnsNameFocus(room, .you)
                 } else {
                     face
                         .accessibilityElement(children: .ignore)
@@ -482,7 +486,7 @@ struct PhoneRoomVideoPanel: View {
             case .beforePlay(let invited):
                 if invited {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(room.invitation?.title ?? "").font(.showTitle(size: 20)).lineLimit(1)
+                        Text(room.invitation?.title ?? "").font(.showTitle(size: 20)).lineLimit(2)
                         Text(episodeLine).font(.system(size: 13))
                     }
                     .overVideoText()

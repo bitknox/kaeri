@@ -143,23 +143,31 @@ public struct RoomButtonStyle: ButtonStyle {
     var size: CGFloat = 13
     var padding: CGFloat = 14
     var wide = false
+    /// Follows Dynamic Type from the size's text style, growing past `height` as its text does
+    /// (the name editor on iPhone and iPad).
+    var scales = false
     @Environment(\.isEnabled) private var enabled
 
-    public init(kind: Kind = .secondary, height: CGFloat = 32, size: CGFloat = 13, padding: CGFloat = 14, wide: Bool = false) {
+    public init(kind: Kind = .secondary, height: CGFloat = 32, size: CGFloat = 13, padding: CGFloat = 14, wide: Bool = false,
+                scales: Bool = false) {
         self.kind = kind
         self.height = height
         self.size = size
         self.padding = padding
         self.wide = wide
+        self.scales = scales
     }
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: size, weight: .semibold))
+            .font(scales ? .ui(size, weight: .semibold) : .system(size: size, weight: .semibold))
             .lineLimit(1)
             .padding(.horizontal, padding)
             .frame(maxWidth: wide ? .infinity : nil)
-            .frame(height: height)
+            // `height` at the default size (a 22 pt line), 56 pt for a 48 pt button at AX1.
+            .padding(.vertical, scales ? max(0, min(11, (height - 22) / 2)) : 0)
+            .frame(minHeight: scales ? height : nil)
+            .frame(height: scales ? nil : height)
             .foregroundStyle(kind == .primary ? Palette.ground : Palette.silk)
             .background {
                 switch kind {
