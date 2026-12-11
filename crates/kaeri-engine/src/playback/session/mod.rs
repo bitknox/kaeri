@@ -1053,23 +1053,13 @@ pub async fn play(
                 // In a party the window is kept for the party's Up next when it will move
                 // everyone on from this episode (F119): the party plays its next episode in it.
                 // Nothing is found or started here for it; the party's own play takes it.
-                let party_next = settings
-                    .party
-                    .moving_on()
-                    .filter(|_| complete && !exited && !stopped && !quit && run.in_party)
-                    .filter(|m| m.from == (context.anilist_id, context.episode.clone()))
-                    .map(|m| {
-                        let known = run
-                            .next
-                            .as_ref()
-                            .filter(|n| m.to == (context.anilist_id, n.number.clone()));
-                        let next =
-                            known.cloned().unwrap_or(kaeri_model::playback::NextEpisode {
-                                number: m.to.1.clone(),
-                                title: None,
-                                thumbnail: None,
-                            });
-                        (m.to.0, next)
+                let party_keeps = complete
+                    && !exited
+                    && !stopped
+                    && !quit
+                    && run.in_party
+                    && settings.party.moving_on().is_some_and(|m| {
+                        m.from == (context.anilist_id, context.episode.clone())
                     });
                 // Stopping the player or closing its window asks to leave the party, which only
                 // the terminal does; an episode that ended, or failed, stays in it, for the next
@@ -1081,34 +1071,28 @@ pub async fn play(
                     });
                 }
                 let next = run.next.as_ref().filter(|_| rolls_on);
-                let kept = next
-                    .map(|n| (context.anilist_id, n))
-                    .or(party_next.as_ref().map(|(id, n)| (*id, n)));
                 if let Some(player) = player.take() {
-                    if let Some((id, next)) = kept {
+                    if party_keeps {
+                        // The party's count runs over the last frame, with the party's Up next
+                        // in the player: nothing is being found yet, so no starting screen
+                        // until the party's play of the next episode is staged.
+                        slot.park_for_party(player);
+                    } else if let Some(next) = next {
                         let card = companion::Status::loading(
                             format!("Up next · {}", next.label()),
                             Some("Finding sources…".into()),
                         );
-                        // The art is this title's: another title's next has none here.
-                        let ours = |art: &Option<String>| {
-                            (id == context.anilist_id).then(|| art.clone()).flatten()
-                        };
                         let starting = Overlay::Starting {
                             card,
-                            id,
+                            id: context.anilist_id,
                             title: context.title.clone(),
                             episode: next.number.clone(),
                             episode_title: next.title.clone(),
-                            cover_url: ours(&context.cover_url),
-                            banner_url: ours(&context.banner_url),
+                            cover_url: context.cover_url.clone(),
+                            banner_url: context.banner_url.clone(),
                         };
                         let _ = player.link.overlay(starting).await;
-                        if party_next.is_some() {
-                            slot.park_for_party(player);
-                        } else {
-                            slot.park(player);
-                        }
+                        slot.park(player);
                     } else {
                         player.link.shutdown().await;
                     }
