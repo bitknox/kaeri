@@ -8210,6 +8210,9 @@ public static partial class T
     /// <summary>First line once the room has waited as long as it will, when everyone it waits for stalled mid-episode. `count` is how many people it waits for.</summary>
     public static string RoomLineStillBuffering(string names, long count) => Fill(GetPlural("RoomLineStillBuffering", count), ("names", names), ("count", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
+    /// <summary>First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.</summary>
+    public static string RoomLineStillReconnecting(string names, long count) => Fill(GetPlural("RoomLineStillReconnecting", count), ("names", names), ("count", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
+
     /// <summary>Second line once the room has waited as long as it will.</summary>
     public static string RoomLineWaited(long seconds) => Fill(Get("RoomLineWaited"), ("seconds", seconds.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
@@ -8227,6 +8230,12 @@ public static partial class T
 
     /// <summary>Second line while the room is paused: the place it paused at.</summary>
     public static string RoomLinePausedAt(string at) => Fill(Get("RoomLinePausedAt"), ("at", at));
+
+    /// <summary>Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.</summary>
+    public static string RoomLineMovedTo(string name, string at) => Fill(Get("RoomLineMovedTo"), ("name", name), ("at", at));
+
+    /// <summary>Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.</summary>
+    public static string RoomLineYouMovedTo(string at) => Fill(Get("RoomLineYouMovedTo"), ("at", at));
 
     /// <summary>Second line while one of the room's relays is not answering.</summary>
     public static string RoomLineRelaysDown(long count, long total) => Fill(GetPlural("RoomLineRelaysDown", count), ("count", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)), ("total", total.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
@@ -8718,6 +8727,12 @@ public static partial class T
     /// <summary>Chat line: you started the room.</summary>
     public static string RoomChatYouStarted(string episode) => Fill(Get("RoomChatYouStarted"), ("episode", episode));
 
+    /// <summary>Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".</summary>
+    public static string RoomChatPickedUp(string name, string episode) => Fill(Get("RoomChatPickedUp"), ("name", name), ("episode", episode));
+
+    /// <summary>Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".</summary>
+    public static string RoomChatYouPickedUp(string episode) => Fill(Get("RoomChatYouPickedUp"), ("episode", episode));
+
     /// <summary>Chat line: someone paused, at a place in the episode.</summary>
     public static string RoomChatPaused(string name, string at) => Fill(Get("RoomChatPaused"), ("name", name), ("at", at));
 
@@ -8876,6 +8891,9 @@ public static partial class T
 
     /// <summary>Chat line: the room waits for people catching up after a jump.</summary>
     public static string RoomChatPausedForSeeking(string names) => Fill(Get("RoomChatPausedForSeeking"), ("names", names));
+
+    /// <summary>Chat line: the room waits for people who stopped answering (their device may be offline).</summary>
+    public static string RoomChatPausedForReconnecting(string names) => Fill(Get("RoomChatPausedForReconnecting"), ("names", names));
 
     /// <summary>Chat line: this device's player was moved to stay with the room.</summary>
     public static string RoomChatCorrected => Get("RoomChatCorrected");
@@ -16332,12 +16350,16 @@ public static partial class T
         ["RoomLineStillSeeking_other"] = "{names} are still seeking",
         ["RoomLineStillBuffering_one"] = "{names} is still buffering",
         ["RoomLineStillBuffering_other"] = "{names} are still buffering",
+        ["RoomLineStillReconnecting_one"] = "{names} is still reconnecting",
+        ["RoomLineStillReconnecting_other"] = "{names} are still reconnecting",
         ["RoomLineWaited"] = "The room has waited {seconds} s",
         ["RoomLineCarriedOnOne"] = "{carrier} carried on · {name} joins when ready",
         ["RoomLineCarriedOnMany"] = "{carrier} carried on · they join when ready",
         ["RoomLinePausedBy"] = "{name} paused",
         ["RoomLineYouPaused"] = "You paused",
         ["RoomLinePausedAt"] = "at {at}",
+        ["RoomLineMovedTo"] = "{name} moved it to {at}",
+        ["RoomLineYouMovedTo"] = "You moved it to {at}",
         ["RoomLineRelaysDown_one"] = "{count} of {total} relays isn't answering · the room carries on",
         ["RoomLineRelaysDown_other"] = "{count} of {total} relays aren't answering · the room carries on",
         ["RoomLineReconnecting"] = "Reconnecting to the room",
@@ -16512,6 +16534,8 @@ public static partial class T
         ["RoomChatNotSent"] = "Couldn't send",
         ["RoomChatStarted"] = "{name} started the room · Episode {episode}",
         ["RoomChatYouStarted"] = "You started the room · Episode {episode}",
+        ["RoomChatPickedUp"] = "{name} picked the room up again · Episode {episode}",
+        ["RoomChatYouPickedUp"] = "You picked the room up again · Episode {episode}",
         ["RoomChatPaused"] = "{name} paused at {at}",
         ["RoomChatYouPaused"] = "You paused at {at}",
         ["RoomChatResumed"] = "{name} resumed",
@@ -16565,6 +16589,7 @@ public static partial class T
         ["RoomChatJoined"] = "{name} joined",
         ["RoomChatJumped"] = "{name} jumped from {from} to {to}",
         ["RoomChatPausedForSeeking"] = "Paused for {names} · catching up",
+        ["RoomChatPausedForReconnecting"] = "Paused for {names} · reconnecting",
         ["RoomChatCorrected"] = "Moved to stay with the room",
         ["RoomChatEpisodeChanged"] = "{name} put on episode {episode}",
         ["RoomChatCaughtUp"] = "{name} caught up with the room",

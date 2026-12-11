@@ -6623,6 +6623,11 @@
         <item quantity="one">%1$s is still buffering</item>
         <item quantity="other">%1$s are still buffering</item>
     </plurals>
+    <!-- First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for. -->
+    <plurals name="room_line_still_reconnecting">
+        <item quantity="one">%1$s is still reconnecting</item>
+        <item quantity="other">%1$s are still reconnecting</item>
+    </plurals>
     <!-- Second line once the room has waited as long as it will. -->
     <string name="room_line_waited">The room has waited %1$,d s</string>
     <!-- Second line after someone pressed Carry on, when the room waited for one person. -->
@@ -6635,6 +6640,10 @@
     <string name="room_line_you_paused">You paused</string>
     <!-- Second line while the room is paused: the place it paused at. -->
     <string name="room_line_paused_at">at %1$s</string>
+    <!-- Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room. -->
+    <string name="room_line_moved_to">%1$s moved it to %2$s</string>
+    <!-- Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room. -->
+    <string name="room_line_you_moved_to">You moved it to %1$s</string>
     <!-- Second line while one of the room's relays is not answering. -->
     <plurals name="room_line_relays_down">
         <item quantity="one">%1$,d of %2$,d relays isn\'t answering · the room carries on</item>
@@ -6983,6 +6992,10 @@
     <string name="room_chat_started">%1$s started the room · Episode %2$s</string>
     <!-- Chat line: you started the room. -->
     <string name="room_chat_you_started">You started the room · Episode %1$s</string>
+    <!-- Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room". -->
+    <string name="room_chat_picked_up">%1$s picked the room up again · Episode %2$s</string>
+    <!-- Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room". -->
+    <string name="room_chat_you_picked_up">You picked the room up again · Episode %1$s</string>
     <!-- Chat line: someone paused, at a place in the episode. -->
     <string name="room_chat_paused">%1$s paused at %2$s</string>
     <!-- Chat line: you paused. -->
@@ -7089,6 +7102,8 @@
     <string name="room_chat_jumped">%1$s jumped from %2$s to %3$s</string>
     <!-- Chat line: the room waits for people catching up after a jump. -->
     <string name="room_chat_paused_for_seeking">Paused for %1$s · catching up</string>
+    <!-- Chat line: the room waits for people who stopped answering (their device may be offline). -->
+    <string name="room_chat_paused_for_reconnecting">Paused for %1$s · reconnecting</string>
     <!-- Chat line: this device's player was moved to stay with the room. -->
     <string name="room_chat_corrected">Moved to stay with the room</string>
     <!-- Chat line: someone put on another episode for the room. -->

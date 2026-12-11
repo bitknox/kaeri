@@ -7847,6 +7847,18 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Läs</value>
   </data>
+  <data name="RoomLineStillReconnecting_one" xml:space="preserve">
+    <value>{names} återansluter fortfarande</value>
+  </data>
+  <data name="RoomLineStillReconnecting_other" xml:space="preserve">
+    <value>{names} återansluter fortfarande</value>
+  </data>
+  <data name="RoomLineMovedTo" xml:space="preserve">
+    <value>{name} flyttade rummet till {at}</value>
+  </data>
+  <data name="RoomLineYouMovedTo" xml:space="preserve">
+    <value>Du flyttade rummet till {at}</value>
+  </data>
   <data name="RoomStateCatchingUp" xml:space="preserve">
     <value>Kommer ikapp</value>
   </data>
@@ -7882,6 +7894,15 @@
   </data>
   <data name="RoomBarLabel" xml:space="preserve">
     <value>{show}, du tittar tillsammans med {names}</value>
+  </data>
+  <data name="RoomChatPickedUp" xml:space="preserve">
+    <value>{name} tog upp rummet igen · Avsnitt {episode}</value>
+  </data>
+  <data name="RoomChatYouPickedUp" xml:space="preserve">
+    <value>Du tog upp rummet igen · Avsnitt {episode}</value>
+  </data>
+  <data name="RoomChatPausedForReconnecting" xml:space="preserve">
+    <value>Pausat för {names} · återansluter</value>
   </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} heter nu {name}</value>

@@ -256,6 +256,102 @@ fn dont_wait_and_other_states_leave_the_wait() {
     }
 }
 
+/// 0.6.1 E13: a member the room waits for and hasn't heard for 15 s reads Reconnecting, and is
+/// still waited for, its reason Reconnecting; heard again, it is back to its own word.
+#[test]
+fn a_waited_member_unheard_for_fifteen_seconds_reads_reconnecting() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    status(&mut room, "r", watching(Some(wseq)), 0);
+    room.settle(3_000);
+    let seek = room
+        .write(
+            5_000,
+            5_000,
+            |h| {
+                h.pos = 600.0;
+                h.cause = Cause::Seek;
+            },
+            None,
+        )
+        .expect("the seek");
+    room.set_status(watching(Some(seek.wseq)), 5_000);
+    let r = |room: &Room| room.member("r").unwrap().clone();
+    // Last heard at 0: at 14 s the room waits for it seeking; past 15 s, reconnecting.
+    assert_eq!(room.waited(14_000)[0].reason, Reason::Seeking);
+    assert_ne!(room.word(&r(&room), 14_000), Word::Reconnecting);
+    assert_eq!(room.waited(15_500)[0].reason, Reason::Reconnecting);
+    assert_eq!(room.word(&r(&room), 15_500), Word::Reconnecting);
+    // Heard again (not yet ready): back to seeking.
+    status(&mut room, "r", watching(None), 16_000);
+    assert_eq!(room.waited(16_500)[0].reason, Reason::Seeking);
+    assert_ne!(room.word(&r(&room), 16_500), Word::Reconnecting);
+}
+
+/// 0.6.1 E12: a member frozen through a wait and carried past still says Watching, but not
+/// ready for that wait: it is still coming (Loading, counted from the carry-on, named in the
+/// carry-on line) until its status says it caught up.
+#[test]
+fn a_member_carried_past_without_a_live_word_is_still_coming() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    status(&mut room, "r", watching(Some(wseq)), 0);
+    room.settle(3_000);
+    let seek = room
+        .write(
+            5_000,
+            5_000,
+            |h| {
+                h.pos = 600.0;
+                h.cause = Cause::Seek;
+            },
+            None,
+        )
+        .expect("the seek");
+    room.write(
+        25_000,
+        25_000,
+        |h| {
+            h.play = true;
+            h.cause = Cause::CarryOn;
+            h.carry.push("r".into());
+        },
+        None,
+    );
+    let r = |room: &Room| room.member("r").unwrap().clone();
+    assert_eq!(room.word(&r(&room), 26_000), Word::Loading);
+    assert_eq!(room.coming_since(&r(&room)), Some(25_000));
+    assert_eq!(room.carried_past(26_000).len(), 1);
+    status(&mut room, "r", watching(Some(seek.wseq)), 27_000);
+    assert_eq!(room.word(&r(&room), 27_000), Word::Watching);
+    assert!(room.carried_past(27_000).is_empty());
+}
+
+/// 0.6.1 E11: right after the room moves on, a member still on the last episode is on its way
+/// (its next status is a relay hop behind): Loading, and On episode once the grace is up.
+#[test]
+fn a_member_on_the_last_episode_reads_loading_through_a_roll() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    status(&mut room, "r", watching(Some(wseq)), 0);
+    room.settle(3_000);
+    room.write(
+        10_000,
+        10_000,
+        |h| {
+            h.cause = Cause::MoveOn;
+            h.pos = 0.0;
+            h.play = true;
+        },
+        Some(Ep(4242, "10".into())),
+    );
+    let word = |room: &Room, now| room.word(room.member("r").unwrap(), now);
+    assert_eq!(word(&room, 10_500), Word::Loading);
+    assert!(room.on_the_way(room.member("r").unwrap(), 10_500));
+    assert_eq!(room.rolled_at(), Some(10_000));
+    assert_eq!(word(&room, 10_000 + ROLL_GRACE_MS), Word::OtherEpisode);
+}
+
 #[test]
 fn words_follow_the_table() {
     let mut room = room(&["r"]);
@@ -769,6 +865,7 @@ fn a_sync_answer_never_rebinds_a_member_heard_here() {
                 st: Status::default(),
                 joined_ms_ago: 0,
                 gone: false,
+                kd: String::new(),
             });
         }
     }

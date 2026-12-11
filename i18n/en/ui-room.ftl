@@ -60,6 +60,15 @@ room-line-still-buffering = { $count ->
    *[other] { $names } are still buffering
 }
 
+# First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+# @arg names: text
+# @arg count: int
+# @max 40
+room-line-still-reconnecting = { $count ->
+    [one] { $names } is still reconnecting
+   *[other] { $names } are still reconnecting
+}
+
 # Second line once the room has waited as long as it will.
 # @arg seconds: int
 room-line-waited = The room has waited { $seconds } s
@@ -85,6 +94,17 @@ room-line-you-paused = You paused
 # Second line while the room is paused: the place it paused at.
 # @arg at: text
 room-line-paused-at = at { $at }
+
+# Second line while the room is paused and someone other than who paused it moved it to a new
+# place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+# @arg name: text
+# @arg at: text
+room-line-moved-to = { $name } moved it to { $at }
+
+# Second line while the room is paused and you moved it to a new place since someone else paused
+# it: "Mika paused · You moved it to 25:00". "it" is the room.
+# @arg at: text
+room-line-you-moved-to = You moved it to { $at }
 
 # Second line while one of the room's relays is not answering.
 # @arg count: int
@@ -781,6 +801,17 @@ room-chat-started = { $name } started the room · Episode { $episode }
 # @arg episode: text
 room-chat-you-started = You started the room · Episode { $episode }
 
+# Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and
+# it starts again on the episode it was on. Said instead of "started the room".
+# @arg name: text
+# @arg episode: text
+room-chat-picked-up = { $name } picked the room up again · Episode { $episode }
+
+# Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it
+# starts again on the episode it was on. Said instead of "You started the room".
+# @arg episode: text
+room-chat-you-picked-up = You picked the room up again · Episode { $episode }
+
 # Chat line: someone paused, at a place in the episode.
 # @arg name: text
 # @arg at: text
@@ -1001,6 +1032,10 @@ room-chat-jumped = { $name } jumped from { $from } to { $to }
 # Chat line: the room waits for people catching up after a jump.
 # @arg names: text
 room-chat-paused-for-seeking = Paused for { $names } · catching up
+
+# Chat line: the room waits for people who stopped answering (their device may be offline).
+# @arg names: text
+room-chat-paused-for-reconnecting = Paused for { $names } · reconnecting
 
 # Chat line: this device's player was moved to stay with the room.
 room-chat-corrected = Moved to stay with the room
