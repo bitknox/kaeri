@@ -60,6 +60,11 @@ public enum RoomCopy {
     public static func startingIn(_ n: Int) -> String { L.roomLineStartingIn(seconds: n) }
     public static var everyoneReady: String { L.roomLineEveryoneReady }
     public static func stillLoading(_ names: [String]) -> String { L.roomLineStillLoading(names: Self.names(names), count: names.count) }
+    public static func stillSeeking(_ names: [String]) -> String { L.roomLineStillSeeking(names: Self.names(names), count: names.count) }
+    public static func stillBuffering(_ names: [String]) -> String { L.roomLineStillBuffering(names: Self.names(names), count: names.count) }
+    public static func stillReconnecting(_ names: [String]) -> String {
+        L.roomLineStillReconnecting(names: Self.names(names), count: names.count)
+    }
     public static func waited(_ s: Int) -> String { L.roomLineWaited(seconds: s) }
     public static func startingWhen(_ names: [String]) -> String { L.roomLineStartingWhen(names: Self.names(names), count: names.count) }
     public static func upNextIn(_ s: Int) -> String { L.roomLineUpNext(seconds: s) }
@@ -70,6 +75,10 @@ public enum RoomCopy {
     public static func pausedFor(_ names: [String]) -> String { L.roomLinePausedFor(names: Self.names(names)) }
     public static func paused(by name: String?) -> String { name.map { L.roomLinePausedBy(name: $0) } ?? L.roomLineYouPaused }
     public static func at(_ time: String) -> String { L.roomLinePausedAt(at: time) }
+    /// A paused room's place, moved by someone other than whoever paused it: "Ren moved it to 12:30".
+    public static func movedTo(by name: String?, _ time: String) -> String {
+        name.map { L.roomLineMovedTo(name: $0, at: time) } ?? L.roomLineYouMovedTo(at: time)
+    }
     public static func movedTheRoom(_ by: String) -> String { L.roomLineMoved(name: by) }
     public static func goAlongAsk(_ others: [String], _ at: String) -> String {
         others.isEmpty
