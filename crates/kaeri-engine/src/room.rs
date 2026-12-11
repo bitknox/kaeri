@@ -1950,6 +1950,11 @@ impl Task {
         let now = self.now();
         let room = &self.room;
         let head = room.playhead();
+        // Paused, the place was last moved by a seek or a skip of someone who didn't pause it.
+        let mover = head
+            .filter(|h| !h.play && matches!(h.cause, Cause::Seek | Cause::SkipOpening))
+            .map(|h| &h.by)
+            .filter(|by| head.and_then(wire::Playhead::pauser) != Some(*by));
         let waited = room.waited(now);
         let waiting: Vec<PausedFor> = waited
             .iter()
@@ -2035,13 +2040,14 @@ impl Task {
             playing: room.playing(),
             before_play: room.before_play(),
             starts_at_ms: room.starts_at(),
-            // Kept through a seek or a new episode while paused (session F68).
+            // Kept through a seek or a new episode while paused (session F68); the place goes to
+            // whoever moved it (E10).
             paused_by: head.and_then(wire::Playhead::pauser).map(|by| self.name_of(by)),
             paused_by_you: head
                 .and_then(wire::Playhead::pauser)
                 .is_some_and(|by| *by == self.me),
-            moved_by: None,
-            moved_by_you: false,
+            moved_by: mover.filter(|by| **by != self.me).map(|by| self.name_of(by)),
+            moved_by_you: mover.is_some_and(|by| *by == self.me),
             position: room.position(now),
             position_at_ms: now,
             wait_shown_at_ms: oldest.map(|at| at + kaeri_room::room::WAIT_SHOWN_AFTER),
