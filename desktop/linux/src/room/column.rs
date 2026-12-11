@@ -143,6 +143,14 @@ impl Column {
 
         let title = gtk::Label::new(Some(&c::room_title()));
         title.add_css_class("heading");
+        // No line limit at any size (board B1): long words or large text wrap onto more lines,
+        // never cut, and the column keeps its width.
+        title.set_wrap(true);
+        title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        title.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
+        title.set_width_chars(1);
+        title.set_xalign(0.0);
+        title.set_hexpand(true);
         let header = adw::HeaderBar::new();
         header.add_css_class("room-header");
         header.set_show_title(false);
