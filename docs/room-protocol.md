@@ -212,7 +212,9 @@ the room plays ⇔ its intent is play ∧ nobody is waited for
 
 The newcomer sends a sync request. Members present answer in an order every device works out from
 the request's nonce, 400 ms apart, and stay quiet once one has answered. The answer brings the
-registers, the answerer's position and whether the room plays, and the roster. The newcomer takes
+registers, the answerer's position and whether the room plays, and the roster with how long ago
+the answerer last heard each member, so a member gone silent goes Left on the newcomer when it
+does everywhere, and those gone together in one order on every device. The newcomer takes
 a free name ("Ren", else "Ren 2"), says Hello and comes in at the room's place. With no answer in
 3 s the room is empty and the newcomer is the room. Rooms work best with 10 or fewer: past that,
 the app warns before joining and Join anyway lets the person in.

@@ -235,6 +235,10 @@ pub struct RosterEntry {
     pub idsig: String,
     pub st: Status,
     pub joined_ms_ago: u64,
+    /// How long since the answerer last heard them: a newcomer reads them gone silent when the
+    /// others do, not as of its own join. Absent from peers before 0.6.1: heard as of the answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heard_ms_ago: Option<u64>,
     /// Left already (kept for the cap's count only while not Left).
     #[serde(default)]
     pub gone: bool,

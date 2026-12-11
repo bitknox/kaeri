@@ -387,9 +387,16 @@ fn message_kind(m: &Message) -> String {
     said.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default().to_owned()
 }
 
-/// Who wrote a body, for the session log: `name` if the member is known here.
-fn log_from(name: Option<&str>, _mid: &str, _look: bool) -> String {
-    name.map_or_else(|| "Someone".to_owned(), named)
+/// Who wrote a body, for the session log: the member's name once known here, else the start of
+/// their member id, which later lines name; a look as one, never a member (R1r, E15/E16: both
+/// read "Someone").
+fn log_from(name: Option<&str>, mid: &str, look: bool) -> String {
+    let id: String = mid.chars().take(8).collect();
+    match name {
+        _ if look => format!("look:{id}"),
+        Some(name) => named(name),
+        None => format!("mid:{id}"),
+    }
 }
 
 /// A built-in relay list as Settings shows it. Testing builds (the apps' Fixtures, shots) show

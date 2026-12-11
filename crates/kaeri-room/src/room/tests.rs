@@ -841,6 +841,7 @@ fn a_sync_answer_never_rebinds_a_member_heard_here() {
                 idsig: String::new(),
                 st: Status::default(),
                 joined_ms_ago: 0,
+                heard_ms_ago: None,
                 gone: false,
             });
         }
