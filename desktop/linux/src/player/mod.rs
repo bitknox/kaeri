@@ -133,6 +133,8 @@ pub struct PlayerView {
     ready: Rc<Cell<bool>>,
     waiting: Rc<RefCell<Vec<(PlaybackId, PlayerOp)>>>,
     gl: Rc<Cell<Option<(i32, i32, bool)>>>,
+    /// The last frame, copied on the GPU while a roll is near (U1).
+    frame_keep: Rc<crate::video::FrameKeep>,
     ui: Ui,
     shown: Cell<bool>,
     idle: RefCell<Option<glib::SourceId>>,
@@ -419,7 +421,7 @@ impl PlayerView {
 
         let ready = Rc::new(Cell::new(false));
         let waiting: Rc<RefCell<Vec<(PlaybackId, PlayerOp)>>> = Rc::default();
-        let (video_widget, gl) = match &player {
+        let (video_widget, gl, frame_keep) = match &player {
             Some(p) => {
                 let area = video::video_area(p.mpv().clone(), {
                     let (ready, waiting, player) =
@@ -436,9 +438,13 @@ impl PlayerView {
                 if std::env::var_os("KAERI_STATS").is_some() {
                     log_pacing(Rc::clone(&area.pacing), Rc::clone(p));
                 }
-                (area.widget, area.gl)
+                (area.widget, area.gl, area.keep)
             }
-            None => (gtk::Box::new(gtk::Orientation::Vertical, 0).upcast(), Rc::default()),
+            None => (
+                gtk::Box::new(gtk::Orientation::Vertical, 0).upcast(),
+                Rc::default(),
+                Rc::default(),
+            ),
         };
 
         let ui = build_ui(ctx, &video_widget);
@@ -558,6 +564,7 @@ impl PlayerView {
             hold_at: Cell::new(None),
             held_fade: RefCell::default(),
             roll_frame: RefCell::default(),
+            frame_keep,
             #[cfg(feature = "fixtures")]
             last_load: RefCell::default(),
             episode_line: RefCell::default(),
@@ -1040,6 +1047,7 @@ impl PlayerView {
 
     /// The start is over: it played, or the player closed.
     fn end_start(&self) {
+        self.frame_keep.discard();
         if self.start.replace(None).is_some() {
             self.start_chrome(false);
         }
@@ -1193,6 +1201,13 @@ impl PlayerView {
         // a solo roll's freshness: the room's move on is its roll all the same (F119).
         let in_room = self.in_room();
         let rolled = self.roll_on.take().filter(|at| in_room || at.elapsed() < ROLL_ON_FRESH);
+        // Solo, the engine stages the next episode before it says it rolled on: a start that
+        // comes while Up next counts down to it (or after Play now) is that roll.
+        let rolled = rolled.or_else(|| {
+            let card_rolls =
+                self.coming.borrow().as_ref().is_some_and(coming::Coming::rolls_on);
+            (!in_room && !again && card_rolls).then(Instant::now)
+        });
         self.stop_start_timers();
         // The translation it looks for: the one just picked on this screen for the same
         // episode, or the configured one.
@@ -1242,6 +1257,14 @@ impl PlayerView {
             (None, Some(_)) => self.roll_frame.borrow().is_some(),
             (None, None) => false,
         };
+        tracing::info!(
+            rolled = rolled.is_some(),
+            carried = carried.is_some(),
+            in_room,
+            kept,
+            has_picture = self.state.borrow().has_picture,
+            "roll: start begun"
+        );
         if kept {
             self.ui.starting.set_visible(false);
         }
@@ -2032,6 +2055,22 @@ impl PlayerView {
         if let Some(media) = self.media() {
             media.state(state.paused, state.position, state.duration);
         }
+        // Over a rolling file's last second the frames are copied as they draw, for the roll
+        // to keep: solo for a card that rolls on, in a room for the room's move on.
+        let near = |position, duration| {
+            if self.in_room() {
+                coming::near_end(position, duration)
+            } else {
+                self.coming
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|c| c.copies_last_frame(position, duration))
+            }
+        };
+        let copies = state.has_picture
+            && self.start.borrow().is_none()
+            && matches!((state.position, state.duration), (Some(p), Some(d)) if near(p, d));
+        self.frame_keep.want(copies);
         let ui = &self.ui;
         let (icon, tip) = if state.paused {
             ("media-playback-start-symbolic", t::action_play())
@@ -4487,7 +4526,18 @@ impl PlayerView {
         let paintable = gtk::WidgetPaintable::new(Some(&video));
         let snapshot = gtk::Snapshot::new();
         paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
-        let Some(node) = snapshot.to_node() else { return false };
+        let Some(node) = snapshot.to_node() else {
+            // The video drawn through mpv's render API into a GL area gives a copy of the
+            // widget nothing between its frames: the frame the area copied as it drew, over a
+            // roll's last second, stands in (U1).
+            let Some(texture) = self.frame_keep.take() else { return false };
+            self.ui.held.set_content_fit(gtk::ContentFit::Contain);
+            self.ui.held.set_paintable(Some(&texture));
+            self.ui.held.set_opacity(1.0);
+            self.ui.held.set_visible(true);
+            return true;
+        };
+        self.ui.held.set_content_fit(gtk::ContentFit::Fill);
         let Some(renderer) = video.native().and_then(|n| n.renderer()) else { return false };
         let bounds = gtk::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
         let texture = renderer.render_texture(&node, Some(&bounds));
@@ -4534,9 +4584,8 @@ impl PlayerView {
     /// The next first frame came: once it has drawn, the kept frame crossfades into it on the
     /// standard curve, 0.3 s, Reduce Motion or not, and the start is over.
     fn crossfade_roll_frame(&self) {
-        if self.roll_frame.take().is_none() {
-            return;
-        }
+        let Some((at, _)) = self.roll_frame.take() else { return };
+        tracing::info!(after_ms = at.elapsed().as_millis() as u64, "roll: crossfade");
         self.ui.roll_line.set_visible(false);
         self.end_start();
         let weak = self.self_weak();
@@ -4575,6 +4624,7 @@ impl PlayerView {
         if self.roll_frame.take().is_none() {
             return false;
         }
+        tracing::info!("roll: frame let go");
         if let Some(fade) = self.held_fade.take() {
             fade.pause();
         }

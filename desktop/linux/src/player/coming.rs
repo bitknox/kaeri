@@ -2,6 +2,14 @@
 //! when it shows and sends `PlayNext` at zero. The card shows from where the ending starts, or
 //! near the end of the file when that is not known, and the countdown runs on the playhead.
 
+/// How long before the file's end the player starts copying its picture for the roll, s.
+const LAST_FRAME_FROM: f64 = 1.0;
+
+/// Whether the playhead is in the file's last second, where a roll's frame is copied.
+pub fn near_end(position: f64, duration: f64) -> bool {
+    duration > 0.0 && duration - position <= LAST_FRAME_FROM
+}
+
 /// What the engine said about the next episode, and what has happened to the card since.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Coming {
@@ -63,6 +71,19 @@ impl Coming {
         Card::Counting { left, fraction: left / total }
     }
 
+    /// Whether the next episode's start, when it comes, is this card's roll: it counts down
+    /// to it, or Play now was pressed. A card cancelled, or waiting with no countdown, rolls
+    /// nowhere by itself.
+    pub fn rolls_on(&self) -> bool {
+        self.played || (self.auto && self.countdown > 0 && !self.cancelled)
+    }
+
+    /// Whether the player copies the picture now, for the roll to keep: over the file's last
+    /// second, for a card that rolls on (mpv lets the picture go as the file ends).
+    pub fn copies_last_frame(&self, position: f64, duration: f64) -> bool {
+        self.rolls_on() && near_end(position, duration)
+    }
+
     /// Whether the app should send `PlayNext` now: the countdown has run out, once.
     pub fn due(&self, position: f64, duration: f64) -> bool {
         !self.played
@@ -73,6 +94,36 @@ impl Coming {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// U1 solo: the engine stages the next episode before it says it rolled on, so a start
+    /// that comes while the card counts (or after Play now) is the roll, and keeps the frame.
+    #[test]
+    fn a_start_while_the_card_counts_or_after_play_now_is_the_roll() {
+        let counting = Coming::new(true, None, 8);
+        assert!(counting.rolls_on());
+        let played = Coming { played: true, ..Coming::new(false, None, 0) };
+        assert!(played.rolls_on());
+        let cancelled = Coming { cancelled: true, ..Coming::new(true, None, 8) };
+        assert!(!cancelled.rolls_on());
+        // Up next with no countdown waits for Play now: a start now is some other play.
+        assert!(!Coming::new(false, None, 0).rolls_on());
+        assert!(!Coming::new(true, None, 0).rolls_on());
+    }
+
+    /// U1 solo: mpv lets the finished file's picture go before the next start comes, so the
+    /// frame to keep is copied over the file's last second, and only for a card that rolls.
+    #[test]
+    fn the_last_frame_is_copied_over_the_last_second_of_a_card_that_rolls() {
+        let counting = Coming::new(true, None, 8);
+        assert!(!counting.copies_last_frame(1418.5, 1420.0));
+        assert!(counting.copies_last_frame(1419.2, 1420.0));
+        assert!(counting.copies_last_frame(1420.0, 1420.0));
+        assert!(!counting.copies_last_frame(5.0, 0.0));
+        // A room's move on copies by the same second, with no card of its own.
+        assert!(near_end(1419.2, 1420.0) && !near_end(1418.5, 1420.0));
+        let cancelled = Coming { cancelled: true, ..counting.clone() };
+        assert!(!cancelled.copies_last_frame(1419.5, 1420.0));
+    }
 
     #[test]
     fn the_card_waits_for_the_ending_not_the_first_seconds() {
