@@ -747,9 +747,17 @@ pub(crate) fn dispatch(
         Command::NetworkPath { cellular, constrained, offline } => {
             let network = crate::phases::Network { cellular, constrained, offline };
             let moved = engine.network.offline != offline;
-            // Every path change opens the room's sockets again at once.
+            // A path change opens the room's sockets again at once: they may be on a network
+            // that is going. Not for Low Data Mode alone, which moves no socket (0.6.1 E22). A
+            // report the same as the last can still be another network (one Wi-Fi to another).
             #[cfg(feature = "room")]
-            crate::room::network_changed(engine, offline);
+            let saver_only = engine.network.offline == offline
+                && engine.network.cellular == cellular
+                && engine.network.constrained != constrained;
+            #[cfg(feature = "room")]
+            if !saver_only {
+                crate::room::network_changed(engine, offline);
+            }
             services.offline.store(offline, std::sync::atomic::Ordering::Relaxed);
             services.connection.send_replace(offline);
             // The metadata ladder blames no source for a path that is gone.
