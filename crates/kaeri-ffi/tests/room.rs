@@ -1632,6 +1632,13 @@ fn a_pause_pressed_on_the_player_rests_the_room_where_the_player_stopped() {
         (rests - said).abs() <= 0.02,
         "the room rests at {rests:.3}, the player stopped at {said:.3}"
     );
+    // Mika's room rests there too, once the pause reaches her.
+    let patience = std::time::Instant::now() + Duration::from_secs(5);
+    while room.member_room_playing("Mika".into()) != Some(false)
+        && std::time::Instant::now() < patience
+    {
+        thread::sleep(Duration::from_millis(20));
+    }
     let mika = room.member_room_position("Mika".into()).expect("Mika's room");
     assert!((mika - said).abs() <= 0.02, "Mika's room at {mika:.3}, the pauser at {said:.3}");
     // No seek to where the room had played on to, or anywhere else near the pause. The seat's
