@@ -7252,3 +7252,66 @@ fn a_network_change_reopens_the_relays_without_showing_a_drop() {
     engine.shutdown();
 }
 
+/// The rows named `name`.
+fn rows_named<'a>(members: &'a [RoomMember], name: &str) -> Vec<&'a RoomMember> {
+    members.iter().filter(|m| m.name == name).collect()
+}
+
+/// 0.6.1 E17 (R1r step 9c): Linux and Juniper relaunched on fresh homes, so each came back as a
+/// new member under its old name. The old ones went quiet: two Linux rows and two Juniper rows
+/// for 3 minutes, then "Linux left" and "Juniper left" while both were still in the room. A new
+/// member with the same name and kind replaces its quiet self: one row, no "left" line.
+#[test]
+fn a_member_relaunched_afresh_replaces_its_quiet_self() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |v, m, _| v.playing && rows_named(m, "Ren").len() == 1);
+    let old = rows_named(&members, "Ren")[0].id.clone();
+    room.member_relaunches_fresh("Ren".into(), false);
+    let (view, members, _) = until_from(&engine, (Some(view), members), move |_, m, _| {
+        let ren = rows_named(m, "Ren");
+        ren.len() == 1 && ren[0].id != old && ren[0].state != MemberState::Reconnecting
+    });
+    room.relaunched_go_past_left();
+    thread::sleep(Duration::from_secs(2));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let left = read.iter().any(|e| {
+        matches!(e, Event::RoomMessage(m)
+            if matches!(&m.kind, RoomMessageKind::Left { name } if name == "Ren"))
+    });
+    assert!(!left, "said Ren left while Ren is here");
+    assert_eq!(rows_named(&members, "Ren").len(), 1, "{members:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// 0.6.1 E17, the other side: two people with one name, both there, are two rows throughout.
+#[test]
+fn two_live_members_with_one_name_keep_two_rows() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |v, m, _| v.playing && rows_named(m, "Ren").len() == 1);
+    room.member_relaunches_fresh("Ren".into(), true);
+    let (view, members, _) =
+        until_from(&engine, (Some(view), members), |_, m, _| rows_named(m, "Ren").len() == 2);
+    // Past a heartbeat and the quiet allowance: both still speak, so both stay.
+    thread::sleep(Duration::from_secs(25));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let ren = rows_named(&members, "Ren");
+    assert_eq!(ren.len(), 2, "{members:?}");
+    assert!(ren.iter().all(|m| m.state != MemberState::Reconnecting), "{ren:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}

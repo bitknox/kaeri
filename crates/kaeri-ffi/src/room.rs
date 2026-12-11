@@ -408,6 +408,18 @@ mod fake {
             self.run(|f| f.member_answers_none(&name));
         }
 
+        /// `name`'s app is launched afresh: a new member joins under the same name and kind.
+        /// `old_lives`: the old one goes on too, as `{name} (before)`; else it went quiet 25 s
+        /// before.
+        pub fn member_relaunches_fresh(&self, name: String, old_lives: bool) {
+            self.run(|f| f.member_relaunches_fresh(&name, old_lives));
+        }
+
+        /// The old members a fresh relaunch left quiet are silent past the Left timeout now.
+        pub fn relaunched_go_past_left(&self) {
+            self.run(|f| f.relaunched_go_past_left());
+        }
+
         pub fn member_drops(&self, name: String) {
             self.run(|f| f.member_drops(&name));
         }

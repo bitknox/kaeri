@@ -148,6 +148,8 @@ struct Device {
 struct BusState {
     devices: BTreeMap<u64, Device>,
     members: BTreeMap<String, Scripted>,
+    /// Members relaunched afresh, whose old selves went quiet.
+    relaunched: Vec<Mid>,
     swallow_chat: bool,
     /// A device's own chat and reactions come back to it this late, ms; everyone else hears
     /// them at once (F59: "Couldn't send", then the late echo).
@@ -935,7 +937,8 @@ impl FakeRoom {
             Message::Hello {
                 name: name.to_owned(),
                 app: "0.6".into(),
-                caps: vec![],
+                // Every scripted member is the same kind of device.
+                caps: vec![format!("{}computer", crate::wire::CAP_KIND)],
                 idpk: String::new(),
                 idsig: String::new(),
             },
@@ -1287,6 +1290,43 @@ impl FakeRoom {
     pub fn member_answers_none(&self, name: &str) {
         if let Some(m) = self.bus.lock().members.get_mut(name) {
             m.no_answers = true;
+        }
+    }
+
+    /// `name`'s app is launched afresh (a new home): a new member joins under the same name and
+    /// kind, and the script calls it `name` from now on. `old_lives`: the old one goes on too, as
+    /// `{name} (before)` (two people with one name); else it went quiet 25 s before the join
+    /// (0.6.1 E17).
+    pub fn member_relaunches_fresh(&self, name: &str, old_lives: bool) {
+        let mid = {
+            let mut state = self.bus.lock();
+            let Some(old) = state.members.remove(name) else { return };
+            let mid = old.mid.clone();
+            if old_lives {
+                state.members.insert(format!("{name} (before)"), old);
+            } else {
+                state.relaunched.push(mid.clone());
+            }
+            mid
+        };
+        if !old_lives {
+            for device in self.bus.lock().devices.values() {
+                let _ = device.tx.send(Heard::Backdate { mid: mid.clone(), ms: 25_000 });
+            }
+        }
+        self.add_member(name);
+    }
+
+    /// The old members [`FakeRoom::member_relaunches_fresh`] left quiet are silent past the Left
+    /// timeout now.
+    pub fn relaunched_go_past_left(&self) {
+        let state = self.bus.lock();
+        for mid in &state.relaunched {
+            for device in state.devices.values() {
+                let _ = device
+                    .tx
+                    .send(Heard::Backdate { mid: mid.clone(), ms: crate::room::LEFT_AFTER });
+            }
         }
     }
 

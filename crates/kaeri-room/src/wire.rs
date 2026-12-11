@@ -9,6 +9,10 @@ pub const VERSION: u8 = 1;
 /// A Hello's cap saying it only binds its session for the Leave that follows: a later launch of an
 /// app the system ended, telling the room it left (session F5). It brings nobody back.
 pub const CAP_BYE: &str = "bye";
+/// A Hello's cap naming the kind of device it comes from, after the colon (`kind:iphone`): a
+/// member relaunched afresh under the same name and kind replaces its quiet self (0.6.1 E17).
+/// Older builds send none and ignore it.
+pub const CAP_KIND: &str = "kind:";
 
 /// A member's id in a room: the first 8 bytes of SHA-256 of its identity key, as hex.
 pub type Mid = String;
