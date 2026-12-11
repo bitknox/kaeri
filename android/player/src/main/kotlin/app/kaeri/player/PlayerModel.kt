@@ -114,8 +114,11 @@ class PlayerModel(
 
     private sealed interface Work {
         data class Call(val call: MpvCall) : Work
-        /** Copy the picture on screen for hold [serial], before the switch's load clears it. */
-        data class Hold(val serial: Int) : Work
+        /**
+         * Copy the picture on screen for hold [serial], before the switch's load clears it; at the
+         * file's end only once mpv's last frames have shown ([settle]).
+         */
+        data class Hold(val serial: Int, val settle: Boolean = false) : Work
         /** Copy the picture near the file's end, for a roll that comes after the file is gone. */
         data class EndFrame(val file: Int) : Work
     }
@@ -873,7 +876,10 @@ class PlayerModel(
             }
             for (item in work) {
                 when (item) {
-                    is Work.Hold -> took(snapshot?.let { take -> withTimeoutOrNull(HOLD_WAIT) { runCatching { take() }.getOrNull() } }, item.serial)
+                    is Work.Hold -> {
+                        if (item.settle) delay(END_SETTLE)
+                        took(snapshot?.let { take -> withTimeoutOrNull(HOLD_WAIT) { runCatching { take() }.getOrNull() } }, item.serial)
+                    }
                     is Work.EndFrame -> tookEnd(snapshot?.let { take -> withTimeoutOrNull(HOLD_WAIT) { runCatching { take() }.getOrNull() } }, item.file)
                     is Work.Call -> try {
                         when (val call = if (item.call is MpvCall.Load) ready(item.call) else item.call) {
@@ -2009,7 +2015,7 @@ class PlayerModel(
                 rollFrozen = true
                 enqueue(MpvCall.Set("pause", MpvValue.Flag(true)))
             }
-            work?.trySend(Work.Hold(holdSerial))
+            work?.trySend(Work.Hold(holdSerial, settle = endSaid))
         } else {
             heldPicture = HeldPicture(end!!, holdSerial)
         }
@@ -2650,6 +2656,13 @@ class PlayerModel(
 
         /** How long a roll's held frame waits for the next episode's pictures to move. */
         const val FLOW_WAIT = 1_000L
+
+        /**
+         * How long a hold at the file's end waits before it copies the picture: mpv says its end
+         * with its last frames still queued for the surface (up to 3, 0.125 s, on the emulator),
+         * and the surface goes on showing them meanwhile. The next file's load waits behind it.
+         */
+        const val END_SETTLE = 150L
 
         /** How near the file's end its picture is copied, for a roll after mpv ended the file. */
         const val END_FRAME_BEFORE_S = 0.5
