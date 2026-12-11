@@ -441,16 +441,18 @@ fn stage(shell: &Rc<Shell>, shot: &str) -> f64 {
     if crate::room::scenes::frame(shot).is_some() {
         close_dialogs(&shell.ctx.window);
         let morph = shot == "room-morph";
+        // Up next's recording: the clip plays out, the room counts and moves on.
+        let played_out = shot == "room-upnext-end";
         // The morph starts from a playing episode (Watch together comes at about 6.8 s), so
-        // the usual pause 7 s in would still the room it becomes.
+        // the usual pause 7 s in would still the room it becomes. Up next's recording joins
+        // its room at about 6.9 s: the same pause, landing on the room's episode, is the
+        // viewer's own press there ("You paused at 0:42"), and the room never plays out.
         if !shell.is_player() {
-            play_then(shell, !morph);
+            play_then(shell, !(morph || played_out));
         }
         let player = Rc::clone(&shell.player);
         // An invite whose relays don't answer: the alert comes after the relays' 8 s.
         let unreachable = shot == "room-unreachable";
-        // Up next's recording: the clip plays out, the room counts and moves on.
-        let played_out = shot == "room-upnext-end";
         let shot = shot.to_owned();
         let first = !shell.is_player();
         glib::timeout_add_local_once(
