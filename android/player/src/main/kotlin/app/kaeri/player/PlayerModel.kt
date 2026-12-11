@@ -1196,6 +1196,10 @@ class PlayerModel(
             MpvNative.Event.LOG_MESSAGE -> disabledHook(event)?.let { report(PlayerReport.HookDisabled(it)) }
             MpvNative.Event.PROPERTY_CHANGE -> {
                 if (event.name == "eof-reached") return reachedEnd(event.value.bool == true)
+                if (event.name == "container-fps") {
+                    fileFps = event.value.double?.takeIf { it > 0 && it.isFinite() }
+                    return
+                }
                 if (event.name == "pause" && quietPause(event.value.bool)) return
                 update(event.name ?: return, event.value)
             }
@@ -1765,6 +1769,9 @@ class PlayerModel(
      */
     private var endSaid = false
 
+    /** The file's frame rate as it says it (mpv's `container-fps`), for the end's copies; null when it says none. */
+    private var fileFps: Double? = null
+
     /** A roll's next episode is up and its pictures are awaited moving before the crossfade. */
     private var flowFrom: Double? = null
     private var flowFrames = 0
@@ -1984,9 +1991,12 @@ class PlayerModel(
      */
     private suspend fun settledCopy(): android.graphics.Bitmap? {
         val until = now() + END_SETTLE_MAX
+        val gap = copyGap()
         var newest = copy() ?: return null
-        while (now() < until) {
-            delay(END_COPY_GAP)
+        while (true) {
+            val left = until - now()
+            if (left <= 0) break
+            delay(minOf(gap, left))
             val next = copy() ?: return newest
             val same = next === newest || withContext(compareOn) { next.sameAs(newest) }
             if (next !== newest) newest.recycle()
@@ -1995,6 +2005,15 @@ class PlayerModel(
         }
         return newest
     }
+
+    /**
+     * The gap between the end's copies: a frame and a half of the file's frame rate, so two copies
+     * never both fall within one frame's time; [END_COPY_GAP] when the file says no rate.
+     */
+    private fun copyGap(): Long =
+        fileFps?.let { (1_500.0 / it).roundToLongOrNull() }?.coerceIn(END_COPY_GAP_MIN, END_COPY_GAP_MAX) ?: END_COPY_GAP
+
+    private fun Double.roundToLongOrNull(): Long? = takeIf { it.isFinite() }?.let { kotlin.math.round(it).toLong() }
 
     /** The picture for hold [serial], if that hold is still on. */
     private fun took(bitmap: android.graphics.Bitmap?, serial: Int) {
@@ -2687,8 +2706,12 @@ class PlayerModel(
          */
         const val END_SETTLE_MAX = 600L
 
-        /** The gap between those copies: about a frame. */
-        const val END_COPY_GAP = 40L
+        /** The gap between those copies for a file that says no frame rate: a frame and a half at 24 fps. */
+        const val END_COPY_GAP = 63L
+
+        /** The bounds of that gap from a file's own rate: a very fast or a very slow one. */
+        const val END_COPY_GAP_MIN = 16L
+        const val END_COPY_GAP_MAX = 200L
 
         /** How near the file's end its picture is copied, for a roll after mpv ended the file. */
         const val END_FRAME_BEFORE_S = 0.5
