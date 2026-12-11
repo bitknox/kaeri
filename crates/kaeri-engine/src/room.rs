@@ -389,6 +389,18 @@ fn message_kind(m: &Message) -> String {
     said.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default().to_owned()
 }
 
+/// Who wrote a body, for the session log: the member's name once known here, else the start of
+/// their member id, which later lines name; a look as one, never a member (R1r, E15/E16: both
+/// read "Someone").
+fn log_from(name: Option<&str>, mid: &str, look: bool) -> String {
+    let id: String = mid.chars().take(8).collect();
+    match name {
+        _ if look => format!("look:{id}"),
+        Some(name) => named(name),
+        None => format!("mid:{id}"),
+    }
+}
+
 /// A built-in relay list as Settings shows it. Testing builds (the apps' Fixtures, shots) show
 /// made-up hosts, never real ones, unless the cross-device session asked for the real ones.
 fn shown(list: &[&str; 3]) -> Vec<String> {
@@ -1391,6 +1403,12 @@ impl Task {
 
     fn name_of(&self, mid: &str) -> String {
         self.room.member(mid).map_or_else(|| "Someone".to_owned(), |m| named(&m.name))
+    }
+
+    /// Who wrote `body`, for the session log.
+    fn log_from(&self, body: &Body) -> String {
+        let look = matches!(body.m, Message::SyncReq { peek: true, .. });
+        log_from(self.room.member(&body.mid).map(|m| m.name.as_str()), &body.mid, look)
     }
 
     fn who(&self, mid: &str) -> String {
@@ -2616,7 +2634,7 @@ impl Task {
                         target: kaeri_room::SESSION,
                         "dropped {} from={} t={} why=retired key",
                         message_kind(&body.m),
-                        self.name_of(&body.mid),
+                        self.log_from(&body),
                         body.t,
                     );
                 }
@@ -2664,7 +2682,7 @@ impl Task {
                         target: kaeri_room::SESSION,
                         "heard {} from={} t={} late_ms={} st={:?}",
                         message_kind(&body.m),
-                        self.name_of(&body.mid),
+                        self.log_from(&body),
                         body.t,
                         now - body.t,
                         body.st.s,
@@ -2713,7 +2731,7 @@ impl Task {
                         tracing::info!(
                             target: kaeri_room::SESSION,
                             "dropped Heartbeat from={} t={} why=late late_ms={late}",
-                            self.name_of(&body.mid),
+                            self.log_from(&body),
                             body.t,
                         );
                     }
@@ -2730,7 +2748,7 @@ impl Task {
                 }
                 let mover = matches!(body.m, Message::Leave).then(|| body.mid.clone());
                 let before = session_log().then(|| self.room.relays().to_vec());
-                let from = session_log().then(|| self.name_of(&body.mid));
+                let from = session_log().then(|| self.log_from(&body));
                 // A seek heard is said from where the room had played to, not from its last
                 // playhead's place: "jumped from 10:05" for a seek from 10:31, 26 s after the
                 // room resumed at 10:05.
@@ -4741,6 +4759,27 @@ mod held_asks_tests {
             held,
             ["n-m01", "n-m04", "n-m07", "n-m10", "n-j02", "n-j03", "n-j05", "n-j09"],
             "answered in the turns' order"
+        );
+    }
+}
+
+#[cfg(test)]
+mod log_from_tests {
+    use super::log_from;
+
+    /// R1r (0.6.1, E15/E16): the session log read "from=Someone" for a look, and for a member
+    /// before their name came. It names a member once known, and says the member id until then;
+    /// a look, a member of no one's, is said to be one.
+    #[test]
+    fn the_session_log_names_who_wrote_by_name_member_id_or_as_a_look() {
+        assert_eq!(log_from(Some("Juniper"), "4f2a9c01d3e5b7a8", false), "Juniper");
+        assert_eq!(log_from(None, "4f2a9c01d3e5b7a8", false), "mid:4f2a9c01");
+        assert_eq!(log_from(None, "77c0ffee12345678", true), "look:77c0ffee");
+        assert_eq!(log_from(None, "ab", false), "mid:ab", "a short id whole");
+        assert_eq!(
+            log_from(None, "ééééééééé", false),
+            "mid:éééééééé",
+            "never cut mid-character"
         );
     }
 }

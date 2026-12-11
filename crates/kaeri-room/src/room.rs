@@ -857,7 +857,8 @@ impl Room {
         std::mem::take(&mut self.expired)
     }
 
-    /// Mark the silent as Left.
+    /// Mark the silent as Left: those gone together in the order they went silent, then by
+    /// member id, the same on every device however often it settles (R1r, E14).
     fn expire(&mut self, now: i64) {
         let replaced: Vec<Mid> = self
             .members
@@ -865,22 +866,26 @@ impl Room {
             .filter(|m| self.replaced(m, now))
             .map(|m| m.mid.clone())
             .collect();
+        let mut gone = Vec::new();
         for m in self.members.values_mut() {
             if m.mid == self.me || m.left_at.is_some() {
                 continue;
             }
             let limit = if m.status.bg { LEFT_AFTER_BACKGROUND } else { LEFT_AFTER };
             if now - m.heard_at > limit {
-                m.left_at = Some(m.heard_at + limit);
+                let at = m.heard_at + limit;
+                m.left_at = Some(at);
                 self.delays.remove(&m.mid);
                 // Replaced by its own relaunch: it never left (0.6.1 E17).
                 if replaced.contains(&m.mid) {
                     m.quiet = true;
                 } else {
-                    self.expired.push(m.mid.clone());
+                    gone.push((at, m.mid.clone()));
                 }
             }
         }
+        gone.sort();
+        self.expired.extend(gone.into_iter().map(|(_, mid)| mid));
     }
 
     /// Members who went Left more than [`LEFT_SHOWN`] ago, to drop from the rows.
@@ -1507,6 +1512,10 @@ impl Room {
             return;
         }
         let joined = now - entry.joined_ms_ago as i64;
+        // As of when the answerer last heard them (R1r, E14): a ghost the room heard last long
+        // ago goes Left here when it does everywhere, in the same order.
+        let heard = now
+            - entry.heard_ms_ago.map_or(0, |ago| ago.min(LEFT_AFTER_BACKGROUND as u64) as i64);
         let known = self.members.contains_key(&entry.mid);
         let member = self.members.entry(entry.mid.clone()).or_insert_with(|| Member {
             mid: entry.mid.clone(),
@@ -1514,7 +1523,7 @@ impl Room {
             session: entry.pk.clone(),
             status: entry.st.clone(),
             status_at: now,
-            heard_at: now,
+            heard_at: heard,
             joined_at: joined,
             left_at: None,
             idpk: entry.idpk.clone(),
@@ -1536,7 +1545,7 @@ impl Room {
         if !known {
             member.status = entry.st.clone();
             member.status_at = now;
-            member.heard_at = now;
+            member.heard_at = heard;
             out.push(Happening::Joined { mid: entry.mid.clone() });
         }
     }
@@ -1555,6 +1564,11 @@ impl Room {
                 idsig: m.idsig.clone(),
                 st: Status { age: (now - m.since()).max(0) as u32, ..m.status.clone() },
                 joined_ms_ago: (now - m.joined_at).max(0) as u64,
+                heard_ms_ago: Some(if m.mid == self.me {
+                    0
+                } else {
+                    (now - m.heard_at).max(0) as u64
+                }),
                 gone: false,
                 kd: m.kind.clone(),
             })
