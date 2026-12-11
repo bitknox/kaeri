@@ -186,7 +186,12 @@ fun TvPlayerScreen(
     var headAt by remember { mutableStateOf<Double?>(null) }
     var heldSince by remember { mutableLongStateOf(0L) }
     // In a room: the full picture with the strip, or the people rail beside a smaller picture.
-    val inRoom = store.room.view.collectAsStateWithLifecycle().value != null
+    val roomView = store.room.view.collectAsStateWithLifecycle().value
+    val inRoom = roomView != null
+    // The room's line reads the player's place while it has the room's episode, and keeps it over
+    // the end's black frame rather than read 0:00 (D2).
+    val keeper = remember { app.kaeri.store.room.RoomPlaceKeeper() }
+    val roomPositionS = roomView?.let { keeper.place(it, System.currentTimeMillis(), model.titleOnScreen, model.episode?.number, model.duration != null, model.position) } ?: model.position
     val roomState = remember { app.kaeri.tv.player.room.TvRoomState() }
     val rail = inRoom && roomState.rail
 
@@ -438,7 +443,7 @@ fun TvPlayerScreen(
         // goes, so its surface lives on (TvRoom draws only the picture's box with no room).
         app.kaeri.tv.player.room.TvRoom(
             store.room,
-            positionS = model.position,
+            positionS = roomPositionS,
             episodeLine = model.episodeLine(context),
             durationS = model.duration ?: 0.0,
             video = video,
@@ -630,7 +635,8 @@ private fun Chrome(
     Box(Modifier.fillMaxSize().playerScrim(edge = 120.dp)) {
         // Top left, the show and the episode; top right, the clock and when it ends.
         Column(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 27.dp).width(560.dp)) {
-            Text(model.showTitle, style = TvTitle.player, color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // A long show wraps to a second line rather than cut short (F99).
+            Text(model.showTitle, style = TvTitle.player, color = ObiSilk.Silk, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(model.episodeLine(LocalContext.current), style = MaterialTheme.typography.bodyLarge, color = ObiSilk.Haze, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 // Private, beside the episode: this playback is not saved or synced.

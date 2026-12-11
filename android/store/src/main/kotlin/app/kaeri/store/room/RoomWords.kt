@@ -10,6 +10,7 @@ import app.kaeri.engine.model.Reaction
 import app.kaeri.engine.model.RoomChatBody
 import app.kaeri.engine.model.RoomChatLine
 import app.kaeri.engine.model.RoomConnection
+import app.kaeri.engine.model.RoomEpisode
 import app.kaeri.engine.model.RoomMember
 import app.kaeri.engine.model.RoomView
 import app.kaeri.engine.model.WaitReason
@@ -21,6 +22,35 @@ const val CARRY_ON_AFTER_S = 20
 
 /** Rooms work best with this many people or fewer: past it, Join asks first. */
 const val ROOM_SOFT_CAP = 10
+
+/**
+ * The place the room's line says ("Episode 7 · 23:40"), from the player's position while the
+ * player has the room's episode loaded. Between files, and on the black frame after an episode's
+ * end, the player reads 0 (its file is gone), so the line keeps where the player last was on the
+ * room's episode, or the room's own place before it ever played one. Hold one per screen.
+ */
+class RoomPlaceKeeper {
+    private var kept: Double? = null
+    private var keptFor: RoomEpisode? = null
+
+    /**
+     * [playerId] and [playerEpisode] are what the player shows, [loaded] whether it has a file
+     * (a duration), [playerS] its position.
+     */
+    fun place(view: RoomView, nowMs: Long, playerId: ULong?, playerEpisode: String?, loaded: Boolean, playerS: Double): Double {
+        val room = view.episode
+        if (room != keptFor) {
+            kept = null
+            keptFor = room
+        }
+        val onRoomEpisode = room != null && playerEpisode == room.episode && (playerId == null || playerId == room.id)
+        if (onRoomEpisode && loaded) {
+            kept = playerS
+            return playerS
+        }
+        return kept ?: RoomWords.position(view, nowMs)
+    }
+}
 
 /** A line of the room: the bold words and the haze words under them. */
 /**
@@ -295,6 +325,12 @@ enum class Ring { Water, Haze, Arc, None }
 data class FaceLook(val ring: Ring, val arc: Float = 0f, val dim: Float = 1f, val badge: Boolean = false, val error: Boolean = false)
 
 object RoomWords {
+    /**
+     * The show the room watches: empty until the room has an episode (while joining, or a Rejoin
+     * nobody answered), never this device's member name ([RoomView.name]).
+     */
+    fun show(view: RoomView): String = view.roomEpisode?.title ?: ""
+
     /** Whether [line] is a name changing: "Mac is now Ada", or "You're now Ada". */
     fun isRename(line: RoomChatLine): Boolean {
         val kind = (line.body as? RoomChatBody.Room)?.message?.kind ?: return false

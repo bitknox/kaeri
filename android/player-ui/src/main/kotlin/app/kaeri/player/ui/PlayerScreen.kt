@@ -711,6 +711,10 @@ fun PlayerScreen(
         val roomView by room.view.collectAsStateWithLifecycle()
         val inRoom = roomView != null
         SideEffect { model.inRoom = inRoom }
+        // The room's line reads the player's place while it has the room's episode, and keeps it
+        // over the end's black frame rather than read 0:00 (D2).
+        val keeper = remember { app.kaeri.store.room.RoomPlaceKeeper() }
+        val roomPositionS = roomView?.let { keeper.place(it, System.currentTimeMillis(), model.titleOnScreen, model.episode?.number, model.duration != null, model.position) } ?: model.position
         val sideways = landscape
         app.kaeri.player.ui.room.ReportChoosing(
             room,
@@ -725,7 +729,7 @@ fun PlayerScreen(
             onRoomClose = { roomOpen = false },
             pip = model.inPip,
             playerPanel = model.panelOpen,
-            positionS = model.position,
+            positionS = roomPositionS,
             controls = model.controlsVisible,
             player = playerBox,
             onBack = { still.freeze(surfaceView) { close() } },
