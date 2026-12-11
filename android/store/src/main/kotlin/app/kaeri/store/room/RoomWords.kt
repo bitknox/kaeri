@@ -381,6 +381,23 @@ object RoomWords {
     fun carryShown(view: RoomView, nowMs: Long): Boolean =
         view.waiting.isNotEmpty() && (view.canCarryOn || view.carryOnAtMs?.let { nowMs >= it } == true || waitSeconds(view, nowMs) >= CARRY_ON_AFTER_S)
 
+    /**
+     * What the room bar says to a screen reader (F111): the show, everyone else by name, then the
+     * line when it says more than Watching together. An empty part is skipped, never left as a
+     * bare ". " or ", ": a show with no title falls back to the room's name, and with neither the
+     * bar says its line.
+     */
+    fun barSpoken(c: RoomCopy, view: RoomView, others: List<String>, lineTitle: String): String {
+        val show = view.roomEpisode?.title?.takeIf { it.isNotBlank() } ?: view.name.takeIf { it.isNotBlank() }
+        val head = when {
+            show == null -> null
+            others.isEmpty() -> show
+            else -> c.barLabel(show, others)
+        }
+        val tail = lineTitle.takeIf { it.isNotBlank() && (head == null || others.isEmpty() || it != c.WATCH_TOGETHER) }
+        return listOfNotNull(head, tail).joinToString(". ") // i18n-skip
+    }
+
     /** The room's line: what is happening, in words. [positionS] is the room's place. */
     fun line(c: RoomCopy, view: RoomView, members: List<RoomMember>, nowMs: Long, positionS: Double): RoomLine {
         val line = lineWords(c, view, members, nowMs, positionS)

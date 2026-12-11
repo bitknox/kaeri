@@ -286,12 +286,11 @@ fun RoomBar(room: RoomModel, positionS: Double, still: @Composable (Modifier) ->
     val v = view ?: return
     val line = RoomWords.line(c, v, members, now, positionS)
     val waiting = RoomWords.shownWaits(v, now).isNotEmpty()
-    val show = v.roomEpisode?.title ?: v.name
+    val show = v.roomEpisode?.title?.takeIf { it.isNotBlank() } ?: v.name
     // One item to a screen reader (F111): the show, everyone else by name (never the faces'
     // letters), then the line when it says more than Watching together; a tap opens the player.
     val others = members.filter { !it.you && it.state != MemberState.LEFT }.map { it.name }
-    val head = if (others.isEmpty()) show else c.barLabel(show, others)
-    val spoken = if (others.isEmpty() || line.title != c.WATCH_TOGETHER) "$head. ${line.title}" else head // i18n-skip
+    val spoken = RoomWords.barSpoken(c, v, others, line.title)
     Row(
         modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp)).background(ObiSilk.RaisedHigh)
             .clickable(role = Role.Button, onClickLabel = c.OPEN_PLAYER, onClick = onOpen)
