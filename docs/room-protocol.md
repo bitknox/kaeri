@@ -286,7 +286,7 @@ Paused, Watching.
 | Watching | Their player plays the room's episode, ready for the current wait, the room playing | Any other state |
 | Ready | Before play: their first frame is ready | The room plays |
 | Paused, Paused it | The room's intent is pause; the one who paused reads Paused it | A play or Carry on |
-| Loading (seconds) | Their device, opening the episode until the first frame; or, for 5 s after the room moves to another episode, still on the one it left (their next status is on its way), counted from the move | Ready, or No source |
+| Loading (seconds) | Their device, opening the episode until the first frame; or, for 5 s after the room moves to another episode, still on the one it left (their next status is on its way), counted from the move; or carried past by Carry on and not yet ready for that wait (frozen, or not heard since), counted from the Carry on | Ready, or No source |
 | Buffering (seconds) | Their player stalls for more than 1.5 s | Playing again |
 | Behind (seconds) | Their device: more than 3 s behind the room for 4 s | Within 1 s for 2 s |
 | On episode 8 | Their player has another episode open (past the 5 s after a move, for the episode the room left) | The episodes match |

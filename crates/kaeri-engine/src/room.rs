@@ -1163,12 +1163,14 @@ fn member_of(
         you: m.mid == room.me(),
         state: word_state(word),
         // A waited member's row counts from the wait's start, as the room's line does.
-        // One on its way after a roll counts from the roll (0.6.1 E11).
+        // One on its way after a roll counts from the roll (0.6.1 E11); one carried past with
+        // no live word of its own, from the carry-on (E12).
         since_ms: Some(waited.as_ref().map_or_else(
             || {
                 room.on_the_way(m, now)
                     .then(|| room.rolled_at())
                     .flatten()
+                    .or_else(|| room.coming_since(m))
                     .unwrap_or_else(|| m.since())
             },
             |w| w.since,

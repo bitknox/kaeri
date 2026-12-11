@@ -885,6 +885,9 @@ impl Room {
                 let lost = m.mid == self.me && (unsure || self.far_off(now));
                 if lost {
                     Word::Reconnecting
+                } else if self.still_coming(m) {
+                    // Carried past and not there yet: its last word isn't a live one (E12).
+                    Word::Loading
                 } else if head.is_some_and(|h| m.status.ep.as_ref() != Some(&h.ep)) {
                     if self.on_the_way(m, now) { Word::Loading } else { Word::OtherEpisode }
                 } else if behind {
@@ -929,11 +932,29 @@ impl Room {
         head.carry
             .iter()
             .filter_map(|mid| self.members.get(mid))
-            .filter(|m| {
-                self.is_present(m, now)
-                    && matches!(m.status.s, StateCode::Loading | StateCode::Buffering)
-            })
+            .filter(|m| self.is_present(m, now) && self.still_coming(m))
             .collect()
+    }
+
+    /// Since when a member carried past without a live state of its own is still coming: the
+    /// carry-on (0.6.1 E12). `None` for anyone else, loading and stalled ones included (their
+    /// own count goes on).
+    pub fn coming_since(&self, m: &Member) -> Option<i64> {
+        (self.still_coming(m) && matches!(m.status.s, StateCode::Watching | StateCode::Behind))
+            .then_some(self.effect_at)
+    }
+
+    /// `m` was carried past and hasn't come yet: loading or stalled, or its last status not
+    /// ready for the wait it was carried past (frozen, or not heard since: 0.6.1 E12).
+    fn still_coming(&self, m: &Member) -> bool {
+        let Some(head) = &self.playhead else { return false };
+        head.cause == Cause::CarryOn
+            && head.carry.contains(&m.mid)
+            && match m.status.s {
+                StateCode::Loading | StateCode::Buffering => true,
+                StateCode::Watching | StateCode::Behind => m.status.rdy != Some(head.wseq),
+                _ => false,
+            }
     }
 
     /// Who hasn't reached their own Up next point, while some have.
