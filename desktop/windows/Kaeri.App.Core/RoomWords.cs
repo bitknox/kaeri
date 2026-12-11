@@ -173,6 +173,8 @@ public static class RoomWords
     public static string NameLine => T.RoomNameLine;
     public static string NameEmpty(string device) => T.RoomNameEmpty(device);
     public static string NameCount(long count, long max) => T.RoomNameCount(count, max);
+    public static string NameCountSpoken(long count, long max) => T.RoomNameCountSpoken(count, max);
+    public static string NameCut(long max) => T.RoomNameCut(max);
     public static string ChangeName => T.RoomNameChange;
     public static string Save => T.RoomNameSave;
     public static string NameField => T.RoomNameField;
