@@ -275,8 +275,9 @@ struct RoomNameHint: View {
                 .foregroundStyle(.haze)
                 .lineSpacing(lineHeight - size - 3)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(RoomCopy.setName) { room.editName() }
+            Button(RoomCopy.setName) { room.editName(from: .seenAs) }
                 .buttonStyle(RoomButtonStyle(kind: .secondary, height: touch ? 36 : 24, size: size - 1, padding: touch ? 20 : 14))
+                .returnsNameFocus(room, .seenAs)
         }
     }
 }
@@ -321,11 +322,12 @@ struct RoomInvitedAs: View {
         return HStack(spacing: 0) {
             Text(line)
             Text(verbatim: dot ? " · " : "  ").foregroundStyle(.haze).accessibilityHidden(true)
-            Button(RoomCopy.invitedAsChange) { room.editName() }
+            Button(RoomCopy.invitedAsChange) { room.editName(from: .invited) }
                 .buttonStyle(.plain)
                 .fontWeight(.semibold)
                 .foregroundStyle(Palette.amber)
                 .accessibilityLabel(RoomCopy.changeName)
+                .returnsNameFocus(room, .invited)
         }
         .font(.system(size: size))
         .lineLimit(1)
@@ -339,5 +341,33 @@ extension View {
     @ViewBuilder
     func roomNamePopoverIf(_ on: Bool, _ room: RoomModel) -> some View {
         if on { roomNamePopover(room, shown: true) } else { self }
+    }
+}
+
+/// VoiceOver focus back on what opened the name editor once it closes (the room name board:
+/// "Closing the editor puts focus back on what opened it"). iPhone's editor is a dialog of the
+/// room's own, which the system doesn't return focus from; a popover's return lands here too.
+private struct ReturnsNameFocus: ViewModifier {
+    let room: RoomModel
+    let opener: RoomModel.NameOpener
+    @AccessibilityFocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityFocused($focused)
+            .onChange(of: room.naming) { _, naming in
+                guard !naming, room.nameOpener == opener else { return }
+                Task { @MainActor in
+                    // After the dialog has left the tree, or VoiceOver drops focus to the top.
+                    try? await Task.sleep(for: .milliseconds(150))
+                    focused = true
+                }
+            }
+    }
+}
+
+extension View {
+    func returnsNameFocus(_ room: RoomModel, _ opener: RoomModel.NameOpener) -> some View {
+        modifier(ReturnsNameFocus(room: room, opener: opener))
     }
 }

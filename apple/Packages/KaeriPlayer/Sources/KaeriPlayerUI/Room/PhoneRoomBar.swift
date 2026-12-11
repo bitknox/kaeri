@@ -43,7 +43,7 @@ public struct PhoneRoomBar: View {
                     if placement != .inline {
                         HStack(spacing: -6) {
                             ForEach(RoomFaces.capped(room.people).shown) { member in
-                                RoomFace(name: member.name, look: room.look(member, now: now), disc: 22)
+                                RoomFace(name: member.name, look: room.barLook(member, now: now), disc: 22)
                             }
                         }
                         .accessibilityHidden(true)
