@@ -101,9 +101,11 @@ public struct PhonePlayerView: View {
             && (store.room.videoPanel == nil || model.roomNeedsSource)
     }
     /// Up from the playback staged to its first frame, and a roll-on's starting screen its 0.6 s.
-    /// A switch to another release holds the old picture instead (`PlayerModel.holding`).
+    /// A switch to another release holds the old picture instead (`PlayerModel.holding`), and a
+    /// roll-on the last episode's frame, its starting screen included (`PlayerModel.rollHeld`).
     private var curtain: Bool {
-        model.starting != nil || (!model.hasPicture && !model.holding) || model.holdsCurtain || model.startingHeld
+        (model.starting != nil && !model.rollHeld) || (!model.hasPicture && !model.pictureHeld) || model.holdsCurtain
+            || model.startingHeld
     }
     /// How far the swipe down has gone toward closing, 0 to 1.
     private var pull: CGFloat { min(drag / 120, 1) }

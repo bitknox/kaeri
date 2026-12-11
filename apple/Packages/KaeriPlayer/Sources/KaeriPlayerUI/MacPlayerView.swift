@@ -91,8 +91,10 @@ public struct MacPlayerView: View {
     /// The banner holds until the first frame, and comes back between episodes. A roll-on's
     /// starting screen also stays its 0.6 s.
     private var curtain: Bool {
-        // A switch to another release holds the old picture instead (`PlayerModel.holding`).
-        model.starting != nil || (!model.hasPicture && !model.holding) || model.holdsCurtain || model.startingHeld
+        // A switch to another release holds the old picture instead (`PlayerModel.holding`), and
+        // a roll-on the last episode's frame, its starting screen included (`PlayerModel.rollHeld`).
+        (model.starting != nil && !model.rollHeld) || (!model.hasPicture && !model.pictureHeld) || model.holdsCurtain
+            || model.startingHeld
     }
 
     /// The room's column is beside the video: in a room (or its invitation) and shown. In full

@@ -6,7 +6,7 @@ The apps behave like Apple's own apps and look like Kaeri. Navigation, controls,
 
 Later decisions win where they disagree with this text:
 
-- The design review settled: Settings sits inside the Mac and iPad main window, a ⌘K palette is built, torrents run on every device, and Up next counts down 10 s and fades through the ground colour.
+- The design review settled: Settings sits inside the Mac and iPad main window, a ⌘K palette is built, torrents run on every device, and Up next counts down 10 s, then crossfades from the last frame straight into the next episode.
 - Copy, 1 November 2026, with books added on 7 November: the legal line is "Kaeri doesn't host any shows or books. You add your own sources." In the apps it appears only in About, beside Legal and contact. Three notices stay where a choice is made: the plugin warning (`plugin-risk-warning`), the store owner line (`stores-join-owner-responsible`) and the torrent playback sharing note. No other screen carries a legal line.
 - Home, 31 October 2026: Home replaces Continue as the first section, as the Home section below sets out. Patterns F1 and A1 on the canvas now read: only the viewer's own next thing sits above their queue, or a plainly labelled popular pick when they have none.
 - Android TV, Windows and Linux follow the same principles, states, motion tokens and copy rules through their own platform's controls. Their own notes are `docs/desktop-*.md`.
@@ -270,7 +270,7 @@ libmpv draws into the app's own view and SwiftUI controls sit on top, which keep
 
 - The card fades in when the ending starts (T5), or 30 s before the end of anything over 2 minutes when there is no ending data. The engine is already finding the next episode's streams by then (`PrefetchNext`), so Play now usually starts within a second.
 - It shows Up next, Episode 8, “A Town Without Night”, the episode's still at 160 × 90 pt, Play now and Cancel.
-- With auto-play next on, the last 8 s count down (“Plays in 8 s”) on a linear bar. At zero the last frame fades to black over 0.25 s and the next episode fades in, in the same player (T5). The countdown pauses with the video.
+- With auto-play next on, the last 8 s count down (“Plays in 8 s”) on a linear bar. At zero, or on Play now, the last frame stays on screen in the same player until the next episode's first frame has rendered, then crossfades into it (standard, 0.3 s). Nothing between them is black or empty, and no starting screen shows. A next episode slow to come keeps the frame, with the loading line along its top edge from 1 s. A roll that fails or is stopped lets the frame go at once, for the player's error or close. Reduce Motion keeps the crossfade. A room's Up next rolls on the same way. The countdown pauses with the video.
 - Cancel fades the card out (quick) for the rest of the episode. Up next outranks the ending's Skip button, and S still skips. After the last available episode the player closes to the title page.
 
 ### Skip and Undo
