@@ -1634,13 +1634,10 @@ fn a_pause_pressed_on_the_player_rests_the_room_where_the_player_stopped() {
     );
     let mika = room.member_room_position("Mika".into()).expect("Mika's room");
     assert!((mika - said).abs() <= 0.02, "Mika's room at {mika:.3}, the pauser at {said:.3}");
-    // What the room told the player once it said it paused (the seat's own cue to the room's
-    // place when its file opened is in the same backlog, before it).
-    let paused_at = read
-        .iter()
-        .position(|e| matches!(e, Event::Playback { paused: true, .. }))
-        .expect("the player said it paused");
-    let sought: Vec<_> = read[paused_at..]
+    // No seek to where the room had played on to, or anywhere else near the pause. The seat's
+    // own cues from when its file opened, read in the same backlog, went to the room's place
+    // then, more than a second before where the player stopped.
+    let sought: Vec<_> = read
         .iter()
         .filter_map(|e| match e {
             Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
@@ -1649,6 +1646,7 @@ fn a_pause_pressed_on_the_player_rests_the_room_where_the_player_stopped() {
             }),
             _ => None,
         })
+        .filter(|to| *to > said - 0.5)
         .collect();
     assert!(sought.is_empty(), "the pauser was moved: {sought:?}");
     std::mem::forget(room);
