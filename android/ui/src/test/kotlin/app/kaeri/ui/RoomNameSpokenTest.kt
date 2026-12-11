@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
@@ -79,13 +80,17 @@ class RoomNameSpokenTest {
         assertEquals(c.NAME_LINE, field().state())
     }
 
+    /** The counter speaks only through its own words, so it is found by its polite live region. */
+    private fun counters() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion), useUnmergedTree = true)
+
     @Test
     fun theCounterShowsFromTwentyCharacters() {
         dialog()
-        compose.onAllNodesWithText(c.nameCount(0, 24), useUnmergedTree = true).assertCountEquals(0)
+        counters().assertCountEquals(0)
+        field().performTextReplacement("Ada from the third ") // i18n-skip: 19 characters
+        counters().assertCountEquals(0)
         field().performTextReplacement("Ada from the third f") // i18n-skip: 20 characters
-        compose.onAllNodesWithText(c.nameCount(19, 24), useUnmergedTree = true).assertCountEquals(0)
-        compose.onAllNodesWithText(c.nameCount(20, 24), useUnmergedTree = true).assertCountEquals(1)
+        counters().assertCountEquals(1)
     }
 
     @Test

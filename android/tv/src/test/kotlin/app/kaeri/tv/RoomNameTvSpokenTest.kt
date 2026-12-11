@@ -2,6 +2,7 @@ package app.kaeri.tv
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -11,12 +12,19 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performTextReplacement
 import androidx.tv.material3.ModalNavigationDrawer
 import app.kaeri.i18n.Strings
+import app.kaeri.store.AppStore
 import app.kaeri.store.room.RoomCopy
 import app.kaeri.store.room.RoomName
 import app.kaeri.tv.shell.Destination
 import app.kaeri.tv.shell.Rail
 import app.kaeri.tv.shell.RailFocus
+import app.kaeri.tv.ui.LocalAppStore
 import app.kaeri.tv.ui.TvNameEntry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -48,6 +56,11 @@ class RoomNameTvSpokenTest {
             }
         },
     ).around(compose)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    @After
+    fun tearDown() = scope.cancel()
 
     private val c get() = RoomCopy(compose.activity)
     private val device = "Android TV" // i18n-skip: the fixtures' device word
@@ -88,7 +101,10 @@ class RoomNameTvSpokenTest {
 
     private fun rail(current: Destination, inRoom: Boolean) {
         compose.setContent {
-            ModalNavigationDrawer(drawerContent = { Rail(current = current, focus = RailFocus(), onSelect = {}, inRoom = inRoom) }) {}
+            // The rail's private-mode badge reads the store.
+            CompositionLocalProvider(LocalAppStore provides AppStore(scope, clock = { 0L })) {
+                ModalNavigationDrawer(drawerContent = { Rail(current = current, focus = RailFocus(), onSelect = {}, inRoom = inRoom) }) {}
+            }
         }
         compose.waitForIdle()
     }
