@@ -3305,8 +3305,15 @@ impl Task {
         // desktop keys within 1 s of a resume was dropped, and the seat read Player closed).
         let owed = last && seeked;
         if !asked && settling && !owed {
+            // A player settling lands near the room (Linux's 2.25 to 2.58 s): a seek further
+            // from the room's place than a jump is the viewer's, made in the moment after the
+            // write (session F121: a scrub let go as the room's seek reached the player).
+            let far = |to: f64| {
+                room.is_some_and(|(at, _)| (to - at).abs() > kaeri_room::drift::JUMP_THRESHOLD)
+            };
             acts.retain(|act| {
-                let settling = matches!(act, kaeri_room::drift::Act::ViewerSeek(_));
+                let settling =
+                    matches!(act, kaeri_room::drift::Act::ViewerSeek(to) if !far(*to));
                 if settling && session_log() {
                     tracing::info!(target: kaeri_room::SESSION, "dropped ViewerSeek why=settling pos={position:.3}");
                 }
