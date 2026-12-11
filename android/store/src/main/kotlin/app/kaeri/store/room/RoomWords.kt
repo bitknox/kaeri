@@ -150,17 +150,22 @@ class RoomCopy(private val context: Context) {
     fun inTheRoom(episode: String, n: Int) = Strings.roomHeaderLine(x, ep(episode), n)
     fun pausedBy(name: String) = Strings.roomLinePausedBy(x, name)
     fun at(time: String) = Strings.roomLinePausedAt(x, time)
+    /** A paused room's place, moved by someone other than whoever paused it: "Ren moved it to 12:30". */
+    fun movedTo(name: String?, time: String) =
+        if (name == null) Strings.roomLineYouMovedTo(x, time) else Strings.roomLineMovedTo(x, name, time)
     fun pausedFor(names: String) = Strings.roomLinePausedFor(x, names)
     fun stillLoading(names: String, count: Int) = Strings.roomLineStillLoading(x, names, count)
     fun stillSeeking(names: String, count: Int) = Strings.roomLineStillSeeking(x, names, count)
     fun stillBuffering(names: String, count: Int) = Strings.roomLineStillBuffering(x, names, count)
+    fun stillReconnecting(names: String, count: Int) = Strings.roomLineStillReconnecting(x, names, count)
 
-    /** "Ren is still loading", or seeking or buffering when that is why everyone waited for is. */
+    /** "Ren is still loading", or seeking, buffering or reconnecting when that is why everyone waited for is. */
     fun still(waits: List<app.kaeri.engine.model.PausedFor>): String {
         val who = names(waits.map { it.name })
         return when {
             waits.all { it.reason == WaitReason.SEEKING } -> stillSeeking(who, waits.size)
             waits.all { it.reason == WaitReason.BUFFERING } -> stillBuffering(who, waits.size)
+            waits.all { it.reason == WaitReason.RECONNECTING } -> stillReconnecting(who, waits.size)
             else -> stillLoading(who, waits.size)
         }
     }
@@ -171,6 +176,8 @@ class RoomCopy(private val context: Context) {
         WaitReason.BUFFERING -> Strings.roomStateBuffering(x, s)
         WaitReason.SEEKING -> Strings.roomStateSeeking(x, s)
         WaitReason.LOADING -> Strings.roomStateLoading(x, s)
+        // Not heard for a while: no count, as the row's own Reconnecting.
+        WaitReason.RECONNECTING -> Strings.roomStateReconnecting(x)
     }
     val PEOPLE get() = Strings.roomPeople(x)
 
@@ -415,7 +422,11 @@ object RoomWords {
             return RoomLine(c.upNextIn(((ends - nowMs + 999) / 1000).toInt().coerceAtLeast(0)), c.upNextFor(view.upNext!!.episode.episode))
         }
         if (waits.isNotEmpty() && carryShown(view, nowMs)) return RoomLine(c.still(waits), c.waited(s))
-        if (waits.isNotEmpty()) return RoomLine(c.pausedFor(c.names(names)), c.reasonFor(waits.first().reason, s))
+        // The people waited for say what they're doing when they share it; else they're loading.
+        if (waits.isNotEmpty()) {
+            val reason = waits.map { it.reason }.distinct().singleOrNull() ?: WaitReason.LOADING
+            return RoomLine(c.pausedFor(c.names(names)), c.reasonFor(reason, s))
+        }
         view.carriedOn?.takeIf { it.past.isNotEmpty() }?.let { return RoomLine(c.WATCH_TOGETHER, c.carriedOn(if (it.byYou) c.YOU else it.by, it.past)) }
         view.moved?.let { return RoomLine(c.movedAway(it.by), if (it.went.isEmpty()) c.episodeAt(ep, clock(positionS)) else c.wentAlong(it.went)) }
         if (view.relays.isNotEmpty() && up < view.relays.size) return RoomLine(c.WATCH_TOGETHER, c.relaysDown(view.relays.size - up, view.relays.size))
@@ -424,7 +435,14 @@ object RoomWords {
             val by = if (view.pausedByYou) c.YOU_PAUSED else c.pausedBy(view.pausedBy!!)
             // The moment the room paused, as its chat line says it, not where this player stopped:
             // the player can be a second behind the room.
-            return RoomLine(by, c.at(clock(view.position ?: positionS)))
+            // Moved while paused by someone other than whoever paused it: that person is named.
+            val at = clock(view.position ?: positionS)
+            val place = when {
+                view.movedByYou -> c.movedTo(null, at)
+                view.movedBy != null -> c.movedTo(view.movedBy, at)
+                else -> c.at(at)
+            }
+            return RoomLine(by, place)
         }
         return RoomLine(c.WATCH_TOGETHER, c.episodeAt(ep, clock(positionS)))
     }

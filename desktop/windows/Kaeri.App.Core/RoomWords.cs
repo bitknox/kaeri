@@ -33,6 +33,7 @@ public static class RoomWords
     public static string StillLoading(string names, int many) => T.RoomLineStillLoading(names, many);
     public static string StillSeeking(string names, int many) => T.RoomLineStillSeeking(names, many);
     public static string StillBuffering(string names, int many) => T.RoomLineStillBuffering(names, many);
+    public static string StillReconnecting(string names, int many) => T.RoomLineStillReconnecting(names, many);
     public static string WaitedCap => T.RoomLineWaited((long)Rooms.CapSeconds);
     public static string CarryOnWithout(string name) => T.RoomCarryOnWithout(name);
     public static string CarryOnWithoutThem => T.RoomCarryOnWithoutThem;
@@ -43,6 +44,8 @@ public static class RoomWords
     public static string Paused(string by) => T.RoomLinePausedBy(by);
     public static string YouPaused => T.RoomLineYouPaused;
     public static string PausedAt(string at) => T.RoomLinePausedAt(at);
+    /// <summary>A paused room's place, moved by someone other than whoever paused it; null is you.</summary>
+    public static string MovedTo(string? name, string at) => name is null ? T.RoomLineYouMovedTo(at) : T.RoomLineMovedTo(name, at);
     public static string NotStarted => T.RoomLineNotStarted;
     public static string PlayStartsIt => T.RoomLinePlayStarts;
     public static string StartingIn(long n) => T.RoomLineStartingIn(n);
