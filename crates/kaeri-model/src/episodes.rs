@@ -178,7 +178,7 @@ pub fn episode_ranges(rows: &[EpisodeRow], now: i64) -> Vec<EpisodeRange> {
             start: (i * RANGE_SIZE) as u32,
             end: (i * RANGE_SIZE + chunk.len()) as u32,
             watched: chunk.iter().all(|row| row.completed),
-            not_out: chunk.iter().all(|row| row.airs_at.is_some_and(|at| at > now)),
+            not_out: chunk.iter().all(|row| row.not_out(now)),
         })
         .collect()
 }
@@ -252,6 +252,12 @@ pub enum EpisodeKind {
 }
 
 impl EpisodeRow {
+    /// Whether the schedule has this episode still to air at `now` (Unix seconds): dated, and
+    /// later. A row with no date is not known to be ahead, so this is `false` for it.
+    pub fn not_out(&self, now: i64) -> bool {
+        self.airs_at.is_some_and(|at| at > now)
+    }
+
     /// Runtime as `mm:ss`, which is how a timing sheet reads.
     pub fn runtime(&self) -> String {
         match self.duration_secs {

@@ -236,19 +236,21 @@ pub fn after_filler(rows: &[EpisodeRow], mut next: String, skip_filler: bool) ->
 }
 
 /// The episode that follows `episode` in a title's episode table, honouring the filler
-/// setting, when the table can vouch that it exists.
+/// setting, when the table can vouch that it exists and is out at `now` (Unix seconds).
 ///
-/// `None` when the table has no such row, or the row is one no source lists (`unsourced`), which
-/// a play could not start: the player then shows no Up Next card and closes at
-/// the end, which is right for a finale and harmless otherwise.
+/// `None` when the table has no such row, the row is one no source lists (`unsourced`), or the
+/// schedule has it still to air ([`EpisodeRow::not_out`]): a play could not start any of them.
+/// The player then shows no Up Next card and closes at the end, which is right for a finale
+/// and for the newest episode out, and harmless otherwise.
 pub fn next_up<'a>(
     rows: &'a [EpisodeRow],
     episode: &str,
     skip_filler: bool,
+    now: i64,
 ) -> Option<&'a EpisodeRow> {
     let next = episode.trim().parse::<u32>().ok()?.checked_add(1)?.to_string();
     let next = after_filler(rows, next, skip_filler);
-    rows.iter().find(|r| r.number == next && !r.unsourced)
+    rows.iter().find(|r| r.number == next && !r.unsourced && !r.not_out(now))
 }
 
 #[cfg(test)]
@@ -285,16 +287,35 @@ mod tests {
     #[test]
     fn a_non_numeric_episode_has_no_next() {
         let rows = rows(12);
-        assert!(next_up(&rows, "OVA", false).is_none());
-        assert_eq!(next_up(&rows, "11", false).map(|r| r.number.as_str()), Some("12"));
-        assert!(next_up(&rows, "12", false).is_none(), "the table ends at 12");
+        assert!(next_up(&rows, "OVA", false, NOW).is_none());
+        assert_eq!(next_up(&rows, "11", false, NOW).map(|r| r.number.as_str()), Some("12"));
+        assert!(next_up(&rows, "12", false, NOW).is_none(), "the table ends at 12");
     }
+
+    const NOW: i64 = 1_000_000;
 
     #[test]
     fn no_next_episode_is_offered_that_no_source_lists() {
         let mut table = rows(3);
         table[2].unsourced = true;
-        assert_eq!(next_up(&table, "1", false).map(|r| r.number.as_str()), Some("2"));
-        assert!(next_up(&table, "2", false).is_none(), "3 is out and nobody lists it");
+        assert_eq!(next_up(&table, "1", false, NOW).map(|r| r.number.as_str()), Some("2"));
+        assert!(next_up(&table, "2", false, NOW).is_none(), "3 is out and nobody lists it");
+    }
+
+    /// E21: the source lists the next episode before it airs, as a placeholder. Up next stops
+    /// at the newest episode out, past filler too, and goes on once the broadcast is past.
+    #[test]
+    fn no_next_episode_is_offered_that_the_schedule_has_still_to_air() {
+        let mut table = rows(4);
+        table[1].airs_at = Some(NOW - 60);
+        table[2].airs_at = Some(NOW + 60);
+        assert_eq!(next_up(&table, "1", false, NOW).map(|r| r.number.as_str()), Some("2"));
+        assert!(next_up(&table, "2", false, NOW).is_none(), "3 airs in a minute");
+        assert_eq!(next_up(&table, "2", false, NOW + 60).map(|r| r.number.as_str()), Some("3"));
+
+        table[2].airs_at = Some(NOW - 60);
+        table[2].skippable = true;
+        table[3].airs_at = Some(NOW + 60);
+        assert!(next_up(&table, "2", true, NOW).is_none(), "past the filler is 4, not out");
     }
 }
