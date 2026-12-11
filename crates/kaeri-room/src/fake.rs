@@ -863,8 +863,7 @@ impl FakeRoom {
     /// `name` comes into the room, watching what it watches.
     pub fn add_member(&self, name: &str) {
         let now = self.now();
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let mid = format!("{:016x}", crate::mix(name, &n.to_string()));
+        let mid = fake_mid(name, NEXT.fetch_add(1, Ordering::Relaxed));
         let keys = crate::keys::Session::new();
         let session = keys.pubkey();
         let mut room = Room::new(&mid, name, &session, now);
@@ -1988,6 +1987,18 @@ fn base64url(bytes: &[u8]) -> String {
     }
     out
 }
+
+/// A scripted member's id: its join counter first, then a hash. A device's room lists members by
+/// join time and breaks ties on the id, and the fake adds its members back to back, often in one
+/// millisecond: with the counter first, they keep the order the scene added them (Mika, then Ren),
+/// rather than one a hash picks per run.
+fn fake_mid(name: &str, n: u64) -> String {
+    format!("{:04x}{:012x}", n & 0xffff, crate::mix(name, &n.to_string()) & 0xffff_ffff_ffff)
+}
+
+#[cfg(test)]
+#[path = "fake/order_tests.rs"]
+mod order_tests;
 
 #[cfg(test)]
 #[path = "fake/iso_tests.rs"]
