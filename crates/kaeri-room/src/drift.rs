@@ -517,9 +517,13 @@ impl Drift {
                 // from where it was by less than the time says: behind, never a seek.
                 let lagged =
                     !last.paused && pos >= last.pos - LANDED && pos <= last.pos + played;
-                // Toward the room's place is catching up, whoever moved it.
+                // Toward the room's place is catching up, whoever moved it, when it lands there.
+                // A jump that stops far short of it, or far past it, went somewhere of its own
+                // (session F121: a scrub let go at 700 before the player took the room's seek to
+                // 600 jumped from 13 toward 600, and was lost as catching up).
                 let toward = room.is_some_and(|(room_pos, _)| {
                     (pos - room_pos).abs() + LANDED < (last.pos + played - room_pos).abs()
+                        && (pos - room_pos).abs() <= JUMP_THRESHOLD
                 });
                 let viewers = self.viewer_seek_at.is_some_and(|at| now - at <= VIEWER_SEEK_MS);
                 // Asked for in the app's controls: the viewer's, never an echo of a told place.
