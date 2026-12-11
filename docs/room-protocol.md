@@ -204,7 +204,8 @@ the room plays ⇔ its intent is play ∧ nobody is waited for
 - **Nobody ever pauses for someone else's dropped connection.** A waited member who goes
   Reconnecting leaves the wait. A device the room waits for heartbeats every 5 s, so one not
   heard for 15 s reads Reconnecting while the room still waits for it ("Paused for Ren ·
-  reconnecting"), until the 40 s limit takes it out of the wait.
+  reconnecting"), until the 40 s limit takes it out of the wait. Carried past while it reads
+  Reconnecting, it stays Reconnecting until it is heard again.
 - **Carry on**, by anyone at any time: Play during a wait is Carry on. The apps bring the button
   forward at 20 s. Those carried past keep loading and come in at the room's place.
 - **Don't wait for me** is the loader's own, from second 0.

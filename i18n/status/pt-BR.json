@@ -23193,6 +23193,12 @@
     "by": "agent",
     "at": "2026-12-11"
   },
+  "room-line-still-reconnecting": {
+    "source": "98737d5ac90a",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-11"
+  },
   "room-line-you-moved-to": {
     "source": "c063a05d2d21",
     "state": "draft",

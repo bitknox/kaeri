@@ -1420,10 +1420,25 @@ impl FakeRoom {
         });
     }
 
+    /// `name` comes back after a drop or a freeze. Back, a device asks where the room is: it
+    /// takes the newest playhead a member who stayed holds, so it readies for the room's wait
+    /// now, not for one it missed.
     pub fn member_returns(&self, name: &str) {
-        if let Some(m) = self.bus.lock().members.get_mut(name) {
+        let now = self.now();
+        let mut state = self.bus.lock();
+        let latest = state
+            .members
+            .iter()
+            .filter(|(other, o)| other.as_str() != name && !o.silent)
+            .filter_map(|(_, o)| o.room.playhead().cloned())
+            .max_by_key(|h| h.seq);
+        if let Some(m) = state.members.get_mut(name) {
             m.silent = false;
+            if let Some(head) = latest {
+                m.room.apply(head, now);
+            }
         }
+        drop(state);
         self.act(name, |_, _| Some(Message::Status));
     }
 

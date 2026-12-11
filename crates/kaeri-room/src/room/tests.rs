@@ -381,6 +381,8 @@ fn a_member_carried_past_without_a_live_word_is_still_coming() {
             None,
         )
         .expect("the seek");
+    // Heard lately (a heartbeat), but not ready for the seek's wait.
+    status(&mut room, "r", watching(Some(wseq)), 24_000);
     room.write(
         25_000,
         25_000,
@@ -395,9 +397,50 @@ fn a_member_carried_past_without_a_live_word_is_still_coming() {
     assert_eq!(room.word(&r(&room), 26_000), Word::Loading);
     assert_eq!(room.coming_since(&r(&room)), Some(25_000));
     assert_eq!(room.carried_past(26_000).len(), 1);
+    // Heard just before the carry-on: Loading between heartbeats, which come every 15 s once
+    // carried past (and from 0.6.0 devices).
+    assert_eq!(room.word(&r(&room), 39_500), Word::Loading);
     status(&mut room, "r", watching(Some(seek.wseq)), 27_000);
     assert_eq!(room.word(&r(&room), 27_000), Word::Watching);
     assert!(room.carried_past(27_000).is_empty());
+}
+
+/// 0.6.1 E13: someone the room waited for and couldn't hear read Reconnecting; carried past,
+/// they stay Reconnecting, not Loading, until they're heard again.
+#[test]
+fn a_member_unheard_when_the_room_carried_on_stays_reconnecting_until_heard() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    status(&mut room, "r", watching(Some(wseq)), 0);
+    room.settle(3_000);
+    room.write(
+        5_000,
+        5_000,
+        |h| {
+            h.pos = 600.0;
+            h.cause = Cause::Seek;
+        },
+        None,
+    )
+    .expect("the seek");
+    let r = |room: &Room| room.member("r").unwrap().clone();
+    // Last heard at 0: by 16 s the wait reads Reconnecting.
+    assert_eq!(room.word(&r(&room), 16_000), Word::Reconnecting);
+    room.write(
+        25_000,
+        25_000,
+        |h| {
+            h.play = true;
+            h.cause = Cause::CarryOn;
+            h.carry.push("r".into());
+        },
+        None,
+    );
+    assert_eq!(room.word(&r(&room), 26_000), Word::Reconnecting);
+    assert_eq!(room.carried_past(26_000).len(), 1, "still named as coming");
+    // Heard again (a heartbeat), not yet caught up: Loading.
+    status(&mut room, "r", watching(Some(wseq)), 30_000);
+    assert_eq!(room.word(&r(&room), 30_000), Word::Loading);
 }
 
 /// 0.6.1 E11: right after the room moves on, a member still on the last episode is on its way

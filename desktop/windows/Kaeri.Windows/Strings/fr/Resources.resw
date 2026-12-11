@@ -8171,6 +8171,15 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Lire</value>
   </data>
+  <data name="RoomLineStillReconnecting_one" xml:space="preserve">
+    <value>Reconnexion en cours ({count}) : {names}</value>
+  </data>
+  <data name="RoomLineStillReconnecting_many" xml:space="preserve">
+    <value>Reconnexion en cours ({count}) : {names}</value>
+  </data>
+  <data name="RoomLineStillReconnecting_other" xml:space="preserve">
+    <value>Reconnexion en cours ({count}) : {names}</value>
+  </data>
   <data name="RoomLineMovedTo" xml:space="preserve">
     <value>{name} a déplacé le salon à {at}</value>
   </data>

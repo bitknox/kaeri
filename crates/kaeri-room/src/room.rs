@@ -625,6 +625,16 @@ impl Room {
         m.mid != self.me && now - m.heard_at > WAITED_SILENT_AFTER && self.waits_for(m, now)
     }
 
+    /// `m`, another device, read Reconnecting when the room carried on past it, and hasn't been
+    /// heard since: it stays Reconnecting, not Loading. Heard again, it is still coming (Loading)
+    /// as usual; a carried device beats every 15 s, so the 15 s rule doesn't apply afresh.
+    fn carried_silent(&self, m: &Member) -> bool {
+        m.mid != self.me
+            && m.heard_at <= self.effect_at
+            && self.effect_at - m.heard_at > WAITED_SILENT_AFTER
+            && self.still_coming(m)
+    }
+
     /// The room plays now.
     pub fn playing(&self) -> bool {
         self.run.is_some()
@@ -888,7 +898,9 @@ impl Room {
         if m.left_at.is_some() {
             return Word::Left;
         }
-        if m.mid != self.me && (self.silent(m, now) || self.waited_silent(m, now)) {
+        if m.mid != self.me
+            && (self.silent(m, now) || self.waited_silent(m, now) || self.carried_silent(m))
+        {
             return Word::Reconnecting;
         }
         let head = self.playhead.as_ref();

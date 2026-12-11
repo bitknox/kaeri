@@ -1562,8 +1562,9 @@ fn a_member_the_room_waits_for_and_cannot_hear_reads_reconnecting() {
 
 /// 0.6.1 E12 (R1f, F109c): the iPhone froze, the room waited for it, and after Carry on its
 /// row read Watching until it thawed: its last status, though it never reached the room's place.
-/// A member carried past and not yet ready for that wait is still coming: Loading, and named
-/// in "carried on · Ren joins when ready", until its device says it caught up.
+/// A member carried past and not yet ready for that wait is still coming, named in "carried on
+/// · Ren joins when ready", until its device says it caught up; one not heard for 15 s, as this
+/// frozen one, reads Reconnecting there as it did in the wait (E13).
 #[test]
 fn a_frozen_member_carried_past_reads_loading_until_it_catches_up() {
     let root = tempfile::tempdir().expect("a temporary directory");
@@ -1571,10 +1572,8 @@ fn a_frozen_member_carried_past_reads_loading_until_it_catches_up() {
     let (room, view, members) = watching_room(&engine);
     room.member_freezes("Ren".into());
     room.member_seeks("Mika".into(), 600.0);
-    let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
-        v.can_carry_on
-            && v.waiting.iter().any(|w| w.name == "Ren")
-            && state(m, "Ren") == Some(MemberState::Loading)
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.can_carry_on && v.waiting.iter().any(|w| w.name == "Ren")
     });
     engine.send(Command::Room(RoomCommand::CarryOn));
     let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, _| {
@@ -1597,7 +1596,7 @@ fn a_frozen_member_carried_past_reads_loading_until_it_catches_up() {
         rows.iter().all(|m| state(m, "Ren") != Some(MemberState::Watching)),
         "Ren read Watching while frozen: {rows:?}"
     );
-    assert_eq!(state(&members, "Ren"), Some(MemberState::Loading), "{members:?}");
+    assert_eq!(state(&members, "Ren"), Some(MemberState::Reconnecting), "{members:?}");
     let carried = view.carried_on.as_ref().expect("the carry-on line");
     assert_eq!(carried.past, ["Ren"], "{carried:?}");
     // Thawed, it catches up: Watching.
@@ -1622,6 +1621,9 @@ fn a_roll_reads_the_others_loading_not_on_the_last_episode() {
     room.add_member("Sora".into());
     let (view, members, _) =
         until_from(&engine, (Some(view), members), |_, m, _| state(m, "Sora").is_some());
+    // Sora's next status is slow to come: still on episode 9 as far as the room knows (the
+    // fake's members otherwise answer a roll at once).
+    room.member_freezes("Sora".into());
     room.member_moves_on("Mika".into(), "10".into());
     let rolled = std::time::Instant::now();
     let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
