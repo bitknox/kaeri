@@ -27,6 +27,7 @@ use kaeri_model::{
 };
 
 pub mod banner;
+pub mod bar;
 pub mod column;
 pub mod copy;
 pub mod dialogs;

@@ -580,6 +580,7 @@ impl Shell {
             welcome_checked: Cell::new(false),
             cast_asked: Cell::new(false),
         });
+        crate::room::bar::attach(&shell.ctx, &shell.top);
         shell.player.attach(Rc::downgrade(&shell));
         let _ = shell.pad.set(crate::pad::Pad::attach(&shell));
         shell.watch_pages();
