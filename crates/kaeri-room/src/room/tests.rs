@@ -769,6 +769,7 @@ fn a_sync_answer_never_rebinds_a_member_heard_here() {
                 st: Status::default(),
                 joined_ms_ago: 0,
                 gone: false,
+                kd: String::new(),
             });
         }
     }

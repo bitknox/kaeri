@@ -773,6 +773,9 @@ impl Bus {
     }
 }
 
+/// Every scripted member's kind of device, which its Hello says.
+const KIND: &str = "computer";
+
 /// Every 10 s each scripted member that isn't dropped says it's there.
 async fn heartbeats(bus: Weak<Bus>) {
     loop {
@@ -902,6 +905,7 @@ impl FakeRoom {
         let keys = crate::keys::Session::new();
         let session = keys.pubkey();
         let mut room = Room::new(&mid, name, &session, now);
+        room.set_my_kind(KIND);
         // It knows the room as the others do.
         let answer = {
             let state = self.bus.lock();
@@ -937,8 +941,7 @@ impl FakeRoom {
             Message::Hello {
                 name: name.to_owned(),
                 app: "0.6".into(),
-                // Every scripted member is the same kind of device.
-                caps: vec![format!("{}computer", crate::wire::CAP_KIND)],
+                caps: vec![format!("{}{KIND}", crate::wire::CAP_KIND)],
                 idpk: String::new(),
                 idsig: String::new(),
             },

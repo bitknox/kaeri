@@ -21,6 +21,9 @@ pub const LEFT_AFTER: i64 = 180_000;
 pub const LEFT_AFTER_BACKGROUND: i64 = 600_000;
 /// How long a Left row stays before it goes.
 pub const LEFT_SHOWN: i64 = 4_000;
+/// How long past its heartbeat a member a fresh relaunch of itself joined after has to be quiet
+/// to be taken for replaced ([`Room`]'s `replaced`, 0.6.1 E17).
+pub const REPLACED_QUIET_MS: i64 = 5_000;
 /// A wait shows once it passes this.
 pub const WAIT_SHOWN_AFTER: i64 = 1_000;
 /// Carry on comes forward at this.
@@ -60,6 +63,10 @@ pub struct Member {
     /// The session and counter of the last of their own events taken as their word of
     /// themselves; one from that session at or below it came late (see [`Room::receive`]).
     said: (String, u64),
+    /// Their kind of device, as their Hello says ([`crate::wire::CAP_KIND`]); empty when unknown.
+    pub kind: String,
+    /// Left as one replaced by a fresh relaunch of itself: never said, never shown (0.6.1 E17).
+    quiet: bool,
 }
 
 impl Member {
@@ -288,6 +295,8 @@ impl Room {
                 idpk: String::new(),
                 idsig: String::new(),
                 said: (String::new(), 0),
+                kind: String::new(),
+                quiet: false,
             },
         );
         Self {
@@ -464,7 +473,40 @@ impl Room {
     }
 
     fn is_present(&self, m: &Member, now: i64) -> bool {
-        m.left_at.is_none() && (m.mid == self.me || !self.silent(m, now))
+        m.left_at.is_none()
+            && (m.mid == self.me || !self.silent(m, now))
+            && !self.replaced(m, now)
+    }
+
+    /// `m` was launched afresh as another member, under the same name and on the same kind of
+    /// device, and has gone quiet: it is that member now, with no row of its own and no "left"
+    /// (0.6.1 E17: a fresh home's relaunch read as two rows for 3 minutes, then "Linux left"
+    /// while Linux was there). Quiet: nothing from it for a heartbeat and [`REPLACED_QUIET_MS`]
+    /// over, and nothing since the other joined. Two people with one name both keep speaking,
+    /// so both keep their rows; heard again, a replaced member is back.
+    fn replaced(&self, m: &Member, now: i64) -> bool {
+        if m.mid == self.me || m.kind.is_empty() || m.left_at.is_some() {
+            return false;
+        }
+        let beat = i64::from(m.status.hb.max(1)) * 1_000;
+        if now - m.heard_at <= beat + REPLACED_QUIET_MS {
+            return false;
+        }
+        self.members.values().any(|n| {
+            n.mid != m.mid
+                && n.left_at.is_none()
+                && n.name == m.name
+                && n.kind == m.kind
+                && n.joined_at > m.heard_at
+                && (n.mid == self.me || !self.silent(n, now))
+        })
+    }
+
+    /// This device's own kind, which its Hello says and its answers pass on.
+    pub fn set_my_kind(&mut self, kind: &str) {
+        if let Some(me) = self.members.get_mut(&self.me) {
+            kind.clone_into(&mut me.kind);
+        }
     }
 
     /// No word from them long enough to read Reconnecting.
@@ -779,6 +821,12 @@ impl Room {
 
     /// Mark the silent as Left.
     fn expire(&mut self, now: i64) {
+        let replaced: Vec<Mid> = self
+            .members
+            .values()
+            .filter(|m| self.replaced(m, now))
+            .map(|m| m.mid.clone())
+            .collect();
         for m in self.members.values_mut() {
             if m.mid == self.me || m.left_at.is_some() {
                 continue;
@@ -787,14 +835,19 @@ impl Room {
             if now - m.heard_at > limit {
                 m.left_at = Some(m.heard_at + limit);
                 self.delays.remove(&m.mid);
-                self.expired.push(m.mid.clone());
+                // Replaced by its own relaunch: it never left (0.6.1 E17).
+                if replaced.contains(&m.mid) {
+                    m.quiet = true;
+                } else {
+                    self.expired.push(m.mid.clone());
+                }
             }
         }
     }
 
     /// Members who went Left more than [`LEFT_SHOWN`] ago, to drop from the rows.
     pub fn shown(&self, m: &Member, now: i64) -> bool {
-        m.left_at.is_none_or(|at| now - at < LEFT_SHOWN)
+        !m.quiet && !self.replaced(m, now) && m.left_at.is_none_or(|at| now - at < LEFT_SHOWN)
     }
 
     /// What `m`'s row says.
@@ -1210,8 +1263,9 @@ impl Room {
             return out;
         }
         match &body.m {
-            Message::Hello { name, idpk, idsig, .. } if !late => {
+            Message::Hello { name, idpk, idsig, caps, .. } if !late => {
                 let name = crate::name::clean(name);
+                let kind = caps.iter().find_map(|c| c.strip_prefix(crate::wire::CAP_KIND));
                 let back = self.members.get(&body.mid).is_some_and(|m| m.left_at.is_some());
                 // A new session is a relaunch, with or without a Leave before it: a new join, as
                 // the device counts it itself (session F88c: killed and back within 180 s, it
@@ -1232,7 +1286,12 @@ impl Room {
                     idpk: String::new(),
                     idsig: String::new(),
                     said: (String::new(), 0),
+                    kind: String::new(),
+                    quiet: false,
                 });
+                if let Some(kind) = kind {
+                    kind.clone_into(&mut member.kind);
+                }
                 let from = std::mem::replace(&mut member.name, name);
                 member.session.clone_from(&body.from);
                 member.idpk.clone_from(idpk);
@@ -1243,6 +1302,7 @@ impl Room {
                     member.joined_at = now;
                 }
                 member.left_at = None;
+                member.quiet = false;
                 if !known || back {
                     out.push(Happening::Joined { mid: body.mid.clone() });
                 } else if from != member.name {
@@ -1383,7 +1443,12 @@ impl Room {
             idpk: entry.idpk.clone(),
             idsig: entry.idsig.clone(),
             said: (String::new(), 0),
+            kind: entry.kd.clone(),
+            quiet: false,
         });
+        if member.kind.is_empty() {
+            member.kind.clone_from(&entry.kd);
+        }
         if member.session.is_empty() && !entry.pk.is_empty() {
             member.session.clone_from(&entry.pk);
             member.idpk.clone_from(&entry.idpk);
@@ -1404,7 +1469,7 @@ impl Room {
         let roster = self
             .members()
             .into_iter()
-            .filter(|m| m.left_at.is_none())
+            .filter(|m| m.left_at.is_none() && !self.replaced(m, now))
             .map(|m| RosterEntry {
                 mid: m.mid.clone(),
                 name: m.name.clone(),
@@ -1414,6 +1479,7 @@ impl Room {
                 st: Status { age: (now - m.since()).max(0) as u32, ..m.status.clone() },
                 joined_ms_ago: (now - m.joined_at).max(0) as u64,
                 gone: false,
+                kd: m.kind.clone(),
             })
             .collect();
         Message::SyncAns {

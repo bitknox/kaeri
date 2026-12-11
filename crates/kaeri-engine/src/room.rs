@@ -944,6 +944,7 @@ fn begin(
         tx: tx.clone(),
         hidden: engine.config.effective().room.hide_chat,
         name_chosen,
+        kind: engine.room_kind.map(crate::options::RoomKind::word),
         spares: spares(engine),
         held: held.clone(),
         place: place.clone(),
@@ -979,6 +980,8 @@ struct Env {
     place: Place,
     /// Whether the person set this device's name; else the room knows it by its kind.
     name_chosen: bool,
+    /// This device's kind's word on the wire, when the app said it ([`crate::options::RoomKind`]).
+    kind: Option<&'static str>,
     /// This device's own looks, whose words a join hears as its own (session F96).
     looks: OwnLooks,
 }
@@ -3856,6 +3859,7 @@ impl Task {
         self.link = link;
         self.target = target;
         self.room = Room::new(&self.me, &self.name, &self.session, now);
+        self.room.set_my_kind(self.env.kind.unwrap_or_default());
         self.room.set_relays(self.target.relays.clone(), 0);
         self.room.set_status(self.status.clone(), now);
         self.chat = Chat::new(self.env.hidden);
@@ -4077,7 +4081,17 @@ impl Task {
         let name = self.name.clone();
         let idpk = self.identity.pubkey();
         let idsig = self.identity.prove(&self.session, &self.link.room_id);
-        self.send(Message::Hello { name, app: APP.into(), caps: Vec::new(), idpk, idsig });
+        let caps = self.caps();
+        self.send(Message::Hello { name, app: APP.into(), caps, idpk, idsig });
+    }
+
+    /// What this device's Hello says of it besides its name: its kind (0.6.1 E17).
+    fn caps(&self) -> Vec<String> {
+        self.env
+            .kind
+            .map(|k| format!("{}{k}", kaeri_room::wire::CAP_KIND))
+            .into_iter()
+            .collect()
     }
 
     fn hello(&mut self) {
@@ -4089,7 +4103,8 @@ impl Task {
         let idpk = self.identity.pubkey();
         let idsig = self.identity.prove(&self.session, &self.link.room_id);
         self.room.set_my_proof(&idpk, &idsig);
-        self.send(Message::Hello { name, app: APP.into(), caps: Vec::new(), idpk, idsig });
+        let caps = self.caps();
+        self.send(Message::Hello { name, app: APP.into(), caps, idpk, idsig });
     }
 
     /// This device is the room's first member.
@@ -4346,6 +4361,7 @@ async fn run(
         episodes,
         remembered: None,
     };
+    task.room.set_my_kind(task.env.kind.unwrap_or_default());
     task.room.set_relays(task.target.relays.clone(), 0);
     // A playback going takes its seat first: starting from the player keeps it. The player of
     // the episode a new room starts from is waited for (a slow device's player can be busy a

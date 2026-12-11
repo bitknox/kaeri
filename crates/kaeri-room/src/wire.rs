@@ -242,6 +242,9 @@ pub struct RosterEntry {
     /// Left already (kept for the cap's count only while not Left).
     #[serde(default)]
     pub gone: bool,
+    /// Their kind of device, as their Hello's [`CAP_KIND`] says; empty when unknown.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kd: String,
 }
 
 /// One payload of a Move, sealed to one member.
