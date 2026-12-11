@@ -2588,13 +2588,14 @@ fn play_next_now_from_a_queued_up_next_plays_exactly_that_episode() {
 }
 
 /// A player of the room's episode 9 that plays to its file's end a moment before the room
-/// does: the room as it was at the end's PlaybackEnded, the playback, and what was read from
-/// its start. `before` runs as the player gets to the end, just before its file ends.
+/// does: the room as it was at the end's PlaybackEnded, the playback, what was read from its
+/// start, and where in that the player's last second begins. `before` runs as the player gets
+/// to the end, just before its file ends.
 fn a_player_ends_at_the_rooms_end(
     engine: &Arc<FfiEngine>,
     room: &kaeri_ffi::FfiFakeRoom,
     before: impl FnOnce(),
-) -> (RoomView, Vec<RoomMember>, kaeri_model::playback::PlaybackId, Vec<Event>) {
+) -> (RoomView, Vec<RoomMember>, kaeri_model::playback::PlaybackId, Vec<Event>, usize) {
     let (view, members, read) = until(engine, |_, _, r| {
         r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
     });
@@ -2621,8 +2622,9 @@ fn a_player_ends_at_the_rooms_end(
     let (view, members, later) = until_from(engine, (Some(view), members), |_, _, r| {
         r.iter().any(|e| matches!(e, Event::PlaybackEnded { .. }))
     });
+    let last_second = read.len();
     read.extend(later);
-    (view, members, playback, read)
+    (view, members, playback, read, last_second)
 }
 
 /// Whether `event` closes the window `playback` drives.
@@ -2640,12 +2642,13 @@ fn the_rooms_up_next_plays_in_the_window_the_episode_ended_in() {
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     assert!(room.stage(FfiRoomScene::Watching));
-    let (view, members, playback, read) = a_player_ends_at_the_rooms_end(&engine, &room, || {});
+    let (view, members, playback, read, last_second) =
+        a_player_ends_at_the_rooms_end(&engine, &room, || {});
     assert!(
         read.iter().any(|e| matches!(e, Event::PlaybackEnded { rolling_on: true, .. })),
         "the end rolls on: {read:?}"
     );
-    // Everyone else gets there: the room counts, and moves on.
+    // Everyone else gets there: the room counts over the last frame, and moves on.
     room.member_reaches_up_next("Mika".into());
     room.member_reaches_up_next("Ren".into());
     let (view, members, moved) = until_from(&engine, (Some(view), members), |_, _, r| {
@@ -2654,6 +2657,14 @@ fn the_rooms_up_next_plays_in_the_window_the_episode_ended_in() {
                 if episode == "10")
         })
     });
+    // No starting screen through the count: nothing is found for the next episode until the
+    // room's play of it.
+    let starting = |e: &&Event| {
+        matches!(e, Event::PlayerUi { playback: p, ui: kaeri_model::hosted::PlayerUi::Starting { .. } }
+            if *p == playback)
+    };
+    let counted: Vec<&Event> = read[last_second..].iter().chain(&moved).collect();
+    assert!(!counted.iter().any(starting), "a starting screen in the count: {counted:?}");
     let started = moved.iter().position(|e| matches!(e, Event::RoomStarted { .. })).unwrap();
     play_like_the_app(&engine, &moved[started..]);
     let (_, _, played) = until_from(&engine, (Some(view), members), move |_, _, r| {
@@ -2688,7 +2699,7 @@ fn an_episode_ending_after_the_rooms_up_next_was_cancelled_closes_its_window() {
     let cancel = || {
         engine.send(Command::Room(RoomCommand::CancelUpNext));
     };
-    let (_, _, playback, read) = a_player_ends_at_the_rooms_end(&engine, &room, cancel);
+    let (_, _, playback, read, _) = a_player_ends_at_the_rooms_end(&engine, &room, cancel);
     assert!(
         read.iter().any(|e| matches!(e, Event::PlaybackEnded { rolling_on: false, .. })),
         "{read:?}"
@@ -2706,7 +2717,8 @@ fn a_window_kept_for_the_rooms_up_next_closes_when_it_is_cancelled() {
     let engine = engine(&root);
     let room = Arc::clone(&engine).start_fake_room();
     assert!(room.stage(FfiRoomScene::Watching));
-    let (view, members, playback, read) = a_player_ends_at_the_rooms_end(&engine, &room, || {});
+    let (view, members, playback, read, _) =
+        a_player_ends_at_the_rooms_end(&engine, &room, || {});
     assert!(
         read.iter().any(|e| matches!(e, Event::PlaybackEnded { rolling_on: true, .. })),
         "{read:?}"
