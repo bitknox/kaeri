@@ -2587,6 +2587,138 @@ fn play_next_now_from_a_queued_up_next_plays_exactly_that_episode() {
     engine.shutdown();
 }
 
+/// A player of the room's episode 9 that plays to its file's end a moment before the room
+/// does: the room as it was at the end's PlaybackEnded, the playback, and what was read from
+/// its start. `before` runs as the player gets to the end, just before its file ends.
+fn a_player_ends_at_the_rooms_end(
+    engine: &Arc<FfiEngine>,
+    room: &kaeri_ffi::FfiFakeRoom,
+    before: impl FnOnce(),
+) -> (RoomView, Vec<RoomMember>, kaeri_model::playback::PlaybackId, Vec<Event>) {
+    let (view, members, read) = until(engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(engine, &read);
+    let (view, members, mut read) = until_from(engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    player_says(engine, playback, PlayerReport::FileLoaded);
+    player_has(engine, playback, "duration", "1440.0");
+    player_has(engine, playback, "pause", "false");
+    player_has(engine, playback, "time-pos", &format!("{:.2}", view.position.unwrap_or(0.0)));
+    // The room goes to just before the end; this player follows, and gets there a moment early.
+    room.member_seeks("Mika".into(), 1436.0);
+    let (view, members, later) = until_from(engine, (Some(view), members), |v, _, _| {
+        v.position.is_some_and(|p| p >= 1436.0)
+    });
+    read.extend(later);
+    player_has(engine, playback, "time-pos", "1436.00");
+    before();
+    thread::sleep(Duration::from_millis(300));
+    player_has(engine, playback, "time-pos", "1439.50");
+    player_ends(engine, playback);
+    let (view, members, later) = until_from(engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::PlaybackEnded { .. }))
+    });
+    read.extend(later);
+    (view, members, playback, read)
+}
+
+/// Whether `event` closes the window `playback` drives.
+fn closes(event: &Event, playback: kaeri_model::playback::PlaybackId) -> bool {
+    matches!(event, Event::PlayerOps { playback: p, ops }
+        if *p == playback && ops.contains(&PlayerOp::Close))
+}
+
+/// Session F119: in a room, the player closed at an episode's end and opened again for the
+/// room's Up next, a close and an open. The window is kept: the end says it rolls on, and the
+/// room's move on plays the next episode in the same window, staged as a roll on alone is.
+#[test]
+fn the_rooms_up_next_plays_in_the_window_the_episode_ended_in() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback, read) = a_player_ends_at_the_rooms_end(&engine, &room, || {});
+    assert!(
+        read.iter().any(|e| matches!(e, Event::PlaybackEnded { rolling_on: true, .. })),
+        "the end rolls on: {read:?}"
+    );
+    // Everyone else gets there: the room counts, and moves on.
+    room.member_reaches_up_next("Mika".into());
+    room.member_reaches_up_next("Ren".into());
+    let (view, members, moved) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| {
+            matches!(e, Event::RoomStarted { episode, kind: RoomStartKind::MoveOn, .. }
+                if episode == "10")
+        })
+    });
+    let started = moved.iter().position(|e| matches!(e, Event::RoomStarted { .. })).unwrap();
+    play_like_the_app(&engine, &moved[started..]);
+    let (_, _, played) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| loads(e).is_some_and(|p| p != playback))
+    });
+    let next = played.iter().find_map(loads).filter(|p| *p != playback).unwrap();
+    assert!(
+        played
+            .iter()
+            .any(|e| matches!(e, Event::PlaybackStaged { episode, .. } if episode == "10")),
+        "staged as a roll on: {played:?}"
+    );
+    let all: Vec<&Event> = read.iter().chain(&moved).chain(&played).collect();
+    assert!(!all.iter().any(|e| closes(e, playback)), "the window closed: {all:?}");
+    let opens = |e: &&Event| {
+        matches!(e, Event::PlayerOps { playback: p, ops }
+            if *p == next && ops.iter().any(|op| matches!(op, PlayerOp::Open { .. })))
+    };
+    assert!(!played.iter().any(|e| opens(&e)), "a new window: {played:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F119: an Up next cancelled before the end keeps nothing: the end doesn't roll on, and the
+/// window closes as it always has.
+#[test]
+fn an_episode_ending_after_the_rooms_up_next_was_cancelled_closes_its_window() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let cancel = || {
+        engine.send(Command::Room(RoomCommand::CancelUpNext));
+    };
+    let (_, _, playback, read) = a_player_ends_at_the_rooms_end(&engine, &room, cancel);
+    assert!(
+        read.iter().any(|e| matches!(e, Event::PlaybackEnded { rolling_on: false, .. })),
+        "{read:?}"
+    );
+    assert!(read.iter().any(|e| closes(e, playback)), "the window stays: {read:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F119: a window kept for the room's Up next that the room then cancels closes at once, not
+/// after the two minutes a kept window waits at most.
+#[test]
+fn a_window_kept_for_the_rooms_up_next_closes_when_it_is_cancelled() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback, read) = a_player_ends_at_the_rooms_end(&engine, &room, || {});
+    assert!(
+        read.iter().any(|e| matches!(e, Event::PlaybackEnded { rolling_on: true, .. })),
+        "{read:?}"
+    );
+    engine.send(Command::Room(RoomCommand::CancelUpNext));
+    let _ = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| closes(e, playback))
+    });
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F9: after a new invite, someone joined by the old one. Their sync ask on the
 /// retired key let them in here ("Kai joined", the room paused for Kai loading), answered on a
 /// key they can't read, and left a ghost. The retired key admits no one; a member still on it
