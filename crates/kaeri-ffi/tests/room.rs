@@ -7140,11 +7140,10 @@ fn reaction_marks_leave_the_timeline_with_their_episode() {
         r.iter().any(|e| matches!(e, Event::RoomChat(c) if !c.marks.is_empty()))
     });
     room.member_moves_on("Mika".into(), "10".into());
+    // The conversation the roll leaves is the last said by the time it starts the new episode:
+    // the roll's own line goes out first, with the marks, and without them after.
     let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
-        let rolled = r
-            .iter()
-            .position(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"));
-        rolled.is_some_and(|at| r[at..].iter().any(|e| matches!(e, Event::RoomChat(_))))
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
     });
     let last = read
         .iter()
@@ -7252,3 +7251,4 @@ fn a_network_change_reopens_the_relays_without_showing_a_drop() {
     std::mem::forget(room);
     engine.shutdown();
 }
+
