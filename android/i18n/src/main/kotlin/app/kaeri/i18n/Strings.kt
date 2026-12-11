@@ -12388,6 +12388,14 @@ object Strings {
     fun roomLinePausedAt(context: Context, at: String): String =
         context.getString(R.string.room_line_paused_at, at)
 
+    /** Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room. */
+    fun roomLineMovedTo(context: Context, name: String, at: String): String =
+        context.getString(R.string.room_line_moved_to, name, at)
+
+    /** Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room. */
+    fun roomLineYouMovedTo(context: Context, at: String): String =
+        context.getString(R.string.room_line_you_moved_to, at)
+
     /** Second line while one of the room's relays is not answering. */
     fun roomLineRelaysDown(context: Context, count: Int, total: Int): String =
         context.resources.getQuantityString(R.plurals.room_line_relays_down, count, count, total)

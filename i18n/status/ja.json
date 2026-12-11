@@ -24373,6 +24373,18 @@
     "by": "agent",
     "at": "2026-12-05"
   },
+  "room-line-moved-to": {
+    "source": "ae0482b6e59d",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-11"
+  },
+  "room-line-you-moved-to": {
+    "source": "c063a05d2d21",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-11"
+  },
   "room-member-kind-android-phone": {
     "source": "2513218f549f",
     "state": "draft",

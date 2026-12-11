@@ -1,3 +1,5 @@
+room-line-moved-to = { $name } odayı { $at } noktasına aldı
+room-line-you-moved-to = Odayı { $at } noktasına aldın
 room-state-catching-up = Yetişiyor
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone

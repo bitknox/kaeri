@@ -3227,6 +3227,8 @@
     </plurals>
     <string name="notif_chapter_hidden">Nuovo capitolo</string>
     <string name="notif_chapter_read">Leggi</string>
+    <string name="room_line_moved_to">%1$s ha spostato la stanza a %2$s</string>
+    <string name="room_line_you_moved_to">Hai spostato la stanza a %1$s</string>
     <string name="room_state_catching_up">In recupero</string>
     <string name="room_member_kind_mac">Mac</string>
     <string name="room_member_kind_iphone">iPhone</string>

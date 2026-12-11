@@ -11516,6 +11516,14 @@
     <value>[àţ {at}~~]</value>
     <comment>Second line while the room is paused: the place it paused at.</comment>
   </data>
+  <data name="RoomLineMovedTo" xml:space="preserve">
+    <value>[{name} ɱöṽéð îţ ţö {at}~~~~~~]</value>
+    <comment>Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.</comment>
+  </data>
+  <data name="RoomLineYouMovedTo" xml:space="preserve">
+    <value>[Ýöü ɱöṽéð îţ ţö {at}~~~~~~]</value>
+    <comment>Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.</comment>
+  </data>
   <data name="RoomLineRelaysDown_one" xml:space="preserve">
     <value>[{count} öƒ {total} ŕéļàýš îšñ'ţ àñšŵéŕîñĝ · ţĥé ŕööɱ çàŕŕîéš öñ~~~~~~~~~~~~~~~~~]</value>
     <comment>Second line while one of the room's relays is not answering.</comment>

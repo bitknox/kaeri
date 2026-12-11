@@ -8171,6 +8171,12 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Lire</value>
   </data>
+  <data name="RoomLineMovedTo" xml:space="preserve">
+    <value>{name} a déplacé le salon à {at}</value>
+  </data>
+  <data name="RoomLineYouMovedTo" xml:space="preserve">
+    <value>Vous avez déplacé le salon à {at}</value>
+  </data>
   <data name="RoomStateCatchingUp" xml:space="preserve">
     <value>Rattrapage en cours</value>
   </data>

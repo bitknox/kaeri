@@ -2981,6 +2981,8 @@
     </plurals>
     <string name="notif_chapter_hidden">新しい章</string>
     <string name="notif_chapter_read">読む</string>
+    <string name="room_line_moved_to">%1$s が %2$s に移動しました</string>
+    <string name="room_line_you_moved_to">%1$s に移動しました</string>
     <string name="room_state_catching_up">追いつき中</string>
     <string name="room_member_kind_mac">Mac</string>
     <string name="room_member_kind_iphone">iPhone</string>

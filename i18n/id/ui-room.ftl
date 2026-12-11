@@ -1,3 +1,5 @@
+room-line-moved-to = { $name } memindahkan ruang ke { $at }
+room-line-you-moved-to = Kamu memindahkan ruang ke { $at }
 room-state-catching-up = Mengejar
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone

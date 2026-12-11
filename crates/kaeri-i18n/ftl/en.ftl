@@ -11913,6 +11913,12 @@ room-line-you-paused = You paused
 # Second line while the room is paused: the place it paused at.
 room-line-paused-at = at { $at }
 
+# Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+room-line-moved-to = { $name } moved it to { $at }
+
+# Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.
+room-line-you-moved-to = You moved it to { $at }
+
 # Second line while one of the room's relays is not answering.
 room-line-relays-down =
     { $count ->

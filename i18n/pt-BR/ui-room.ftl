@@ -1,3 +1,5 @@
+room-line-moved-to = { $name } moveu a sala para { $at }
+room-line-you-moved-to = Você moveu a sala para { $at }
 room-state-catching-up = Alcançando
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone

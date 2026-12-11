@@ -10737,6 +10737,12 @@ notif-chapter-hidden = Bab baru
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Baca
 
+# Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+room-line-moved-to = { $name } memindahkan ruang ke { $at }
+
+# Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.
+room-line-you-moved-to = Kamu memindahkan ruang ke { $at }
+
 # State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
 room-state-catching-up = Mengejar
 
