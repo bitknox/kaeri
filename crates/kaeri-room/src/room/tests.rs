@@ -308,6 +308,8 @@ fn a_member_carried_past_without_a_live_word_is_still_coming() {
             None,
         )
         .expect("the seek");
+    // Heard lately (a heartbeat), but not ready for the seek's wait.
+    status(&mut room, "r", watching(Some(wseq)), 24_000);
     room.write(
         25_000,
         25_000,
@@ -322,6 +324,8 @@ fn a_member_carried_past_without_a_live_word_is_still_coming() {
     assert_eq!(room.word(&r(&room), 26_000), Word::Loading);
     assert_eq!(room.coming_since(&r(&room)), Some(25_000));
     assert_eq!(room.carried_past(26_000).len(), 1);
+    // Not heard for 15 s while still coming: Reconnecting, as in the wait (E13).
+    assert_eq!(room.word(&r(&room), 39_500), Word::Reconnecting);
     status(&mut room, "r", watching(Some(seek.wseq)), 27_000);
     assert_eq!(room.word(&r(&room), 27_000), Word::Watching);
     assert!(room.carried_past(27_000).is_empty());
