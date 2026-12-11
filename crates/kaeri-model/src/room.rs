@@ -187,6 +187,9 @@ pub enum WaitReason {
     Seeking,
     /// Stalled mid-episode, in a room of 5 or fewer.
     Buffering,
+    /// Not heard for a while (its device may be offline): its row reads Reconnecting while the
+    /// room still waits for it (0.6.1 E13).
+    Reconnecting,
 }
 
 /// Someone carried on past those still loading.

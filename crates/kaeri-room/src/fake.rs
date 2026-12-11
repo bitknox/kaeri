@@ -1348,6 +1348,21 @@ impl FakeRoom {
         m.auto_ready = false;
     }
 
+    /// `name` went quiet `secs` ago and stays so: frozen, its last word backdated, short of
+    /// Reconnecting while `secs` is under its limit.
+    pub fn member_quiet_for(&self, name: &str, secs: f64) {
+        let mut state = self.bus.lock();
+        let Some(m) = state.members.get_mut(name) else { return };
+        m.silent = true;
+        m.auto_ready = false;
+        let mid = m.mid.clone();
+        for device in state.devices.values() {
+            let _ = device
+                .tx
+                .send(Heard::Backdate { mid: mid.clone(), ms: (secs * 1000.0) as i64 });
+        }
+    }
+
     pub fn member_drops(&self, name: &str) {
         let mut state = self.bus.lock();
         let Some(m) = state.members.get_mut(name) else { return };

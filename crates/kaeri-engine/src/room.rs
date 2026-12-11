@@ -4251,6 +4251,7 @@ pub(crate) fn words(kind: &RoomMessageKind) -> String {
                 WaitReason::Loading => t::room_chat_paused_for_loading(&names),
                 WaitReason::Seeking => t::room_chat_paused_for_seeking(&names),
                 WaitReason::Buffering => t::room_chat_paused_for_buffering(&names),
+                WaitReason::Reconnecting => t::room_chat_paused_for_reconnecting(&names),
             }
         }
         K::CarriedOn { by, past } => t::room_chat_carried_on(by, &and(past)),

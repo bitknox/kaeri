@@ -739,8 +739,8 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
     y - area.top()
 }
 
-/// The room's first line at the cap, by why it waits: seeking or buffering when everyone it
-/// waits for is, else loading.
+/// The room's first line at the cap, by why it waits: seeking, buffering or reconnecting when
+/// everyone it waits for is, else loading.
 fn still(room: &RoomView, names: &str, count: i64) -> String {
     let all =
         |reason: WaitReason| room.waiting.iter().filter(|w| !w.you).all(|w| w.reason == reason);
@@ -748,6 +748,8 @@ fn still(room: &RoomView, names: &str, count: i64) -> String {
         t::room_line_still_seeking(names, count)
     } else if all(WaitReason::Buffering) {
         t::room_line_still_buffering(names, count)
+    } else if all(WaitReason::Reconnecting) {
+        t::room_line_still_reconnecting(names, count)
     } else {
         t::room_line_still_loading(names, count)
     }

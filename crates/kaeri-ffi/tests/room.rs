@@ -1526,6 +1526,40 @@ fn a_seek_while_paused_keeps_who_paused_the_room() {
     engine.shutdown();
 }
 
+/// 0.6.1 E13 (R1r step 8b): Android went offline, the iPad sought, and for the 37 s Android was
+/// gone its row and the heading read "Seeking · N s" / "still loading": the room's Reconnecting
+/// limit (40 s) was never reached. A member the room waits for beats every 5 s; one not heard
+/// for 15 s reads Reconnecting, its row and the wait's reason alike, and the room still waits.
+#[test]
+fn a_member_the_room_waits_for_and_cannot_hear_reads_reconnecting() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    // Ren went quiet 12 s ago: under both limits.
+    room.member_quiet_for("Ren".into(), 12.0);
+    room.member_seeks("Mika".into(), 600.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        v.waiting.iter().any(|w| w.name == "Ren")
+            && state(m, "Ren") == Some(MemberState::Loading)
+    });
+    let ren = view.waiting.iter().find(|w| w.name == "Ren").unwrap();
+    assert_eq!(ren.reason, WaitReason::Seeking, "{view:?}");
+    // Past 15 s without a word: still waited for, and Reconnecting.
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        state(m, "Ren") == Some(MemberState::Reconnecting)
+            && v.waiting.iter().any(|w| w.name == "Ren" && w.reason == WaitReason::Reconnecting)
+    });
+    assert!(!view.playing, "{view:?}");
+    // Back and ready: Watching, and the room plays.
+    room.member_returns("Ren".into());
+    room.member_ready("Ren".into());
+    let _ = until_from(&engine, (Some(view), members), |v, m, _| {
+        v.playing && state(m, "Ren") == Some(MemberState::Watching)
+    });
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// 0.6.1 E12 (R1f, F109c): the iPhone froze, the room waited for it, and after Carry on its
 /// row read Watching until it thawed: its last status, though it never reached the room's place.
 /// A member carried past and not yet ready for that wait is still coming: Loading, and named
