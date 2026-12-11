@@ -77,6 +77,26 @@ public class RoomTests
         Assert.Equal("Reconnecting", Rooms.Word(scene, scene.Members[2]));
     }
 
+    /// <summary>Every wait reason has its own words on the wait's second line: a reason the engine adds fails here, not in the app.</summary>
+    [Fact]
+    public void EveryWaitReasonHasItsOwnWords()
+    {
+        var words = new Dictionary<WaitReason, string>
+        {
+            [WaitReason.Loading] = "Loading · 4\u00A0s",
+            [WaitReason.Seeking] = "Seeking · 4\u00A0s",
+            [WaitReason.Buffering] = "Buffering · 4\u00A0s",
+            [WaitReason.Reconnecting] = "Reconnecting",
+        };
+        foreach (var reason in Enum.GetValues<WaitReason>())
+        {
+            Assert.True(words.ContainsKey(reason), $"no expected words for {reason}");
+            var waiting = new[] { Wait("Ren", 4_000, reason) };
+            var line = Rooms.Line(Scene(View(playing: false, waiting: waiting), Three(MemberState.Loading, 4_000)));
+            Assert.Equal(words[reason], line.Detail);
+        }
+    }
+
     /// <summary>0.6.1 E10: a paused room's place names whoever moved it, when that isn't who paused it.</summary>
     [Fact]
     public void APausedRoomsPlaceNamesWhoMovedIt()

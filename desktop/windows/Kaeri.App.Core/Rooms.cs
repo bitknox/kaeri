@@ -226,7 +226,8 @@ public static class Rooms
                 WaitReason.Seeking => RoomWords.Seeking(waitSecs),
                 WaitReason.Loading => RoomWords.Loading(waitSecs),
                 WaitReason.Reconnecting => RoomWords.StateReconnecting,
-                _ => throw new System.ArgumentOutOfRangeException(nameof(shared), shared, "a wait reason with no words"),
+                // Every case is named above; RoomTests walks them all, so a new one fails a test first.
+                _ => throw new System.Diagnostics.UnreachableException($"no words for {shared}"),
             };
             return new RoomLine(RoomWords.PausedFor(who), secs) { Kind = "wait" };
         }
