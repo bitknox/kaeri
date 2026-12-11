@@ -151,6 +151,32 @@ class RollCrossfadeTest {
     }
 
     @Test
+    fun theNextEpisodesUpNextWaitsForItsOwnFileNotTheOldOnesEnd() = runTest {
+        val rig = counting()
+        rig.emit(MpvEvent.property("duration", MpvValue.Real(60.0)))
+        rig.playhead(52.0)
+        rig.settle()
+        // Episode 8 is staged and its Up next (episode 9, from near the end) comes at once, while
+        // mpv still has episode 7 at 52 s of 60: that end is not episode 8's.
+        rig.ui(2u, PlayerUi.Starting(900_001u, "Stardust Wayfarer", "8", null, null, null))
+        rig.ui(2u, PlayerUi.UpNext(NextEpisode("9", "The Last Lamplighter", null), true, null, 10u, 3u))
+        assertFalse("no card over the held frame", rig.model.upNextShown)
+        assertNull(rig.model.corner)
+
+        // Episode 8's own file, near its own end: the card is there.
+        rig.ops(1u, PlayerOp.Stop)
+        rig.ops(2u, PlayerOp.Load("/media/8.mkv", emptyList()))
+        rig.emit(MpvEvent.of(MpvNative.Event.START_FILE))
+        rig.settle()
+        rig.emit(MpvEvent.of(MpvNative.Event.PLAYBACK_RESTART))
+        rig.emit(MpvEvent.property("duration", MpvValue.Real(60.0)))
+        rig.playhead(10.0)
+        assertFalse(rig.model.upNextShown)
+        rig.playhead(58.0)
+        assertTrue(rig.model.upNextShown)
+    }
+
+    @Test
     fun playNowHoldsTheLastFrameAsZeroDoes() = runTest {
         val rig = counting()
         rig.model.playNext()
