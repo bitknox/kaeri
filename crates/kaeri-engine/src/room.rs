@@ -28,7 +28,7 @@ use tokio::sync::mpsc;
 
 use crate::{
     outbox::Outbox,
-    playback::seat::{SeatCue, SeatMessage, SeatReport},
+    playback::seat::{MovingOn, SeatCue, SeatMessage, SeatReport},
     room_chat::Chat,
     services::Services,
     state::EngineState,
@@ -940,6 +940,8 @@ fn begin(
         held: held.clone(),
         place: place.clone(),
         looks: engine.room_looks.clone(),
+        party: services.party.clone(),
+        slot: services.slot.clone(),
     };
     let episodes = Episodes::default();
     // A new room started from the episode this device plays: the room waits for that player's
@@ -973,6 +975,58 @@ struct Env {
     name_chosen: bool,
     /// This device's own looks, whose words a join hears as its own (session F96).
     looks: OwnLooks,
+    /// Where playbacks find the room, and the window a playback keeps for the room's Up next.
+    party: crate::playback::seat::PartyHub,
+    slot: crate::playback::slot::PlayerSlot,
+}
+
+/// The player window kept for the room's Up next (F119), as the room's task sees it: a
+/// playback of the room's episode that plays to its end keeps its window while the room's Up
+/// next will move everyone on, and the room's move on plays the next episode in it. A window
+/// kept for a move on the room no longer makes closes at once, not after the two minutes a
+/// kept window waits at most; so does one the room leaves behind.
+struct KeptForUpNext {
+    party: crate::playback::seat::PartyHub,
+    slot: crate::playback::slot::PlayerSlot,
+    /// Where the room's Up next will take everyone, as last said.
+    said: Option<MovingOn>,
+    /// The episode the room moved on to, whose play takes the kept window.
+    moved_to: Option<(AnilistId, String)>,
+}
+
+impl KeptForUpNext {
+    fn new(
+        party: crate::playback::seat::PartyHub,
+        slot: crate::playback::slot::PlayerSlot,
+    ) -> Self {
+        Self { party, slot, said: None, moved_to: None }
+    }
+
+    /// Say where the room's Up next will take everyone now, from the room's episode `ep`.
+    fn say(&mut self, now: Option<MovingOn>, ep: Option<(AnilistId, String)>) {
+        if now == self.said {
+            return;
+        }
+        let was = std::mem::replace(&mut self.said, now.clone());
+        self.party.set_moving_on(now);
+        // Moved on to the episode the window was kept for: the room's play of it takes it.
+        if was.is_some_and(|was| ep.as_ref() == Some(&was.to)) {
+            self.moved_to = ep;
+            return;
+        }
+        if self.moved_to.is_some() && self.moved_to != ep {
+            self.moved_to = None;
+        }
+        if self.moved_to.is_none() {
+            self.slot.release_party();
+        }
+    }
+}
+
+impl Drop for KeptForUpNext {
+    fn drop(&mut self) {
+        self.slot.release_party();
+    }
 }
 
 /// Look into a room without anyone seeing: an invite's, or a recent room's (`room_id`).
@@ -1330,6 +1384,8 @@ struct Task {
     replays: Vec<kaeri_room::wire::Body>,
     /// The room's episode and the next, for the engine's plays.
     episodes: Episodes,
+    /// The window kept for the room's Up next.
+    kept: KeptForUpNext,
     /// What recent rooms last kept of this room: its id, episode, title and who was there.
     remembered: Option<(String, Ep, String, Vec<String>)>,
 }
@@ -2137,10 +2193,21 @@ impl Task {
         }
     }
 
-    /// The room's episode and its next, for [`play_in_room`] on the engine's side.
-    fn publish_episodes(&self) {
+    /// The room's episode and its next, for [`play_in_room`] on the engine's side, and where
+    /// its Up next will take everyone, for the playback's window (see [`KeptForUpNext`]).
+    fn publish_episodes(&mut self) {
         let now = self.room.playhead().map(|h| (h.ep.clone(), h.next.clone()));
         *self.episodes.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = now;
+        let head = self.room.playhead();
+        let ep = head.map(|h| (AnilistId::new(h.ep.0), h.ep.1.clone()));
+        let moving_on = head
+            .filter(|h| !matches!(h.up, Up::Cancelled))
+            .and_then(|h| Some((h, h.next.as_ref()?)))
+            .map(|(h, next)| MovingOn {
+                from: (AnilistId::new(h.ep.0), h.ep.1.clone()),
+                to: (AnilistId::new(next.0), next.1.clone()),
+            });
+        self.kept.say(moving_on, ep);
     }
 
     fn refresh(&mut self) {
@@ -4162,6 +4229,7 @@ async fn run(
     let me = identity.mid();
     let session = link.session.pubkey();
     let hidden = env.hidden;
+    let kept = KeptForUpNext::new(env.party.clone(), env.slot.clone());
     let mut task = Task {
         env,
         name: name.clone(),
@@ -4238,6 +4306,7 @@ async fn run(
         alive_stamped: 0,
         replays: Vec::new(),
         episodes,
+        kept,
         remembered: None,
     };
     task.room.set_relays(task.target.relays.clone(), 0);

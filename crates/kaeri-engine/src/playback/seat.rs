@@ -91,12 +91,28 @@ pub struct PartyHub {
     party: Arc<Mutex<Option<mpsc::UnboundedSender<SeatMessage>>>>,
     /// Counts the parties opened, for a playback under way to take a seat at a new one.
     opened: Arc<watch::Sender<u64>>,
+    /// Where the party's Up next will take everyone: see [`MovingOn`].
+    moving_on: Arc<Mutex<Option<MovingOn>>>,
 }
 
 impl Default for PartyHub {
     fn default() -> Self {
-        Self { party: Arc::default(), opened: Arc::new(watch::channel(0).0) }
+        Self {
+            party: Arc::default(),
+            opened: Arc::new(watch::channel(0).0),
+            moving_on: Arc::default(),
+        }
     }
+}
+
+/// The party's Up next will move everyone from episode `from` to `to`: a playback of `from`
+/// that plays to its end keeps its window for `to`, which the party plays in it (F119), as a
+/// roll on alone does. Written by the party while it has a next episode and its Up next is not
+/// cancelled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovingOn {
+    pub from: (AnilistId, String),
+    pub to: (AnilistId, String),
 }
 
 /// A playback of this episode takes its seat at a party that opens this late after it opens
@@ -147,8 +163,26 @@ impl PartyHub {
     pub fn open(&self) -> mpsc::UnboundedReceiver<SeatMessage> {
         let (tx, rx) = mpsc::unbounded_channel();
         *self.lock() = Some(tx);
+        *self.moving_on_lock() = None;
         self.opened.send_modify(|count| *count += 1);
         rx
+    }
+
+    /// The party says where its Up next will take everyone, or that it won't.
+    pub fn set_moving_on(&self, moving_on: Option<MovingOn>) {
+        *self.moving_on_lock() = moving_on;
+    }
+
+    /// Where the party's Up next will take everyone, while a party is going.
+    pub fn moving_on(&self) -> Option<MovingOn> {
+        if !self.is_open() {
+            return None;
+        }
+        self.moving_on_lock().clone()
+    }
+
+    fn moving_on_lock(&self) -> std::sync::MutexGuard<'_, Option<MovingOn>> {
+        self.moving_on.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Whether a party is going.

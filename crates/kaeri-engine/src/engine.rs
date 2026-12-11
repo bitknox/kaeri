@@ -1385,10 +1385,17 @@ impl Actor {
             return Vec::new();
         }
         // In a room an episode's end never rolls on here: the seat told the room this device
-        // reached its Up next point, and the room's Up next moves everyone together.
+        // reached its Up next point, and the room's Up next moves everyone together. When the
+        // window was kept for it, the end says it rolls on all the same (F119): the room's move
+        // on plays in that window and is staged as a roll on is, and a room that won't move on
+        // closes it (see `PlayerSlot::release_party`).
         #[cfg(feature = "room")]
-        if matches!(event, Event::PlaybackEnded { .. }) && crate::room::is_going(&self.state) {
+        if let Event::PlaybackEnded { ending, rolling_on, .. } = event
+            && crate::room::is_going(&self.state)
+        {
             self.services.prefetch.clear();
+            *rolling_on = matches!(ending, kaeri_model::playback::Ending::Complete { .. })
+                && self.services.slot.holds_for_party();
             return Vec::new();
         }
         // As the show that ended has it: a show can skip filler, or not, for itself.

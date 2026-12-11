@@ -7,7 +7,9 @@
 //!
 //! Nothing guarantees a successor arrives — resolution can fail, or the viewer can walk away —
 //! so a parked window that nobody claims within [`PARK_LIMIT`] is closed, and a playback that
-//! knows it will not need it (a failed resolution, a watch party) releases it at once.
+//! knows it will not need it (a failed resolution) releases it at once. In a watch party the
+//! window is kept for the party's Up next ([`PlayerSlot::park_for_party`]), and the party lets it
+//! go at once when its Up next won't come ([`PlayerSlot::release_party`]).
 
 use std::{
     sync::{
@@ -103,11 +105,14 @@ impl RendererMemory {
     }
 }
 
+/// A parked player: the park's token, whether a watch party's Up next keeps it, and the player.
+type Parked = (u64, bool, Player);
+
 /// At most one parked player, shared by every playback the task runner starts, and what the
 /// renderer refused in any of them.
 #[derive(Clone, Default)]
 pub struct PlayerSlot {
-    parked: Arc<Mutex<Option<(u64, Player)>>>,
+    parked: Arc<Mutex<Option<Parked>>>,
     generation: Arc<AtomicU64>,
     renderer: RendererMemory,
 }
@@ -120,9 +125,19 @@ impl PlayerSlot {
 
     /// Keep a player for whichever playback comes next.
     pub fn park(&self, player: Player) {
+        self.park_as(player, false);
+    }
+
+    /// Keep a player for the watch party's Up next, which plays the party's next episode in it:
+    /// the party lets it go when its Up next won't come (see [`Self::release_party`]).
+    pub fn park_for_party(&self, player: Player) {
+        self.park_as(player, true);
+    }
+
+    fn park_as(&self, player: Player, party: bool) {
         let token = self.generation.fetch_add(1, Ordering::Relaxed);
-        let replaced = self.lock().replace((token, player));
-        if let Some((_, old)) = replaced {
+        let replaced = self.lock().replace((token, party, player));
+        if let Some((_, _, old)) = replaced {
             tokio::spawn(old.link.shutdown());
         }
 
@@ -133,13 +148,13 @@ impl PlayerSlot {
             tokio::time::sleep(PARK_LIMIT).await;
             let expired = {
                 let mut parked = slot.lock();
-                if parked.as_ref().is_some_and(|(t, _)| *t == token) {
+                if parked.as_ref().is_some_and(|(t, _, _)| *t == token) {
                     parked.take()
                 } else {
                     None
                 }
             };
-            if let Some((_, player)) = expired {
+            if let Some((_, _, player)) = expired {
                 tracing::info!("no playback claimed the waiting player; closing it");
                 player.link.shutdown().await;
             }
@@ -150,7 +165,7 @@ impl PlayerSlot {
     /// meanwhile. One parked for another place is closed: a play that casts leaves no window
     /// waiting here, and one that plays here leaves no TV showing the loading screen.
     pub fn take(&self, target: &PlayerTarget) -> Option<Player> {
-        let (_, mut player) = self.lock().take()?;
+        let (_, _, mut player) = self.lock().take()?;
         if !player.link.is_alive() {
             return None;
         }
@@ -166,12 +181,35 @@ impl PlayerSlot {
 
     /// Close the parked player: the playback it was waiting for is not coming.
     pub fn release(&self) {
-        if let Some((_, player)) = self.lock().take() {
+        if let Some((_, _, player)) = self.lock().take() {
             tokio::spawn(player.link.shutdown());
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<(u64, Player)>> {
+    /// Whether a player is parked for the watch party's Up next, its window still open.
+    pub fn holds_for_party(&self) -> bool {
+        self.lock().as_ref().is_some_and(|(_, party, player)| *party && player.link.is_alive())
+    }
+
+    /// Close the player parked for the watch party's Up next, if one is: the party's Up next
+    /// won't play in it (cancelled, another episode, the party left). Any other parked player
+    /// stays for the playback it waits for.
+    pub fn release_party(&self) {
+        let released = {
+            let mut parked = self.lock();
+            if parked.as_ref().is_some_and(|(_, party, _)| *party) {
+                parked.take()
+            } else {
+                None
+            }
+        };
+        if let Some((_, _, player)) = released {
+            tracing::info!("the party's Up next won't come; closing the waiting player");
+            tokio::spawn(player.link.shutdown());
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Parked>> {
         // A poisoned lock means a panic mid-swap; the value is still a valid Option.
         self.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -180,6 +218,48 @@ impl PlayerSlot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::playback::link::{
+        PlayerOpener,
+        fake::{Call, ScriptedOpener},
+    };
+
+    /// A window the scripted opener opened, and the opener, which writes down its calls.
+    async fn window(scratch: &tempfile::TempDir) -> (ScriptedOpener, Player) {
+        let opener = ScriptedOpener::new(scratch.path(), Vec::new());
+        let (link, events) = opener.open(&Default::default()).await.unwrap();
+        (opener, Player::new(link, events))
+    }
+
+    async fn settled() {
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    /// F119: the party lets go of the window it kept for its Up next, at once, and never of one
+    /// kept for another playback.
+    #[tokio::test]
+    async fn the_party_releases_only_the_window_kept_for_its_up_next() {
+        let scratch = tempfile::tempdir().unwrap();
+        let slot = PlayerSlot::default();
+
+        let (opener, player) = window(&scratch).await;
+        slot.park(player);
+        assert!(!slot.holds_for_party());
+        slot.release_party();
+        settled().await;
+        assert!(!opener.calls().contains(&Call::Shutdown), "not the party's to close");
+        assert!(slot.take(&PlayerTarget::Local).is_some(), "still kept for its playback");
+
+        let (opener, player) = window(&scratch).await;
+        slot.park_for_party(player);
+        assert!(slot.holds_for_party());
+        slot.release_party();
+        settled().await;
+        assert!(opener.calls().contains(&Call::Shutdown), "closed at once");
+        assert!(!slot.holds_for_party());
+        assert!(slot.take(&PlayerTarget::Local).is_none());
+    }
 
     #[test]
     fn the_renderer_memory_keeps_each_refused_file_once_for_every_window_until_cleared() {
