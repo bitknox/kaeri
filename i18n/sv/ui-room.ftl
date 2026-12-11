@@ -1,3 +1,9 @@
+room-line-still-reconnecting = { $count ->
+    [one] { $names } återansluter fortfarande
+   *[other] { $names } återansluter fortfarande
+ }
+room-line-moved-to = { $name } flyttade rummet till { $at }
+room-line-you-moved-to = Du flyttade rummet till { $at }
 room-state-catching-up = Kommer ikapp
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone
@@ -10,6 +16,9 @@ room-member-kind-windows = Windows-dator
 room-member-kind-terminal = Dator
 room-guest-name = Gäst
 room-bar-label = { $show }, du tittar tillsammans med { $names }
+room-chat-picked-up = { $name } tog upp rummet igen · Avsnitt { $episode }
+room-chat-you-picked-up = Du tog upp rummet igen · Avsnitt { $episode }
+room-chat-paused-for-reconnecting = Pausat för { $names } · återansluter
 room-chat-name-changed = { $old } heter nu { $name }
 room-chat-you-name-changed = Du heter nu { $name }
 room-name-title = Ditt namn i rum

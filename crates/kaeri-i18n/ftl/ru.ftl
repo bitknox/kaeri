@@ -11136,6 +11136,12 @@ notif-chapter-hidden = Новая глава
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Читать
 
+# Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+room-line-moved-to = { $name }: комната перемотана на { $at }
+
+# Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.
+room-line-you-moved-to = Вы перемотали комнату на { $at }
+
 # State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
 room-state-catching-up = Догоняет
 
@@ -11163,6 +11169,15 @@ room-guest-name = Гость
 
 # Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
 room-bar-label = { $show }, вы смотрите вместе с { $names }
+
+# Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".
+room-chat-picked-up = { $name }: комната снова открыта · Эпизод { $episode }
+
+# Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
+room-chat-you-picked-up = Вы снова открыли комнату · Эпизод { $episode }
+
+# Chat line: the room waits for people who stopped answering (their device may be offline).
+room-chat-paused-for-reconnecting = Пауза: ждём { $names } · переподключение
 
 # Chat line: someone in the room changed their name. Their earlier lines keep the old one.
 room-chat-name-changed = { $old } теперь { $name }

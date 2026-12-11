@@ -51,6 +51,9 @@ struct Net {
     /// The runtimes whose links say their relays as a real pool does: none up at first, then
     /// the ones that are (session F67). Per runtime, so one test's asking reaches no other.
     pool_like: std::collections::HashSet<tokio::runtime::Id>,
+    /// Runtimes whose links refresh as a real pool does: every socket closes at once and opens
+    /// again a moment later.
+    refresh_like: std::collections::HashSet<tokio::runtime::Id>,
 }
 
 /// The runtime this runs on, when it runs on one: each test's engine has its own.
@@ -70,6 +73,7 @@ fn net<T>(f: impl FnOnce(&mut Net) -> T) -> T {
         clock: None,
         dead: Vec::new(),
         pool_like: std::collections::HashSet::new(),
+        refresh_like: std::collections::HashSet::new(),
     });
     f(net)
 }
@@ -144,6 +148,10 @@ struct Device {
 struct BusState {
     devices: BTreeMap<u64, Device>,
     members: BTreeMap<String, Scripted>,
+    /// Members relaunched afresh, whose old selves went quiet.
+    relaunched: Vec<Mid>,
+    /// How many times a device refreshed its relays.
+    refreshes: u32,
     swallow_chat: bool,
     /// A device's own chat and reactions come back to it this late, ms; everyone else hears
     /// them at once (F59: "Couldn't send", then the late echo).
@@ -416,6 +424,7 @@ impl Bus {
     fn subscribe(self: &Arc<Self>, secret: [u8; 16], relays: Vec<String>) -> Link {
         let here = runtime();
         let like_a_pool = net(|net| here.is_some_and(|id| net.pool_like.contains(&id)));
+        let refreshes = net(|net| here.is_some_and(|id| net.refresh_like.contains(&id)));
         let (tx, heard) = mpsc::unbounded_channel();
         let (out, mut rx) = mpsc::unbounded_channel::<Out>();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -501,7 +510,38 @@ impl Bus {
                         Out::Rekey(secret) => {
                             net(|net| net.buses.insert(secret, Arc::clone(&bus)));
                         }
-                        Out::Refresh | Out::Relays(_) => {}
+                        Out::Refresh => {
+                            bus.lock().refreshes += 1;
+                            if !refreshes {
+                                continue;
+                            }
+                            // A pool's refresh: every socket closes at once, and each opens again
+                            // a moment later. What was sent meanwhile still goes.
+                            let Some(tx) = bus.lock().devices.get(&id).map(|d| d.tx.clone())
+                            else {
+                                continue;
+                            };
+                            let relays = bus.lock().relays.clone();
+                            let down = relays
+                                .iter()
+                                .map(|r| RelayState {
+                                    healthy: false,
+                                    rtt_ms: None,
+                                    ..r.clone()
+                                })
+                                .collect();
+                            let _ = tx.send(Heard::Relays(down));
+                            let _ = tx.send(Heard::Up { relays_up: 0 });
+                            let bus = Arc::clone(&bus);
+                            tokio::spawn(async move {
+                                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                                let relays = bus.lock().relays.clone();
+                                let up = relays.iter().filter(|r| r.healthy).count() as u32;
+                                let _ = tx.send(Heard::Relays(relays));
+                                let _ = tx.send(Heard::Up { relays_up: up });
+                            });
+                        }
+                        Out::Relays(_) => {}
                     }
                 }
                 bus.lock().devices.remove(&id);
@@ -739,6 +779,9 @@ impl Bus {
     }
 }
 
+/// Every scripted member's kind of device, which its Hello says.
+const KIND: &str = "computer";
+
 /// Every 10 s each scripted member that isn't dropped says it's there.
 async fn heartbeats(bus: Weak<Bus>) {
     loop {
@@ -868,6 +911,7 @@ impl FakeRoom {
         let keys = crate::keys::Session::new();
         let session = keys.pubkey();
         let mut room = Room::new(&mid, name, &session, now);
+        room.set_my_kind(KIND);
         // It knows the room as the others do.
         let answer = {
             let state = self.bus.lock();
@@ -903,7 +947,7 @@ impl FakeRoom {
             Message::Hello {
                 name: name.to_owned(),
                 app: "0.6".into(),
-                caps: vec![],
+                caps: vec![format!("{}{KIND}", crate::wire::CAP_KIND)],
                 idpk: String::new(),
                 idsig: String::new(),
             },
@@ -1258,6 +1302,67 @@ impl FakeRoom {
         }
     }
 
+    /// `name`'s app is launched afresh (a new home): a new member joins under the same name and
+    /// kind, and the script calls it `name` from now on. `old_lives`: the old one goes on too, as
+    /// `{name} (before)` (two people with one name); else it went quiet 25 s before the join
+    /// (0.6.1 E17).
+    pub fn member_relaunches_fresh(&self, name: &str, old_lives: bool) {
+        let mid = {
+            let mut state = self.bus.lock();
+            let Some(old) = state.members.remove(name) else { return };
+            let mid = old.mid.clone();
+            if old_lives {
+                state.members.insert(format!("{name} (before)"), old);
+            } else {
+                state.relaunched.push(mid.clone());
+            }
+            mid
+        };
+        if !old_lives {
+            for device in self.bus.lock().devices.values() {
+                let _ = device.tx.send(Heard::Backdate { mid: mid.clone(), ms: 25_000 });
+            }
+        }
+        self.add_member(name);
+    }
+
+    /// The old members [`FakeRoom::member_relaunches_fresh`] left quiet are silent past the Left
+    /// timeout now.
+    pub fn relaunched_go_past_left(&self) {
+        let state = self.bus.lock();
+        for mid in &state.relaunched {
+            for device in state.devices.values() {
+                let _ = device
+                    .tx
+                    .send(Heard::Backdate { mid: mid.clone(), ms: crate::room::LEFT_AFTER });
+            }
+        }
+    }
+
+    /// `name`'s device freezes: it sends nothing and readies for no wait, and the others still
+    /// heard it lately (no Reconnecting yet). [`FakeRoom::member_returns`] thaws it.
+    pub fn member_freezes(&self, name: &str) {
+        let mut state = self.bus.lock();
+        let Some(m) = state.members.get_mut(name) else { return };
+        m.silent = true;
+        m.auto_ready = false;
+    }
+
+    /// `name` went quiet `secs` ago and stays so: frozen, its last word backdated, short of
+    /// Reconnecting while `secs` is under its limit.
+    pub fn member_quiet_for(&self, name: &str, secs: f64) {
+        let mut state = self.bus.lock();
+        let Some(m) = state.members.get_mut(name) else { return };
+        m.silent = true;
+        m.auto_ready = false;
+        let mid = m.mid.clone();
+        for device in state.devices.values() {
+            let _ = device
+                .tx
+                .send(Heard::Backdate { mid: mid.clone(), ms: (secs * 1000.0) as i64 });
+        }
+    }
+
     pub fn member_drops(&self, name: &str) {
         let mut state = self.bus.lock();
         let Some(m) = state.members.get_mut(name) else { return };
@@ -1511,6 +1616,19 @@ impl FakeRoom {
         if let Some(id) = self.runtime {
             net(|net| net.pool_like.insert(id));
         }
+    }
+
+    /// Links opened from now on refresh as a real pool does (the app back in the foreground, a
+    /// network path change): none up at once, then every relay again 400 ms on (0.6.1 A4, E22).
+    pub fn relays_refresh_like_a_pool(&self) {
+        if let Some(id) = self.runtime {
+            net(|net| net.refresh_like.insert(id));
+        }
+    }
+
+    /// How many times a device refreshed this room's relays.
+    pub fn refreshes(&self) -> u32 {
+        self.bus.lock().refreshes
     }
 
     /// Every relay of every room on this fake's network stops answering, or answers again: a

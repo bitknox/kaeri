@@ -2981,6 +2981,11 @@
     </plurals>
     <string name="notif_chapter_hidden">新しい章</string>
     <string name="notif_chapter_read">読む</string>
+    <plurals name="room_line_still_reconnecting">
+        <item quantity="other">%1$s は再接続中です</item>
+    </plurals>
+    <string name="room_line_moved_to">%1$s が %2$s に移動しました</string>
+    <string name="room_line_you_moved_to">%1$s に移動しました</string>
     <string name="room_state_catching_up">追いつき中</string>
     <string name="room_member_kind_mac">Mac</string>
     <string name="room_member_kind_iphone">iPhone</string>
@@ -2993,6 +2998,9 @@
     <string name="room_member_kind_terminal">パソコン</string>
     <string name="room_guest_name">ゲスト</string>
     <string name="room_bar_label">%1$s、%2$s と一緒に視聴中</string>
+    <string name="room_chat_picked_up">%1$s がルームを再開しました · 第%2$s話</string>
+    <string name="room_chat_you_picked_up">ルームを再開しました · 第%1$s話</string>
+    <string name="room_chat_paused_for_reconnecting">%1$s を待って一時停止中 · 再接続中</string>
     <string name="room_chat_name_changed">%1$s は %2$s になりました</string>
     <string name="room_chat_you_name_changed">%1$s になりました</string>
     <string name="room_name_title">ルームでの名前</string>

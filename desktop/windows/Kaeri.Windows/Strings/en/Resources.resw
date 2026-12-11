@@ -11492,6 +11492,14 @@
     <value>{names} are still buffering</value>
     <comment>First line once the room has waited as long as it will, when everyone it waits for stalled mid-episode. `count` is how many people it waits for.</comment>
   </data>
+  <data name="RoomLineStillReconnecting_one" xml:space="preserve">
+    <value>{names} is still reconnecting</value>
+    <comment>First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.</comment>
+  </data>
+  <data name="RoomLineStillReconnecting_other" xml:space="preserve">
+    <value>{names} are still reconnecting</value>
+    <comment>First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.</comment>
+  </data>
   <data name="RoomLineWaited" xml:space="preserve">
     <value>The room has waited {seconds} s</value>
     <comment>Second line once the room has waited as long as it will.</comment>
@@ -11515,6 +11523,14 @@
   <data name="RoomLinePausedAt" xml:space="preserve">
     <value>at {at}</value>
     <comment>Second line while the room is paused: the place it paused at.</comment>
+  </data>
+  <data name="RoomLineMovedTo" xml:space="preserve">
+    <value>{name} moved it to {at}</value>
+    <comment>Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.</comment>
+  </data>
+  <data name="RoomLineYouMovedTo" xml:space="preserve">
+    <value>You moved it to {at}</value>
+    <comment>Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.</comment>
   </data>
   <data name="RoomLineRelaysDown_one" xml:space="preserve">
     <value>{count} of {total} relays isn't answering · the room carries on</value>
@@ -12204,6 +12220,14 @@
     <value>You started the room · Episode {episode}</value>
     <comment>Chat line: you started the room.</comment>
   </data>
+  <data name="RoomChatPickedUp" xml:space="preserve">
+    <value>{name} picked the room up again · Episode {episode}</value>
+    <comment>Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".</comment>
+  </data>
+  <data name="RoomChatYouPickedUp" xml:space="preserve">
+    <value>You picked the room up again · Episode {episode}</value>
+    <comment>Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".</comment>
+  </data>
   <data name="RoomChatPaused" xml:space="preserve">
     <value>{name} paused at {at}</value>
     <comment>Chat line: someone paused, at a place in the episode.</comment>
@@ -12415,6 +12439,10 @@
   <data name="RoomChatPausedForSeeking" xml:space="preserve">
     <value>Paused for {names} · catching up</value>
     <comment>Chat line: the room waits for people catching up after a jump.</comment>
+  </data>
+  <data name="RoomChatPausedForReconnecting" xml:space="preserve">
+    <value>Paused for {names} · reconnecting</value>
+    <comment>Chat line: the room waits for people who stopped answering (their device may be offline).</comment>
   </data>
   <data name="RoomChatCorrected" xml:space="preserve">
     <value>Moved to stay with the room</value>

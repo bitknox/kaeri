@@ -18820,6 +18820,11 @@ pub fn room_line_still_buffering(names: &str, count: i64) -> String {
     text("room-line-still-buffering", &[("names", Arg::Text(names)), ("count", Arg::Int(count))])
 }
 
+/// First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+pub fn room_line_still_reconnecting(names: &str, count: i64) -> String {
+    text("room-line-still-reconnecting", &[("names", Arg::Text(names)), ("count", Arg::Int(count))])
+}
+
 /// Second line once the room has waited as long as it will.
 pub fn room_line_waited(seconds: i64) -> String {
     text("room-line-waited", &[("seconds", Arg::Int(seconds))])
@@ -18848,6 +18853,16 @@ pub fn room_line_you_paused() -> String {
 /// Second line while the room is paused: the place it paused at.
 pub fn room_line_paused_at(at: &str) -> String {
     text("room-line-paused-at", &[("at", Arg::Text(at))])
+}
+
+/// Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+pub fn room_line_moved_to(name: &str, at: &str) -> String {
+    text("room-line-moved-to", &[("name", Arg::Text(name)), ("at", Arg::Text(at))])
+}
+
+/// Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.
+pub fn room_line_you_moved_to(at: &str) -> String {
+    text("room-line-you-moved-to", &[("at", Arg::Text(at))])
 }
 
 /// Second line while one of the room's relays is not answering.
@@ -19672,6 +19687,16 @@ pub fn room_chat_you_started(episode: &str) -> String {
     text("room-chat-you-started", &[("episode", Arg::Text(episode))])
 }
 
+/// Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".
+pub fn room_chat_picked_up(name: &str, episode: &str) -> String {
+    text("room-chat-picked-up", &[("name", Arg::Text(name)), ("episode", Arg::Text(episode))])
+}
+
+/// Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
+pub fn room_chat_you_picked_up(episode: &str) -> String {
+    text("room-chat-you-picked-up", &[("episode", Arg::Text(episode))])
+}
+
 /// Chat line: someone paused, at a place in the episode.
 pub fn room_chat_paused(name: &str, at: &str) -> String {
     text("room-chat-paused", &[("name", Arg::Text(name)), ("at", Arg::Text(at))])
@@ -19935,6 +19960,11 @@ pub fn room_chat_jumped(name: &str, from: &str, to: &str) -> String {
 /// Chat line: the room waits for people catching up after a jump.
 pub fn room_chat_paused_for_seeking(names: &str) -> String {
     text("room-chat-paused-for-seeking", &[("names", Arg::Text(names))])
+}
+
+/// Chat line: the room waits for people who stopped answering (their device may be offline).
+pub fn room_chat_paused_for_reconnecting(names: &str) -> String {
+    text("room-chat-paused-for-reconnecting", &[("names", Arg::Text(names))])
 }
 
 /// Chat line: this device's player was moved to stay with the room.

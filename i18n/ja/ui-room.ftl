@@ -1,3 +1,8 @@
+room-line-still-reconnecting = { $count ->
+   *[other] { $names } は再接続中です
+ }
+room-line-moved-to = { $name } が { $at } に移動しました
+room-line-you-moved-to = { $at } に移動しました
 room-state-catching-up = 追いつき中
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone
@@ -10,6 +15,9 @@ room-member-kind-windows = Windows パソコン
 room-member-kind-terminal = パソコン
 room-guest-name = ゲスト
 room-bar-label = { $show }、{ $names } と一緒に視聴中
+room-chat-picked-up = { $name } がルームを再開しました · 第{ $episode }話
+room-chat-you-picked-up = ルームを再開しました · 第{ $episode }話
+room-chat-paused-for-reconnecting = { $names } を待って一時停止中 · 再接続中
 room-chat-name-changed = { $old } は { $name } になりました
 room-chat-you-name-changed = { $name } になりました
 room-name-title = ルームでの名前

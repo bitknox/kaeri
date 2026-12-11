@@ -315,7 +315,8 @@ pub fn anyone_not_watching(view: &RoomView) -> bool {
         })
 }
 
-/// "Ren is still loading", or still seeking or still buffering when everyone waited for is.
+/// "Ren is still loading", or still seeking, buffering or reconnecting when everyone waited
+/// for is.
 fn still(view: &RoomView, shows: bool, names: &str, count: usize) -> String {
     let mut reasons = view.waiting.iter().filter(|w| shows && !w.you).map(|w| w.reason);
     let first = reasons.next();
@@ -323,6 +324,7 @@ fn still(view: &RoomView, shows: bool, names: &str, count: usize) -> String {
         Some(r) if reasons.all(|other| other == r) => match r {
             WaitReason::Seeking => c::line_still_seeking(names, count),
             WaitReason::Buffering => c::line_still_buffering(names, count),
+            WaitReason::Reconnecting => c::line_still_reconnecting(names, count),
             WaitReason::Loading => c::line_still_loading(names, count),
         },
         _ => c::line_still_loading(names, count),

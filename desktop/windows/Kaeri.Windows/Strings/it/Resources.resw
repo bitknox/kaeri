@@ -8171,6 +8171,21 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Leggi</value>
   </data>
+  <data name="RoomLineStillReconnecting_one" xml:space="preserve">
+    <value>{names} si sta ancora riconnettendo</value>
+  </data>
+  <data name="RoomLineStillReconnecting_many" xml:space="preserve">
+    <value>{names} si stanno ancora riconnettendo</value>
+  </data>
+  <data name="RoomLineStillReconnecting_other" xml:space="preserve">
+    <value>{names} si stanno ancora riconnettendo</value>
+  </data>
+  <data name="RoomLineMovedTo" xml:space="preserve">
+    <value>{name} ha spostato la stanza a {at}</value>
+  </data>
+  <data name="RoomLineYouMovedTo" xml:space="preserve">
+    <value>Hai spostato la stanza a {at}</value>
+  </data>
   <data name="RoomStateCatchingUp" xml:space="preserve">
     <value>In recupero</value>
   </data>
@@ -8206,6 +8221,15 @@
   </data>
   <data name="RoomBarLabel" xml:space="preserve">
     <value>{show}, guardi insieme a {names}</value>
+  </data>
+  <data name="RoomChatPickedUp" xml:space="preserve">
+    <value>{name} ha ripreso la stanza · Episodio {episode}</value>
+  </data>
+  <data name="RoomChatYouPickedUp" xml:space="preserve">
+    <value>Hai ripreso la stanza · Episodio {episode}</value>
+  </data>
+  <data name="RoomChatPausedForReconnecting" xml:space="preserve">
+    <value>In pausa per {names} · riconnessione</value>
   </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} ora è {name}</value>

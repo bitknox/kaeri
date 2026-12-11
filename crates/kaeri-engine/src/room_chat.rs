@@ -68,8 +68,11 @@ impl Chat {
         self.hidden = hidden;
     }
 
-    pub fn new_episode(&mut self) {
+    /// A new episode: the reaction marks were the last one's. Whether there were any to clear.
+    pub fn new_episode(&mut self) -> bool {
+        let had = !self.marks.is_empty();
         self.marks.clear();
+        had
     }
 
     fn secs(now: i64) -> f64 {

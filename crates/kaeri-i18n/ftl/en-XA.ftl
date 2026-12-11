@@ -11895,6 +11895,13 @@ room-line-still-buffering =
        *[other] [{ $names } àŕé šţîļļ ƀüƒƒéŕîñĝ~~~~~~~]
     }
 
+# First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+room-line-still-reconnecting =
+    { $count ->
+        [one] [{ $names } îš šţîļļ ŕéçöññéçţîñĝ~~~~~~~~]
+       *[other] [{ $names } àŕé šţîļļ ŕéçöññéçţîñĝ~~~~~~~~]
+    }
+
 # Second line once the room has waited as long as it will.
 room-line-waited = [Ţĥé ŕööɱ ĥàš ŵàîţéð { $seconds } š~~~~~~~~]
 
@@ -11912,6 +11919,12 @@ room-line-you-paused = [Ýöü þàüšéð~~~]
 
 # Second line while the room is paused: the place it paused at.
 room-line-paused-at = [àţ { $at }~~]
+
+# Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+room-line-moved-to = [{ $name } ɱöṽéð îţ ţö { $at }~~~~~~]
+
+# Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.
+room-line-you-moved-to = [Ýöü ɱöṽéð îţ ţö { $at }~~~~~~]
 
 # Second line while one of the room's relays is not answering.
 room-line-relays-down =
@@ -12435,6 +12448,12 @@ room-chat-started = [{ $name } šţàŕţéð ţĥé ŕööɱ · Éþîšöðé 
 # Chat line: you started the room.
 room-chat-you-started = [Ýöü šţàŕţéð ţĥé ŕööɱ · Éþîšöðé { $episode }~~~~~~~~~~~]
 
+# Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".
+room-chat-picked-up = [{ $name } þîçķéð ţĥé ŕööɱ üþ àĝàîñ · Éþîšöðé { $episode }~~~~~~~~~~~~~]
+
+# Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
+room-chat-you-picked-up = [Ýöü þîçķéð ţĥé ŕööɱ üþ àĝàîñ · Éþîšöðé { $episode }~~~~~~~~~~~~~]
+
 # Chat line: someone paused, at a place in the episode.
 room-chat-paused = [{ $name } þàüšéð àţ { $at }~~~~~~]
 
@@ -12593,6 +12612,9 @@ room-chat-jumped = [{ $name } ĵüɱþéð ƒŕöɱ { $from } ţö { $to }~~~~~~
 
 # Chat line: the room waits for people catching up after a jump.
 room-chat-paused-for-seeking = [Þàüšéð ƒöŕ { $names } · çàţçĥîñĝ üþ~~~~~~~~~]
+
+# Chat line: the room waits for people who stopped answering (their device may be offline).
+room-chat-paused-for-reconnecting = [Þàüšéð ƒöŕ { $names } · ŕéçöññéçţîñĝ~~~~~~~~~]
 
 # Chat line: this device's player was moved to stay with the room.
 room-chat-corrected = [Ṁöṽéð ţö šţàý ŵîţĥ ţĥé ŕööɱ~~~~~~~~~]
