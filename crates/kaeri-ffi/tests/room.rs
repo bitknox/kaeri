@@ -1526,6 +1526,60 @@ fn a_seek_while_paused_keeps_who_paused_the_room() {
     engine.shutdown();
 }
 
+/// 0.6.1 E11 (R1r step 12): in ep 8's first second, Android's row read 'On episode 7' on
+/// Linux: its last status named the room's last episode until its next one came, a relay hop
+/// later. Right after a roll, a member still on the room's last episode is on its way: Loading,
+/// counted from the roll. One still there once the grace is up reads On episode as before.
+#[test]
+fn a_roll_reads_the_others_loading_not_on_the_last_episode() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    room.add_member("Sora".into());
+    let (view, members, _) =
+        until_from(&engine, (Some(view), members), |_, m, _| state(m, "Sora").is_some());
+    room.member_moves_on("Mika".into(), "10".into());
+    let rolled = std::time::Instant::now();
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    // Ren's next status comes a relay hop later: Loading the new episode.
+    thread::sleep(Duration::from_millis(600));
+    room.member_loads("Ren".into(), 0.0);
+    let (view, members, later) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ren") == Some(MemberState::Loading)
+    });
+    let rows: Vec<_> = read
+        .iter()
+        .chain(&later)
+        .filter_map(|e| match e {
+            Event::RoomMembers(m) => Some(m),
+            _ => None,
+        })
+        .collect();
+    for who in ["Ren", "Sora"] {
+        assert!(
+            rows.iter().all(|m| state(m, who) != Some(MemberState::OtherEpisode)),
+            "{who} read On episode 9 in the roll's first second: {rows:?}"
+        );
+    }
+    let sora = members.iter().find(|m| m.name == "Sora").expect("Sora's row");
+    assert_eq!(sora.state, MemberState::Loading, "{sora:?}");
+    // Counted from the roll, not from Sora's time on the last episode.
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+            as i64;
+    let since = now - sora.since_ms.unwrap_or_default();
+    assert!(since < 3_000, "Sora's Loading counts from {since} ms ago");
+    // Sora never moves: once the grace is up, the row says where Sora is.
+    let (_, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Sora") == Some(MemberState::OtherEpisode)
+    });
+    assert!(rolled.elapsed() >= Duration::from_secs(4), "{members:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// 0.6.1 E10: Ada paused, Linux moved the room to 25:00 while paused, and the heading read
 /// "Ada paused · at 25:00", crediting Ada with the place. The view says who moved the place
 /// while paused when that isn't who paused it; a play, or the pauser's own move, clears it.
