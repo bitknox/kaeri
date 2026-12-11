@@ -146,6 +146,10 @@ enum Close {
 /// press, so a full queue is a phone that is not reading, and it misses the link.
 const PUSHED: usize = 4;
 
+/// How long a session that ended on an error reads on for what the phone sent before it hung
+/// up: a hung-up phone's reader ends at once, so this bounds only a phone that went silent.
+const LAST_WORDS: Duration = Duration::from_secs(1);
+
 /// How long a link sent with no paired phone connected waits for one, in seconds.
 pub const LINK_HOLD: u64 = 120;
 
@@ -462,6 +466,36 @@ impl Session<'_> {
     }
 
     async fn run<W: AsyncWrite + Unpin>(
+        &mut self,
+        writer: &mut W,
+        messages: &mut mpsc::Receiver<Incoming>,
+        close: watch::Receiver<Option<Close>>,
+        pushed: &mut mpsc::Receiver<ServerMessage>,
+    ) -> Result<(), Error> {
+        let ended = self.follow(writer, messages, close, pushed).await;
+        if ended.is_err() {
+            self.read_the_rest(messages).await;
+        }
+        ended
+    }
+
+    /// A session ended by a failed write or a silent phone: what the phone sent before it hung
+    /// up is read still, for an Unpair. A phone's Forget sends one and hangs up at once, and a
+    /// TV writing it its state just then failed that write with the Unpair unread, and kept the
+    /// phone (gh, `a_phone_finds_pairs_plays_and_forgets_a_tv`). Anything else is dropped.
+    async fn read_the_rest(&self, messages: &mut mpsc::Receiver<Incoming>) {
+        let until = Instant::now() + LAST_WORDS;
+        while let Ok(Some(message)) = tokio::time::timeout_at(until, messages.recv()).await {
+            if let Incoming::Message(ClientMessage::Unpair) = message {
+                if let Err(e) = self.shared.trust.remove(&self.phone) {
+                    debug!(error = %e, "an unpair as the phone hung up was not kept");
+                }
+                return;
+            }
+        }
+    }
+
+    async fn follow<W: AsyncWrite + Unpin>(
         &mut self,
         writer: &mut W,
         messages: &mut mpsc::Receiver<Incoming>,
