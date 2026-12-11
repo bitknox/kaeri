@@ -546,24 +546,26 @@ fun RoomUpright(
 }
 
 /**
- * The header row, 64 dp: back, the show and "Episode 9 · 3 in the room", Invite, More. With
+ * The header row, at least 64 dp: back, the show and "Episode 9 · 3 in the room", Invite, More.
+ * The title and the line wrap with no limit (F105), so a long title or the largest font is never
+ * cut; the buttons keep their places at the top. With
  * [heading] (the Join screen's "Invitation") it says that alone: the invite's card below names the
  * show and the episode, and the room's count is its faces'.
  */
 @Composable
 internal fun RoomHeader(view: RoomView, count: Int, onBack: () -> Unit, onInvite: (() -> Unit)?, onMore: (() -> Unit)?, backLabel: String? = null, heading: String? = null, menu: @Composable () -> Unit) {
     val c = roomCopy()
-    Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
         IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
             Icon(RoomGlyphs.Back, contentDescription = backLabel ?: c.CLOSE_TO_BAR, tint = ObiSilk.Silk, modifier = Modifier.size(24.dp))
         }
-        Column(Modifier.weight(1f).padding(start = 4.dp)) {
-            Text(heading ?: RoomWords.show(view), style = ShowTitle.row.copy(lineHeight = 22.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Two lines of text centre on the 48 dp buttons at 1.0; larger, they start at the top.
+        Column(Modifier.weight(1f).heightIn(min = 48.dp).padding(start = 4.dp), verticalArrangement = Arrangement.Center) {
+            Text(heading ?: RoomWords.show(view), style = ShowTitle.row.copy(lineHeight = 22.sp), color = ObiSilk.Silk)
             if (heading == null) Text(
                 c.inTheRoom(view.episode?.episode ?: "", count),
                 style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp).tabular(),
                 color = ObiSilk.Haze,
-                maxLines = 1,
             )
         }
         if (onInvite != null) IconButton(onClick = onInvite, modifier = Modifier.size(48.dp)) {

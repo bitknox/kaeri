@@ -1701,6 +1701,28 @@ class TvShots {
         settle()
     }
 
+    /** Home while a room is up: the collapsed rail's Watch together carries a water dot (F111). */
+    @Test
+    fun home_in_room() = shoot("tv-home-in-room") {
+        compose.runOnUiThread {
+            shot.room.show(placeRoom(), listOf(placeMember("ada", "Ada", you = true), placeMember("mika", "Mika")))
+        }
+        settle()
+    }
+
+    /** The rail opened from Home in a room, focus walked down to Watch together: the dot keeps a silk ring. */
+    @Test
+    fun home_in_room_rail_on_together() = shoot("tv-home-in-room-rail-together") {
+        compose.runOnUiThread {
+            shot.room.show(placeRoom(), listOf(placeMember("ada", "Ada", you = true), placeMember("mika", "Mika")))
+        }
+        settle()
+        press(Key.DirectionLeft)
+        var presses = 0
+        while (focusedText() != "Watch together" && presses++ < 8) press(Key.DirectionDown) // i18n-skip
+        assertEquals("Watch together", focusedText()) // i18n-skip
+    }
+
     /** In a room, Leave on the place: it asks first, and the D-pad stays on the question's buttons. */
     @Test
     fun together_leave_asks() = shoot("tv-together-leave", start = Destination.Together, before = ::inPlaceRoom) {

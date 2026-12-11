@@ -287,6 +287,12 @@ class RoomCopy(private val context: Context) {
     val YOU_MARKER get() = Strings.roomYouMarker(x)
     fun nameEmpty(device: String) = Strings.roomNameEmpty(x, device)
     fun nameCount(count: Int, max: Int) = Strings.roomNameCount(x, count, max)
+
+    /** The count in words, said once the name is full: "24 of 24 characters". */
+    fun nameCountSpoken(count: Int, max: Int) = Strings.roomNameCountSpoken(x, count, max)
+
+    /** Said when a paste is cut to fit: "Shortened to 24 characters." */
+    fun nameCut(max: Int) = Strings.roomNameCut(x, max)
     fun invitedAs(name: String) = Strings.roomInvitedAs(x, name)
     fun seenAs(name: String) = Strings.roomChatSeenAs(x, name)
 
@@ -417,6 +423,24 @@ object RoomWords {
     /** Whether Carry on shows: the engine says so, or the wait is past 20 s. */
     fun carryShown(view: RoomView, nowMs: Long): Boolean =
         view.waiting.isNotEmpty() && (view.canCarryOn || view.carryOnAtMs?.let { nowMs >= it } == true || waitSeconds(view, nowMs) >= CARRY_ON_AFTER_S)
+
+    /**
+     * What the room bar says to a screen reader (F111): the show, everyone else by name, then the
+     * line when it says more than Watching together. An empty part is skipped, never left as a
+     * bare ". " or ", ": a show with no title falls back to the room's name, and with neither the
+     * bar says its line.
+     */
+    fun barSpoken(c: RoomCopy, view: RoomView, others: List<String>, lineTitle: String): String {
+        // The room's show only: RoomView.name is this device's member name, never said as the show (D1).
+        val show = show(view).takeIf { it.isNotBlank() }
+        val head = when {
+            show == null -> null
+            others.isEmpty() -> show
+            else -> c.barLabel(show, others)
+        }
+        val tail = lineTitle.takeIf { it.isNotBlank() && (head == null || others.isEmpty() || it != c.WATCH_TOGETHER) }
+        return listOfNotNull(head, tail).joinToString(". ") // i18n-skip
+    }
 
     /** The room's line: what is happening, in words. [positionS] is the room's place. */
     fun line(c: RoomCopy, view: RoomView, members: List<RoomMember>, nowMs: Long, positionS: Double): RoomLine {

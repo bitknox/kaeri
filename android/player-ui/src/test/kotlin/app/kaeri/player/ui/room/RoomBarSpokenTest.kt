@@ -42,16 +42,16 @@ class RoomBarSpokenTest {
 
     private fun view(pausedBy: String? = null) = RoomView(
         roomId = "room-1",
-        // This device's member name; the show is the room's episode's title (D1).
-        name = "Ada",
+        // This device's member name, never read as the show (D1); the show is the room episode's.
+        name = "Ada's phone",
         episode = RoomEpisode(900001u, "9"),
-        roomEpisode = RoomEpisodeInfo(900001u, "9", "Stardust Wayfarer", null, null, null),
         position = 12.0,
         positionAtMs = 0,
         connection = RoomConnection.Connected,
         link = "https://kaeri.app/r#v1.room-1",
         playing = pausedBy == null,
         pausedBy = pausedBy,
+        roomEpisode = RoomEpisodeInfo(900001u, "9", "Stardust Wayfarer", "The Long Leg", null, null),
     )
 
     private val people = listOf(

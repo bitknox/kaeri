@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -269,7 +272,10 @@ fun LoadingPanel(seconds: Int, canDontWait: Boolean, modifier: Modifier = Modifi
 
 /**
  * The room's bar above the navigation bar once the room is closed to it: the still, the show,
- * the line's title, the faces overlapping, and Play/Pause. Tapping it opens the room.
+ * the line's title, the faces overlapping, and the room's glyph (F111: the same in every state,
+ * so nothing at its end looks like a pause button). At least 64 dp, it grows to fit its lines
+ * (F105): from font scale 1.3 the show wraps whole, and the status always wraps. Tapping it
+ * opens the room.
  */
 @Composable
 fun RoomBar(room: RoomModel, positionS: Double, still: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier, onOpen: () -> Unit = {}) {
@@ -284,27 +290,30 @@ fun RoomBar(room: RoomModel, positionS: Double, still: @Composable (Modifier) ->
     // One item to a screen reader (F111): the show, everyone else by name (never the faces'
     // letters), then the line when it says more than Watching together; a tap opens the player.
     val others = members.filter { !it.you && it.state != MemberState.LEFT }.map { it.name }
-    val head = if (others.isEmpty()) show else c.barLabel(show, others)
-    val spoken = if (others.isEmpty() || line.title != c.WATCH_TOGETHER) "$head. ${line.title}" else head // i18n-skip
+    val spoken = RoomWords.barSpoken(c, v, others, line.title)
     Row(
-        modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(16.dp)).background(ObiSilk.RaisedHigh)
+        modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp)).background(ObiSilk.RaisedHigh)
             .clickable(role = Role.Button, onClickLabel = c.OPEN_PLAYER, onClick = onOpen)
             .clearAndSetSemantics { contentDescription = spoken }
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         still(Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(10.dp)))
+        // One line for the show at standard sizes; from 1.3 it wraps whole, as the bar grows to fit.
+        // The status always wraps: it never drops a name.
+        val large = LocalDensity.current.fontScale >= 1.3f
         Column(Modifier.weight(1f)) {
-            Text(show, style = ShowTitle.caption.copy(lineHeight = 18.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(line.title, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp).tabular(), color = if (waiting) ObiSilk.Silk else ObiSilk.Haze, maxLines = 1)
+            Text(show, style = ShowTitle.caption.copy(lineHeight = 18.sp), color = ObiSilk.Silk, maxLines = if (large) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+            Text(line.title, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp).tabular(), color = if (waiting) ObiSilk.Silk else ObiSilk.Haze)
         }
         Row {
             val (shown, _) = RoomWords.capped(members.filter { it.state != MemberState.LEFT })
             shown.forEachIndexed { i, m -> PersonFace(v, m, now, 22.dp, Modifier.offset(x = (-6 * i).dp), ground = ObiSilk.RaisedHigh) }
         }
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            Icon(if (v.playing) RoomGlyphs.Pause else RoomGlyphs.Play, contentDescription = null, tint = ObiSilk.Silk, modifier = Modifier.size(22.dp))
+        // The end slot is 48 wide but only as tall as the glyph, so the still sets the 64 dp.
+        Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+            Icon(RoomGlyphs.People, contentDescription = null, tint = ObiSilk.Silk, modifier = Modifier.size(22.dp))
         }
     }
 }
