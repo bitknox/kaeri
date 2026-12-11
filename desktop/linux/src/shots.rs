@@ -24,7 +24,7 @@ const TITLE: u32 = 900_001;
 const PLAYING: (u32, &str) = (900_002, "4");
 
 /// Every shot by name, in the order a run takes them.
-pub const ALL: [&str; 127] = [
+pub const ALL: [&str; 128] = [
     "home",
     "welcome",
     "offline",
@@ -132,6 +132,7 @@ pub const ALL: [&str; 127] = [
     "update-saved",
     "about",
     "player",
+    "player-roll",
     "player-marks",
     "player-tracks",
     "player-panel",
@@ -1378,6 +1379,17 @@ fn stage(shell: &Rc<Shell>, shot: &str) -> f64 {
             play(shell);
             9.0
         }
+        // U1's solo recording: the episode plays from near its end, Up next counts down and
+        // the next episode comes in over the kept last frame.
+        "player-roll" => {
+            close_dialogs(&shell.ctx.window);
+            play_then(shell, false);
+            let hub = Rc::clone(&shell.ctx.hub);
+            glib::timeout_add_local_once(Duration::from_secs(6), move || {
+                hub.send(Command::Player(kaeri_model::command::PlayerCommand::SeekTo(40.0)));
+            });
+            62.0
+        }
         "player-marks" => {
             play(shell);
             #[cfg(feature = "fixtures")]
@@ -1893,8 +1905,8 @@ fn unstage(shell: &Rc<Shell>, shot: &str) {
                 shell.ctx.window.unfullscreen();
             }
         }
-        "player" | "player-marks" | "player-undo" | "mini" | "pad-help-player"
-        | "demo-starting" => shell.player.close(),
+        "player" | "player-roll" | "player-marks" | "player-undo" | "mini"
+        | "pad-help-player" | "demo-starting" => shell.player.close(),
         "first-play-style" => {
             shell.player.close_menus();
             shell.player.close();
