@@ -408,6 +408,18 @@ mod fake {
             self.run(|f| f.member_answers_none(&name));
         }
 
+        /// `name`'s app is launched afresh: a new member joins under the same name and kind.
+        /// `old_lives`: the old one goes on too, as `{name} (before)`; else it went quiet 25 s
+        /// before.
+        pub fn member_relaunches_fresh(&self, name: String, old_lives: bool) {
+            self.run(|f| f.member_relaunches_fresh(&name, old_lives));
+        }
+
+        /// The old members a fresh relaunch left quiet are silent past the Left timeout now.
+        pub fn relaunched_go_past_left(&self) {
+            self.run(|f| f.relaunched_go_past_left());
+        }
+
         pub fn member_drops(&self, name: String) {
             self.run(|f| f.member_drops(&name));
         }
@@ -425,6 +437,16 @@ mod fake {
         /// `name`'s device went silent long enough ago to be Left now, with no word.
         pub fn member_dies(&self, name: String) {
             self.run(|f| f.member_dies(&name));
+        }
+
+        /// `name`'s device freezes: silent, ready for no wait, not yet Reconnecting.
+        pub fn member_freezes(&self, name: String) {
+            self.run(|f| f.member_freezes(&name));
+        }
+
+        /// `name` went quiet `secs` ago and stays so, short of Reconnecting.
+        pub fn member_quiet_for(&self, name: String, secs: f64) {
+            self.run(|f| f.member_quiet_for(&name, secs));
         }
 
         pub fn member_returns(&self, name: String) {
@@ -489,6 +511,17 @@ mod fake {
         /// Links opened from now on say their relays as a real pool does: none up first.
         pub fn relays_open_like_a_pool(&self) {
             self.run(|f| f.relays_open_like_a_pool());
+        }
+
+        /// Links opened from now on refresh as a real pool does: every relay down at once, then
+        /// up again 400 ms on.
+        pub fn relays_refresh_like_a_pool(&self) {
+            self.run(|f| f.relays_refresh_like_a_pool());
+        }
+
+        /// How many times a device refreshed the room's relays.
+        pub fn refreshes(&self) -> u32 {
+            self.run(|f| f.refreshes())
         }
 
         /// Every relay of every room on the fake's network stops answering, or answers again: a

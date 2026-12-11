@@ -435,17 +435,18 @@ fn ui(overlay: Overlay) -> Option<PlayerUi> {
         Overlay::Skipped { kind, from, .. } => {
             PlayerUi::AutoSkipped { kind: offered(kind), undo_to: from }
         }
-        Overlay::Toast { text, level } => PlayerUi::Alert {
+        Overlay::Toast { text, level, from_room } => PlayerUi::Alert {
             text,
             kind: match level {
                 Level::Info => NoticeKind::Info,
                 Level::Alert => NoticeKind::Alert,
             },
+            from_room,
         },
         // The apps draw chat from the party's own events; a line still comes as the notice it
         // always was, which an app that draws the column passes over.
         Overlay::ChatLine { notice, .. } => {
-            PlayerUi::Alert { text: notice, kind: NoticeKind::Info }
+            PlayerUi::Alert { text: notice, kind: NoticeKind::Info, from_room: true }
         }
         Overlay::Reaction { .. } | Overlay::ChatCleared => return None,
         Overlay::Stall { seconds } => PlayerUi::Stall { seconds },
@@ -579,6 +580,30 @@ mod tests {
         assert_eq!(looks.options[2].hint.as_deref(), Some("The source as it is"));
         // No curves while the picture is not HDR.
         assert_eq!(choices(&serde_json::Value::Null), None);
+    }
+
+    #[test]
+    fn an_alert_says_whether_the_room_made_it() {
+        let alert = |overlay| match ui(overlay) {
+            Some(PlayerUi::Alert { text, from_room, .. }) => (text, from_room),
+            other => panic!("not an alert: {other:?}"),
+        };
+        let own = Overlay::Toast {
+            text: "Already at the first episode".into(),
+            level: Level::Info,
+            from_room: false,
+        };
+        assert_eq!(alert(own), ("Already at the first episode".into(), false));
+        let room =
+            Overlay::Toast { text: "Mika paused".into(), level: Level::Info, from_room: true };
+        assert_eq!(alert(room), ("Mika paused".into(), true));
+        let line = Overlay::ChatLine {
+            who: "Mika".into(),
+            you: false,
+            text: "hi".into(),
+            notice: "Mika: hi".into(),
+        };
+        assert_eq!(alert(line), ("Mika: hi".into(), true));
     }
 
     #[test]
