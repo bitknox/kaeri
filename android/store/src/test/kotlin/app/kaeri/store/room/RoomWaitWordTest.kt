@@ -51,4 +51,16 @@ class RoomWaitWordTest {
         val free = waiting(WaitReason.SEEKING).copy(waiting = emptyList())
         assertEquals(c.loading(7), RoomWords.word(c, free, ren, 7_000))
     }
+
+    /** 0.6.1 E13: someone the room waits for and can't hear reads Reconnecting, on the row and the line. */
+    @Test
+    fun aWaitForSomeoneUnheardSaysReconnecting() {
+        val view = waiting(WaitReason.RECONNECTING)
+        val gone = ren.copy(state = MemberState.RECONNECTING)
+        assertEquals(c.RECONNECTING, RoomWords.word(c, view, gone, 16_000))
+        val line = RoomWords.line(c, view, listOf(gone), 16_000, 300.0)
+        assertEquals(c.pausedFor("Ren"), line.title)
+        assertEquals(c.reasonFor(WaitReason.RECONNECTING, 16), line.detail)
+        assertEquals(c.still(view.waiting), c.stillReconnecting("Ren", 1))
+    }
 }
