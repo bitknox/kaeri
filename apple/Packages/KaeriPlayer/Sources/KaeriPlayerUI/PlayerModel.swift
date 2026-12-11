@@ -40,6 +40,10 @@ public final class PlayerModel {
     @ObservationIgnored private var work: AsyncStream<Work>.Continuation?
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var listener: Task<Void, Never>?
+    /// mpv's events not taken yet (see `MpvInbox`).
+    @ObservationIgnored private var inbox: MpvInbox?
+    /// How many of mpv's events wait for the main actor (tests).
+    var eventsWaiting: Int { inbox?.waiting ?? 0 }
     @ObservationIgnored private var ticker: Task<Void, Never>?
     /// When the playback on screen was staged or started, for the log's timings.
     @ObservationIgnored private var since: ContinuousClock.Instant?
@@ -791,10 +795,15 @@ public final class PlayerModel {
             self.layer = layer
             opened = playback
             // Opened before mpv starts, so nothing it says is missed.
-            let events = backend.events()
+            // Read off the main actor and taken in batches: a main actor held up says only the
+            // newest of the playheads that came meanwhile, never one already a second old (A4).
+            let inbox = MpvInbox(backend.events())
+            self.inbox = inbox
             listener = Task { @MainActor [weak self] in
-                for await event in events {
-                    self?.handle(event, from: backend)
+                for await _ in inbox.batches {
+                    for event in MpvInbox.current(inbox.take()) {
+                        self?.handle(event, from: backend)
+                    }
                 }
                 self?.ended(backend)
             }
@@ -1040,6 +1049,7 @@ public final class PlayerModel {
         worker?.cancel()
         work?.finish()
         listener = nil
+        inbox = nil
         worker = nil
         work = nil
         // What was still queued never reaches mpv now: nobody waits for it.

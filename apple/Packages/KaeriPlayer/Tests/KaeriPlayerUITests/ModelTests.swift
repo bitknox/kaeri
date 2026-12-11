@@ -90,6 +90,29 @@ struct OpsTests {
 
 @MainActor
 struct ReportTests {
+    /// A main actor held up (the first keyboard of a run held it a second) leaves mpv's playheads
+    /// waiting: only the newest is said, never one already old, which the engine would take as
+    /// where the player is now and nudge it for (0.6.1 A4).
+    @Test func aBacklogSaysOnlyItsNewestPlayhead() async throws {
+        let rig = Rig()
+        try await rig.opened(1)
+        try await rig.playhead(5)
+        let before = rig.reports.count
+        for seconds in [5.25, 5.5, 5.75, 6.0] {
+            rig.mpv.emit(.property(name: "time-pos", value: .double(seconds)))
+        }
+        // The main actor stays held until all four wait, as it was through the stall.
+        let deadline = ContinuousClock.now + .seconds(2)
+        while rig.model.eventsWaiting < 4, ContinuousClock.now < deadline { usleep(1_000) }
+        try #require(rig.model.eventsWaiting == 4)
+        let newest = PlayerReport.property(name: "time-pos", json: KaeriPlayer.MpvValue.double(6).json)
+        try await until("the newest playhead reported") { rig.reports.contains { $0.1 == newest } }
+        let said = rig.reports.dropFirst(before).map(\.1).filter {
+            if case .property("time-pos", _) = $0 { true } else { false }
+        }
+        #expect(said == [newest])
+    }
+
     @Test func mpvsEventsAreReportedForThePlaybackWhoseFileItHas() async throws {
         let rig = Rig()
         try await rig.opened(1)
