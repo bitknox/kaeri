@@ -509,6 +509,11 @@ mod fake {
             self.run(|f| f.relays_refresh_like_a_pool());
         }
 
+        /// How many times a device refreshed the room's relays.
+        pub fn refreshes(&self) -> u32 {
+            self.run(|f| f.refreshes())
+        }
+
         /// Every relay of every room on the fake's network stops answering, or answers again: a
         /// room this device started is on a bus of its own.
         pub fn relays_down_everywhere(&self, down: bool) {

@@ -7315,3 +7315,24 @@ fn two_live_members_with_one_name_keep_two_rows() {
     std::mem::forget(room);
     engine.shutdown();
 }
+
+/// 0.6.1 E22, the lead's follow-up: a path report that moves no socket (Low Data Mode turned on
+/// or off, the same transport, still online) leaves the relays open. One that changes the
+/// transport still reopens them: the old one's sockets are going.
+#[test]
+fn low_data_mode_alone_leaves_the_relays_open() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let _ = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    let before = room.refreshes();
+    engine.send(Command::NetworkPath { cellular: false, constrained: true, offline: false });
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(room.refreshes(), before, "Low Data Mode reopened the relays");
+    engine.send(Command::NetworkPath { cellular: true, constrained: true, offline: false });
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(room.refreshes(), before + 1, "a new transport didn't reopen them");
+    std::mem::forget(room);
+    engine.shutdown();
+}

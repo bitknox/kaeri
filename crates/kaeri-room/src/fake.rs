@@ -150,6 +150,8 @@ struct BusState {
     members: BTreeMap<String, Scripted>,
     /// Members relaunched afresh, whose old selves went quiet.
     relaunched: Vec<Mid>,
+    /// How many times a device refreshed its relays.
+    refreshes: u32,
     swallow_chat: bool,
     /// A device's own chat and reactions come back to it this late, ms; everyone else hears
     /// them at once (F59: "Couldn't send", then the late echo).
@@ -508,7 +510,11 @@ impl Bus {
                         Out::Rekey(secret) => {
                             net(|net| net.buses.insert(secret, Arc::clone(&bus)));
                         }
-                        Out::Refresh if refreshes => {
+                        Out::Refresh => {
+                            bus.lock().refreshes += 1;
+                            if !refreshes {
+                                continue;
+                            }
                             // A pool's refresh: every socket closes at once, and each opens again
                             // a moment later. What was sent meanwhile still goes.
                             let Some(tx) = bus.lock().devices.get(&id).map(|d| d.tx.clone())
@@ -535,7 +541,7 @@ impl Bus {
                                 let _ = tx.send(Heard::Up { relays_up: up });
                             });
                         }
-                        Out::Refresh | Out::Relays(_) => {}
+                        Out::Relays(_) => {}
                     }
                 }
                 bus.lock().devices.remove(&id);
@@ -1594,6 +1600,11 @@ impl FakeRoom {
         if let Some(id) = self.runtime {
             net(|net| net.refresh_like.insert(id));
         }
+    }
+
+    /// How many times a device refreshed this room's relays.
+    pub fn refreshes(&self) -> u32 {
+        self.bus.lock().refreshes
     }
 
     /// Every relay of every room on this fake's network stops answering, or answers again: a
