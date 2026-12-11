@@ -1332,6 +1332,9 @@ struct Task {
     episodes: Episodes,
     /// What recent rooms last kept of this room: its id, episode, title and who was there.
     remembered: Option<(String, Ep, String, Vec<String>)>,
+    /// This device is writing a rejoined room's start again on its kept episode, alone: the
+    /// line says it picked the room up, not that it started one.
+    picking_up: bool,
 }
 
 impl Task {
@@ -1611,6 +1614,9 @@ impl Task {
                     .then_some(RoomMessageKind::Seeked { by, from, to: new.pos })
             }
             Cause::SkipOpening => Some(RoomMessageKind::SkippedOpening { by }),
+            Cause::Episode if old.is_none() && self.picking_up => {
+                Some(RoomMessageKind::PickedUp { by, episode: new.ep.1.clone() })
+            }
             Cause::Episode if old.is_none() => {
                 Some(RoomMessageKind::Started { by, episode: new.ep.1.clone() })
             }
@@ -3913,6 +3919,7 @@ impl Task {
             && let Some(ep) = self.target.kept.clone()
         {
             let next = next_of(&ep);
+            self.picking_up = true;
             self.write(
                 |h| {
                     h.cause = Cause::Episode;
@@ -3921,6 +3928,7 @@ impl Task {
                 },
                 Some(ep),
             );
+            self.picking_up = false;
         }
         false
     }
@@ -4226,6 +4234,7 @@ async fn run(
         joined: false,
         rehello_at: None,
         unanswered_since: None,
+        picking_up: false,
         came_t: None,
         replaced: false,
         synced: false,
