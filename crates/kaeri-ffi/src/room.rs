@@ -132,6 +132,8 @@ mod fake {
         Watching,
         /// Mika paused: Mika reads Paused it.
         Paused,
+        /// Mika paused, then Ren moved the place: "Ren moved it to …" (0.6.1 E10).
+        PausedMoved,
         /// Paused for Ren, loading 6 s.
         WaitLoading,
         /// Paused for Ren at 20 s: Carry on.
@@ -152,6 +154,8 @@ mod fake {
         PlayerClosed,
         /// Ren's device stopped answering.
         Reconnecting,
+        /// Paused for Ren, not heard for 16 s: "Paused for Ren · Reconnecting" (0.6.1 E13).
+        WaitReconnecting,
         /// Ren is 4 s behind.
         Behind,
         /// Ren is on episode 8.
@@ -822,6 +826,18 @@ mod fake {
                 S::Invited | S::InvitedFull | S::Unreachable => {}
                 S::Watching => {}
                 S::Paused => self.run(|f| f.member_pauses("Mika")),
+                S::PausedMoved => {
+                    self.run(|f| f.member_pauses("Mika"));
+                    self.pause(200);
+                    self.run(|f| f.member_seeks("Ren", super::scene::SEEK_TO));
+                }
+                // Ren last heard 16 s ago, then the seek's wait: past the 15 s a waited device
+                // goes unheard, so the wait reads Reconnecting at once.
+                S::WaitReconnecting => {
+                    self.run(|f| f.member_quiet_for("Ren", 16.0));
+                    self.pause(200);
+                    self.run(|f| f.member_seeks("Mika", super::scene::SEEK_TO));
+                }
                 // The loader isn't ready when the seek lands: a wait is decided at its write,
                 // and a room that played past it waits for no one's later status.
                 S::WaitLoading | S::WaitCap | S::CarriedOn => {

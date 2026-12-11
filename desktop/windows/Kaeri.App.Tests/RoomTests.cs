@@ -18,12 +18,12 @@ public class RoomTests
 
     static RoomView View(bool playing = true, string? pausedBy = null, bool pausedByYou = false, PausedFor[]? waiting = null, bool cap = false,
         RoomConnection? connection = null, RelayHealth[]? relays = null, RoomUpNext? upNext = null, bool before = false, long? startsAt = null,
-        RoomCarriedOn? carried = null, RoomMoved? moved = null) =>
+        RoomCarriedOn? carried = null, RoomMoved? moved = null, string? movedBy = null, bool movedByYou = false) =>
         new("room", "Ada", connection ?? new RoomConnection.Connected(), new RoomEpisode(1, "9"),
             new RoomEpisodeInfo(1, "9", "Natsukaze Relay", "The Long Leg"), new RoomEpisodeInfo(1, "10", "Natsukaze Relay"),
             "https://kaeri.app/room#v=3&k=x", playing, before, startsAt, pausedBy, pausedByYou, 724, Now, waiting ?? [], null, null, cap, false,
             carried, upNext, null, relays ?? [new("wss://relay-one.example", true, 40), new("wss://relay-two.example", true, 40), new("wss://relay-three.example", true, 40)],
-            false, [], moved, null);
+            false, [], moved, null, false, movedBy, movedByYou);
 
     static RoomScene Scene(RoomView view, RoomMember[] members, RoomGlimpse? invited = null, RoomMoveOffer? offer = null) =>
         new(view, members, Now, invited, offer);
@@ -64,6 +64,47 @@ public class RoomTests
         var line = Rooms.Line(scene);
         Assert.Equal(("Paused for Ren", "Seeking · 2\u00A0s"), (line.Title, line.Detail));
         Assert.Equal("Seeking · 2\u00A0s", Rooms.Word(scene, scene.Members[2]));
+    }
+
+    /// <summary>0.6.1 E13: someone the room waits for and can't hear reads Reconnecting, with no count.</summary>
+    [Fact]
+    public void AWaitForSomeoneUnheardSaysReconnecting()
+    {
+        var waiting = new[] { Wait("Ren", 16_000, WaitReason.Reconnecting) };
+        var scene = Scene(View(playing: false, waiting: waiting), Three(MemberState.Reconnecting, 16_000));
+        var line = Rooms.Line(scene);
+        Assert.Equal(("Paused for Ren", "Reconnecting"), (line.Title, line.Detail));
+        Assert.Equal("Reconnecting", Rooms.Word(scene, scene.Members[2]));
+    }
+
+    /// <summary>Every wait reason has its own words on the wait's second line: a reason the engine adds fails here, not in the app.</summary>
+    [Fact]
+    public void EveryWaitReasonHasItsOwnWords()
+    {
+        var words = new Dictionary<WaitReason, string>
+        {
+            [WaitReason.Loading] = "Loading · 4\u00A0s",
+            [WaitReason.Seeking] = "Seeking · 4\u00A0s",
+            [WaitReason.Buffering] = "Buffering · 4\u00A0s",
+            [WaitReason.Reconnecting] = "Reconnecting",
+        };
+        foreach (var reason in Enum.GetValues<WaitReason>())
+        {
+            Assert.True(words.ContainsKey(reason), $"no expected words for {reason}");
+            var waiting = new[] { Wait("Ren", 4_000, reason) };
+            var line = Rooms.Line(Scene(View(playing: false, waiting: waiting), Three(MemberState.Loading, 4_000)));
+            Assert.Equal(words[reason], line.Detail);
+        }
+    }
+
+    /// <summary>0.6.1 E10: a paused room's place names whoever moved it, when that isn't who paused it.</summary>
+    [Fact]
+    public void APausedRoomsPlaceNamesWhoMovedIt()
+    {
+        string Detail(RoomView v) => Rooms.Line(Scene(v, Three())).Detail;
+        Assert.Equal("at 12:04", Detail(View(playing: false, pausedBy: "Mika")));
+        Assert.Equal("Ren moved it to 12:04", Detail(View(playing: false, pausedBy: "Mika", movedBy: "Ren")));
+        Assert.Equal("You moved it to 12:04", Detail(View(playing: false, pausedBy: "Mika", movedByYou: true)));
     }
 
     /// <summary>
@@ -111,6 +152,7 @@ public class RoomTests
             Rooms.Line(Scene(View(playing: false, waiting: waiting, cap: true), Three(MemberState.Loading, 20_000))).Title;
         Assert.Equal("Ren is still seeking", Title(Wait("Ren", 20_000, WaitReason.Seeking)));
         Assert.Equal("Ren is still buffering", Title(Wait("Ren", 20_000, WaitReason.Buffering)));
+        Assert.Equal("Ren is still reconnecting", Title(Wait("Ren", 20_000, WaitReason.Reconnecting)));
         Assert.Equal("Ren and Mika are still loading", Title(Wait("Ren", 20_000, WaitReason.Seeking), Wait("Mika", 20_000, WaitReason.Buffering)));
     }
 

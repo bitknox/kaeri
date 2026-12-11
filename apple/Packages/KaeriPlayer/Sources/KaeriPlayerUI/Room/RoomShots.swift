@@ -32,6 +32,8 @@ public enum RoomScene: String, CaseIterable, Sendable {
     case watching
     /// Mika paused the room.
     case pausedby
+    /// Mika paused, then Ren moved the place (0.6.1 E10).
+    case pausedmoved
     /// Paused for Ren, loading 6 s.
     case wait
     /// 20 s: Carry on without Ren.
@@ -42,6 +44,8 @@ public enum RoomScene: String, CaseIterable, Sendable {
     case ownwait
     /// Ren buffering in a room of three (the room waits).
     case buffering
+    /// Paused for Ren, who the room can't hear (0.6.1 E13).
+    case waitreconnecting
     /// Sora buffering in a room of six (no wait).
     case bufferingsix
     // Ren's states
@@ -253,6 +257,8 @@ enum RoomStage {
         case .invited, .invitedname, .invitednoname: .invited
         case .invitedover: .invitedFull
         case .pausedby: .paused
+        case .pausedmoved: .pausedMoved
+        case .waitreconnecting: .waitReconnecting
         case .wait, .folded: .waitLoading
         case .cap, .fullcap: .waitCap
         case .carried: .carriedOn
