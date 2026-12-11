@@ -8495,6 +8495,18 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Czytaj</value>
   </data>
+  <data name="RoomLineStillReconnecting_one" xml:space="preserve">
+    <value>{names} wciąż łączy się ponownie</value>
+  </data>
+  <data name="RoomLineStillReconnecting_few" xml:space="preserve">
+    <value>{names} wciąż łączą się ponownie</value>
+  </data>
+  <data name="RoomLineStillReconnecting_many" xml:space="preserve">
+    <value>{names} wciąż łączą się ponownie</value>
+  </data>
+  <data name="RoomLineStillReconnecting_other" xml:space="preserve">
+    <value>{names} wciąż łączą się ponownie</value>
+  </data>
   <data name="RoomLineMovedTo" xml:space="preserve">
     <value>{name} przenosi pokój do {at}</value>
   </data>
@@ -8542,6 +8554,9 @@
   </data>
   <data name="RoomChatYouPickedUp" xml:space="preserve">
     <value>Wznawiasz pokój · Odcinek {episode}</value>
+  </data>
+  <data name="RoomChatPausedForReconnecting" xml:space="preserve">
+    <value>Wstrzymano dla: {names} · ponowne łączenie</value>
   </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} to teraz {name}</value>

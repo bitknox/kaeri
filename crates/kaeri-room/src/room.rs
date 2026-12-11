@@ -41,6 +41,12 @@ pub const ANSWER_STEP_MS: i64 = 400;
 pub const SEQ_JUMP_LIMIT: u64 = 1000;
 /// Mid-episode stalls wait only in rooms this size or smaller.
 pub const STALL_WAIT_LIMIT: usize = 5;
+/// Silence before someone the room waits for reads Reconnecting, ms. A device the room waits for
+/// beats every 5 s (the engine's `HEARTBEAT_WAITED_MS`): 2.5 of those and 2.5 s, as
+/// [`RECONNECTING_AFTER`] is for 15 s beats. A device seeking sends nothing else until it lands,
+/// so a missed answer alone says nothing (0.6.1 E13).
+pub const WAITED_SILENT_AFTER: i64 = 15_000;
+
 /// This device's own playhead write with no echo this long after it was sent never reached the
 /// room (its relays were down): ms. An echo comes within a second.
 pub const UNHEARD_AFTER_MS: i64 = 5_000;
@@ -85,6 +91,8 @@ pub enum Reason {
     Loading,
     Seeking,
     Buffering,
+    /// Not heard for [`WAITED_SILENT_AFTER`]: its device may be offline.
+    Reconnecting,
 }
 
 /// A member the room waits for.
@@ -564,27 +572,17 @@ impl Room {
 
     /// Who the room waits for now, the first to start first.
     pub fn waited(&self, now: i64) -> Vec<Waited> {
-        let Some(head) = &self.playhead else { return Vec::new() };
-        // A room nobody asked to play waits for no one: before Play it is Not started yet, and
-        // a paused room is someone's pause. The wait starts with Play.
-        if head.wseq == 0 || !head.play || self.wait_over {
-            return Vec::new();
-        }
-        let stall_by = match &self.wait_cause {
-            Some((Cause::Stall, by)) => Some(by.clone()),
-            _ => None,
-        };
         let seeking = matches!(self.wait_cause, Some((Cause::Seek | Cause::SkipOpening, _)));
         let mut out: Vec<Waited> = self
             .members()
             .into_iter()
-            .filter(|m| self.taking_part(m, now))
-            .filter(|m| m.status.rdy != Some(head.wseq) && !head.carry.contains(&m.mid))
-            .filter(|m| stall_by.as_ref().is_none_or(|by| *by == m.mid))
+            .filter(|m| self.waits_for(m, now))
             .map(|m| {
                 // The member's own state first, as its row says it: someone opening the
-                // episode after a seek is loading, not seeking.
+                // episode after a seek is loading, not seeking. One not heard for a while says
+                // nothing of its own state.
                 let reason = match m.status.s {
+                    _ if self.waited_silent(m, now) => Reason::Reconnecting,
                     StateCode::Buffering => Reason::Buffering,
                     StateCode::Loading => Reason::Loading,
                     _ if seeking => Reason::Seeking,
@@ -601,6 +599,40 @@ impl Room {
             .collect();
         out.sort_by_key(|w| w.since);
         out
+    }
+
+    /// The room waits for `m` now: see [`Room::waited`].
+    fn waits_for(&self, m: &Member, now: i64) -> bool {
+        let Some(head) = &self.playhead else { return false };
+        // A room nobody asked to play waits for no one: before Play it is Not started yet, and
+        // a paused room is someone's pause. The wait starts with Play.
+        if head.wseq == 0 || !head.play || self.wait_over {
+            return false;
+        }
+        let stall_by = match &self.wait_cause {
+            Some((Cause::Stall, by)) => Some(by),
+            _ => None,
+        };
+        self.taking_part(m, now)
+            && m.status.rdy != Some(head.wseq)
+            && !head.carry.contains(&m.mid)
+            && stall_by.is_none_or(|by| *by == m.mid)
+    }
+
+    /// The room waits for `m`, another device, and hasn't heard it for
+    /// [`WAITED_SILENT_AFTER`]: Reconnecting, though short of [`RECONNECTING_AFTER`] (0.6.1 E13).
+    fn waited_silent(&self, m: &Member, now: i64) -> bool {
+        m.mid != self.me && now - m.heard_at > WAITED_SILENT_AFTER && self.waits_for(m, now)
+    }
+
+    /// `m`, another device, read Reconnecting when the room carried on past it, and hasn't been
+    /// heard since: it stays Reconnecting, not Loading. Heard again, it is still coming (Loading)
+    /// as usual; a carried device beats every 15 s, so the 15 s rule doesn't apply afresh.
+    fn carried_silent(&self, m: &Member) -> bool {
+        m.mid != self.me
+            && m.heard_at <= self.effect_at
+            && self.effect_at - m.heard_at > WAITED_SILENT_AFTER
+            && self.still_coming(m)
     }
 
     /// The room plays now.
@@ -866,7 +898,9 @@ impl Room {
         if m.left_at.is_some() {
             return Word::Left;
         }
-        if m.mid != self.me && self.silent(m, now) {
+        if m.mid != self.me
+            && (self.silent(m, now) || self.waited_silent(m, now) || self.carried_silent(m))
+        {
             return Word::Reconnecting;
         }
         let head = self.playhead.as_ref();

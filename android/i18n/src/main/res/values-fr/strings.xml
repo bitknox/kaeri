@@ -3229,6 +3229,11 @@
     </plurals>
     <string name="notif_chapter_hidden">Nouveau chapitre</string>
     <string name="notif_chapter_read">Lire</string>
+    <plurals name="room_line_still_reconnecting">
+        <item quantity="one">Reconnexion en cours (%2$,d) : %1$s</item>
+        <item quantity="many">Reconnexion en cours (%2$,d) : %1$s</item>
+        <item quantity="other">Reconnexion en cours (%2$,d) : %1$s</item>
+    </plurals>
     <string name="room_line_moved_to">%1$s a déplacé le salon à %2$s</string>
     <string name="room_line_you_moved_to">Vous avez déplacé le salon à %1$s</string>
     <string name="room_state_catching_up">Rattrapage en cours</string>
@@ -3245,6 +3250,7 @@
     <string name="room_bar_label">%1$s, vous regardez avec %2$s</string>
     <string name="room_chat_picked_up">%1$s a relancé le salon · Épisode %2$s</string>
     <string name="room_chat_you_picked_up">Vous avez relancé le salon · Épisode %1$s</string>
+    <string name="room_chat_paused_for_reconnecting">En pause pour %1$s · reconnexion</string>
     <string name="room_chat_name_changed">%1$s s’appelle maintenant %2$s</string>
     <string name="room_chat_you_name_changed">Vous êtes maintenant %1$s</string>
     <string name="room_name_title">Votre nom dans les salons</string>

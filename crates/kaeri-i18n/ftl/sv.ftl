@@ -10870,6 +10870,13 @@ notif-chapter-hidden = Nytt kapitel
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Läs
 
+# First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+room-line-still-reconnecting =
+    { $count ->
+        [one] { $names } återansluter fortfarande
+       *[other] { $names } återansluter fortfarande
+    }
+
 # Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
 room-line-moved-to = { $name } flyttade rummet till { $at }
 
@@ -10909,6 +10916,9 @@ room-chat-picked-up = { $name } tog upp rummet igen · Avsnitt { $episode }
 
 # Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
 room-chat-you-picked-up = Du tog upp rummet igen · Avsnitt { $episode }
+
+# Chat line: the room waits for people who stopped answering (their device may be offline).
+room-chat-paused-for-reconnecting = Pausat för { $names } · återansluter
 
 # Chat line: someone in the room changed their name. Their earlier lines keep the old one.
 room-chat-name-changed = { $old } heter nu { $name }

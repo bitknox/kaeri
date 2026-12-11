@@ -10870,6 +10870,13 @@ notif-chapter-hidden = Neues Kapitel
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Lesen
 
+# First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+room-line-still-reconnecting =
+    { $count ->
+        [one] { $names } verbindet sich noch neu
+       *[other] { $names } verbinden sich noch neu
+    }
+
 # Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
 room-line-moved-to = { $name } hat den Raum auf { $at } gesetzt
 
@@ -10909,6 +10916,9 @@ room-chat-picked-up = { $name } hat den Raum wieder aufgenommen · Folge { $epis
 
 # Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
 room-chat-you-picked-up = Du hast den Raum wieder aufgenommen · Folge { $episode }
+
+# Chat line: the room waits for people who stopped answering (their device may be offline).
+room-chat-paused-for-reconnecting = Pausiert für { $names } · verbindet neu
 
 # Chat line: someone in the room changed their name. Their earlier lines keep the old one.
 room-chat-name-changed = { $old } heißt jetzt { $name }

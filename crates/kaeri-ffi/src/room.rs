@@ -444,6 +444,11 @@ mod fake {
             self.run(|f| f.member_freezes(&name));
         }
 
+        /// `name` went quiet `secs` ago and stays so, short of Reconnecting.
+        pub fn member_quiet_for(&self, name: String, secs: f64) {
+            self.run(|f| f.member_quiet_for(&name, secs));
+        }
+
         pub fn member_returns(&self, name: String) {
             self.run(|f| f.member_returns(&name));
         }

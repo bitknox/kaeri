@@ -3105,6 +3105,10 @@
     </plurals>
     <string name="notif_chapter_hidden">Neues Kapitel</string>
     <string name="notif_chapter_read">Lesen</string>
+    <plurals name="room_line_still_reconnecting">
+        <item quantity="one">%1$s verbindet sich noch neu</item>
+        <item quantity="other">%1$s verbinden sich noch neu</item>
+    </plurals>
     <string name="room_line_moved_to">%1$s hat den Raum auf %2$s gesetzt</string>
     <string name="room_line_you_moved_to">Du hast den Raum auf %1$s gesetzt</string>
     <string name="room_state_catching_up">Holt auf</string>
@@ -3121,6 +3125,7 @@
     <string name="room_bar_label">%1$s, du schaust gemeinsam mit %2$s</string>
     <string name="room_chat_picked_up">%1$s hat den Raum wieder aufgenommen · Folge %2$s</string>
     <string name="room_chat_you_picked_up">Du hast den Raum wieder aufgenommen · Folge %1$s</string>
+    <string name="room_chat_paused_for_reconnecting">Pausiert für %1$s · verbindet neu</string>
     <string name="room_chat_name_changed">%1$s heißt jetzt %2$s</string>
     <string name="room_chat_you_name_changed">Du heißt jetzt %1$s</string>
     <string name="room_name_title">Dein Name in Räumen</string>

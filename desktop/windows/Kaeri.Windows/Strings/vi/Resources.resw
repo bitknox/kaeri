@@ -7523,6 +7523,9 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Đọc</value>
   </data>
+  <data name="RoomLineStillReconnecting_other" xml:space="preserve">
+    <value>{names} vẫn đang kết nối lại</value>
+  </data>
   <data name="RoomLineMovedTo" xml:space="preserve">
     <value>{name} đã chuyển phòng đến {at}</value>
   </data>
@@ -7570,6 +7573,9 @@
   </data>
   <data name="RoomChatYouPickedUp" xml:space="preserve">
     <value>Bạn đã mở lại phòng · Tập {episode}</value>
+  </data>
+  <data name="RoomChatPausedForReconnecting" xml:space="preserve">
+    <value>Đã tạm dừng chờ {names} · đang kết nối lại</value>
   </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} giờ là {name}</value>

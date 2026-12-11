@@ -1,3 +1,8 @@
+room-line-still-reconnecting = { $count ->
+    [one] Reconnexion en cours ({ $count }) : { $names }
+    [many] Reconnexion en cours ({ $count }) : { $names }
+   *[other] Reconnexion en cours ({ $count }) : { $names }
+ }
 room-line-moved-to = { $name } a déplacé le salon à { $at }
 room-line-you-moved-to = Vous avez déplacé le salon à { $at }
 room-state-catching-up = Rattrapage en cours
@@ -14,6 +19,7 @@ room-guest-name = Invité
 room-bar-label = { $show }, vous regardez avec { $names }
 room-chat-picked-up = { $name } a relancé le salon · Épisode { $episode }
 room-chat-you-picked-up = Vous avez relancé le salon · Épisode { $episode }
+room-chat-paused-for-reconnecting = En pause pour { $names } · reconnexion
 room-chat-name-changed = { $old } s’appelle maintenant { $name }
 room-chat-you-name-changed = Vous êtes maintenant { $name }
 room-name-title = Votre nom dans les salons

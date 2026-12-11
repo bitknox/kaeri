@@ -1348,6 +1348,21 @@ impl FakeRoom {
         m.auto_ready = false;
     }
 
+    /// `name` went quiet `secs` ago and stays so: frozen, its last word backdated, short of
+    /// Reconnecting while `secs` is under its limit.
+    pub fn member_quiet_for(&self, name: &str, secs: f64) {
+        let mut state = self.bus.lock();
+        let Some(m) = state.members.get_mut(name) else { return };
+        m.silent = true;
+        m.auto_ready = false;
+        let mid = m.mid.clone();
+        for device in state.devices.values() {
+            let _ = device
+                .tx
+                .send(Heard::Backdate { mid: mid.clone(), ms: (secs * 1000.0) as i64 });
+        }
+    }
+
     pub fn member_drops(&self, name: &str) {
         let mut state = self.bus.lock();
         let Some(m) = state.members.get_mut(name) else { return };
@@ -1405,10 +1420,25 @@ impl FakeRoom {
         });
     }
 
+    /// `name` comes back after a drop or a freeze. Back, a device asks where the room is: it
+    /// takes the newest playhead a member who stayed holds, so it readies for the room's wait
+    /// now, not for one it missed.
     pub fn member_returns(&self, name: &str) {
-        if let Some(m) = self.bus.lock().members.get_mut(name) {
+        let now = self.now();
+        let mut state = self.bus.lock();
+        let latest = state
+            .members
+            .iter()
+            .filter(|(other, o)| other.as_str() != name && !o.silent)
+            .filter_map(|(_, o)| o.room.playhead().cloned())
+            .max_by_key(|h| h.seq);
+        if let Some(m) = state.members.get_mut(name) {
             m.silent = false;
+            if let Some(head) = latest {
+                m.room.apply(head, now);
+            }
         }
+        drop(state);
         self.act(name, |_, _| Some(Message::Status));
     }
 

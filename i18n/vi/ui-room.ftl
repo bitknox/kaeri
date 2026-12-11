@@ -1,3 +1,6 @@
+room-line-still-reconnecting = { $count ->
+   *[other] { $names } vẫn đang kết nối lại
+ }
 room-line-moved-to = { $name } đã chuyển phòng đến { $at }
 room-line-you-moved-to = Bạn đã chuyển phòng đến { $at }
 room-state-catching-up = Đang bắt kịp
@@ -14,6 +17,7 @@ room-guest-name = Khách
 room-bar-label = { $show }, đang xem cùng { $names }
 room-chat-picked-up = { $name } đã mở lại phòng · Tập { $episode }
 room-chat-you-picked-up = Bạn đã mở lại phòng · Tập { $episode }
+room-chat-paused-for-reconnecting = Đã tạm dừng chờ { $names } · đang kết nối lại
 room-chat-name-changed = { $old } giờ là { $name }
 room-chat-you-name-changed = Giờ bạn là { $name }
 room-name-title = Tên của bạn trong phòng

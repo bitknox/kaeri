@@ -8210,6 +8210,9 @@ public static partial class T
     /// <summary>First line once the room has waited as long as it will, when everyone it waits for stalled mid-episode. `count` is how many people it waits for.</summary>
     public static string RoomLineStillBuffering(string names, long count) => Fill(GetPlural("RoomLineStillBuffering", count), ("names", names), ("count", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
+    /// <summary>First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.</summary>
+    public static string RoomLineStillReconnecting(string names, long count) => Fill(GetPlural("RoomLineStillReconnecting", count), ("names", names), ("count", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
+
     /// <summary>Second line once the room has waited as long as it will.</summary>
     public static string RoomLineWaited(long seconds) => Fill(Get("RoomLineWaited"), ("seconds", seconds.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
 
@@ -8888,6 +8891,9 @@ public static partial class T
 
     /// <summary>Chat line: the room waits for people catching up after a jump.</summary>
     public static string RoomChatPausedForSeeking(string names) => Fill(Get("RoomChatPausedForSeeking"), ("names", names));
+
+    /// <summary>Chat line: the room waits for people who stopped answering (their device may be offline).</summary>
+    public static string RoomChatPausedForReconnecting(string names) => Fill(Get("RoomChatPausedForReconnecting"), ("names", names));
 
     /// <summary>Chat line: this device's player was moved to stay with the room.</summary>
     public static string RoomChatCorrected => Get("RoomChatCorrected");
@@ -16344,6 +16350,8 @@ public static partial class T
         ["RoomLineStillSeeking_other"] = "{names} are still seeking",
         ["RoomLineStillBuffering_one"] = "{names} is still buffering",
         ["RoomLineStillBuffering_other"] = "{names} are still buffering",
+        ["RoomLineStillReconnecting_one"] = "{names} is still reconnecting",
+        ["RoomLineStillReconnecting_other"] = "{names} are still reconnecting",
         ["RoomLineWaited"] = "The room has waited {seconds} s",
         ["RoomLineCarriedOnOne"] = "{carrier} carried on · {name} joins when ready",
         ["RoomLineCarriedOnMany"] = "{carrier} carried on · they join when ready",
@@ -16581,6 +16589,7 @@ public static partial class T
         ["RoomChatJoined"] = "{name} joined",
         ["RoomChatJumped"] = "{name} jumped from {from} to {to}",
         ["RoomChatPausedForSeeking"] = "Paused for {names} · catching up",
+        ["RoomChatPausedForReconnecting"] = "Paused for {names} · reconnecting",
         ["RoomChatCorrected"] = "Moved to stay with the room",
         ["RoomChatEpisodeChanged"] = "{name} put on episode {episode}",
         ["RoomChatCaughtUp"] = "{name} caught up with the room",
