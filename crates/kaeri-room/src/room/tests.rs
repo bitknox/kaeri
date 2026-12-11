@@ -256,6 +256,38 @@ fn dont_wait_and_other_states_leave_the_wait() {
     }
 }
 
+/// 0.6.1 E13: a member the room waits for and hasn't heard for 15 s reads Reconnecting, and is
+/// still waited for, its reason Reconnecting; heard again, it is back to its own word.
+#[test]
+fn a_waited_member_unheard_for_fifteen_seconds_reads_reconnecting() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    status(&mut room, "r", watching(Some(wseq)), 0);
+    room.settle(3_000);
+    let seek = room
+        .write(
+            5_000,
+            5_000,
+            |h| {
+                h.pos = 600.0;
+                h.cause = Cause::Seek;
+            },
+            None,
+        )
+        .expect("the seek");
+    room.set_status(watching(Some(seek.wseq)), 5_000);
+    let r = |room: &Room| room.member("r").unwrap().clone();
+    // Last heard at 0: at 14 s the room waits for it seeking; past 15 s, reconnecting.
+    assert_eq!(room.waited(14_000)[0].reason, Reason::Seeking);
+    assert_ne!(room.word(&r(&room), 14_000), Word::Reconnecting);
+    assert_eq!(room.waited(15_500)[0].reason, Reason::Reconnecting);
+    assert_eq!(room.word(&r(&room), 15_500), Word::Reconnecting);
+    // Heard again (not yet ready): back to seeking.
+    status(&mut room, "r", watching(None), 16_000);
+    assert_eq!(room.waited(16_500)[0].reason, Reason::Seeking);
+    assert_ne!(room.word(&r(&room), 16_500), Word::Reconnecting);
+}
+
 /// 0.6.1 E12: a member frozen through a wait and carried past still says Watching, but not
 /// ready for that wait: it is still coming (Loading, counted from the carry-on, named in the
 /// carry-on line) until its status says it caught up.

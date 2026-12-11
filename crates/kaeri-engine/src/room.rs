@@ -1146,6 +1146,7 @@ fn member_of(
         {
             Reason::Buffering => Word::Buffering,
             Reason::Loading | Reason::Seeking => Word::Loading,
+            Reason::Reconnecting => Word::Reconnecting,
         },
         (word, _) => word,
     };
@@ -1191,6 +1192,7 @@ fn reason(reason: Reason) -> WaitReason {
         Reason::Loading => WaitReason::Loading,
         Reason::Seeking => WaitReason::Seeking,
         Reason::Buffering => WaitReason::Buffering,
+        Reason::Reconnecting => WaitReason::Reconnecting,
     }
 }
 
