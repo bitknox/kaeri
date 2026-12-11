@@ -876,11 +876,8 @@ class PlayerModel(
             }
             for (item in work) {
                 when (item) {
-                    is Work.Hold -> {
-                        if (item.settle) delay(END_SETTLE)
-                        took(snapshot?.let { take -> withTimeoutOrNull(HOLD_WAIT) { runCatching { take() }.getOrNull() } }, item.serial)
-                    }
-                    is Work.EndFrame -> tookEnd(snapshot?.let { take -> withTimeoutOrNull(HOLD_WAIT) { runCatching { take() }.getOrNull() } }, item.file)
+                    is Work.Hold -> took(if (item.settle) settledCopy() else copy(), item.serial)
+                    is Work.EndFrame -> tookEnd(copy(), item.file)
                     is Work.Call -> try {
                         when (val call = if (item.call is MpvCall.Load) ready(item.call) else item.call) {
                             is MpvCall.Load -> loadedAs(mpv, mpv.load(call))
@@ -1972,6 +1969,33 @@ class PlayerModel(
         work?.trySend(Work.Hold(holdSerial))
     }
 
+    /** The picture on screen now, or null without a surface or past [HOLD_WAIT]. */
+    private suspend fun copy(): android.graphics.Bitmap? =
+        snapshot?.let { take -> withTimeoutOrNull(HOLD_WAIT) { runCatching { take() }.getOrNull() } }
+
+    /** Where the end's copies are compared: off the main thread. A test compares them in place. */
+    internal var compareOn: kotlin.coroutines.CoroutineContext = kotlinx.coroutines.Dispatchers.Default
+
+    /**
+     * The picture at the file's end, once the surface has settled on it: mpv says its end with its
+     * last frames still on their way to the surface (a busy emulator trails by over 150 ms), so it
+     * is copied until two copies in a row match. A still picture matches at once. Past
+     * [END_SETTLE_MAX] the newest copy stands.
+     */
+    private suspend fun settledCopy(): android.graphics.Bitmap? {
+        val until = now() + END_SETTLE_MAX
+        var newest = copy() ?: return null
+        while (now() < until) {
+            delay(END_COPY_GAP)
+            val next = copy() ?: return newest
+            val same = next === newest || withContext(compareOn) { next.sameAs(newest) }
+            if (next !== newest) newest.recycle()
+            newest = next
+            if (same) break
+        }
+        return newest
+    }
+
     /** The picture for hold [serial], if that hold is still on. */
     private fun took(bitmap: android.graphics.Bitmap?, serial: Int) {
         if (!holdsPicture || serial != holdSerial) return
@@ -2658,11 +2682,13 @@ class PlayerModel(
         const val FLOW_WAIT = 1_000L
 
         /**
-         * How long a hold at the file's end waits before it copies the picture: mpv says its end
-         * with its last frames still queued for the surface (up to 3, 0.125 s, on the emulator),
-         * and the surface goes on showing them meanwhile. The next file's load waits behind it.
+         * The longest a hold at the file's end goes on copying the picture until two copies in a
+         * row match; the surface shows mpv's last frame meanwhile, and the next file's load waits.
          */
-        const val END_SETTLE = 150L
+        const val END_SETTLE_MAX = 600L
+
+        /** The gap between those copies: about a frame. */
+        const val END_COPY_GAP = 40L
 
         /** How near the file's end its picture is copied, for a roll after mpv ended the file. */
         const val END_FRAME_BEFORE_S = 0.5
