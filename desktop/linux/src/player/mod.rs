@@ -245,6 +245,8 @@ pub struct PlayerView {
     /// Where a switch to another source loads at, while the picture is held for it.
     hold_at: Cell<Option<f64>>,
     held_fade: RefCell<Option<adw::TimedAnimation>>,
+    /// A roll's kept last frame, held in `held` since the roll (U1).
+    roll_frame: RefCell<Option<(Instant, start_model::RollFrame)>>,
     /// For the panel's scripted switches: the last file the engine loaded, to load it again.
     #[cfg(feature = "fixtures")]
     last_load: RefCell<Option<(PlaybackId, String, Vec<kaeri_model::hosted::MpvOption>)>>,
@@ -363,6 +365,8 @@ struct Ui {
     episodes: gtk::Button,
     side: Rc<SidePanel>,
     held: gtk::Picture,
+    /// A slow roll's loading line, over its kept frame from 1 s (U1).
+    roll_line: gtk::Label,
     catcher: gtk::Box,
     tracks: gtk::MenuButton,
     /// Watch together: starts a room from the episode playing, or shows and hides its column
@@ -553,6 +557,7 @@ impl PlayerView {
             found_in: RefCell::default(),
             hold_at: Cell::new(None),
             held_fade: RefCell::default(),
+            roll_frame: RefCell::default(),
             #[cfg(feature = "fixtures")]
             last_load: RefCell::default(),
             episode_line: RefCell::default(),
@@ -858,6 +863,7 @@ impl PlayerView {
             media.stopped();
         }
         self.tv_media();
+        self.let_go_roll_frame();
         self.end_start();
         self.roll_on.set(None);
         if let Some(ground) = self.start_ground.take() {
@@ -901,6 +907,9 @@ impl PlayerView {
                 for op in ops {
                     match op {
                         PlayerOp::Load { url, options } => {
+                            if let Some((_, roll)) = self.roll_frame.borrow_mut().as_mut() {
+                                roll.loaded();
+                            }
                             #[cfg(feature = "fixtures")]
                             self.last_load.replace(Some((
                                 *playback,
@@ -1180,7 +1189,10 @@ impl PlayerView {
         let again =
             self.start.borrow().as_ref().is_some_and(|s| s.id == id && s.episode == episode);
         let carried = self.start_roll.get().filter(|_| again);
-        let rolled = self.roll_on.take().filter(|at| at.elapsed() < ROLL_ON_FRESH);
+        // In a room the window kept at the end waits out the room's count, which can outlast
+        // a solo roll's freshness: the room's move on is its roll all the same (F119).
+        let in_room = self.in_room();
+        let rolled = self.roll_on.take().filter(|at| in_room || at.elapsed() < ROLL_ON_FRESH);
         self.stop_start_timers();
         // The translation it looks for: the one just picked on this screen for the same
         // episode, or the configured one.
@@ -1222,7 +1234,19 @@ impl PlayerView {
         let resumes = self.start.borrow().as_ref().is_some_and(start_model::Start::resumes);
         self.ui.start.begin(title, &line, demo, resumes);
         self.ui.starting.set_visible(true);
+        // A roll keeps its last frame over the video until the next first frame (U1); where
+        // there is no frame to keep, the roll-on's ground and held screen as before.
+        let kept = match (rolled, carried) {
+            // The kept frame's clock runs from the move on itself, the count's zero.
+            (Some(_), _) => self.keep_roll_frame(Instant::now()),
+            (None, Some(_)) => self.roll_frame.borrow().is_some(),
+            (None, None) => false,
+        };
+        if kept {
+            self.ui.starting.set_visible(false);
+        }
         match (rolled, carried) {
+            _ if kept => {}
             (Some(at), _) => self.hold_start(at, false),
             (None, Some(at)) => self.hold_start(at, true),
             (None, None) => {
@@ -1250,7 +1274,8 @@ impl PlayerView {
         let me = self.me.clone();
         let tick = glib::timeout_add_local(Duration::from_millis(100), move || {
             let Some(view) = me.upgrade() else { return glib::ControlFlow::Break };
-            if view.start.borrow().is_none() || !view.ui.starting.is_visible() {
+            let shown = view.ui.starting.is_visible() || view.roll_frame.borrow().is_some();
+            if view.start.borrow().is_none() || !shown {
                 view.start_tick.borrow_mut().take();
                 return glib::ControlFlow::Break;
             }
@@ -1279,6 +1304,7 @@ impl PlayerView {
         let at = self.start_elapsed();
         let drawn = self.start.borrow().as_ref().map(|s| (s.frame(at), s.details_open));
         if let Some((frame, open)) = drawn {
+            self.show_roll_line(&frame.step);
             self.ui.start.show(&frame, open);
         }
     }
@@ -1317,7 +1343,13 @@ impl PlayerView {
         if let Some(start) = self.start.borrow_mut().as_mut() {
             start.fail(failure.clone());
         }
-        // A failure shows at once, whatever a roll-on's wait has left.
+        // A failure shows at once, whatever a roll-on's wait has left; a kept frame goes now.
+        if self.let_go_roll_frame() {
+            self.ui.starting.set_visible(true);
+            self.ui.starting.set_opacity(1.0);
+            self.start_held.set(false);
+            self.ui.start.unhold();
+        }
         self.reveal_start();
         self.show_start();
         self.ui.start.quiet(self.in_room());
@@ -2045,7 +2077,16 @@ impl PlayerView {
                 }
             }
         }
-        if state.has_picture && ui.starting.is_visible() && self.start_leave.borrow().is_none()
+        let crossfades = self
+            .roll_frame
+            .borrow()
+            .as_ref()
+            .is_some_and(|(_, r)| r.crossfades(state.has_picture));
+        if crossfades {
+            self.crossfade_roll_frame();
+        } else if state.has_picture
+            && ui.starting.is_visible()
+            && self.start_leave.borrow().is_none()
         {
             self.leave_start();
         }
@@ -4419,24 +4460,120 @@ impl PlayerView {
     /// Copy the picture on screen over the video: mpv clears it as the switch loads.
     fn hold_picture(&self, at: f64) {
         self.hold_at.set(Some(at));
+        self.hold_frame();
+    }
+
+    /// The video's picture as it is now, held over the video in `held`. False when there is
+    /// none to copy.
+    fn hold_frame(&self) -> bool {
         if let Some(fade) = self.held_fade.take() {
             fade.pause();
         }
-        let Some(video) = self.ui.stage.child() else { return };
+        let Some(video) = self.ui.stage.child() else { return false };
         let (width, height) = (video.width(), video.height());
         if width <= 0 || height <= 0 {
-            return;
+            return false;
         }
         let paintable = gtk::WidgetPaintable::new(Some(&video));
         let snapshot = gtk::Snapshot::new();
         paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
-        let Some(node) = snapshot.to_node() else { return };
-        let Some(renderer) = video.native().and_then(|n| n.renderer()) else { return };
+        let Some(node) = snapshot.to_node() else { return false };
+        let Some(renderer) = video.native().and_then(|n| n.renderer()) else { return false };
         let bounds = gtk::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
         let texture = renderer.render_texture(&node, Some(&bounds));
         self.ui.held.set_paintable(Some(&texture));
         self.ui.held.set_opacity(1.0);
         self.ui.held.set_visible(true);
+        true
+    }
+
+    /// A roll (Up next's zero or Play now, solo or in a room) keeps the last frame on screen
+    /// until the next episode's first frame has drawn (U1). False when there was no picture
+    /// to keep.
+    fn keep_roll_frame(&self, at: Instant) -> bool {
+        if self.roll_frame.borrow().is_none() {
+            if !self.state.borrow().has_picture || !self.hold_frame() {
+                return false;
+            }
+            self.roll_frame.replace(Some((at, start_model::RollFrame::default())));
+        }
+        self.start_roll.set(Some(at));
+        self.start_held.set(false);
+        self.start_shown.set(None);
+        self.ui.start.unhold();
+        self.ui.roll_line.set_visible(false);
+        true
+    }
+
+    /// A slow next episode: its loading line over the kept frame from 1 s.
+    fn show_roll_line(&self, step: &str) {
+        let shows = self
+            .roll_frame
+            .borrow()
+            .as_ref()
+            .is_some_and(|(at, roll)| roll.line_shows(at.elapsed()) && !step.is_empty());
+        if shows && self.ui.roll_line.label() != step {
+            self.ui.roll_line.set_label(step);
+        }
+        if shows && !self.ui.roll_line.is_visible() {
+            self.ui.roll_line.set_visible(true);
+            crate::motion::fade_in(&self.ui.roll_line);
+        }
+    }
+
+    /// The next first frame came: once it has drawn, the kept frame crossfades into it on the
+    /// standard curve, 0.3 s, Reduce Motion or not, and the start is over.
+    fn crossfade_roll_frame(&self) {
+        if self.roll_frame.take().is_none() {
+            return;
+        }
+        self.ui.roll_line.set_visible(false);
+        self.end_start();
+        let weak = self.self_weak();
+        // After the frame that draws the new picture, so nothing between is empty.
+        self.ui.stage.add_tick_callback(move |_, _| {
+            let Some(view) = weak.upgrade() else { return glib::ControlFlow::Break };
+            let held = view.ui.held.clone();
+            let fade = crate::motion::timed(
+                &held,
+                held.opacity(),
+                0.0,
+                start_model::ROLL_CROSSFADE_MS,
+                crate::motion::opacity(&held),
+            );
+            fade.set_easing(adw::Easing::EaseInOutCubic);
+            // A crossfade between two pictures is no motion: kept under Reduce Motion.
+            fade.set_follow_enable_animations_setting(false);
+            let weak = view.self_weak();
+            fade.connect_done(move |_| {
+                if let Some(view) = weak.upgrade()
+                    && view.hold_at.get().is_none()
+                    && view.roll_frame.borrow().is_none()
+                {
+                    view.ui.held.set_visible(false);
+                    view.ui.held.set_paintable(None::<&gdk::Paintable>);
+                }
+            });
+            fade.play();
+            view.held_fade.replace(Some(fade));
+            glib::ControlFlow::Break
+        });
+    }
+
+    /// A failed or stopped roll: the kept frame goes at once. True when there was one.
+    fn let_go_roll_frame(&self) -> bool {
+        if self.roll_frame.take().is_none() {
+            return false;
+        }
+        if let Some(fade) = self.held_fade.take() {
+            fade.pause();
+        }
+        self.ui.roll_line.set_visible(false);
+        if self.hold_at.get().is_none() {
+            self.ui.held.set_visible(false);
+            self.ui.held.set_paintable(None::<&gdk::Paintable>);
+        }
+        true
     }
 
     /// The new picture is up, or the old one again: the held one crossfades away over it.
@@ -4846,6 +4983,15 @@ fn build_ui(ctx: &Rc<Ctx>, video: &gtk::Widget) -> Ui {
     held.set_content_fit(gtk::ContentFit::Fill);
     held.set_can_target(false);
     held.set_visible(false);
+    // A slow roll's loading line over the kept frame.
+    let roll_line = gtk::Label::new(None);
+    roll_line.add_css_class("osd");
+    roll_line.add_css_class("roll-line");
+    roll_line.set_halign(gtk::Align::Center);
+    roll_line.set_valign(gtk::Align::End);
+    roll_line.set_margin_bottom(96);
+    roll_line.set_can_target(false);
+    roll_line.set_visible(false);
     // The side panel, and beside it what closes it on a click on the dimmed video.
     let side = SidePanel::new(&ctx.hub);
     let catcher = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -4856,6 +5002,7 @@ fn build_ui(ctx: &Rc<Ctx>, video: &gtk::Widget) -> Ui {
     stage.add_css_class("player");
     stage.set_child(Some(video));
     stage.add_overlay(&held);
+    stage.add_overlay(&roll_line);
     stage.add_overlay(&dim);
     stage.add_overlay(&starting);
     stage.add_overlay(&cards);
@@ -4940,6 +5087,7 @@ fn build_ui(ctx: &Rc<Ctx>, video: &gtk::Widget) -> Ui {
         episodes,
         side,
         held,
+        roll_line,
         catcher,
         tracks,
         people,
