@@ -8,8 +8,9 @@
 //! catalogue answer every screen without two screens contradicting each other.
 //!
 //! Beside it sits an empty Tenrai, under [`FakeAniList::tenrai_endpoint`]: every list it is
-//! asked for is empty and every title is not found. It is there so the fallback can be switched
-//! on, as the default config has it, without any request leaving the machine.
+//! asked for is empty and every title is not found, but for the ones a test gives it
+//! ([`FakeAniList::add_tenrai_titles`]). It is there so the fallback can be switched on, as the
+//! default config has it, without any request leaving the machine.
 //!
 //! Under [`FakeAniList::kitsu_base`] sits a fake Kitsu ([`kitsu`]), with one made-up account,
 //! so a fixture build's Kitsu sign-in has somewhere to go that is not Kitsu.
@@ -286,6 +287,8 @@ struct State {
     posted: u64,
     /// The books: see [`FakeAniList::add_books`].
     books: Vec<Value>,
+    /// The titles the fake Tenrai knows, by MAL id: see [`FakeAniList::add_tenrai_titles`].
+    tenrai: HashMap<u64, Value>,
 }
 
 /// Art served badly, as a busy CDN serves it.
@@ -331,6 +334,7 @@ impl FakeAniList {
             threads: Vec::new(),
             posted: 0,
             books: fixtures::books(),
+            tenrai: HashMap::new(),
         }));
         let accept = tokio::spawn({
             let state = Arc::clone(&state);
@@ -429,6 +433,17 @@ impl FakeAniList {
     /// queue's titles still load. [`Self::fail_next`] and [`Self::fail_always`] come first.
     pub fn fail_operation(&self, operation: Operation, failure: Failure) {
         lock(&self.state).failing.insert(operation, failure);
+    }
+
+    /// Titles the fake Tenrai answers for, each a Tenrai anime object keyed by its `mal_id`,
+    /// in place of not found: what the fallback answers while AniList is down. The store a
+    /// [`Meta`] reads must map each MAL id to its AniList id, as the mapping datasets do.
+    pub fn add_tenrai_titles(&self, titles: impl IntoIterator<Item = Value>) {
+        let mut state = lock(&self.state);
+        for title in titles {
+            let id = title["mal_id"].as_u64().expect("a Tenrai title has a mal_id");
+            state.tenrai.insert(id, title);
+        }
     }
 
     /// Drop every queued and standing failure.
@@ -1009,7 +1024,7 @@ fn answer(state: &Mutex<State>, head: &Head, body: &[u8]) -> Reply {
         if let Some(failure) = lock(state).failing.get(&Operation::Tenrai).cloned() {
             return fail(failure);
         }
-        return tenrai(rest);
+        return tenrai(rest, &lock(state).tenrai);
     }
 
     let payload: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
@@ -1245,10 +1260,13 @@ fn fail(failure: Failure) -> Reply {
     }
 }
 
-/// The empty Tenrai: no title is found, and every list is empty.
-fn tenrai(path: &str) -> Reply {
+/// The empty Tenrai: every list is empty, and no title is found but the ones a test gave it.
+fn tenrai(path: &str, titles: &HashMap<u64, Value>) -> Reply {
     let path = path.split('?').next().unwrap_or_default();
-    if path.starts_with("/anime/") && path.ends_with("/full") {
+    if let Some(id) = path.strip_prefix("/anime/").and_then(|rest| rest.strip_suffix("/full")) {
+        if let Some(datum) = id.parse::<u64>().ok().and_then(|id| titles.get(&id)) {
+            return Reply::status(200, json!({ "data": datum }));
+        }
         return Reply::status(
             404,
             json!({ "status": 404, "message": "Resource does not exist" }),

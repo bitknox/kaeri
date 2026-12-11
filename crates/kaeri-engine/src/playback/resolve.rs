@@ -1116,6 +1116,114 @@ mod tests {
         );
     }
 
+    /// AniList answering `500` to every query, the fallback on and knowing title 900_201 as
+    /// Tenrai does (by its MAL id, still airing, with no schedule, since Tenrai publishes none),
+    /// and `cached` as AniList's last answer for it on this device. The fake is handed back to
+    /// keep it serving.
+    async fn anilist_down(
+        cached: Option<serde_json::Value>,
+    ) -> (kaeri_testkit::anilist::FakeAniList, Store, Meta) {
+        use kaeri_testkit::anilist::{Failure, FakeAniList};
+        let fake = FakeAniList::start().await;
+        fake.fail_always(Failure::Status(500));
+        fake.add_tenrai_titles([serde_json::json!({
+            "mal_id": 77_201,
+            "title": "Hoshi no Kakurega",
+            "title_english": "The Hidden Star",
+            "type": "TV",
+            "status": "Currently Airing",
+            "episodes": 12,
+        })]);
+        let store = Store::open_in_memory().unwrap();
+        let mapping = kaeri_store::MappingInput {
+            anilist_id: 900_201,
+            mal_id: Some(77_201),
+            ..Default::default()
+        };
+        store.materialise_mapping("test", 0, &[mapping], None, 0).unwrap();
+        if let Some(media) = cached {
+            store
+                .cache_media(AnilistId::new(900_201), &media.to_string(), now_epoch())
+                .unwrap();
+        }
+        let meta = fake.meta_with_tenrai(&store);
+        (fake, store, meta)
+    }
+
+    /// A play of `episode` of title 900_201 through `meta`, against `sources`.
+    #[allow(clippy::result_large_err)]
+    async fn play_through(
+        meta: &Meta,
+        store: &Store,
+        sources: Vec<MockProvider>,
+        episode: &str,
+    ) -> std::result::Result<Resolved, Unplayable> {
+        let registry =
+            ProviderRegistry::new(sources.into_iter().map(MockProvider::arc).collect());
+        let playback = kaeri_core::config::PlaybackConfig::default();
+        let id = AnilistId::new(900_201);
+        resolve_for_playback(meta, store, &registry, id, episode, None, &playback, None, None)
+            .await
+    }
+
+    /// E21: AniList answered `500` to every query, and the fallback answered the title with no
+    /// schedule, which took the place of the one this device last had. Nothing then said the
+    /// next episode was not out, so a play of it searched every source. The last schedule
+    /// known stands in while AniList is down, and is still there for the next look.
+    #[tokio::test]
+    async fn the_last_known_schedule_rules_an_episode_out_while_anilist_is_down() {
+        let (_fake, store, meta) = anilist_down(Some(show(true))).await;
+        let sample = || vec![MockProvider::new("sample")];
+
+        let unaired = play_through(&meta, &store, sample(), "6").await.expect_err("not out");
+        assert_eq!(unaired.why, NoSourceWhy::NotAired, "{}", unaired.text.english());
+        let after = play_through(&meta, &store, sample(), "7").await.expect_err("not out");
+        assert_eq!(after.why, NoSourceWhy::NotAired, "{}", after.text.english());
+        // One the schedule has out is asked for as ever.
+        let aired = play_through(&meta, &store, sample(), "5").await.expect_err("none has it");
+        assert_eq!(aired.why, NoSourceWhy::NotFound);
+
+        let [kept] = meta.cached(&[AnilistId::new(900_201)]).try_into().unwrap();
+        assert_eq!(
+            kept.next_airing_episode.map(|next| next.episode),
+            Some(6),
+            "the fallback's answer kept the schedule in the cache"
+        );
+    }
+
+    /// E21, the title's table meanwhile: a source that lists the next episode before it airs
+    /// had it read as out, a bare row with no date, as every row is with no schedule. Dated by
+    /// the last schedule known, it reads as the episode still to come that it is.
+    #[tokio::test]
+    async fn the_table_dates_the_next_episode_by_the_last_known_schedule_while_anilist_is_down()
+    {
+        let (_fake, store, meta) = anilist_down(Some(show(true))).await;
+        let listed = (1..=6).map(kaeri_core::media::Episode::new).collect();
+        let registry =
+            ProviderRegistry::new(vec![searched("shelf", true).with_episodes(listed).arc()]);
+        let id = AnilistId::new(900_201);
+        let load = crate::titles::episodes::load_episodes(&meta, &store, &registry, id).await;
+        let Ok(crate::titles::episodes::EpisodeLoad::Rows(rows)) = load else {
+            panic!("the source lists the title");
+        };
+        let dated = |n: &str| rows.iter().find(|row| row.number == n).and_then(|r| r.airs_at);
+        assert!(dated("6").is_some_and(|at| at > now_epoch()), "6 airs tomorrow: {rows:?}");
+        assert_eq!(dated("5"), None, "the schedule says nothing of 5 but that it is out");
+    }
+
+    /// With AniList down and no schedule ever seen on this device, nothing can say whether an
+    /// episode is out. The play goes to the sources, as it does for a title AniList keeps no
+    /// schedule for: refusing on a guess would block the newest episode of every show on the
+    /// air for as long as the outage lasts, and asking costs one search that ends in "no
+    /// source has it" when it is not out.
+    #[tokio::test]
+    async fn with_no_schedule_ever_seen_the_sources_decide() {
+        let (_fake, store, meta) = anilist_down(None).await;
+        let sources = vec![MockProvider::new("sample")];
+        let asked = play_through(&meta, &store, sources, "6").await.expect_err("none has it");
+        assert_eq!(asked.why, NoSourceWhy::NotFound, "{}", asked.text.english());
+    }
+
     /// A source sure of the show that lists no stream for any episode of it.
     fn lacking(id: &str) -> MockProvider {
         use kaeri_core::media::{MediaFormat, SearchHit};
