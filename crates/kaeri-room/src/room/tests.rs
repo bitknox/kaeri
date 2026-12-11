@@ -256,6 +256,31 @@ fn dont_wait_and_other_states_leave_the_wait() {
     }
 }
 
+/// 0.6.1 E11: right after the room moves on, a member still on the last episode is on its way
+/// (its next status is a relay hop behind): Loading, and On episode once the grace is up.
+#[test]
+fn a_member_on_the_last_episode_reads_loading_through_a_roll() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    status(&mut room, "r", watching(Some(wseq)), 0);
+    room.settle(3_000);
+    room.write(
+        10_000,
+        10_000,
+        |h| {
+            h.cause = Cause::MoveOn;
+            h.pos = 0.0;
+            h.play = true;
+        },
+        Some(Ep(4242, "10".into())),
+    );
+    let word = |room: &Room, now| room.word(room.member("r").unwrap(), now);
+    assert_eq!(word(&room, 10_500), Word::Loading);
+    assert!(room.on_the_way(room.member("r").unwrap(), 10_500));
+    assert_eq!(room.rolled_at(), Some(10_000));
+    assert_eq!(word(&room, 10_000 + ROLL_GRACE_MS), Word::OtherEpisode);
+}
+
 #[test]
 fn words_follow_the_table() {
     let mut room = room(&["r"]);

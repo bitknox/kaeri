@@ -24,6 +24,9 @@ pub const LEFT_SHOWN: i64 = 4_000;
 /// How long past its heartbeat a member a fresh relaunch of itself joined after has to be quiet
 /// to be taken for replaced ([`Room`]'s `replaced`, 0.6.1 E17).
 pub const REPLACED_QUIET_MS: i64 = 5_000;
+/// How long after the room moves to another episode a member still on the last one reads
+/// Loading, on its way: its next status is a relay hop behind the room's write (0.6.1 E11), ms.
+pub const ROLL_GRACE_MS: i64 = 5_000;
 /// A wait shows once it passes this.
 pub const WAIT_SHOWN_AFTER: i64 = 1_000;
 /// Carry on comes forward at this.
@@ -197,6 +200,8 @@ pub struct Room {
     /// The episode the room left with the write that started the current wait. Players still
     /// on it are on their way to the new one: their loading is still part of the wait.
     wait_from: Option<Ep>,
+    /// The episode the room last moved on from, and when it was heard here (0.6.1 E11).
+    rolled: Option<(Ep, i64)>,
     /// When (on this device's clock) the sync answer whose place this room took was written: an
     /// older one heard after it moves no place.
     answer_at: Option<i64>,
@@ -310,6 +315,7 @@ impl Room {
             wait_cause: None,
             wait_over: false,
             wait_from: None,
+            rolled: None,
             answer_at: None,
             delays: std::collections::HashMap::new(),
             readied: std::collections::HashMap::new(),
@@ -880,7 +886,7 @@ impl Room {
                 if lost {
                     Word::Reconnecting
                 } else if head.is_some_and(|h| m.status.ep.as_ref() != Some(&h.ep)) {
-                    Word::OtherEpisode
+                    if self.on_the_way(m, now) { Word::Loading } else { Word::OtherEpisode }
                 } else if behind {
                     Word::Behind
                 } else if self.before_play {
@@ -892,6 +898,19 @@ impl Room {
                 }
             }
         }
+    }
+
+    /// `m` is still on the episode the room just moved on from: its next status, a relay hop
+    /// behind, will say it loads the new one (0.6.1 E11).
+    pub fn on_the_way(&self, m: &Member, now: i64) -> bool {
+        self.rolled.as_ref().is_some_and(|(from, at)| {
+            m.status.ep.as_ref() == Some(from) && now - at < ROLL_GRACE_MS
+        })
+    }
+
+    /// When the room last moved on to another episode, heard here.
+    pub fn rolled_at(&self) -> Option<i64> {
+        self.rolled.as_ref().map(|(_, at)| *at)
     }
 
     /// The member paused the room: Paused it.
@@ -1047,6 +1066,9 @@ impl Room {
         let pos_now = self.position(now);
         let old = self.playhead.replace(head.clone());
         self.effect_at = at;
+        if let Some(o) = old.as_ref().filter(|o| o.ep != head.ep) {
+            self.rolled = Some((o.ep.clone(), now));
+        }
         if old.as_ref().is_none_or(|o| o.wseq != head.wseq) {
             self.wait_over = false;
             self.wait_from = old.as_ref().filter(|o| o.ep != head.ep).map(|o| o.ep.clone());

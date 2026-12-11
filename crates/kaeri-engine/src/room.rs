@@ -1163,7 +1163,16 @@ fn member_of(
         you: m.mid == room.me(),
         state: word_state(word),
         // A waited member's row counts from the wait's start, as the room's line does.
-        since_ms: Some(waited.as_ref().map_or_else(|| m.since(), |w| w.since)),
+        // One on its way after a roll counts from the roll (0.6.1 E11).
+        since_ms: Some(waited.as_ref().map_or_else(
+            || {
+                room.on_the_way(m, now)
+                    .then(|| room.rolled_at())
+                    .flatten()
+                    .unwrap_or_else(|| m.since())
+            },
+            |w| w.since,
+        )),
         behind_s: behind,
         episode: (word == Word::OtherEpisode)
             .then(|| m.status.ep.as_ref().map(episode_of))
