@@ -1052,6 +1052,9 @@ class PlayerModel(
         // mpv is gone with its pause; the next one starts unpaused.
         rollFrozen = false
         thawedAt = null
+        endSaid = false
+        flowWait?.cancel()
+        flowWait = null
         closedThrough = listOfNotNull(playback, current, opened, loads.maxOfOrNull { it.playback }).maxOrNull()
         opened = null
         current = null
@@ -1128,6 +1131,7 @@ class PlayerModel(
 
     private fun resetFile() {
         fileEnded = false
+        endSaid = false
         endFile += 1
         endFrame = null
         // A switch loads the episode again where it was: the seek line stays there meanwhile.
@@ -1173,6 +1177,9 @@ class PlayerModel(
             MpvNative.Event.END_FILE -> {
                 fileEnded = true
                 note("#$current file ended: ${event.value["reason"].string}")
+                // The file kept open at its end, now replaced: its end was said already. A quit or
+                // an error is still news.
+                if (endSaid && event.value["reason"].string == "stop") return
             }
             MpvNative.Event.SHUTDOWN -> {
                 note("mpv went away by itself")
@@ -1181,6 +1188,7 @@ class PlayerModel(
             }
             MpvNative.Event.LOG_MESSAGE -> disabledHook(event)?.let { report(PlayerReport.HookDisabled(it)) }
             MpvNative.Event.PROPERTY_CHANGE -> {
+                if (event.name == "eof-reached") return reachedEnd(event.value.bool == true)
                 if (event.name == "pause" && quietPause(event.value.bool)) return
                 update(event.name ?: return, event.value)
             }
@@ -1250,8 +1258,10 @@ class PlayerModel(
         progress = null
         // The roll-on's start is over: a later wait in this episode shows the starting screen at once.
         rollOnQuietUntil = null
-        // The next episode's first frame is up: the last one crossfades away over it (U1).
-        if (rollHeld) releaseHold(fade = true)
+        // The next episode's first frame is up: once its pictures move, the last one crossfades
+        // away over it (U1). A decoder still starting can hold the first frame a while, and the
+        // crossfade would run out over it unseen.
+        if (rollHeld) awaitFlow()
         if (stillWatchingAfter > 0 && rolledOn >= stillWatchingAfter && !stillWatching) {
             stillWatching = true
             if (!paused) control(PlayerCommand.TogglePause)
@@ -1264,6 +1274,7 @@ class PlayerModel(
             "time-pos" -> {
                 val time = value.double ?: return
                 playhead = time
+                if (flowWait != null) flowed(time)
                 duration?.let { if (time > it + 1) passedDuration = true }
                 if (scrubbing == null && (kotlin.math.abs(time - position) >= 0.25 || time < position)) position = time
                 played()
@@ -1742,6 +1753,17 @@ class PlayerModel(
     private var heldRelease: Job? = null
 
     /**
+     * mpv reached the file's end and keeps it open there, its last frame on screen (keep-open):
+     * the engine was told the file ended, as mpv's own end of file told it when it unloaded it.
+     */
+    private var endSaid = false
+
+    /** A roll's next episode is up and its pictures are awaited moving before the crossfade. */
+    private var flowFrom: Double? = null
+    private var flowFrames = 0
+    private var flowWait: Job? = null
+
+    /**
      * Copies the picture on screen, from the screen showing the video: set by the phone's and the
      * TV's player while their surface is up. With none, a switch shows no held picture.
      */
@@ -1978,7 +2000,8 @@ class PlayerModel(
         holdSerial += 1
         if (playing) {
             // Stop the picture first, then copy it: the copy is what stays on screen.
-            if (!paused) {
+            // At the end mpv is already still on the last frame.
+            if (!paused && !endSaid) {
                 rollFrozen = true
                 enqueue(MpvCall.Set("pause", MpvValue.Flag(true)))
             }
@@ -1987,6 +2010,53 @@ class PlayerModel(
             heldPicture = HeldPicture(end!!, holdSerial)
         }
         note("roll: holding the last frame")
+    }
+
+    /**
+     * mpv's `eof-reached`: at the end, the file stays with its last frame up, and the engine hears
+     * that it ended once, as before; a seek back plays on, and a later end is said again.
+     */
+    private fun reachedEnd(reached: Boolean) {
+        if (!reached) {
+            endSaid = false
+            return
+        }
+        if (endSaid || current == null) return
+        endSaid = true
+        note("#$current reached its end, last frame kept")
+        report(PlayerReport.Ended(PlayerEnd.EOF))
+    }
+
+    /** Hold the roll's frame until the next episode's pictures move, or [FLOW_WAIT] at most. */
+    private fun awaitFlow() {
+        if (paused) return releaseHold(fade = true)
+        flowFrom = null
+        flowFrames = 0
+        flowWait?.cancel()
+        flowWait = scope.launch {
+            delay(FLOW_WAIT)
+            letRollGo()
+        }
+    }
+
+    /** The next episode's playhead at [time]: two frames past its first, the crossfade runs. */
+    private fun flowed(time: Double) {
+        val from = flowFrom
+        if (from == null || time < from) {
+            flowFrom = time
+            return
+        }
+        if (time > from) {
+            flowFrom = time
+            flowFrames += 1
+        }
+        if (flowFrames >= 2) letRollGo()
+    }
+
+    private fun letRollGo() {
+        flowWait?.cancel()
+        flowWait = null
+        if (rollHeld) releaseHold(fade = true)
     }
 
     /** Undo the roll's own pause of mpv, if it made one. */
@@ -2019,6 +2089,8 @@ class PlayerModel(
      */
     private fun releaseHold(fade: Boolean) {
         thaw()
+        flowWait?.cancel()
+        flowWait = null
         if (!holding && !rollHeld && heldPicture == null) return
         holding = false
         rollHeld = false
@@ -2571,6 +2643,9 @@ class PlayerModel(
 
         /** How long after a roll undoes its pause mpv's late word of that pause is still ignored. */
         const val THAW_QUIET = 1_000L
+
+        /** How long a roll's held frame waits for the next episode's pictures to move. */
+        const val FLOW_WAIT = 1_000L
 
         /** How near the file's end its picture is copied, for a roll after mpv ended the file. */
         const val END_FRAME_BEFORE_S = 0.5

@@ -107,7 +107,11 @@ object MpvSetup {
         "ao" to "audiotrack,opensles",
         "audio-set-media-role" to "yes",
         "target-colorspace-hint" to "no",
-        "keep-open" to "no",
+        // At a file's end mpv keeps its last frame on screen, still and unpaused, rather than
+        // unloading it to black: a roll holds that frame (U1). The player tells the engine the
+        // file ended from eof-reached, as mpv's end of file did.
+        "keep-open" to "yes",
+        "keep-open-pause" to "no",
     )
 
     /**
