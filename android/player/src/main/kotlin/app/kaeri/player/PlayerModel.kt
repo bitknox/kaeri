@@ -712,6 +712,10 @@ class PlayerModel(
                 note("#$playback starting episode ${ui.episode}")
                 failedWith = null
                 failedMsg = null
+                // At the end the engine says the next episode is starting a moment before it says
+                // the roll: the last frame is held from here, so the starting screen never shows
+                // over it, not even for a frame with animations off (U1).
+                if (endSaid && hasPicture) holdForRoll()
                 starting = StartingScreen(playback, ui.id, ui.title, ui.episode, ui.episodeTitle, ui.coverUrl, ui.bannerUrl, now)
                 ui.id?.let { titleOnScreen = it }
                 ui.coverUrl?.let { coverUrl = it }
