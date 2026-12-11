@@ -36,7 +36,9 @@ class HeldFadeTest {
         compose.setContent { alpha = rememberHeldFade(up.value, crossfade, fadeMs = 300) }
         compose.mainClock.advanceTimeByFrame()
         assertEquals("full while it holds", 1f, alpha(), 0f)
-        up.value = false
+        // Through the UI thread, so the change recomposes and the fade's effect starts again.
+        compose.runOnIdle { up.value = false }
+        compose.mainClock.advanceTimeByFrame()
         compose.mainClock.advanceTimeBy(ms)
         return alpha()
     }

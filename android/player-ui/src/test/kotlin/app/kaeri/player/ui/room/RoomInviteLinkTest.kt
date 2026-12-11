@@ -35,7 +35,7 @@ class RoomInviteLinkTest {
         compose.runOnIdle { shown.value = view("https://kaeri.app/room#v=3&k=titled") }
         compose.waitForIdle()
 
-        compose.onNodeWithText("Share").performClick()
+        compose.onNodeWithText(app.kaeri.i18n.Strings.roomShare(compose.activity)).performClick()
 
         val chooser = shadowOf(compose.activity).nextStartedActivity
         @Suppress("DEPRECATION")

@@ -20,6 +20,7 @@ import app.kaeri.engine.model.Event
 import app.kaeri.engine.model.MemberState
 import app.kaeri.engine.model.RoomConnection
 import app.kaeri.engine.model.RoomEpisode
+import app.kaeri.engine.model.RoomEpisodeInfo
 import app.kaeri.engine.model.RoomMember
 import app.kaeri.engine.model.RoomView
 import app.kaeri.store.room.RoomModel
@@ -41,8 +42,10 @@ class RoomBarSpokenTest {
 
     private fun view(pausedBy: String? = null) = RoomView(
         roomId = "room-1",
-        name = "Stardust Wayfarer",
+        // This device's member name; the show is the room's episode's title (D1).
+        name = "Ada",
         episode = RoomEpisode(900001u, "9"),
+        roomEpisode = RoomEpisodeInfo(900001u, "9", "Stardust Wayfarer", null, null, null),
         position = 12.0,
         positionAtMs = 0,
         connection = RoomConnection.Connected,
