@@ -216,6 +216,12 @@ impl Run<'_> {
         let mut cued_seek: Option<(f64, tokio::time::Instant)> = None;
         // Where the seek under way was cued to, when it was taken for the room's.
         let mut seeking_to: Option<f64> = None;
+        // The room's seek taken for the seek under way, and where the player was when it began:
+        // where it lands says whose it was (session F121).
+        let mut seeking_cue: Option<(f64, tokio::time::Instant, f64)> = None;
+        // The viewer's seek that outran a room's seek still on its way to the player, and where
+        // it landed: the later move wins, so the player goes back there once the room's lands.
+        let mut outran: Option<f64> = None;
         // The room's pauses and plays cued and not yet echoed by the player, oldest first: a
         // pause and a play cued within moments each have an echo to come (session F109).
         let mut cued_pauses: Vec<(bool, tokio::time::Instant)> = Vec::new();
@@ -491,6 +497,7 @@ impl Run<'_> {
                             match &cue {
                                 SeatCue::Seek { to, .. } => {
                                     cued_seek = Some((*to, tokio::time::Instant::now()));
+                                    outran = None;
                                 }
                                 // A pause the player will already be in says nothing back:
                                 // nothing to wait for. "Already" is after the cues still to be
@@ -524,6 +531,7 @@ impl Run<'_> {
                             // Nothing the room cued is waited on any more; a next room starts
                             // afresh.
                             (room_cue, cued_seek, seeking_to, first_cue) = (None, None, None, None);
+                            (seeking_cue, outran) = (None, None);
                             cued_pauses.clear();
                             (viewer_seeked, viewer_pressed) = (false, false);
                         }
@@ -843,6 +851,17 @@ impl Run<'_> {
                 }
                 PlaybackEvent::Seeking(now) => {
                     seeking = *now;
+                    // Opening ends with the first cue's window, or, when the room never had to
+                    // cue this player, its first frame's.
+                    let opening_from = first_cue.or(first_frame);
+                    let opened = ever_played
+                        && (seated_playing
+                            || opening_from.is_some_and(|at| {
+                                at.elapsed() >= Duration::from_millis(OPENING_FOR_MS)
+                            }));
+                    let looped = near_end.is_some_and(|at| {
+                        at.elapsed() < Duration::from_millis(LOOPED_WITHIN_MS)
+                    });
                     // A seek the room cued moments ago is the room's; any other, the viewer's.
                     if *now {
                         let taken = cued_seek.take().filter(|(_, at)| {
@@ -850,18 +869,35 @@ impl Run<'_> {
                         });
                         let cued = taken.is_some();
                         seeking_to = taken.map(|(to, _)| to);
-                        // Opening ends with the first cue's window, or, when the room never
-                        // had to cue this player, its first frame's.
-                        let opening_from = first_cue.or(first_frame);
-                        let opened = ever_played
-                            && (seated_playing
-                                || opening_from.is_some_and(|at| {
-                                    at.elapsed() >= Duration::from_millis(OPENING_FOR_MS)
-                                }));
-                        let looped = near_end.is_some_and(|at| {
-                            at.elapsed() < Duration::from_millis(LOOPED_WITHIN_MS)
-                        });
+                        seeking_cue = taken.map(|(to, at)| (to, at, tracker.position()));
                         viewer_seeked |= !cued && opened && !looped;
+                    }
+                    // Taken for the room's, a seek that landed away from both the room's place
+                    // and where it began was the viewer's, let go in the moment before the
+                    // player took the room's own (session F121: the scrub's `seeking` came
+                    // first, and the room's seek after it read as the viewer's, on the room's
+                    // place: the scrub was lost). The room's seek is still to come. A place not
+                    // yet said is where the seek began, and decides nothing.
+                    let mut viewers_landing = false;
+                    if !*now && let Some((to, at, from)) = seeking_cue.take() {
+                        let here = tracker.position();
+                        if (here - to).abs() > 1.5
+                            && (here - from).abs() > 1.5
+                            && opened
+                            && !looped
+                        {
+                            viewer_seeked = true;
+                            viewers_landing = true;
+                            cued_seek = Some((to, at));
+                            outran = Some(here);
+                        } else if let Some(back) = outran.take() {
+                            // The room's seek, landed after the viewer's: back to theirs, as the
+                            // room's own move, never a seek of the viewer's again.
+                            cued_seek = Some((back, tokio::time::Instant::now()));
+                            if let Err(e) = link.seek(back, true).await {
+                                tracing::debug!(error = %e, "the player did not take the viewer's place back");
+                            }
+                        }
                     }
                     if !*now {
                         seeking_to = None;
@@ -871,6 +907,7 @@ impl Run<'_> {
                     // The seek landed: ready for the room's wait at its first frame there.
                     if !*now
                         && !buffering
+                        && !viewers_landing
                         && let Some(seat) = &seat
                         && let Some((id, _)) = room_cue.take()
                     {

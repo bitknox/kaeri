@@ -2418,12 +2418,9 @@ impl Task {
                     // The asks it held back, unsure, are answered now and at once: the next in
                     // turn takes this place, not one of its own (F74 review; F88b: in the order,
                     // the answer came up to 400 ms late, and the next could take its own).
-                    let held: Vec<String> = self
-                        .asked_by
-                        .values()
-                        .filter(|(at, _)| now - at <= ASKED_FRESH_MS)
-                        .map(|(_, nonce)| nonce.clone())
-                        .collect();
+                    let held = held_in_turn(&self.asked_by, now, |mid| {
+                        self.room.member(mid).is_some_and(|m| m.status.jn)
+                    });
                     for nonce in held {
                         self.room.answer_now(&nonce, now);
                     }
@@ -3071,13 +3068,30 @@ impl Task {
                     }
                     Sampled::Pressed(true) => {
                         self.last_pause_at = Some(self.now());
+                        // The room rests where the viewer stopped the player, not where the room
+                        // had played on to by the time the press came (session F108, R1r: the
+                        // iPad rested 0.27 s short of its own room's pause, the others moved
+                        // there). Everyone else is moved to it as to any pause; the pauser's
+                        // frame stays put. A player far from the room (behind, still loading) is
+                        // not where the room is: the room keeps its own place, and the player
+                        // goes there.
+                        let room_at = self.room.position(now);
+                        let near = room_at
+                            .is_none_or(|r| (position - r).abs() <= kaeri_room::drift::LANDED);
                         self.write(
                             |h| {
                                 h.play = false;
                                 h.cause = Cause::Pause;
+                                if near {
+                                    h.pos = position;
+                                }
                             },
                             None,
                         );
+                        if !near && let Some(at) = room_at {
+                            self.drift.cued_seek(at, now);
+                            self.cue(SeatCue::Seek { to: at, cue: None });
+                        }
                     }
                     Sampled::Pressed(false) => self.play(),
                 }
@@ -3291,8 +3305,15 @@ impl Task {
         // desktop keys within 1 s of a resume was dropped, and the seat read Player closed).
         let owed = last && seeked;
         if !asked && settling && !owed {
+            // A player settling lands near the room (Linux's 2.25 to 2.58 s): a seek further
+            // from the room's place than a jump is the viewer's, made in the moment after the
+            // write (session F121: a scrub let go as the room's seek reached the player).
+            let far = |to: f64| {
+                room.is_some_and(|(at, _)| (to - at).abs() > kaeri_room::drift::JUMP_THRESHOLD)
+            };
             acts.retain(|act| {
-                let settling = matches!(act, kaeri_room::drift::Act::ViewerSeek(_));
+                let settling =
+                    matches!(act, kaeri_room::drift::Act::ViewerSeek(to) if !far(*to));
                 if settling && session_log() {
                     tracing::info!(target: kaeri_room::SESSION, "dropped ViewerSeek why=settling pos={position:.3}");
                 }
@@ -3946,6 +3967,18 @@ impl Task {
     fn answer_due(&mut self) {
         let now = self.now();
         for nonce in self.room.answers_due(now) {
+            // Which ask each answer is for, in the order they go (session F98): by member id.
+            if session_log() {
+                let asker =
+                    self.asked_by.iter().find(|(_, (_, n))| *n == nonce).map(|(m, _)| m);
+                tracing::info!(
+                    target: kaeri_room::SESSION,
+                    "answer to={} jn={} nonce={}",
+                    asker.map_or("-", |m| m.get(..8).unwrap_or(m)),
+                    asker.and_then(|m| self.room.member(m)).is_some_and(|m| m.status.jn),
+                    nonce.get(..8).unwrap_or(&nonce),
+                );
+            }
             let answer = self.room.sync_answer(&nonce, now);
             self.send(answer);
         }
@@ -4050,6 +4083,24 @@ impl Task {
         }
         false
     }
+}
+
+/// The fresh asks held back while unsure, in the turns' order (session F98): members before
+/// joiners, then by member id, as [`Task::all_unsure`] orders the turns. Answered in a hash
+/// map's order, a later joiner's answer could go before the next in turn's and leave it to take
+/// a place of its own.
+fn held_in_turn(
+    asked_by: &HashMap<Mid, (i64, String)>,
+    now: i64,
+    joiner: impl Fn(&Mid) -> bool,
+) -> Vec<String> {
+    let mut held: Vec<(bool, &Mid, &String)> = asked_by
+        .iter()
+        .filter(|(_, (at, _))| now - at <= ASKED_FRESH_MS)
+        .map(|(mid, (_, nonce))| (joiner(mid), mid, nonce))
+        .collect();
+    held.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    held.into_iter().map(|(_, _, nonce)| nonce.clone()).collect()
 }
 
 use kaeri_room::wire::Playhead;
@@ -4514,6 +4565,33 @@ enum Sampled {
     Pressed(bool),
     /// Send the player its told state again.
     Again(bool),
+}
+
+#[cfg(test)]
+mod held_asks_tests {
+    use std::collections::HashMap;
+
+    use super::{ASKED_FRESH_MS, held_in_turn};
+
+    /// Session F98: the asks a device held while unsure are answered in the turns' order,
+    /// members before joiners and then by member id, never in a hash map's order.
+    #[test]
+    fn held_asks_are_answered_in_the_turns_order() {
+        let now = 100_000;
+        let mut asked_by = HashMap::new();
+        let mids = ["m07", "j02", "m01", "j09", "m04", "j05", "m10", "j03"];
+        for (i, mid) in mids.iter().enumerate() {
+            asked_by.insert((*mid).to_owned(), (now - 1_000 - i as i64, format!("n-{mid}")));
+        }
+        // Too old to say its device is still unsure: not answered.
+        asked_by.insert("m00".to_owned(), (now - ASKED_FRESH_MS - 1, "n-m00".to_owned()));
+        let held = held_in_turn(&asked_by, now, |mid| mid.starts_with('j'));
+        assert_eq!(
+            held,
+            ["n-m01", "n-m04", "n-m07", "n-m10", "n-j02", "n-j03", "n-j05", "n-j09"],
+            "answered in the turns' order"
+        );
+    }
 }
 
 #[cfg(test)]
