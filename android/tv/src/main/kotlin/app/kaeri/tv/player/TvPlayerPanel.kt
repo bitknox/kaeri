@@ -7,6 +7,7 @@
 
 package app.kaeri.tv.player
 
+import app.kaeri.design.rememberHeldFade
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -956,15 +957,20 @@ private fun TvChoiceRow(
     }
 }
 
-/** The picture held while a switch loads, faded out as the new picture comes up under it. */
+/**
+ * The picture held while a switch loads, or an episode's last frame as Up next rolls on, faded out
+ * as the new picture comes up under it: a roll's on the standard curve, reduced motion or not (U1).
+ */
 @Composable
 internal fun TvHeldPicture(model: PlayerModel, modifier: Modifier) {
     var last by remember { mutableStateOf<HeldPicture?>(null) }
     val held = model.heldPicture
     if (held != null) last = held
-    val alpha by animateFloatAsState(if (model.holding && held != null) 1f else 0f, if (model.holding) snap() else tween(PlayerModel.HELD_FADE.toInt() - 100), label = "held") // i18n-skip
+    val up = model.holdsPicture && held != null
+    // A roll's crossfade stays a crossfade with Remove animations on (U1).
+    val alpha = rememberHeldFade(up, model.heldForRoll, PlayerModel.HELD_FADE.toInt() - 100)
     val shown = last ?: return
-    if (alpha == 0f && held == null) return
+    if (!up && alpha() == 0f && held == null) return
     val image = remember(shown) { shown.bitmap.asImageBitmap() }
-    Image(image, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = modifier.graphicsLayer { this.alpha = alpha })
+    Image(image, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = modifier.graphicsLayer { this.alpha = alpha() })
 }

@@ -558,7 +558,7 @@ internal fun RoomHeader(view: RoomView, count: Int, onBack: () -> Unit, onInvite
             Icon(RoomGlyphs.Back, contentDescription = backLabel ?: c.CLOSE_TO_BAR, tint = ObiSilk.Silk, modifier = Modifier.size(24.dp))
         }
         Column(Modifier.weight(1f).padding(start = 4.dp)) {
-            Text(heading ?: view.roomEpisode?.title ?: view.name, style = ShowTitle.row.copy(lineHeight = 22.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(heading ?: RoomWords.show(view), style = ShowTitle.row.copy(lineHeight = 22.sp), color = ObiSilk.Silk, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (heading == null) Text(
                 c.inTheRoom(view.episode?.episode ?: "", count),
                 style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp).tabular(),
