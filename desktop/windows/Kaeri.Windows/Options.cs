@@ -102,6 +102,8 @@ public sealed record Options(
                 case "--dropped": Environment.SetEnvironmentVariable("KAERI_FIXTURES_DROPPED", "1"); break;
                 // Every fade and ease this many times slower, for a motion run shot a second apart.
                 case "--motion-scale": Environment.SetEnvironmentVariable("KAERI_MOTION_SCALE", value); break;
+                // A roll-on's next episode this many ms slow to load, for the held frame's loading line.
+                case "--roll-delay": Environment.SetEnvironmentVariable("KAERI_ROLL_DELAY_MS", value); break;
 #endif
                 case "--size":
                     if (value.Split('x') is [var w, var h] && int.TryParse(w, out var wi) && int.TryParse(h, out var hi))

@@ -636,6 +636,51 @@ public sealed class RollOnHold
     public TimeSpan LeavesAt(TimeSpan at) => shownAt is { } shown && shown + Held > at ? shown + Held : at;
 }
 
+/// <summary>
+/// A roll-on from the last frame (0.6.1 U1): at Up next's zero or on Play now, the last
+/// episode's frame stays over the video until the next episode's first frame has rendered, then
+/// crossfades into it on standard. No starting screen shows meanwhile; a next episode slow to come
+/// keeps the frame with the loading line along its top from 1 s; a roll that fails or is stopped
+/// lets it go at once. Times are the time since the roll-on, passed in by the caller.
+/// </summary>
+public sealed class RollFrame
+{
+    /// <summary>When the loading line shows over a frame still held.</summary>
+    public static readonly TimeSpan LineAt = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// A picture this long after the next episode's load is its own, even when no report without
+    /// a picture came between (reports can be drawn together).
+    /// </summary>
+    public static readonly TimeSpan LoadSettles = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>A roll-on holds its last frame when there is one on screen; with none it keeps the quiet ground.</summary>
+    public static bool Holds(bool rolling, bool picture) => rolling && picture;
+
+    bool cleared;
+    TimeSpan? loadedAt;
+
+    /// <summary>The next episode's load went to the player at <paramref name="at"/>.</summary>
+    public void Loaded(TimeSpan at) => loadedAt ??= at;
+
+    /// <summary>
+    /// The player says whether it has a picture at <paramref name="at"/>: true when that picture
+    /// is the next episode's first frame, not the last episode's still on screen.
+    /// </summary>
+    public bool NextFrame(bool picture, TimeSpan at)
+    {
+        if (!picture)
+        {
+            cleared = true;
+            return false;
+        }
+        return cleared || loadedAt is { } loaded && at - loaded >= LoadSettles;
+    }
+
+    /// <summary>Whether the loading line shows over the held frame.</summary>
+    public static bool LineShows(TimeSpan at) => at >= LineAt;
+}
+
 /// <summary>The ground under the starting screen: 55% of the dark, or 80% over art that is bright.</summary>
 public static class StartGround
 {

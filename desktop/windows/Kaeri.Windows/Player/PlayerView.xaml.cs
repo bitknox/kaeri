@@ -308,6 +308,8 @@ public sealed partial class PlayerView : UserControl
         discussion?.Close();
         ClosePanel(animated: false);
         panel.LetGo();
+        ForgetRollOn();
+        LetRollGo(fade: false);
         ReleaseHeld();
         marking = null;
         skipPrompt = null;
@@ -1249,11 +1251,13 @@ public sealed partial class PlayerView : UserControl
     void ShowState(FfiPlayerState state)
     {
         SubtitlesPlaced(state);
+        // A roll-on holding the last frame waits for the next episode's first one, which it crossfades into.
+        var rollWaits = rollFrame is not null && !RollFirstFrame(state.HasPicture);
         // The first frame comes in under the starting screen, which leaves for it.
-        if (state.HasPicture && startingShown && !startingHeld && !startLeaving)
+        if (state.HasPicture && startingShown && !startingHeld && !startLeaving && !rollWaits)
             FirstFrameUnderStart();
         pictureNow = state.HasPicture;
-        if (state.HasPicture && !pictureSeen)
+        if (state.HasPicture && !pictureSeen && !rollWaits)
         {
             pictureSeen = true;
             FirstPicture();
@@ -2920,6 +2924,17 @@ public sealed partial class PlayerView : UserControl
                 stallSince.Restart();
                 stallShown = true;
                 UpdateCorner();
+                break;
+            // upnext-roll[-now][-rm]: the episode played near its end, so Up next counts to zero (or
+            // Play now is pressed) and the next episode rolls on in the same player (0.6.1 U1). Once:
+            // the next episode's first picture comes here too. -rm: Animation effects off.
+            case var roll when roll.StartsWith("upnext-roll", StringComparison.Ordinal):
+                if (rollDemoDone)
+                    break;
+                rollDemoDone = true;
+                if (roll.EndsWith("-rm", StringComparison.Ordinal))
+                    Motion.Override = false;
+                await RollDemo(playNow: roll.Contains("-now", StringComparison.Ordinal));
                 break;
             case "upnext":
                 UpNextTitle.Text = T.EpisodeNumber(2);
