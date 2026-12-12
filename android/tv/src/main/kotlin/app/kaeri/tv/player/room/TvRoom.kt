@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -427,14 +429,46 @@ private fun TvRail(
                 }
             }
             Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(ObiSilk.FaintRule))
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomStart) { TvReadOnlyChat() }
-            // On your own row the line says what OK does there; elsewhere, where to write.
+            // On your own row the line says what OK does there; elsewhere, where to write. It shows
+            // only whole: at large text with four rows there's no room for it, and it goes.
             val hideChat = LocalAppStore.current.room.hideChat.collectAsStateWithLifecycle().value
-            if (ownFocused || !hideChat) Text(if (ownFocused) c.NAME_TV_OK_HINT else c.WRITE_ON_PHONE, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
+            TvRailFoot(
+                Modifier.weight(1f).fillMaxWidth(),
+                chat = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) { TvReadOnlyChat() } },
+                line = if (ownFocused || !hideChat) {
+                    { Text(if (ownFocused) c.NAME_TV_OK_HINT else c.WRITE_ON_PHONE, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp)) }
+                } else null,
+            )
             if (!text.hintUnderProgress) Text(c.TV_HINT, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
+
+/**
+ * The foot of the rail's column: the chat over the line under it. The line goes at the bottom when
+ * all of it fits in what the column leaves, and the chat takes the rest. Where only part of it
+ * fits, it isn't there at all, neither cut nor spoken, and the chat takes it all. A silent copy
+ * of the line, never placed, measures it first.
+ */
+@Composable
+internal fun TvRailFoot(modifier: Modifier, chat: @Composable () -> Unit, line: (@Composable () -> Unit)?) {
+    SubcomposeLayout(modifier) { constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val loose = Constraints(maxWidth = width)
+        val fits = line != null &&
+            subcompose(FootSlot.Probe) { Box(Modifier.clearAndSetSemantics {}) { line() } }.first().measure(loose).height <= height
+        val shown = if (fits && line != null) subcompose(FootSlot.Line, line).first().measure(loose) else null
+        val chatHeight = height - (shown?.height ?: 0)
+        val placedChat = subcompose(FootSlot.Chat, chat).first().measure(Constraints.fixed(width, chatHeight))
+        layout(width, height) {
+            placedChat.place(0, 0)
+            shown?.place(0, chatHeight)
+        }
+    }
+}
+
+private enum class FootSlot { Probe, Line, Chat }
 
 /**
  * The TV rail's row under the video by font scale: how many lines the show takes, whether the D-pad
