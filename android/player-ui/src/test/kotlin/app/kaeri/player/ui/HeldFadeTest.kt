@@ -6,6 +6,7 @@ package app.kaeri.player.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import app.kaeri.design.rememberHeldFade
@@ -36,8 +37,10 @@ class HeldFadeTest {
         compose.setContent { alpha = rememberHeldFade(up.value, crossfade, fadeMs = 300) }
         compose.mainClock.advanceTimeByFrame()
         assertEquals("full while it holds", 1f, alpha(), 0f)
-        // Through the UI thread, so the change recomposes and the fade's effect starts again.
-        compose.runOnIdle { up.value = false }
+        // In a snapshot of its own, applied at once, so the recomposer hears of it. A plain write
+        // waits in the global snapshot for an apply notification, and with the clock paused the
+        // frames below never send one: nothing recomposed and the fade never started.
+        Snapshot.withMutableSnapshot { up.value = false }
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.advanceTimeBy(ms)
         return alpha()
