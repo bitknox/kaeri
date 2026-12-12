@@ -9,6 +9,10 @@ pub const VERSION: u8 = 1;
 /// A Hello's cap saying it only binds its session for the Leave that follows: a later launch of an
 /// app the system ended, telling the room it left (session F5). It brings nobody back.
 pub const CAP_BYE: &str = "bye";
+/// A Hello's cap naming the kind of device it comes from, after the colon (`kind:iphone`): a
+/// member relaunched afresh under the same name and kind replaces its quiet self (0.6.1 E17).
+/// Older builds send none and ignore it.
+pub const CAP_KIND: &str = "kind:";
 
 /// A member's id in a room: the first 8 bytes of SHA-256 of its identity key, as hex.
 pub type Mid = String;
@@ -235,9 +239,16 @@ pub struct RosterEntry {
     pub idsig: String,
     pub st: Status,
     pub joined_ms_ago: u64,
+    /// How long since the answerer last heard them: a newcomer reads them gone silent when the
+    /// others do, not as of its own join. Absent from peers before 0.6.1: heard as of the answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heard_ms_ago: Option<u64>,
     /// Left already (kept for the cap's count only while not Left).
     #[serde(default)]
     pub gone: bool,
+    /// Their kind of device, as their Hello's [`CAP_KIND`] says; empty when unknown.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kd: String,
 }
 
 /// One payload of a Move, sealed to one member.

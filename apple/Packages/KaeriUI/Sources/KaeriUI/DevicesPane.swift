@@ -27,7 +27,8 @@ struct DevicesPane: View {
     var body: some View {
         let sync = store.sync
         SettingsGroup(title: L.devicesThisDevice) {
-            SettingsRow(title: L.devicesName) { DeviceNameField() }
+            // The field speaks as Name for itself: a combined row left it only its value.
+            SettingsRow(title: L.devicesName, contains: true) { DeviceNameField() }
         }
         if sync.inUse {
             // A group started over elsewhere: the cloud row crossfades (CloudRow) and the

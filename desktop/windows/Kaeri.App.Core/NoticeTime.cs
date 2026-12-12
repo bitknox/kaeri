@@ -28,3 +28,14 @@ public static class NoticeTime
     /// <summary>What a timer is multiplied by: 2 while a screen reader runs, else 1.</summary>
     public static int Scale(bool screenReader) => screenReader ? 2 : 1;
 }
+
+/// <summary>
+/// Which alert the player's card shows (F110): a room's line (a member's act or words) never
+/// takes the place of the player's own alert, and waits for its time to end; the player's own
+/// takes the card from a room's line as from any other.
+/// </summary>
+public static class PlayerAlerts
+{
+    /// <summary>Whether an alert waits: a room's line while the player's own is up.</summary>
+    public static bool Waits(bool fromRoom, bool up, bool upFromRoom) => fromRoom && up && !upFromRoom;
+}

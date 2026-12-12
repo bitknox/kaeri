@@ -191,6 +191,7 @@ fun RoomChatField(room: RoomModel, modifier: Modifier = Modifier) {
     val conversation by room.conversation.collectAsStateWithLifecycle()
     val max = chat?.maxLength?.toInt() ?: 150
     var value by remember { mutableStateOf("") }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val failed = conversation?.failed
     // A line that was not sent comes back into an empty field. When it is sent after all (a late
     // echo, or Try again) the field lets it go, unless it was changed meanwhile: a Send would say
@@ -224,7 +225,10 @@ fun RoomChatField(room: RoomModel, modifier: Modifier = Modifier) {
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = ObiSilk.Silk),
                     cursorBrush = SolidColor(ObiSilk.Silk),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { send() }),
+                    // The keyboard's Send says it and puts the keyboard away, as the iPhone's Return
+                    // does: left up, it covered the room until the player closed. The Send button
+                    // keeps the field, for a few lines in a row.
+                    keyboardActions = KeyboardActions(onSend = { send(); focus.clearFocus() }),
                 )
             }
         }

@@ -414,4 +414,41 @@ public class StartScreenTests
         Assert.True(hold.Due(Ms(200), failed: true));
         Assert.Equal(Ms(800), hold.LeavesAt(Ms(300)));
     }
+
+    /// <summary>0.6.1 U1: a roll-on holds the last frame only when one is on screen.</summary>
+    [Fact]
+    public void ARollOnHoldsTheLastFrameWhenThereIsOne()
+    {
+        Assert.True(RollFrame.Holds(rolling: true, picture: true));
+        Assert.False(RollFrame.Holds(rolling: true, picture: false));
+        Assert.False(RollFrame.Holds(rolling: false, picture: true));
+    }
+
+    /// <summary>0.6.1 U1: the last episode's frame still reported is not the next one's first.</summary>
+    [Fact]
+    public void ARollOnWaitsForThePictureToClearBeforeItsFirstFrame()
+    {
+        var roll = new RollFrame();
+        Assert.False(roll.NextFrame(picture: true, Ms(50)));
+        Assert.False(roll.NextFrame(picture: false, Ms(120)));
+        Assert.True(roll.NextFrame(picture: true, Ms(700)));
+    }
+
+    /// <summary>0.6.1 U1: reports drawn together can skip the cleared one: a picture 0.5 s after the load is the next's.</summary>
+    [Fact]
+    public void ARollOnTakesAPictureWellAfterTheLoadAsTheNextOnes()
+    {
+        var roll = new RollFrame();
+        roll.Loaded(Ms(100));
+        Assert.False(roll.NextFrame(picture: true, Ms(400)));
+        Assert.True(roll.NextFrame(picture: true, Ms(600)));
+    }
+
+    /// <summary>0.6.1 U1: the loading line shows over a held frame from 1 s.</summary>
+    [Fact]
+    public void ARollOnsLoadingLineShowsFromASecond()
+    {
+        Assert.False(RollFrame.LineShows(Ms(999)));
+        Assert.True(RollFrame.LineShows(Ms(1000)));
+    }
 }

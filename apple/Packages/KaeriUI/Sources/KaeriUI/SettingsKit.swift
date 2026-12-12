@@ -83,7 +83,8 @@ struct SettingsRow<Accessory: View>: View {
     var dot: SyncSummary.State?
     /// The row holds a control that speaks for itself, such as a text field: its parts stay
     /// apart, so the control keeps its own label and hint, where a combined row would take
-    /// them over and leave the field only its placeholder.
+    /// them over and leave the field only its placeholder. The control says the title and the
+    /// note, so VoiceOver skips them as text of their own.
     var contains = false
     @ViewBuilder let accessory: Accessory
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -116,6 +117,7 @@ struct SettingsRow<Accessory: View>: View {
             }
             .animation(reduceMotion ? nil : .standard, value: status)
             .macLineHeight(16)
+            .accessibilityHidden(contains)
             Spacer(minLength: 0)
             accessory
         }

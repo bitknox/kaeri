@@ -116,10 +116,16 @@ public sealed partial class PlayerView
             return;
         rollOnAsked = Stopwatch.GetTimestamp();
         rollOnFrom = null;
+        ArmRoll();
     }
 
     /// <summary>A play since asked for in another way (an episode picked, N, Cancel) is no roll-on.</summary>
-    void ForgetRollOn() => rollOnAsked = rollOnFrom = null;
+    void ForgetRollOn()
+    {
+        rollOnAsked = rollOnFrom = null;
+        rollPending = null;
+        Interlocked.Exchange(ref rollArmedAt, 0);
+    }
 
     /// <summary>A roll-on was asked for lately: its play is the next one staged.</summary>
     bool RollOnAsked => rollOnAsked is { } asked && Stopwatch.GetElapsedTime(asked) < TimeSpan.FromSeconds(10);
@@ -132,10 +138,13 @@ public sealed partial class PlayerView
         // its picture. Every other start shows its screen at once.
         var rolling = RollOnAsked;
         rollOnBegan = rollOnFrom ?? Stopwatch.GetTimestamp();
-        ForgetRollOn();
+        rollOnAsked = rollOnFrom = null;
         rollOnClock?.Stop();
         startLeaving = false;
-        rollOn = rolling ? new RollOnHold() : null;
+        // With a picture up it stays until the next episode's first frame, and no screen shows (U1).
+        LetRollGo(fade: false);
+        var holding = rolling && BeginRollHold(rolling);
+        rollOn = rolling && !holding ? new RollOnHold() : null;
         Motion.Set(StartingContent, !rolling);
         var resume = staged is { } st && st.Id == s.Id && st.Episode == s.EpisodeValue ? st.Resume : null;
         // The switch shows the version in force for the session until a stream is found in one.
@@ -173,7 +182,7 @@ public sealed partial class PlayerView
             ctx?.Art.Bytes(art, bytes => _ = MeasureGround(bytes));
         else
             startGroundKnown = true;
-        ShowStarting();
+        ShowStarting(holding);
         var frame = start.Frame(TimeSpan.Zero);
         stepText.Reset(frame.Step);
         detailText.Reset(frame.Detail);
@@ -182,7 +191,8 @@ public sealed partial class PlayerView
         {
             // Placed once it shows, when the column can be measured.
             startColumnHeight = 0;
-            RollOnLater(RollOnHold.Wait, RefreshStart);
+            if (!holding)
+                RollOnLater(RollOnHold.Wait, RefreshStart);
         }
         else
         {
@@ -263,11 +273,18 @@ public sealed partial class PlayerView
         return timer;
     }
 
-    void ShowStarting()
+    void ShowStarting(bool holding = false)
     {
         startingShown = true;
-        ShowPointer();
         startingFrom = StartClock.Now();
+        if (holding)
+        {
+            // The last frame holds instead: nothing of the screen shows unless the roll fails.
+            movingOn = startOverPicture = false;
+            Motion.Set(Starting, false);
+            return;
+        }
+        ShowPointer();
         if (movingOn || startOverPicture)
         {
             // Moving on to the next episode, or any start over a playing picture: the last frame
@@ -293,6 +310,7 @@ public sealed partial class PlayerView
     /// </summary>
     internal void Quiet()
     {
+        LetRollGo(fade: false);
         EndStart();
         Starting.Visibility = Visibility.Collapsed;
         tick.Stop();
@@ -375,6 +393,13 @@ public sealed partial class PlayerView
     {
         if (start is not { } s || !startingShown)
             return;
+        // A roll-on holding its last frame that fails lets it go at once, for the failure's screen.
+        if (rollFrame is not null && s.Failed)
+        {
+            LetRollGo(fade: false);
+            Motion.Set(Starting, true);
+            RevealStart(s);
+        }
         // A roll-on's screen shows once its wait is over, or at once for a failure.
         if (rollOn is { Shown: false } hold && hold.Due(RollOnElapsed, s.Failed))
             RevealStart(s);

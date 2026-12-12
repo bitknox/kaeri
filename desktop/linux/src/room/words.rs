@@ -212,7 +212,15 @@ pub fn line(view: &RoomView, moves: &Moves, now_ms: i64) -> Line {
             Some(by) => c::line_paused(by),
             None => c::state_paused(),
         };
-        return plain(title, c::line_paused_at(&at));
+        // Where it paused, and who moved it there since, as the TUI says it (E10).
+        let place = if view.moved_by_you {
+            c::line_you_moved_to(&at)
+        } else if let Some(by) = &view.moved_by {
+            c::line_moved_to(by, &at)
+        } else {
+            c::line_paused_at(&at)
+        };
+        return plain(title, place);
     }
     plain(c::line_watching(), c::line_at(&view.episode, &at))
 }
@@ -315,7 +323,8 @@ pub fn anyone_not_watching(view: &RoomView) -> bool {
         })
 }
 
-/// "Ren is still loading", or still seeking or still buffering when everyone waited for is.
+/// "Ren is still loading", or still seeking, buffering or reconnecting when everyone waited
+/// for is.
 fn still(view: &RoomView, shows: bool, names: &str, count: usize) -> String {
     let mut reasons = view.waiting.iter().filter(|w| shows && !w.you).map(|w| w.reason);
     let first = reasons.next();
@@ -323,6 +332,7 @@ fn still(view: &RoomView, shows: bool, names: &str, count: usize) -> String {
         Some(r) if reasons.all(|other| other == r) => match r {
             WaitReason::Seeking => c::line_still_seeking(names, count),
             WaitReason::Buffering => c::line_still_buffering(names, count),
+            WaitReason::Reconnecting => c::line_still_reconnecting(names, count),
             WaitReason::Loading => c::line_still_loading(names, count),
         },
         _ => c::line_still_loading(names, count),
@@ -348,6 +358,21 @@ mod tests {
         assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "You're invited");
         v.invited_by = Some("Mika".into());
         assert_eq!(line(&v, &Moves::default(), fixture::NOW).title, "Mika invited you");
+    }
+
+    /// 0.6.1 E10: paused by Mika and moved since by Ren, the place is Ren's, not Mika's.
+    #[test]
+    fn a_paused_rooms_place_names_who_moved_it() {
+        let paused = |moved_by: Option<&str>, moved_by_you: bool| {
+            let mut v = fixture::view("paused");
+            v.moved_by = moved_by.map(Into::into);
+            v.moved_by_you = moved_by_you;
+            line(&v, &Moves::default(), fixture::NOW).sub
+        };
+        let at = paused(None, false);
+        let at = at.strip_prefix("at ").expect("paused at a place");
+        assert_eq!(paused(Some("Ren"), false), format!("Ren moved it to {at}"));
+        assert_eq!(paused(None, true), format!("You moved it to {at}"));
     }
 
     #[test]

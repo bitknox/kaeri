@@ -1,7 +1,8 @@
 // Your name in rooms on the TV: a full-screen entry over whatever opened it (Settings ▸ Playback,
 // or your own row on the room's rail). The title, the privacy line, the field with its count,
 // and the TV's own keyboard under it: focus starts in the field, so the keyboard comes up; its
-// action key saves and Back cancels.
+// action key saves and Back cancels. A remote reaches only the field, so the entry says its title
+// and the privacy line as it opens, and the field says what an empty name means.
 
 package app.kaeri.tv.ui
 
@@ -38,6 +39,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -67,10 +70,12 @@ fun TvNameEntry(name: RoomName, onSave: (String) -> Unit, onCancel: () -> Unit) 
     var typed by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(start, TextRange(start.length))) }
     val count = RoomNames.count(typed.text)
     val full = count >= name.max
+    // A paste cut to fit, said once by the counter; the next edit clears it.
+    var cut by remember { mutableStateOf(false) }
     val field = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(ObiSilk.Ground)) {
+        Box(Modifier.fillMaxSize().background(ObiSilk.Ground).semantics { paneTitle = "${c.NAME_TITLE}. ${c.NAME_LINE}" }) { // i18n-skip: two sentences
             Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 27.dp)) {
                 Text(c.NAME_TITLE, fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium, color = ObiSilk.Silk, modifier = Modifier.semantics { heading() })
                 Text(c.NAME_LINE, fontSize = 16.sp, lineHeight = 22.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 6.dp))
@@ -83,11 +88,13 @@ fun TvNameEntry(name: RoomName, onSave: (String) -> Unit, onCancel: () -> Unit) 
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (typed.text.isEmpty()) Text(name.device, fontSize = 20.sp, color = ObiSilk.Haze, maxLines = 1)
+                        // The field says what empty means; the device word alone would sound like the name.
+                        if (typed.text.isEmpty()) Text(name.device, fontSize = 20.sp, color = ObiSilk.Haze, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
                         BasicTextField(
                             value = typed,
                             onValueChange = {
                                 val text = RoomNames.clean(it.text)
+                                cut = text != it.text && RoomNames.count(it.text) > name.max && RoomNames.count(it.text) - count > 1
                                 typed = if (text == it.text) it else TextFieldValue(text, TextRange(it.selection.end.coerceAtMost(text.length)))
                             },
                             singleLine = true,
@@ -96,23 +103,28 @@ fun TvNameEntry(name: RoomName, onSave: (String) -> Unit, onCancel: () -> Unit) 
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { onSave(typed.text) }),
                             modifier = Modifier.fillMaxWidth().focusRequester(field).semantics {
-                                // Labelled Name; the privacy line above says what it is for.
+                                // Labelled Name; the entry said the privacy line as it opened.
                                 contentDescription = c.NAME_FIELD
+                                if (typed.text.isEmpty()) stateDescription = c.nameEmpty(name.device)
                             },
                         )
                     }
-                    val counter = c.nameCount(count, name.max)
                     Text(
-                        counter,
+                        c.nameCount(count, name.max),
                         style = TextStyle(fontSize = 15.sp, color = if (full) ObiSilk.Silk else ObiSilk.Haze).tabular(),
                         modifier = Modifier.clearAndSetSemantics {
-                            contentDescription = if (full) counter else ""
+                            // Said once in words when full; a cut paste says it was shortened.
+                            contentDescription = when {
+                                cut -> c.nameCut(name.max)
+                                full -> c.nameCountSpoken(count, name.max)
+                                else -> ""
+                            }
                             liveRegion = LiveRegionMode.Polite
                         },
                     )
                 }
                 if (typed.text.isEmpty()) {
-                    Text(c.nameEmpty(name.device), fontSize = 14.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
+                    Text(c.nameEmpty(name.device), fontSize = 14.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp).clearAndSetSemantics {})
                 }
             }
         }

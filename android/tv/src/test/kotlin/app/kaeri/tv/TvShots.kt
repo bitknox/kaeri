@@ -559,6 +559,10 @@ class TvShots {
     @Test
     fun player() = playerShot("tv-player") {}
 
+    /** A long show wraps to a second line over the episode, never cut short (F99). */
+    @Test
+    fun player_long_title() = playerShot("tv-player-long-title", show = "Stardust Wayfarer and the Lanterns of the Far Northern Sea") {}
+
     /** The seek bar with the engine's opening and ending marks and what is buffered ahead of the played part. */
     @Test
     fun player_buffered() = playerShot("tv-player-buffered") { model ->
@@ -1615,7 +1619,7 @@ class TvShots {
     /** The navigator of the root [shoot] drew. */
     private var nav = TvNavigator()
 
-    private fun playerShot(name: String?, removed: Boolean = false, prepare: (AppStore) -> Unit = {}, then: (PlayerModel) -> Unit) {
+    private fun playerShot(name: String?, removed: Boolean = false, show: String = TITLE, prepare: (AppStore) -> Unit = {}, then: (PlayerModel) -> Unit) {
         if (removed) {
             android.provider.Settings.Global.putFloat(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         }
@@ -1630,9 +1634,9 @@ class TvShots {
                 SubtitleEdge.OUTLINE, SubtitleThickness.MEDIUM,
                 SubtitleBackground.NO_BACKGROUND, 75u, 0u, StyledSubtitles.KEEP, false,
             )
-            model.apply(Event.PlaybackStaged(900_001u, TITLE, "7", EPISODE, 1.0))
+            model.apply(Event.PlaybackStaged(900_001u, show, "7", EPISODE, 1.0))
             model.apply(Event.PlayerOps(1u, listOf(PlayerOp.Open(true, null, null), PlayerOp.Load("/media/episode.mkv", emptyList()))))
-            model.apply(Event.PlayerUi(1u, PlayerUi.Episode("7", "Episode 7", EPISODE, TITLE, Translation.SUB)))
+            model.apply(Event.PlayerUi(1u, PlayerUi.Episode("7", "Episode 7", EPISODE, show, Translation.SUB)))
         }
         compose.waitForIdle()
         val art = FixtureArt.bytes("${FixtureArt.HOST}banner/900001.jpg")!!
@@ -1695,6 +1699,28 @@ class TvShots {
             shot.room.showPlace(recentRooms())
         }
         settle()
+    }
+
+    /** Home while a room is up: the collapsed rail's Watch together carries a water dot (F111). */
+    @Test
+    fun home_in_room() = shoot("tv-home-in-room") {
+        compose.runOnUiThread {
+            shot.room.show(placeRoom(), listOf(placeMember("ada", "Ada", you = true), placeMember("mika", "Mika")))
+        }
+        settle()
+    }
+
+    /** The rail opened from Home in a room, focus walked down to Watch together: the dot keeps a silk ring. */
+    @Test
+    fun home_in_room_rail_on_together() = shoot("tv-home-in-room-rail-together") {
+        compose.runOnUiThread {
+            shot.room.show(placeRoom(), listOf(placeMember("ada", "Ada", you = true), placeMember("mika", "Mika")))
+        }
+        settle()
+        press(Key.DirectionLeft)
+        var presses = 0
+        while (focusedText() != "Watch together" && presses++ < 8) press(Key.DirectionDown) // i18n-skip
+        assertEquals("Watch together", focusedText()) // i18n-skip
     }
 
     /** In a room, Leave on the place: it asks first, and the D-pad stays on the question's buttons. */

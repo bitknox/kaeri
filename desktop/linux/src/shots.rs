@@ -24,7 +24,7 @@ const TITLE: u32 = 900_001;
 const PLAYING: (u32, &str) = (900_002, "4");
 
 /// Every shot by name, in the order a run takes them.
-pub const ALL: [&str; 127] = [
+pub const ALL: [&str; 128] = [
     "home",
     "welcome",
     "offline",
@@ -132,6 +132,7 @@ pub const ALL: [&str; 127] = [
     "update-saved",
     "about",
     "player",
+    "player-roll",
     "player-marks",
     "player-tracks",
     "player-panel",
@@ -440,10 +441,14 @@ fn stage(shell: &Rc<Shell>, shot: &str) -> f64 {
     if crate::room::scenes::frame(shot).is_some() {
         close_dialogs(&shell.ctx.window);
         let morph = shot == "room-morph";
+        // Up next's recording: the clip plays out, the room counts and moves on.
+        let played_out = shot == "room-upnext-end";
         // The morph starts from a playing episode (Watch together comes at about 6.8 s), so
-        // the usual pause 7 s in would still the room it becomes.
+        // the usual pause 7 s in would still the room it becomes. Up next's recording joins
+        // its room at about 6.9 s: the same pause, landing on the room's episode, is the
+        // viewer's own press there ("You paused at 0:42"), and the room never plays out.
         if !shell.is_player() {
-            play_then(shell, !morph);
+            play_then(shell, !(morph || played_out));
         }
         let player = Rc::clone(&shell.player);
         // An invite whose relays don't answer: the alert comes after the relays' 8 s.
@@ -460,6 +465,7 @@ fn stage(shell: &Rc<Shell>, shot: &str) -> f64 {
         return match (first, morph) {
             (_, true) => 24.0,
             (_, false) if unreachable => 18.0,
+            (_, false) if played_out => 52.0,
             (true, _) => 18.0,
             _ => 13.0,
         };
@@ -1375,6 +1381,17 @@ fn stage(shell: &Rc<Shell>, shot: &str) -> f64 {
             play(shell);
             9.0
         }
+        // U1's solo recording: the episode plays from near its end, Up next counts down and
+        // the next episode comes in over the kept last frame.
+        "player-roll" => {
+            close_dialogs(&shell.ctx.window);
+            play_then(shell, false);
+            let hub = Rc::clone(&shell.ctx.hub);
+            glib::timeout_add_local_once(Duration::from_secs(6), move || {
+                hub.send(Command::Player(kaeri_model::command::PlayerCommand::SeekTo(40.0)));
+            });
+            62.0
+        }
         "player-marks" => {
             play(shell);
             #[cfg(feature = "fixtures")]
@@ -1890,8 +1907,8 @@ fn unstage(shell: &Rc<Shell>, shot: &str) {
                 shell.ctx.window.unfullscreen();
             }
         }
-        "player" | "player-marks" | "player-undo" | "mini" | "pad-help-player"
-        | "demo-starting" => shell.player.close(),
+        "player" | "player-roll" | "player-marks" | "player-undo" | "mini"
+        | "pad-help-player" | "demo-starting" => shell.player.close(),
         "first-play-style" => {
             shell.player.close_menus();
             shell.player.close();

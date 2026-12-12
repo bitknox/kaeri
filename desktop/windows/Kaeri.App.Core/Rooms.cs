@@ -218,18 +218,25 @@ public static class Rooms
         }
         if (names.Count > 0)
         {
-            var secs = waits.Length != 1 ? RoomWords.Loading(waitSecs) : waits[0].Reason switch
+            // The people waited for say what they're doing when they share it; else they're loading.
+            var shared = waits.Select(w => w.Reason).Distinct().Count() == 1 ? waits[0].Reason : WaitReason.Loading;
+            var secs = shared switch
             {
                 WaitReason.Buffering => RoomWords.Buffering(waitSecs),
                 WaitReason.Seeking => RoomWords.Seeking(waitSecs),
-                _ => RoomWords.Loading(waitSecs),
+                WaitReason.Loading => RoomWords.Loading(waitSecs),
+                WaitReason.Reconnecting => RoomWords.StateReconnecting,
+                // Every case is named above; RoomTests walks them all, so a new one fails a test first.
+                _ => throw new System.Diagnostics.UnreachableException($"no words for {shared}"),
             };
             return new RoomLine(RoomWords.PausedFor(who), secs) { Kind = "wait" };
         }
         if (!v.Playing)
         {
             var title = v.PausedByYou ? RoomWords.YouPaused : v.PausedBy is { } p ? RoomWords.Paused(p) : RoomWords.StatePaused;
-            return new RoomLine(title, RoomWords.PausedAt(at)) { Kind = "paused" };
+            // Moved while paused by someone other than whoever paused it: that person is named.
+            var place = v.MovedByYou ? RoomWords.MovedTo(null, at) : v.MovedBy is { } mover ? RoomWords.MovedTo(mover, at) : RoomWords.PausedAt(at);
+            return new RoomLine(title, place) { Kind = "paused" };
         }
         if (v.Moved is { } moved)
         {
@@ -334,10 +341,11 @@ public static class Rooms
         || (s.View.Waiting ?? []).Length > 0
         || s.NowMs - lastChangeMs < (long)StripAfterChange.TotalMilliseconds;
 
-    /// <summary>The cap's line by why the room waits: seeking or buffering when everyone it waits for is, loading otherwise.</summary>
+    /// <summary>The cap's line by why the room waits: seeking, buffering or reconnecting when everyone it waits for is, loading otherwise.</summary>
     static string Still(PausedFor[] waits, string who, int many) =>
         waits.All(w => w.Reason == WaitReason.Seeking) ? RoomWords.StillSeeking(who, many)
         : waits.All(w => w.Reason == WaitReason.Buffering) ? RoomWords.StillBuffering(who, many)
+        : waits.All(w => w.Reason == WaitReason.Reconnecting) ? RoomWords.StillReconnecting(who, many)
         : RoomWords.StillLoading(who, many);
 
     /// <summary>The strip's words: the line's first, with the counting seconds while the room waits.</summary>

@@ -137,6 +137,14 @@ pub struct RoomView {
     /// a name, once per room; it never reaches the others.
     #[cfg_attr(feature = "ffi", uniffi(default))]
     pub name_chosen: bool,
+    // Last, with defaults, so the apps' positional constructors keep compiling.
+    /// Paused, someone other than who paused it moved the place since: the place is theirs
+    /// ("Ren moved it to 25:00"), not the pauser's. `None` when the pauser moved it, nobody did,
+    /// or it plays; "You" is the app's word for [`RoomView::moved_by_you`] (E10).
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub moved_by: Option<String>,
+    #[cfg_attr(feature = "ffi", uniffi(default))]
+    pub moved_by_you: bool,
 }
 
 /// The name this device goes by in rooms, for Settings, the editor and the invite screen: sent
@@ -180,6 +188,9 @@ pub enum WaitReason {
     Seeking,
     /// Stalled mid-episode, in a room of 5 or fewer.
     Buffering,
+    /// Not heard for a while (its device may be offline): its row reads Reconnecting while the
+    /// room still waits for it (0.6.1 E13).
+    Reconnecting,
 }
 
 /// Someone carried on past those still loading.
@@ -594,6 +605,12 @@ pub struct RoomMessage {
 pub enum RoomMessageKind {
     /// "Mika started the room · Episode 9".
     Started {
+        by: String,
+        episode: String,
+    },
+    /// "Mika picked the room up again · Episode 9": a room rejoined from Recent rooms with
+    /// nobody in it starts again on the episode it was on.
+    PickedUp {
         by: String,
         episode: String,
     },

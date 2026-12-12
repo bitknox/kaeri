@@ -298,6 +298,7 @@ private fun Browse(nav: TvNavigator, play: (AnilistId, UInt) -> Unit, playFromSt
         }
     }
 
+    val inRoom = LocalAppStore.current.room.view.collectAsStateWithLifecycle().value != null
     ModalNavigationDrawer(
         drawerState = drawer,
         scrimBrush = SolidColor(Color.Black.copy(alpha = SCRIM)),
@@ -317,6 +318,7 @@ private fun Browse(nav: TvNavigator, play: (AnilistId, UInt) -> Unit, playFromSt
                     event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight && nav.focus.enter()
                 },
                 onPrivate = { askPrivate = true },
+                inRoom = inRoom,
             )
         },
     ) {

@@ -436,7 +436,17 @@ fn room_lines(app: &App, room: &RoomView) -> (Option<String>, Option<String>) {
     } else {
         return (None, None);
     };
-    (Some(first), at.map(|at| t::room_line_paused_at(&at)))
+    // The place goes to whoever moved it, when that isn't who paused (E10).
+    let second = at.map(|at| {
+        if room.moved_by_you {
+            t::room_line_you_moved_to(&at)
+        } else if let Some(by) = &room.moved_by {
+            t::room_line_moved_to(by, &at)
+        } else {
+            t::room_line_paused_at(&at)
+        }
+    });
+    (Some(first), second)
 }
 
 /// How the room stands and whether this device's sources have its episode. Returns the next
@@ -729,8 +739,8 @@ fn render_chat(buf: &mut Buffer, app: &App, area: Rect) -> u16 {
     y - area.top()
 }
 
-/// The room's first line at the cap, by why it waits: seeking or buffering when everyone it
-/// waits for is, else loading.
+/// The room's first line at the cap, by why it waits: seeking, buffering or reconnecting when
+/// everyone it waits for is, else loading.
 fn still(room: &RoomView, names: &str, count: i64) -> String {
     let all =
         |reason: WaitReason| room.waiting.iter().filter(|w| !w.you).all(|w| w.reason == reason);
@@ -738,6 +748,8 @@ fn still(room: &RoomView, names: &str, count: i64) -> String {
         t::room_line_still_seeking(names, count)
     } else if all(WaitReason::Buffering) {
         t::room_line_still_buffering(names, count)
+    } else if all(WaitReason::Reconnecting) {
+        t::room_line_still_reconnecting(names, count)
     } else {
         t::room_line_still_loading(names, count)
     }
@@ -926,6 +938,33 @@ mod tests {
             room_lines(&app, &view).0.as_deref(),
             Some("Paused for Ren · 4\u{a0}s"),
             "no-break space"
+        );
+    }
+
+    /// 0.6.1 E10: paused by Mika and moved since by Ren, the place is Ren's, not Mika's.
+    #[test]
+    fn a_paused_rooms_place_names_who_moved_it() {
+        let app = alone();
+        let paused = |moved_by: Option<&str>, moved_by_you: bool| RoomView {
+            before_play: false,
+            paused_by: Some("Mika".into()),
+            moved_by: moved_by.map(Into::into),
+            moved_by_you,
+            position: Some(1_500.0),
+            ..room()
+        };
+        let lines = |view: &RoomView| {
+            let (first, second) = room_lines(&app, view);
+            (first.unwrap_or_default(), second.unwrap_or_default())
+        };
+        assert_eq!(lines(&paused(None, false)), ("Mika paused".into(), "at 25:00".into()));
+        assert_eq!(
+            lines(&paused(Some("Ren"), false)),
+            ("Mika paused".into(), "Ren moved it to 25:00".into())
+        );
+        assert_eq!(
+            lines(&paused(None, true)),
+            ("Mika paused".into(), "You moved it to 25:00".into())
         );
     }
 

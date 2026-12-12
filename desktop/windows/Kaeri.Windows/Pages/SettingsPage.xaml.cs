@@ -883,7 +883,7 @@ public sealed partial class SettingsPage : Page
 
     SettingsCard RoomNameCard()
     {
-        var box = roomNameBox = new Kaeri.Windows.Player.RoomNameBox(240);
+        var box = roomNameBox = new Kaeri.Windows.Player.RoomNameBox(240, RoomWords.NameTitle);
         var card = CardFrame(RoomWords.NameTitle, RoomWords.NameLine, box);
         var focused = false;
         void Describe() => card.Description = focused && RoomNaming.EmptyLine(box.Text, ctx.Known.RoomName) is { } empty

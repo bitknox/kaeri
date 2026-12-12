@@ -1526,6 +1526,182 @@ fn a_seek_while_paused_keeps_who_paused_the_room() {
     engine.shutdown();
 }
 
+/// 0.6.1 E13 (R1r step 8b): Android went offline, the iPad sought, and for the 37 s Android was
+/// gone its row and the heading read "Seeking · N s" / "still loading": the room's Reconnecting
+/// limit (40 s) was never reached. A member the room waits for beats every 5 s; one not heard
+/// for 15 s reads Reconnecting, its row and the wait's reason alike, and the room still waits.
+#[test]
+fn a_member_the_room_waits_for_and_cannot_hear_reads_reconnecting() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    // Ren went quiet 12 s ago: under both limits.
+    room.member_quiet_for("Ren".into(), 12.0);
+    room.member_seeks("Mika".into(), 600.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        v.waiting.iter().any(|w| w.name == "Ren")
+            && state(m, "Ren") == Some(MemberState::Loading)
+    });
+    let ren = view.waiting.iter().find(|w| w.name == "Ren").unwrap();
+    assert_eq!(ren.reason, WaitReason::Seeking, "{view:?}");
+    // Past 15 s without a word: still waited for, and Reconnecting.
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, m, _| {
+        state(m, "Ren") == Some(MemberState::Reconnecting)
+            && v.waiting.iter().any(|w| w.name == "Ren" && w.reason == WaitReason::Reconnecting)
+    });
+    assert!(!view.playing, "{view:?}");
+    // Back and ready: Watching, and the room plays.
+    room.member_returns("Ren".into());
+    room.member_ready("Ren".into());
+    let _ = until_from(&engine, (Some(view), members), |v, m, _| {
+        v.playing && state(m, "Ren") == Some(MemberState::Watching)
+    });
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// 0.6.1 E12 (R1f, F109c): the iPhone froze, the room waited for it, and after Carry on its
+/// row read Watching until it thawed: its last status, though it never reached the room's place.
+/// A member carried past and not yet ready for that wait is still coming, named in "carried on
+/// · Ren joins when ready", until its device says it caught up; one not heard for 15 s, as this
+/// frozen one, reads Reconnecting there as it did in the wait (E13).
+#[test]
+fn a_frozen_member_carried_past_reads_loading_until_it_catches_up() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    room.member_freezes("Ren".into());
+    room.member_seeks("Mika".into(), 600.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.can_carry_on && v.waiting.iter().any(|w| w.name == "Ren")
+    });
+    engine.send(Command::Room(RoomCommand::CarryOn));
+    let (view, members, read) = until_from(&engine, (Some(view), members), |v, _, _| {
+        v.playing && v.carried_on.is_some()
+    });
+    thread::sleep(Duration::from_secs(2));
+    room.member_says("Mika".into(), "marker".into());
+    let (view, members, later) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let rows: Vec<_> = read
+        .iter()
+        .chain(&later)
+        .filter_map(|e| match e {
+            Event::RoomMembers(m) => Some(m),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        rows.iter().all(|m| state(m, "Ren") != Some(MemberState::Watching)),
+        "Ren read Watching while frozen: {rows:?}"
+    );
+    assert_eq!(state(&members, "Ren"), Some(MemberState::Reconnecting), "{members:?}");
+    let carried = view.carried_on.as_ref().expect("the carry-on line");
+    assert_eq!(carried.past, ["Ren"], "{carried:?}");
+    // Thawed, it catches up: Watching.
+    room.member_returns("Ren".into());
+    room.member_ready("Ren".into());
+    let _ = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ren") == Some(MemberState::Watching)
+    });
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// 0.6.1 E11 (R1r step 12): in ep 8's first second, Android's row read 'On episode 7' on
+/// Linux: its last status named the room's last episode until its next one came, a relay hop
+/// later. Right after a roll, a member still on the room's last episode is on its way: Loading,
+/// counted from the roll. One still there once the grace is up reads On episode as before.
+#[test]
+fn a_roll_reads_the_others_loading_not_on_the_last_episode() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    room.add_member("Sora".into());
+    let (view, members, _) =
+        until_from(&engine, (Some(view), members), |_, m, _| state(m, "Sora").is_some());
+    // Sora's next status is slow to come: still on episode 9 as far as the room knows (the
+    // fake's members otherwise answer a roll at once).
+    room.member_freezes("Sora".into());
+    room.member_moves_on("Mika".into(), "10".into());
+    let rolled = std::time::Instant::now();
+    let (view, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    // Ren's next status comes a relay hop later: Loading the new episode.
+    thread::sleep(Duration::from_millis(600));
+    room.member_loads("Ren".into(), 0.0);
+    let (view, members, later) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Ren") == Some(MemberState::Loading)
+    });
+    let rows: Vec<_> = read
+        .iter()
+        .chain(&later)
+        .filter_map(|e| match e {
+            Event::RoomMembers(m) => Some(m),
+            _ => None,
+        })
+        .collect();
+    for who in ["Ren", "Sora"] {
+        assert!(
+            rows.iter().all(|m| state(m, who) != Some(MemberState::OtherEpisode)),
+            "{who} read On episode 9 in the roll's first second: {rows:?}"
+        );
+    }
+    let sora = members.iter().find(|m| m.name == "Sora").expect("Sora's row");
+    assert_eq!(sora.state, MemberState::Loading, "{sora:?}");
+    // Counted from the roll, not from Sora's time on the last episode.
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+            as i64;
+    let since = now - sora.since_ms.unwrap_or_default();
+    assert!(since < 3_000, "Sora's Loading counts from {since} ms ago");
+    // Sora never moves: once the grace is up, the row says where Sora is.
+    let (_, members, _) = until_from(&engine, (Some(view), members), |_, m, _| {
+        state(m, "Sora") == Some(MemberState::OtherEpisode)
+    });
+    assert!(rolled.elapsed() >= Duration::from_secs(4), "{members:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// 0.6.1 E10: Ada paused, Linux moved the room to 25:00 while paused, and the heading read
+/// "Ada paused · at 25:00", crediting Ada with the place. The view says who moved the place
+/// while paused when that isn't who paused it; a play, or the pauser's own move, clears it.
+#[test]
+fn a_seek_while_paused_credits_the_place_to_whoever_moved_it() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_room(&engine);
+    room.member_pauses("Mika".into());
+    let (view, members, _) = until_from(&engine, (Some(view), members), |v, _, _| {
+        !v.playing && v.paused_by.as_deref() == Some("Mika")
+    });
+    assert_eq!(view.moved_by, None, "paused, nobody moved it: {view:?}");
+    // Someone else moves the place.
+    room.member_seeks("Ren".into(), 900.0);
+    let (view, members) = paused_at(&engine, (Some(view), members), 900.0);
+    assert_eq!(view.paused_by.as_deref(), Some("Mika"), "{view:?}");
+    assert_eq!(view.moved_by.as_deref(), Some("Ren"), "after Ren's seek: {view:?}");
+    assert!(!view.moved_by_you);
+    // The one who paused moves it again: the place is theirs.
+    room.member_seeks("Mika".into(), 950.0);
+    let (view, members) = paused_at(&engine, (Some(view), members), 950.0);
+    assert_eq!(view.moved_by, None, "after Mika's own seek: {view:?}");
+    // You move it (Skip opening writes the place as a seek does).
+    engine.send(Command::Room(RoomCommand::SkipOpening { to: 1_000.0 }));
+    let (view, members) = paused_at(&engine, (Some(view), members), 1_000.0);
+    assert!(view.moved_by_you, "after your skip: {view:?}");
+    assert_eq!(view.moved_by, None, "you are the app's word: {view:?}");
+    // A play clears it.
+    room.member_plays("Ren".into());
+    let (view, _, _) = until_from(&engine, (Some(view), members), |v, _, _| v.playing);
+    assert_eq!((view.moved_by, view.moved_by_you), (None, false));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
 /// Session F4b (R1 step 3, public relays): Ada paused at 1414.000. The others heard it 0.7 to
 /// 1 s late, played on until it came, and only paused: Linux rested 0.58 s past Ada, Android
 /// 0.38 s. A pause heard late lands every seat on the pauser's place, as the room's own seek:
@@ -1599,6 +1775,63 @@ fn a_pause_heard_late_lands_on_the_pausers_place() {
     let paused = said.iter().filter(|k| matches!(k, RoomMessageKind::Paused { .. })).count();
     assert_eq!(paused, 1, "{said:?}");
     assert!(!said.iter().any(|k| matches!(k, RoomMessageKind::Seeked { .. })), "{said:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F108, R1r step 3: the iPad's player sat 0.12 s behind the room, under every bar, and
+/// the viewer paused it there. The pause was written at the room's place, 0.27 s past where the
+/// player stopped (the room played on while the press reached the engine), so the others were
+/// moved there and the pauser rested 0.27 s off its own room. A pause pressed on the player is the
+/// room's at the player's place: the pauser stays where the viewer stopped it, with no jump, and
+/// the room rests there too.
+#[test]
+fn a_pause_pressed_on_the_player_rests_the_room_where_the_player_stopped() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members, playback) = watching_with_a_player(&engine);
+    // The player plays on 0.2 s behind the room, inside the band, for a second and a half.
+    let started = std::time::Instant::now();
+    let base = view_position(&view).expect("the room's place");
+    let mut said = base;
+    for _ in 0..6 {
+        said = base + started.elapsed().as_secs_f64() - 0.2;
+        player_has(&engine, playback, "time-pos", &format!("{said:.3}"));
+        thread::sleep(Duration::from_millis(250));
+    }
+    // The viewer pauses the player where it is.
+    player_has(&engine, playback, "pause", "true");
+    let (view, _, read) =
+        until_from(&engine, (Some(view), members), |v, _, _| !v.playing && v.paused_by_you);
+    let rests = view.position.expect("a paused room has a place");
+    assert!(
+        (rests - said).abs() <= 0.02,
+        "the room rests at {rests:.3}, the player stopped at {said:.3}"
+    );
+    // Mika's room rests there too, once the pause reaches her.
+    let patience = std::time::Instant::now() + Duration::from_secs(5);
+    while room.member_room_playing("Mika".into()) != Some(false)
+        && std::time::Instant::now() < patience
+    {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let mika = room.member_room_position("Mika".into()).expect("Mika's room");
+    assert!((mika - said).abs() <= 0.02, "Mika's room at {mika:.3}, the pauser at {said:.3}");
+    // No seek to where the room had played on to, or anywhere else near the pause. The seat's
+    // own cues from when its file opened, read in the same backlog, went to the room's place
+    // then, more than a second before where the player stopped.
+    let sought: Vec<_> = read
+        .iter()
+        .filter_map(|e| match e {
+            Event::PlayerOps { ops, .. } => ops.iter().find_map(|op| match op {
+                PlayerOp::Seek { seconds, .. } => Some(*seconds),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .filter(|to| *to > said - 0.5)
+        .collect();
+    assert!(sought.is_empty(), "the pauser was moved: {sought:?}");
     std::mem::forget(room);
     engine.shutdown();
 }
@@ -2583,6 +2816,150 @@ fn play_next_now_from_a_queued_up_next_plays_exactly_that_episode() {
             .any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "11")),
         "{read:?}"
     );
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// A player of the room's episode 9 that plays to its file's end a moment before the room
+/// does: the room as it was at the end's PlaybackEnded, the playback, what was read from its
+/// start, and where in that the player's last second begins. `before` runs as the player gets
+/// to the end, just before its file ends.
+fn a_player_ends_at_the_rooms_end(
+    engine: &Arc<FfiEngine>,
+    room: &kaeri_ffi::FfiFakeRoom,
+    before: impl FnOnce(),
+) -> (RoomView, Vec<RoomMember>, kaeri_model::playback::PlaybackId, Vec<Event>, usize) {
+    let (view, members, read) = until(engine, |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { at: Some(_), .. }))
+    });
+    play_like_the_app(engine, &read);
+    let (view, members, mut read) = until_from(engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| loads(e).is_some())
+    });
+    let playback = read.iter().find_map(loads).unwrap();
+    player_says(engine, playback, PlayerReport::FileLoaded);
+    player_has(engine, playback, "duration", "1440.0");
+    player_has(engine, playback, "pause", "false");
+    player_has(engine, playback, "time-pos", &format!("{:.2}", view.position.unwrap_or(0.0)));
+    // The room goes to just before the end; this player follows, and gets there a moment early.
+    room.member_seeks("Mika".into(), 1436.0);
+    let (view, members, later) = until_from(engine, (Some(view), members), |v, _, _| {
+        v.position.is_some_and(|p| p >= 1436.0)
+    });
+    read.extend(later);
+    player_has(engine, playback, "time-pos", "1436.00");
+    before();
+    thread::sleep(Duration::from_millis(300));
+    player_has(engine, playback, "time-pos", "1439.50");
+    player_ends(engine, playback);
+    let (view, members, later) = until_from(engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::PlaybackEnded { .. }))
+    });
+    let last_second = read.len();
+    read.extend(later);
+    (view, members, playback, read, last_second)
+}
+
+/// Whether `event` closes the window `playback` drives.
+fn closes(event: &Event, playback: kaeri_model::playback::PlaybackId) -> bool {
+    matches!(event, Event::PlayerOps { playback: p, ops }
+        if *p == playback && ops.contains(&PlayerOp::Close))
+}
+
+/// Session F119: in a room, the player closed at an episode's end and opened again for the
+/// room's Up next, a close and an open. The window is kept: the end says it rolls on, and the
+/// room's move on plays the next episode in the same window, staged as a roll on alone is.
+#[test]
+fn the_rooms_up_next_plays_in_the_window_the_episode_ended_in() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback, read, last_second) =
+        a_player_ends_at_the_rooms_end(&engine, &room, || {});
+    assert!(
+        read.iter().any(|e| matches!(e, Event::PlaybackEnded { rolling_on: true, .. })),
+        "the end rolls on: {read:?}"
+    );
+    // Everyone else gets there: the room counts over the last frame, and moves on.
+    room.member_reaches_up_next("Mika".into());
+    room.member_reaches_up_next("Ren".into());
+    let (view, members, moved) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| {
+            matches!(e, Event::RoomStarted { episode, kind: RoomStartKind::MoveOn, .. }
+                if episode == "10")
+        })
+    });
+    // No starting screen through the count: nothing is found for the next episode until the
+    // room's play of it.
+    let starting = |e: &&Event| {
+        matches!(e, Event::PlayerUi { playback: p, ui: kaeri_model::hosted::PlayerUi::Starting { .. } }
+            if *p == playback)
+    };
+    let counted: Vec<&Event> = read[last_second..].iter().chain(&moved).collect();
+    assert!(!counted.iter().any(starting), "a starting screen in the count: {counted:?}");
+    let started = moved.iter().position(|e| matches!(e, Event::RoomStarted { .. })).unwrap();
+    play_like_the_app(&engine, &moved[started..]);
+    let (_, _, played) = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| loads(e).is_some_and(|p| p != playback))
+    });
+    let next = played.iter().find_map(loads).filter(|p| *p != playback).unwrap();
+    assert!(
+        played
+            .iter()
+            .any(|e| matches!(e, Event::PlaybackStaged { episode, .. } if episode == "10")),
+        "staged as a roll on: {played:?}"
+    );
+    let all: Vec<&Event> = read.iter().chain(&moved).chain(&played).collect();
+    assert!(!all.iter().any(|e| closes(e, playback)), "the window closed: {all:?}");
+    let opens = |e: &&Event| {
+        matches!(e, Event::PlayerOps { playback: p, ops }
+            if *p == next && ops.iter().any(|op| matches!(op, PlayerOp::Open { .. })))
+    };
+    assert!(!played.iter().any(|e| opens(&e)), "a new window: {played:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F119: an Up next cancelled before the end keeps nothing: the end doesn't roll on, and the
+/// window closes as it always has.
+#[test]
+fn an_episode_ending_after_the_rooms_up_next_was_cancelled_closes_its_window() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let cancel = || {
+        engine.send(Command::Room(RoomCommand::CancelUpNext));
+    };
+    let (_, _, playback, read, _) = a_player_ends_at_the_rooms_end(&engine, &room, cancel);
+    assert!(
+        read.iter().any(|e| matches!(e, Event::PlaybackEnded { rolling_on: false, .. })),
+        "{read:?}"
+    );
+    assert!(read.iter().any(|e| closes(e, playback)), "the window stays: {read:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// F119: a window kept for the room's Up next that the room then cancels closes at once, not
+/// after the two minutes a kept window waits at most.
+#[test]
+fn a_window_kept_for_the_rooms_up_next_closes_when_it_is_cancelled() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, playback, read, _) =
+        a_player_ends_at_the_rooms_end(&engine, &room, || {});
+    assert!(
+        read.iter().any(|e| matches!(e, Event::PlaybackEnded { rolling_on: true, .. })),
+        "{read:?}"
+    );
+    engine.send(Command::Room(RoomCommand::CancelUpNext));
+    let _ = until_from(&engine, (Some(view), members), move |_, _, r| {
+        r.iter().any(|e| closes(e, playback))
+    });
     std::mem::forget(room);
     engine.shutdown();
 }
@@ -6614,7 +6991,7 @@ type Says = Arc<dyn Fn(&str, String) + Send + Sync>;
 /// one line, no pause or play said for anyone's echo, and every seat ends on its place.
 #[test]
 fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_place() {
-    scrub_during_a_wait(false);
+    scrub_during_a_wait(Scrub::AfterTheCue);
 }
 
 /// The same, on a slow machine (t1's GitHub runner, befb71dda): the room's wait and its place
@@ -6623,10 +7000,32 @@ fn a_scrub_released_during_a_rooms_wait_is_one_seek_and_every_seat_ends_on_its_p
 /// player has done what the room told it.
 #[test]
 fn a_scrub_released_during_a_rooms_wait_waits_for_the_rooms_seek_to_be_done() {
-    scrub_during_a_wait(true);
+    scrub_during_a_wait(Scrub::AfterASlowCue);
 }
 
-fn scrub_during_a_wait(slow: bool) {
+/// Session F121 (the race behind the slow variant, bcc40a480): the viewer let go of a scrub in
+/// the moment between the room's seek being sent and the player starting it. The scrub's
+/// `seeking` came first and was taken for the room's seek, the room's own seek then for the
+/// viewer's, which landed on the room's place, and the scrub was lost: the room stayed at 600.
+/// The later move wins: the room goes to 700, once, and the player ends there.
+#[test]
+fn a_scrub_released_before_the_player_starts_the_rooms_seek_is_the_viewers() {
+    scrub_during_a_wait(Scrub::BeforeTheCue);
+}
+
+/// When the viewer's scrub comes, against the room's seek to its place.
+#[derive(Clone, Copy, PartialEq)]
+enum Scrub {
+    /// The player has done what the room told it.
+    AfterTheCue,
+    /// The same, with what the room told the player read only after the room's state.
+    AfterASlowCue,
+    /// The player starts the room's seek only after the viewer's scrub.
+    BeforeTheCue,
+}
+
+fn scrub_during_a_wait(scrub: Scrub) {
+    let slow = scrub != Scrub::AfterTheCue;
     use std::sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
@@ -6701,12 +7100,12 @@ fn scrub_during_a_wait(slow: bool) {
     });
     // The player does what it was told before the viewer touches it: what was read with the
     // room's state, then what comes after it, until it is there.
-    if slow {
+    if scrub == Scrub::AfterASlowCue {
         obeying(Arc::clone(&player), Arc::clone(&send))(&before);
     }
     let landed =
         |player: &Mutex<ClockPlayer>| (player.lock().unwrap().place() - 600.0).abs() < 1.0;
-    let (view, members, before_too) = if landed(&player) {
+    let (view, members, before_too) = if scrub == Scrub::BeforeTheCue || landed(&player) {
         (view, members, Vec::new())
     } else {
         let (at, obey) =
@@ -6716,12 +7115,18 @@ fn scrub_during_a_wait(slow: bool) {
             landed(&at)
         })
     };
-    thread::sleep(Duration::from_millis(1_500));
+    if scrub != Scrub::BeforeTheCue {
+        thread::sleep(Duration::from_millis(1_500));
+    }
     // The viewer scrubs and lets go at 700, the room still waiting for Ren.
     player.lock().unwrap().jump(700.0);
     send("seeking", "true".into());
     send("time-pos", "700.000".into());
     send("seeking", "false".into());
+    // Only now does the player start the room's seek.
+    if scrub == Scrub::BeforeTheCue {
+        obeying(Arc::clone(&player), Arc::clone(&send))(&before);
+    }
     let obey = Mutex::new(obeying(Arc::clone(&player), Arc::clone(&send)));
     let (view, members, during) = until_from(&engine, (Some(view), members), move |v, _, r| {
         obey.lock().unwrap()(r);
@@ -7043,6 +7448,20 @@ fn a_room_rejoined_alone_starts_again_on_its_kept_episode() {
         })
     };
     assert!(started(&joined), "{joined:?}");
+    // The feed says the room was picked up again, not started: it was this room all along.
+    let said: Vec<_> = joined
+        .iter()
+        .filter_map(|e| match e {
+            Event::RoomMessage(m) => Some(m.kind.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        said.iter().any(|k| matches!(k, RoomMessageKind::PickedUp { episode, .. }
+            if *episode == kept.episode)),
+        "{said:?}"
+    );
+    assert!(!said.iter().any(|k| matches!(k, RoomMessageKind::Started { .. })), "{said:?}");
     // The starter head is in place before RoomJoined: read from the join's view, not waited
     // for (a wait reads only events after it, and none need follow).
     assert!(view.before_play, "{view:?}");
@@ -7051,6 +7470,274 @@ fn a_room_rejoined_alone_starts_again_on_its_kept_episode() {
     // Open the player opens it.
     engine.send(Command::Room(RoomCommand::OpenPlayer));
     let _ = until_from(&engine, (Some(view), members), move |_, _, r| started(r));
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F107: the invite shared from the room carried no title when the room's lookup had
+/// not landed yet, and an invitee whose own lookup failed read "Title 900001". The link is
+/// built again when the title lands and comes in a fresh view: the app reads the latest.
+#[test]
+fn the_invite_carries_the_title_once_it_lands() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode {
+            id: kaeri_core::ids::AnilistId::new(900_001),
+            episode: "1".into(),
+        }),
+        anyway: false,
+    }));
+    let titled = |v: &RoomView| {
+        let shown = v.room_episode.as_ref().map(|e| e.title.clone()).unwrap_or_default();
+        let share = v.link.as_deref().and_then(|l| RoomShare::parse(l).ok().flatten());
+        !shown.is_empty() && share.and_then(|s| s.title) == Some(shown)
+    };
+    let (view, _, _) = until(&engine, move |v, _, _| titled(v));
+    let share = RoomShare::parse(view.link.as_deref().unwrap()).unwrap().unwrap();
+    assert_eq!(share.title.as_deref(), Some("Stardust Wayfarer"), "{view:?}");
+    assert_eq!(share.episode.as_deref(), Some("1"), "{view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// Session F107: a title this device couldn't look up is no title. The room's card reads a
+/// stand-in, but the invite carries none rather than "Title <id>" for the invitee to show.
+#[test]
+fn an_invite_never_carries_a_stand_in_title() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    let id = kaeri_core::ids::AnilistId::new(987_654);
+    engine.send(Command::Room(RoomCommand::Lobby {
+        invite: None,
+        name: Some("Ada".into()),
+        pick: Some(RoomEpisode { id, episode: "2".into() }),
+        anyway: false,
+    }));
+    // The lookup failed: the card's stand-in is in.
+    let (view, _, _) = until(&engine, |v, _, _| {
+        v.room_episode.as_ref().is_some_and(|e| !e.title.is_empty()) && v.link.is_some()
+    });
+    let share = RoomShare::parse(view.link.as_deref().unwrap()).unwrap().unwrap();
+    assert_eq!(share.title, None, "{view:?}");
+    assert_eq!(share.episode.as_deref(), Some("2"), "{view:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// E20 (0.6.1): a reaction's tick on the timeline belongs to the episode it was made in. After
+/// an Up next roll the room said its roll's line with the old marks and nothing after the
+/// marks were cleared, so the ticks stayed on the next episode's timeline.
+#[test]
+fn reaction_marks_leave_the_timeline_with_their_episode() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |v, m, _| v.room_episode.is_some() && m.iter().any(|m| m.you));
+    room.member_reacts("Mika".into(), kaeri_model::room::Reaction::Laugh, 120.0);
+    let (view, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(c) if !c.marks.is_empty()))
+    });
+    room.member_moves_on("Mika".into(), "10".into());
+    // The conversation the roll leaves is the last said by the time it starts the new episode:
+    // the roll's own line goes out first, with the marks, and without them after.
+    let (_, _, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomStarted { episode, .. } if episode == "10"))
+    });
+    let last = read
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            Event::RoomChat(c) => Some(c.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(last.marks.is_empty(), "{:?}", last.marks);
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// What a refresh of the relays showed here, in the events `read`: every drop to Reconnecting,
+/// every relay read down, and every time this device's own row read Reconnecting.
+fn a_refresh_showed(read: &[Event]) -> Vec<String> {
+    let mut shown = Vec::new();
+    for event in read {
+        match event {
+            Event::RoomJoined(v) | Event::RoomState(v) => {
+                if matches!(v.connection, RoomConnection::Reconnecting { .. }) {
+                    shown.push(format!("connection {:?}", v.connection));
+                }
+                let down = v.relays.iter().filter(|r| !r.healthy).count();
+                if down > 0 {
+                    shown.push(format!("{down} of {} relays down", v.relays.len()));
+                }
+            }
+            Event::RoomMembers(m) if your_row(m) == Some(MemberState::Reconnecting) => {
+                shown.push("your row Reconnecting".to_owned());
+            }
+            _ => {}
+        }
+    }
+    shown
+}
+
+/// Watching in a room whose relays refresh as a real pool does, the answers to this device's
+/// asks 1.5 s late, settled: the view, members, and Mika's fake.
+fn watching_with_refreshing_relays(
+    engine: &Arc<FfiEngine>,
+) -> (Arc<kaeri_ffi::FfiFakeRoom>, Option<RoomView>, Vec<RoomMember>) {
+    let room = Arc::clone(engine).start_fake_room();
+    room.relays_refresh_like_a_pool();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) = until(engine, |v, m, _| {
+        v.playing
+            && v.position.is_some()
+            && your_row(m).is_some_and(|s| s != MemberState::Reconnecting)
+    });
+    thread::sleep(Duration::from_secs(2));
+    room.answers_late(1_500);
+    (room, Some(view), members)
+}
+
+/// 0.6.1 A4: back in the foreground, the app's sockets open again (a refresh closes them all at
+/// once), and this device asked the room where it was afresh. The room read Reconnecting for
+/// the reopen, and this device's own row read Reconnecting until the answer came, though
+/// nothing had gone wrong.
+#[test]
+fn coming_back_to_the_app_reads_as_nothing_happened() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_with_refreshing_relays(&engine);
+    engine.send(Command::AppPhase {
+        phase: kaeri_model::command::AppState::Background { playing: true },
+    });
+    thread::sleep(Duration::from_millis(300));
+    engine.send(Command::AppPhase { phase: kaeri_model::command::AppState::Foreground });
+    thread::sleep(Duration::from_secs(3));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, read) = until_from(&engine, (view, members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let shown = a_refresh_showed(&read);
+    assert!(shown.is_empty(), "the return showed {shown:?}");
+    // It still asked, and took the room's place.
+    let here = view_position(&view).unwrap();
+    let there = room.member_room_position("Mika".into()).unwrap();
+    assert!((here - there).abs() < 1.0, "this room {here:.3} against Mika's {there:.3}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// 0.6.1 E22 (R1r step 8b): 4.3 s after Android's network came back, all three relays dropped
+/// together and were back within 0.47 s. The phone reported a second path change (another
+/// transport took over), and every path change refreshes the relays: the room showed "2 of 3
+/// relays aren't answering" and Reconnecting for a reopen it made itself.
+#[test]
+fn a_network_change_reopens_the_relays_without_showing_a_drop() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let (room, view, members) = watching_with_refreshing_relays(&engine);
+    engine.send(Command::NetworkPath { cellular: true, constrained: false, offline: false });
+    thread::sleep(Duration::from_secs(3));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (view, _, read) = until_from(&engine, (view, members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let shown = a_refresh_showed(&read);
+    assert!(shown.is_empty(), "the path change showed {shown:?}");
+    assert_eq!(view.connection, RoomConnection::Connected);
+    assert!(view.relays.iter().all(|r| r.healthy), "{:?}", view.relays);
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// The rows named `name`.
+fn rows_named<'a>(members: &'a [RoomMember], name: &str) -> Vec<&'a RoomMember> {
+    members.iter().filter(|m| m.name == name).collect()
+}
+
+/// 0.6.1 E17 (R1r step 9c): Linux and Juniper relaunched on fresh homes, so each came back as a
+/// new member under its old name. The old ones went quiet: two Linux rows and two Juniper rows
+/// for 3 minutes, then "Linux left" and "Juniper left" while both were still in the room. A new
+/// member with the same name and kind replaces its quiet self: one row, no "left" line.
+#[test]
+fn a_member_relaunched_afresh_replaces_its_quiet_self() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |v, m, _| v.playing && rows_named(m, "Ren").len() == 1);
+    let old = rows_named(&members, "Ren")[0].id.clone();
+    room.member_relaunches_fresh("Ren".into(), false);
+    let (view, members, _) = until_from(&engine, (Some(view), members), move |_, m, _| {
+        let ren = rows_named(m, "Ren");
+        ren.len() == 1 && ren[0].id != old && ren[0].state != MemberState::Reconnecting
+    });
+    room.relaunched_go_past_left();
+    thread::sleep(Duration::from_secs(2));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, members, read) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let left = read.iter().any(|e| {
+        matches!(e, Event::RoomMessage(m)
+            if matches!(&m.kind, RoomMessageKind::Left { name } if name == "Ren"))
+    });
+    assert!(!left, "said Ren left while Ren is here");
+    assert_eq!(rows_named(&members, "Ren").len(), 1, "{members:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// 0.6.1 E17, the other side: two people with one name, both there, are two rows throughout.
+#[test]
+fn two_live_members_with_one_name_keep_two_rows() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let (view, members, _) =
+        until(&engine, |v, m, _| v.playing && rows_named(m, "Ren").len() == 1);
+    room.member_relaunches_fresh("Ren".into(), true);
+    let (view, members, _) =
+        until_from(&engine, (Some(view), members), |_, m, _| rows_named(m, "Ren").len() == 2);
+    // Past a heartbeat and the quiet allowance: both still speak, so both stay.
+    thread::sleep(Duration::from_secs(25));
+    engine.send(Command::Room(RoomCommand::Say { text: "marker".into() }));
+    let (_, members, _) = until_from(&engine, (Some(view), members), |_, _, r| {
+        r.iter().any(|e| matches!(e, Event::RoomChat(_)))
+    });
+    let ren = rows_named(&members, "Ren");
+    assert_eq!(ren.len(), 2, "{members:?}");
+    assert!(ren.iter().all(|m| m.state != MemberState::Reconnecting), "{ren:?}");
+    std::mem::forget(room);
+    engine.shutdown();
+}
+
+/// 0.6.1 E22, the lead's follow-up: a path report that moves no socket (Low Data Mode turned on
+/// or off, the same transport, still online) leaves the relays open. One that changes the
+/// transport still reopens them: the old one's sockets are going.
+#[test]
+fn low_data_mode_alone_leaves_the_relays_open() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let engine = engine(&root);
+    let room = Arc::clone(&engine).start_fake_room();
+    assert!(room.stage(FfiRoomScene::Watching));
+    let _ = until(&engine, |v, _, _| v.playing && v.position.is_some());
+    let before = room.refreshes();
+    engine.send(Command::NetworkPath { cellular: false, constrained: true, offline: false });
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(room.refreshes(), before, "Low Data Mode reopened the relays");
+    engine.send(Command::NetworkPath { cellular: true, constrained: true, offline: false });
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(room.refreshes(), before + 1, "a new transport didn't reopen them");
     std::mem::forget(room);
     engine.shutdown();
 }

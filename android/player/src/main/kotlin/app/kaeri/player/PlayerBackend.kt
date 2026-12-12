@@ -65,7 +65,7 @@ class MpvBackend(private val context: Context, private val extra: List<Pair<Stri
         val base = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MpvSetup.playerOptions(context, hwdec) }
         // The engine finds skip times from the audio mpv's demuxer hands it through this tap. mpv's
         // info lines go to the engine's player log, for Report a bug's Player log.
-        mpv.start(base + options.toList() + extra, reportedProperties, logLevel = "info", audioTap = app.kaeri.engine.ffi.audioTapCallback().toLong(), playerLog = true)
+        mpv.start(base + options.toList() + extra, observedProperties, logLevel = "info", audioTap = app.kaeri.engine.ffi.audioTapCallback().toLong(), playerLog = true)
     }
 
     override suspend fun perform(call: MpvCall): List<PlayerReport> {

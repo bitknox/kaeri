@@ -32,6 +32,8 @@ public enum RoomScene: String, CaseIterable, Sendable {
     case watching
     /// Mika paused the room.
     case pausedby
+    /// Mika paused, then Ren moved the place (0.6.1 E10).
+    case pausedmoved
     /// Paused for Ren, loading 6 s.
     case wait
     /// 20 s: Carry on without Ren.
@@ -42,6 +44,8 @@ public enum RoomScene: String, CaseIterable, Sendable {
     case ownwait
     /// Ren buffering in a room of three (the room waits).
     case buffering
+    /// Paused for Ren, who the room can't hear (0.6.1 E13).
+    case waitreconnecting
     /// Sora buffering in a room of six (no wait).
     case bufferingsix
     // Ren's states
@@ -70,6 +74,9 @@ public enum RoomScene: String, CaseIterable, Sendable {
     case quit
     // Up next and Skip
     case upnext
+    /// Watching, with Mika and Ren at their Up next point: the clip plays to its end, the room
+    /// counts and moves on to episode 10 in the same player (the F119 recording).
+    case upnextend
     case skip
     // Move to a new room
     case movestart
@@ -250,6 +257,8 @@ enum RoomStage {
         case .invited, .invitedname, .invitednoname: .invited
         case .invitedover: .invitedFull
         case .pausedby: .paused
+        case .pausedmoved: .pausedMoved
+        case .waitreconnecting: .waitReconnecting
         case .wait, .folded: .waitLoading
         case .cap, .fullcap: .waitCap
         case .carried: .carriedOn
@@ -273,7 +282,7 @@ enum RoomStage {
         case .moved: .movedAway
         case .placejoinfail: .unreachable
         case .placeinvite: .invited
-        case .watching, .invite, .details, .editrelays, .leave, .cmdw, .quit, .skip, .movestart, .movepick, .full, .hidden,
+        case .watching, .upnextend, .invite, .details, .editrelays, .leave, .cmdw, .quit, .skip, .movestart, .movepick, .full, .hidden,
              .menu, .menuseek, .menusay, .invitesheet, .sidewayswrite, .morph, .fullloop, .place, .placeroom, .placerecentfail, .chatoff, .ticks,
              .unsent, .unsentechoed, .unsentarrives, .talkwrite, .talkkeys, .talklong, .namefirst, .nameedit, .nameempty, .namelong, .namesaved, .namedby, .namedbysays:
             .watching
@@ -339,11 +348,18 @@ extension PlayerModel {
         if !scene.panelOnly {
             guard await roomWaited(30, { self.isPresented && self.hasPicture }) else { return false }
         }
+        if scene == .upnextend {
+            _ = await Task.detached {
+                fake.memberReachesUpNext(name: "Mika") // i18n-skip
+                fake.memberReachesUpNext(name: "Ren") // i18n-skip
+            }.value
+        }
         if scene == .ownwait { holdsCurtain = true }
         hideControls()
-        // Let the members' states settle, then hold the room's clocks there.
+        // Let the members' states settle, then hold the room's clocks there: not for a
+        // recording, whose count runs on the wall clock.
         try? await Task.sleep(for: .milliseconds(600))
-        RoomModel.stillAt = Int64((Date.now.timeIntervalSince1970 * 1000).rounded())
+        if scene != .upnextend { RoomModel.stillAt = Int64((Date.now.timeIntervalSince1970 * 1000).rounded()) }
         room.shown = scene != .hidden && scene != .folded
 
         switch scene {

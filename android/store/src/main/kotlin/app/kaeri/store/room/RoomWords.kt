@@ -10,6 +10,7 @@ import app.kaeri.engine.model.Reaction
 import app.kaeri.engine.model.RoomChatBody
 import app.kaeri.engine.model.RoomChatLine
 import app.kaeri.engine.model.RoomConnection
+import app.kaeri.engine.model.RoomEpisode
 import app.kaeri.engine.model.RoomMember
 import app.kaeri.engine.model.RoomView
 import app.kaeri.engine.model.WaitReason
@@ -21,6 +22,35 @@ const val CARRY_ON_AFTER_S = 20
 
 /** Rooms work best with this many people or fewer: past it, Join asks first. */
 const val ROOM_SOFT_CAP = 10
+
+/**
+ * The place the room's line says ("Episode 7 · 23:40"), from the player's position while the
+ * player has the room's episode loaded. Between files, and on the black frame after an episode's
+ * end, the player reads 0 (its file is gone), so the line keeps where the player last was on the
+ * room's episode, or the room's own place before it ever played one. Hold one per screen.
+ */
+class RoomPlaceKeeper {
+    private var kept: Double? = null
+    private var keptFor: RoomEpisode? = null
+
+    /**
+     * [playerId] and [playerEpisode] are what the player shows, [loaded] whether it has a file
+     * (a duration), [playerS] its position.
+     */
+    fun place(view: RoomView, nowMs: Long, playerId: UInt?, playerEpisode: String?, loaded: Boolean, playerS: Double): Double {
+        val room = view.episode
+        if (room != keptFor) {
+            kept = null
+            keptFor = room
+        }
+        val onRoomEpisode = room != null && playerEpisode == room.episode && (playerId == null || playerId == room.id)
+        if (onRoomEpisode && loaded) {
+            kept = playerS
+            return playerS
+        }
+        return kept ?: RoomWords.position(view, nowMs)
+    }
+}
 
 /** A line of the room: the bold words and the haze words under them. */
 /**
@@ -150,17 +180,22 @@ class RoomCopy(private val context: Context) {
     fun inTheRoom(episode: String, n: Int) = Strings.roomHeaderLine(x, ep(episode), n)
     fun pausedBy(name: String) = Strings.roomLinePausedBy(x, name)
     fun at(time: String) = Strings.roomLinePausedAt(x, time)
+    /** A paused room's place, moved by someone other than whoever paused it: "Ren moved it to 12:30". */
+    fun movedTo(name: String?, time: String) =
+        if (name == null) Strings.roomLineYouMovedTo(x, time) else Strings.roomLineMovedTo(x, name, time)
     fun pausedFor(names: String) = Strings.roomLinePausedFor(x, names)
     fun stillLoading(names: String, count: Int) = Strings.roomLineStillLoading(x, names, count)
     fun stillSeeking(names: String, count: Int) = Strings.roomLineStillSeeking(x, names, count)
     fun stillBuffering(names: String, count: Int) = Strings.roomLineStillBuffering(x, names, count)
+    fun stillReconnecting(names: String, count: Int) = Strings.roomLineStillReconnecting(x, names, count)
 
-    /** "Ren is still loading", or seeking or buffering when that is why everyone waited for is. */
+    /** "Ren is still loading", or seeking, buffering or reconnecting when that is why everyone waited for is. */
     fun still(waits: List<app.kaeri.engine.model.PausedFor>): String {
         val who = names(waits.map { it.name })
         return when {
             waits.all { it.reason == WaitReason.SEEKING } -> stillSeeking(who, waits.size)
             waits.all { it.reason == WaitReason.BUFFERING } -> stillBuffering(who, waits.size)
+            waits.all { it.reason == WaitReason.RECONNECTING } -> stillReconnecting(who, waits.size)
             else -> stillLoading(who, waits.size)
         }
     }
@@ -171,6 +206,8 @@ class RoomCopy(private val context: Context) {
         WaitReason.BUFFERING -> Strings.roomStateBuffering(x, s)
         WaitReason.SEEKING -> Strings.roomStateSeeking(x, s)
         WaitReason.LOADING -> Strings.roomStateLoading(x, s)
+        // Not heard for a while: no count, as the row's own Reconnecting.
+        WaitReason.RECONNECTING -> Strings.roomStateReconnecting(x)
     }
     val PEOPLE get() = Strings.roomPeople(x)
 
@@ -250,6 +287,12 @@ class RoomCopy(private val context: Context) {
     val YOU_MARKER get() = Strings.roomYouMarker(x)
     fun nameEmpty(device: String) = Strings.roomNameEmpty(x, device)
     fun nameCount(count: Int, max: Int) = Strings.roomNameCount(x, count, max)
+
+    /** The count in words, said once the name is full: "24 of 24 characters". */
+    fun nameCountSpoken(count: Int, max: Int) = Strings.roomNameCountSpoken(x, count, max)
+
+    /** Said when a paste is cut to fit: "Shortened to 24 characters." */
+    fun nameCut(max: Int) = Strings.roomNameCut(x, max)
     fun invitedAs(name: String) = Strings.roomInvitedAs(x, name)
     fun seenAs(name: String) = Strings.roomChatSeenAs(x, name)
 
@@ -295,6 +338,12 @@ enum class Ring { Water, Haze, Arc, None }
 data class FaceLook(val ring: Ring, val arc: Float = 0f, val dim: Float = 1f, val badge: Boolean = false, val error: Boolean = false)
 
 object RoomWords {
+    /**
+     * The show the room watches: empty until the room has an episode (while joining, or a Rejoin
+     * nobody answered), never this device's member name ([RoomView.name]).
+     */
+    fun show(view: RoomView): String = view.roomEpisode?.title ?: ""
+
     /** Whether [line] is a name changing: "Mac is now Ada", or "You're now Ada". */
     fun isRename(line: RoomChatLine): Boolean {
         val kind = (line.body as? RoomChatBody.Room)?.message?.kind ?: return false
@@ -375,6 +424,24 @@ object RoomWords {
     fun carryShown(view: RoomView, nowMs: Long): Boolean =
         view.waiting.isNotEmpty() && (view.canCarryOn || view.carryOnAtMs?.let { nowMs >= it } == true || waitSeconds(view, nowMs) >= CARRY_ON_AFTER_S)
 
+    /**
+     * What the room bar says to a screen reader (F111): the show, everyone else by name, then the
+     * line when it says more than Watching together. An empty part is skipped, never left as a
+     * bare ". " or ", ": a show with no title falls back to the room's name, and with neither the
+     * bar says its line.
+     */
+    fun barSpoken(c: RoomCopy, view: RoomView, others: List<String>, lineTitle: String): String {
+        // The room's show only: RoomView.name is this device's member name, never said as the show (D1).
+        val show = show(view).takeIf { it.isNotBlank() }
+        val head = when {
+            show == null -> null
+            others.isEmpty() -> show
+            else -> c.barLabel(show, others)
+        }
+        val tail = lineTitle.takeIf { it.isNotBlank() && (head == null || others.isEmpty() || it != c.WATCH_TOGETHER) }
+        return listOfNotNull(head, tail).joinToString(". ") // i18n-skip
+    }
+
     /** The room's line: what is happening, in words. [positionS] is the room's place. */
     fun line(c: RoomCopy, view: RoomView, members: List<RoomMember>, nowMs: Long, positionS: Double): RoomLine {
         val line = lineWords(c, view, members, nowMs, positionS)
@@ -415,7 +482,11 @@ object RoomWords {
             return RoomLine(c.upNextIn(((ends - nowMs + 999) / 1000).toInt().coerceAtLeast(0)), c.upNextFor(view.upNext!!.episode.episode))
         }
         if (waits.isNotEmpty() && carryShown(view, nowMs)) return RoomLine(c.still(waits), c.waited(s))
-        if (waits.isNotEmpty()) return RoomLine(c.pausedFor(c.names(names)), c.reasonFor(waits.first().reason, s))
+        // The people waited for say what they're doing when they share it; else they're loading.
+        if (waits.isNotEmpty()) {
+            val reason = waits.map { it.reason }.distinct().singleOrNull() ?: WaitReason.LOADING
+            return RoomLine(c.pausedFor(c.names(names)), c.reasonFor(reason, s))
+        }
         view.carriedOn?.takeIf { it.past.isNotEmpty() }?.let { return RoomLine(c.WATCH_TOGETHER, c.carriedOn(if (it.byYou) c.YOU else it.by, it.past)) }
         view.moved?.let { return RoomLine(c.movedAway(it.by), if (it.went.isEmpty()) c.episodeAt(ep, clock(positionS)) else c.wentAlong(it.went)) }
         if (view.relays.isNotEmpty() && up < view.relays.size) return RoomLine(c.WATCH_TOGETHER, c.relaysDown(view.relays.size - up, view.relays.size))
@@ -424,7 +495,14 @@ object RoomWords {
             val by = if (view.pausedByYou) c.YOU_PAUSED else c.pausedBy(view.pausedBy!!)
             // The moment the room paused, as its chat line says it, not where this player stopped:
             // the player can be a second behind the room.
-            return RoomLine(by, c.at(clock(view.position ?: positionS)))
+            // Moved while paused by someone other than whoever paused it: that person is named.
+            val at = clock(view.position ?: positionS)
+            val place = when {
+                view.movedByYou -> c.movedTo(null, at)
+                view.movedBy != null -> c.movedTo(view.movedBy, at)
+                else -> c.at(at)
+            }
+            return RoomLine(by, place)
         }
         return RoomLine(c.WATCH_TOGETHER, c.episodeAt(ep, clock(positionS)))
     }

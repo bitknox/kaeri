@@ -33,6 +33,8 @@ const SEEK_TO: f64 = 35.0;
 const UNAIRED: (u32, &str) = (900_006, "9");
 /// Where a room already watching is when the device joins.
 const STARTED_AT: f64 = 12.0;
+/// Where Up next's recording starts in the 60 s clip: its end comes about 18 s later.
+const END_STARTED_AT: f64 = 42.0;
 
 /// One scene per frame family on the room board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +68,10 @@ pub enum Scene {
     RelayTrouble,
     UpNext,
     UpNextWaiting,
+    /// Watching near the episode's end, with Mika and Ren at their Up next point: the clip plays
+    /// to its end, the room counts and moves on to episode 10 in the same player (the F119 and
+    /// U1 recordings). The fake settles on the clock while it runs.
+    UpNextEnd,
     SkippedOpening,
     Chat,
     MoveOffer,
@@ -97,7 +103,7 @@ const STARTING_PLAY_AFTER: std::time::Duration = std::time::Duration::from_milli
 
 /// The room's shots: the scene each stages, what it opens over the room, and whether it is
 /// full screen.
-pub const SHOTS: [(&str, Scene, Option<&str>, bool); 57] = [
+pub const SHOTS: [(&str, Scene, Option<&str>, bool); 59] = [
     ("room-morph", Scene::Watching, None, false),
     ("room-watching", Scene::Chat, None, false),
     ("room-paused", Scene::Paused, None, false),
@@ -121,6 +127,7 @@ pub const SHOTS: [(&str, Scene, Option<&str>, bool); 57] = [
     ("room-relay-trouble", Scene::RelayTrouble, None, false),
     ("room-upnext", Scene::UpNext, None, false),
     ("room-upnext-waiting", Scene::UpNextWaiting, None, false),
+    ("room-upnext-end", Scene::UpNextEnd, None, false),
     ("room-skipped", Scene::SkippedOpening, None, false),
     ("room-six", Scene::Six, None, false),
     ("room-before-idle", Scene::BeforePlay, None, false),
@@ -136,6 +143,7 @@ pub const SHOTS: [(&str, Scene, Option<&str>, bool); 57] = [
     ("room-edit-relays", Scene::Watching, Some("edit-relays"), false),
     ("room-leave", Scene::Watching, Some("leave"), false),
     ("room-close", Scene::Watching, Some("close"), false),
+    ("room-kept-home", Scene::Watching, Some("kept-home"), false),
     ("room-move-pick", Scene::Watching, Some("move"), false),
     ("room-move-offer", Scene::MoveOffer, None, false),
     ("room-move-after", Scene::MovedAway, None, false),
@@ -187,6 +195,11 @@ impl Staged {
     fn run<T>(&self, f: impl FnOnce(&FakeRoom) -> T) -> T {
         let _entered = self.runtime.enter();
         f(&self.fake)
+    }
+
+    /// Settle every member's room on the clock: the count, as a member's app would.
+    pub fn tick(&self) {
+        self.run(FakeRoom::tick);
     }
 
     fn pause(&self, ms: u64) {
@@ -266,7 +279,9 @@ impl Staged {
             } else {
                 (ep(EPISODE), Some(ep(NEXT)))
             };
-            self.run(|f| f.member_started("Mika", room_ep, next, STARTED_AT));
+            // Up next's recording starts near the clip's end, so it plays out in a few seconds.
+            let at = if scene == S::UpNextEnd { END_STARTED_AT } else { STARTED_AT };
+            self.run(|f| f.member_started("Mika", room_ep, next, at));
         }
         if matches!(scene, S::BeforePlay | S::BeforePlayWait | S::BeforePlayCap) {
             let secs = match scene {
@@ -374,6 +389,11 @@ impl Staged {
                 }
                 f.pose_you(StateCode::Watching, 0.0, None, None, true);
                 f.member_counts_up_next("Mika");
+            }),
+            S::UpNextEnd => self.run(|f| {
+                for name in ["Mika", "Ren"] {
+                    f.member_reaches_up_next(name);
+                }
             }),
             S::UpNextWaiting => self.run(|f| {
                 f.member_reaches_up_next("Mika");

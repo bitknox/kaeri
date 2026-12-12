@@ -119,7 +119,7 @@ fun TogetherScreen(nav: TvNavigator, memory: FocusMemory) {
             if (v != null) {
                 Heading(Strings.roomPlaceYours(context))
                 val info = v.roomEpisode
-                val title = info?.id?.let { titles[it]?.title } ?: info?.title ?: v.name
+                val title = info?.id?.let { titles[it]?.title } ?: RoomWords.show(v)
                 Text(title, style = MaterialTheme.typography.titleMedium, color = ObiSilk.Silk)
                 val line = RoomWords.line(c, v, members, System.currentTimeMillis(), v.position ?: 0.0)
                 Text(
@@ -129,7 +129,7 @@ fun TogetherScreen(nav: TvNavigator, memory: FocusMemory) {
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AmberButton(onClick = { room.send(RoomCommand.OpenPlayer) }, modifier = Modifier.firstFocus(memory, "together/open")) {
+                    AmberButton(onClick = { room.send(RoomCommand.OpenPlayer) }, icon = TvIcons.People, modifier = Modifier.firstFocus(memory, "together/open")) {
                         ButtonLabel(Strings.roomOpenPlayer(context))
                     }
                     TonalButton(onClick = { leaving = true }, modifier = Modifier.remembered(memory, "together/leave").focusRequester(leaveFocus)) {
