@@ -169,12 +169,16 @@ class TvRoomState(start: TvRoomMode = TvRoomMode.Full) {
  * shows, at the full screen. The picture's view then keeps one place in the window as a room comes
  * and goes. Taken out of the window, a SurfaceView loses its surface and mpv's picture goes black
  * until a new one comes.
+ *
+ * [episodeLine] is "Episode 9 · The Last Lamplighter"; [episodeLabel] the episode alone, for the
+ * rail at large text.
  */
 @Composable
 fun TvRoom(
     room: RoomModel,
     positionS: Double,
     episodeLine: String,
+    episodeLabel: String = episodeLine,
     durationS: Double,
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
@@ -219,7 +223,7 @@ fun TvRoom(
         val railAlpha = app.kaeri.design.animateKeptAlpha(rail)
         if (v != null && (rail || railAlpha > 0f)) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = railAlpha }) {
-                TvRail(v, members, now, positionS, durationS, episodeLine, carry, carryFocus, state.ownFocus, onYou = { if (name != null) naming = true }) { room.send(RoomCommand.CarryOn) }
+                TvRail(v, members, now, positionS, durationS, episodeLine, episodeLabel, carry, carryFocus, state.ownFocus, onYou = { if (name != null) naming = true }) { room.send(RoomCommand.CarryOn) }
             }
         }
         @Composable
@@ -326,6 +330,7 @@ private fun TvRail(
     positionS: Double,
     durationS: Double,
     episodeLine: String,
+    episodeLabel: String,
     carry: String?,
     carryFocus: FocusRequester,
     ownFocus: FocusRequester,
@@ -345,9 +350,12 @@ private fun TvRail(
             // The video's place: TvRoom draws the one picture over it.
             Spacer(Modifier.size(640.dp, 360.dp))
             Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(RoomWords.show(view), style = ShowTitle.page.copy(lineHeight = 30.sp), color = ObiSilk.Silk, maxLines = text.showLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text(episodeLine, fontSize = 16.sp, color = ObiSilk.Silk, maxLines = 1)
-                Spacer(Modifier.weight(1f))
+                // The show and its episode share all the clock leaves, the show taking what the episode
+                // doesn't. A spacer weighted beside the show would take half of it, and cut the show.
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(RoomWords.show(view), style = ShowTitle.page.copy(lineHeight = 30.sp), color = ObiSilk.Silk, maxLines = text.showLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(text.episode(episodeLine, episodeLabel), fontSize = 16.sp, color = ObiSilk.Silk, maxLines = 1)
+                }
                 Text(RoomWords.clock(positionS) + " / " + RoomWords.clock(durationS), style = TextStyle(fontSize = 16.sp, color = ObiSilk.Haze).tabular()) // i18n-skip
             }
             Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(ObiSilk.Silk.copy(alpha = 0.25f))) {
@@ -428,21 +436,30 @@ private fun TvRail(
     }
 }
 
-/** How many lines the TV rail's show takes, and whether the D-pad hint sits under the progress bar. */
-internal data class TvRailText(val showLines: Int, val hintUnderProgress: Boolean)
+/**
+ * The TV rail's row under the video by font scale: how many lines the show takes, whether the D-pad
+ * hint sits under the progress bar, and whether the episode line keeps the episode's name.
+ */
+internal data class TvRailText(val showLines: Int, val hintUnderProgress: Boolean, val episodeName: Boolean) {
+    /** The episode as the row says it: [line] with its name, or [label] ("Episode 9") alone. */
+    fun episode(line: String, label: String): String = if (episodeName) line else label
+}
 
 /**
- * The TV rail's show and hint by font scale, measured on the 960×540 dp canvas (the content ends at
- * 513 dp). Up to 1.3 the show takes two lines and the hint sits under the progress bar, as on the
- * board. At 1.3 the show's two lines leave 28 dp under the bar, and the hint needs 36, so the hint
- * goes to the foot of the room's column. From 1.5 that column is full too (four people end at
- * 491 dp at 2.0), so the show takes one line, as on main. That leaves room under the bar for the
- * hint (484 to 503 dp at 2.0).
+ * The TV rail's row by font scale, measured on the 960×540 dp canvas (the content ends at 513 dp).
+ * Up to 1.3 the show takes two lines and the hint sits under the progress bar, as on the board. At
+ * 1.3 the show's two lines leave 28 dp under the bar, and the hint needs 36, so the hint goes to
+ * the foot of the room's column. From 1.5 that column is full too (four people end at 491 dp at
+ * 2.0), so the show takes one line, and the hint goes back under the bar (484 to 503 dp at 2.0).
+ * On that one line the episode's name gives way to the show's title: the row says "Episode 9",
+ * as the room's own line does, so the title keeps the width (at 1.7 a full episode line left
+ * "St…"). A title too long for its line still ends in "…" there; OK brings up the player's
+ * controls, which show it whole.
  */
 internal fun tvRailText(fontScale: Float): TvRailText = when {
-    fontScale >= 1.5f -> TvRailText(showLines = 1, hintUnderProgress = true)
-    fontScale >= 1.3f -> TvRailText(showLines = 2, hintUnderProgress = false)
-    else -> TvRailText(showLines = 2, hintUnderProgress = true)
+    fontScale >= 1.5f -> TvRailText(showLines = 1, hintUnderProgress = true, episodeName = false)
+    fontScale >= 1.3f -> TvRailText(showLines = 2, hintUnderProgress = false, episodeName = true)
+    else -> TvRailText(showLines = 2, hintUnderProgress = true, episodeName = true)
 }
 
 @Composable
