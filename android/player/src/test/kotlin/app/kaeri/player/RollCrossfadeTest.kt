@@ -101,10 +101,13 @@ class RollCrossfadeTest {
         assertFalse(rig.model.paused)
         assertEquals(said, rig.pauseReports())
 
-        // The next file loads unpaused: the pause is undone before the load.
+        // The next file loads unpaused: the pause is undone before its load (the newest; the first
+        // is episode 7's own).
         rig.nextLoads()
         val calls = rig.mpv.calls
-        assertTrue(calls.indexOf(thaw) in 0 until calls.indexOfFirst { it is MpvCall.Load })
+        val nextLoad = calls.indexOfLast { it is MpvCall.Load }
+        assertTrue("episode 8 loaded after episode 7", nextLoad > calls.indexOfFirst { it is MpvCall.Load })
+        assertTrue("unpaused before episode 8's load: $calls", calls.indexOf(thaw) in 0 until nextLoad)
         rig.emit(MpvEvent.property("pause", MpvValue.Flag(false)))
         assertFalse(rig.model.paused)
         assertEquals(said, rig.pauseReports())
@@ -265,6 +268,10 @@ class RollCrossfadeTest {
         rig.playhead(52.0)
         rig.settle()
         rig.nextLoads()
+        // The engine closes the player before it says the playback failed, as it always does
+        // (the session shuts its link down first); the failure then comes up where it was.
+        rig.ops(2u, PlayerOp.Close)
+        assertTrue("the frame stays while the verdict is awaited", rig.model.rollHeld)
         rig.model.apply(Event.PlaybackEnded(false, Ending.Failed, false))
         rig.settle()
         assertFalse(rig.model.rollHeld)
