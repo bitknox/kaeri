@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -169,12 +171,16 @@ class TvRoomState(start: TvRoomMode = TvRoomMode.Full) {
  * shows, at the full screen. The picture's view then keeps one place in the window as a room comes
  * and goes. Taken out of the window, a SurfaceView loses its surface and mpv's picture goes black
  * until a new one comes.
+ *
+ * [episodeLine] is "Episode 9 · The Last Lamplighter"; [episodeLabel] the episode alone, for the
+ * rail at large text.
  */
 @Composable
 fun TvRoom(
     room: RoomModel,
     positionS: Double,
     episodeLine: String,
+    episodeLabel: String = episodeLine,
     durationS: Double,
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
@@ -219,7 +225,7 @@ fun TvRoom(
         val railAlpha = app.kaeri.design.animateKeptAlpha(rail)
         if (v != null && (rail || railAlpha > 0f)) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = railAlpha }) {
-                TvRail(v, members, now, positionS, durationS, episodeLine, carry, carryFocus, state.ownFocus, onYou = { if (name != null) naming = true }) { room.send(RoomCommand.CarryOn) }
+                TvRail(v, members, now, positionS, durationS, episodeLine, episodeLabel, carry, carryFocus, state.ownFocus, onYou = { if (name != null) naming = true }) { room.send(RoomCommand.CarryOn) }
             }
         }
         @Composable
@@ -326,6 +332,7 @@ private fun TvRail(
     positionS: Double,
     durationS: Double,
     episodeLine: String,
+    episodeLabel: String,
     carry: String?,
     carryFocus: FocusRequester,
     ownFocus: FocusRequester,
@@ -345,9 +352,12 @@ private fun TvRail(
             // The video's place: TvRoom draws the one picture over it.
             Spacer(Modifier.size(640.dp, 360.dp))
             Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(RoomWords.show(view), style = ShowTitle.page.copy(lineHeight = 30.sp), color = ObiSilk.Silk, maxLines = text.showLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text(episodeLine, fontSize = 16.sp, color = ObiSilk.Silk, maxLines = 1)
-                Spacer(Modifier.weight(1f))
+                // The show and its episode share all the clock leaves, the show taking what the episode
+                // doesn't. A spacer weighted beside the show would take half of it, and cut the show.
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(RoomWords.show(view), style = ShowTitle.page.copy(lineHeight = 30.sp), color = ObiSilk.Silk, maxLines = text.showLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(text.episode(episodeLine, episodeLabel), fontSize = 16.sp, color = ObiSilk.Silk, maxLines = 1)
+                }
                 Text(RoomWords.clock(positionS) + " / " + RoomWords.clock(durationS), style = TextStyle(fontSize = 16.sp, color = ObiSilk.Haze).tabular()) // i18n-skip
             }
             Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(ObiSilk.Silk.copy(alpha = 0.25f))) {
@@ -419,30 +429,71 @@ private fun TvRail(
                 }
             }
             Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(ObiSilk.FaintRule))
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomStart) { TvReadOnlyChat() }
-            // On your own row the line says what OK does there; elsewhere, where to write.
+            // On your own row the line says what OK does there; elsewhere, where to write. It shows
+            // only whole: at large text with four rows there's no room for it, and it goes.
             val hideChat = LocalAppStore.current.room.hideChat.collectAsStateWithLifecycle().value
-            if (ownFocused || !hideChat) Text(if (ownFocused) c.NAME_TV_OK_HINT else c.WRITE_ON_PHONE, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
+            TvRailFoot(
+                Modifier.weight(1f).fillMaxWidth(),
+                chat = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) { TvReadOnlyChat() } },
+                line = if (ownFocused || !hideChat) {
+                    { Text(if (ownFocused) c.NAME_TV_OK_HINT else c.WRITE_ON_PHONE, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp)) }
+                } else null,
+            )
             if (!text.hintUnderProgress) Text(c.TV_HINT, fontSize = 13.sp, lineHeight = 18.sp, color = ObiSilk.Haze, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
 
-/** How many lines the TV rail's show takes, and whether the D-pad hint sits under the progress bar. */
-internal data class TvRailText(val showLines: Int, val hintUnderProgress: Boolean)
+/**
+ * The foot of the rail's column: the chat over the line under it. The line goes at the bottom when
+ * all of it fits in what the column leaves, and the chat takes the rest. Where only part of it
+ * fits, it isn't there at all, neither cut nor spoken, and the chat takes it all. A silent copy
+ * of the line, never placed, measures it first.
+ */
+@Composable
+internal fun TvRailFoot(modifier: Modifier, chat: @Composable () -> Unit, line: (@Composable () -> Unit)?) {
+    SubcomposeLayout(modifier) { constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val loose = Constraints(maxWidth = width)
+        val fits = line != null &&
+            subcompose(FootSlot.Probe) { Box(Modifier.clearAndSetSemantics {}) { line() } }.first().measure(loose).height <= height
+        val shown = if (fits && line != null) subcompose(FootSlot.Line, line).first().measure(loose) else null
+        val chatHeight = height - (shown?.height ?: 0)
+        val placedChat = subcompose(FootSlot.Chat, chat).first().measure(Constraints.fixed(width, chatHeight))
+        layout(width, height) {
+            placedChat.place(0, 0)
+            shown?.place(0, chatHeight)
+        }
+    }
+}
+
+private enum class FootSlot { Probe, Line, Chat }
 
 /**
- * The TV rail's show and hint by font scale, measured on the 960×540 dp canvas (the content ends at
- * 513 dp). Up to 1.3 the show takes two lines and the hint sits under the progress bar, as on the
- * board. At 1.3 the show's two lines leave 28 dp under the bar, and the hint needs 36, so the hint
- * goes to the foot of the room's column. From 1.5 that column is full too (four people end at
- * 491 dp at 2.0), so the show takes one line, as on main. That leaves room under the bar for the
- * hint (484 to 503 dp at 2.0).
+ * The TV rail's row under the video by font scale: how many lines the show takes, whether the D-pad
+ * hint sits under the progress bar, and whether the episode line keeps the episode's name.
+ */
+internal data class TvRailText(val showLines: Int, val hintUnderProgress: Boolean, val episodeName: Boolean) {
+    /** The episode as the row says it: [line] with its name, or [label] ("Episode 9") alone. */
+    fun episode(line: String, label: String): String = if (episodeName) line else label
+}
+
+/**
+ * The TV rail's row by font scale, measured on the 960×540 dp canvas (the content ends at 513 dp).
+ * Up to 1.3 the show takes two lines and the hint sits under the progress bar, as on the board. At
+ * 1.3 the show's two lines leave 28 dp under the bar, and the hint needs 36, so the hint goes to
+ * the foot of the room's column. From 1.5 that column is full too (four people end at 491 dp at
+ * 2.0), so the show takes one line, and the hint goes back under the bar (484 to 503 dp at 2.0).
+ * On that one line the episode's name gives way to the show's title: the row says "Episode 9",
+ * as the room's own line does, so the title keeps the width (at 1.7 a full episode line left
+ * "St…"). A title too long for its line still ends in "…" there; OK brings up the player's
+ * controls, which show it whole.
  */
 internal fun tvRailText(fontScale: Float): TvRailText = when {
-    fontScale >= 1.5f -> TvRailText(showLines = 1, hintUnderProgress = true)
-    fontScale >= 1.3f -> TvRailText(showLines = 2, hintUnderProgress = false)
-    else -> TvRailText(showLines = 2, hintUnderProgress = true)
+    fontScale >= 1.5f -> TvRailText(showLines = 1, hintUnderProgress = true, episodeName = false)
+    fontScale >= 1.3f -> TvRailText(showLines = 2, hintUnderProgress = false, episodeName = true)
+    else -> TvRailText(showLines = 2, hintUnderProgress = true, episodeName = true)
 }
 
 @Composable

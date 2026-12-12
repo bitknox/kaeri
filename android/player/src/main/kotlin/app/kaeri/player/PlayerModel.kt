@@ -1660,6 +1660,10 @@ class PlayerModel(
         return if (title != null) Strings.episodeNumberTitleText(context, number, title) else Strings.episodeNumberPlain(context, number)
     }
 
+    /** The episode alone, "Episode 7", for a row whose width goes to the show's title. */
+    fun episodeLabel(context: Context): String =
+        episode?.label ?: Strings.episodeNumberPlain(context, staged?.episode ?: starting?.episode ?: "")
+
     /** The title playing, for the art and the way back. */
     val titleId: AnilistId? get() = staged?.id ?: starting?.id
 

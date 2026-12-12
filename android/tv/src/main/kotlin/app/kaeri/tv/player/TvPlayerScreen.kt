@@ -446,6 +446,7 @@ fun TvPlayerScreen(
             store.room,
             positionS = roomPositionS,
             episodeLine = model.episodeLine(context),
+            episodeLabel = model.episodeLabel(context),
             durationS = model.duration ?: 0.0,
             video = video,
             state = roomState,
