@@ -48,7 +48,7 @@ semver v1.0.28 default,std
 serde v1.0.229 default,derive,serde_derive,std
 serde_core v1.0.229 result,std
 serde_derive v1.0.229 (proc-macro) default
-serde_json v1.0.154 default,std
+serde_json v1.0.157 default,std
 sha2 v0.10.9 std
 sha2 v0.11.1 alloc,default,oid
 signature v2.2.0 alloc,std

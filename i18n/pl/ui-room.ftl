@@ -1,3 +1,11 @@
+room-line-still-reconnecting = { $count ->
+    [one] { $names } wciąż łączy się ponownie
+    [few] { $names } wciąż łączą się ponownie
+    [many] { $names } wciąż łączą się ponownie
+   *[other] { $names } wciąż łączą się ponownie
+ }
+room-line-moved-to = { $name } przenosi pokój do { $at }
+room-line-you-moved-to = Przenosisz pokój do { $at }
 room-state-catching-up = Nadrabia
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone
@@ -10,6 +18,9 @@ room-member-kind-windows = Komputer z Windows
 room-member-kind-terminal = Komputer
 room-guest-name = Gość
 room-bar-label = { $show }, oglądasz razem z { $names }
+room-chat-picked-up = { $name } wznawia pokój · Odcinek { $episode }
+room-chat-you-picked-up = Wznawiasz pokój · Odcinek { $episode }
+room-chat-paused-for-reconnecting = Wstrzymano dla: { $names } · ponowne łączenie
 room-chat-name-changed = { $old } to teraz { $name }
 room-chat-you-name-changed = Jesteś teraz { $name }
 room-name-title = Twoje imię w pokojach

@@ -14,7 +14,8 @@
 //!
 //! Every successful fetch, from either fresh source, rewrites the cache. The cache is
 //! therefore exactly as stale as the last outage was long — nothing ages in it while
-//! the network works.
+//! the network works. Except the broadcast schedule, which only AniList has: a Tenrai answer
+//! carries the one AniList last gave, so what has aired is still known while AniList is down.
 //!
 //! A fresh source that keeps failing is left alone for a while. Each rung waits out its
 //! own timeout before the next is tried, so with the network hanging every screen spent
@@ -817,6 +818,26 @@ impl Meta {
         }
     }
 
+    /// A fallback's answer for a title, with the schedule AniList last gave for it put back.
+    ///
+    /// Tenrai publishes no broadcast times, so its answer has none. Taken as it came, it would
+    /// say nothing of what has aired, and an episode not out yet would read as out to a play
+    /// and to Up next for as long as AniList is down. Written to the cache as it came, it would
+    /// also take the last schedule's place there. AniList's last word on the broadcasts stands
+    /// in instead, its countdown run on to now ([`Self::recall`]): an episode it had ahead stays
+    /// ahead until its time is past. An answer with a schedule of its own keeps that.
+    fn with_kept_schedule(&self, mut media: Media) -> Media {
+        let unscheduled = media.next_airing_episode.is_none()
+            && media.aired.is_empty()
+            && media.upcoming.nodes.is_empty();
+        if unscheduled && let Some(kept) = self.recall(media.id) {
+            media.next_airing_episode = kept.next_airing_episode;
+            media.aired = kept.aired;
+            media.upcoming = kept.upcoming;
+        }
+        media
+    }
+
     /// What the cache holds for `media` that its answer leaves out: the listings, when it comes
     /// with none, and the people the viewer follows, when they were not asked after (a list's
     /// answer, or the fallback's), so the page keeps them for offline.
@@ -1244,7 +1265,8 @@ impl Meta {
         let patient = matches!(primary, AniListError::RateLimited { .. });
         if let Some(tenrai) = self.tenrai.as_ref().filter(|_| !patient) {
             match self.ask_tenrai(tenrai.media(id)).await {
-                Ok(mut media) => {
+                Ok(media) => {
+                    let mut media = self.with_kept_schedule(media);
                     self.note_tenrai(None);
                     self.fell(TENRAI, &primary);
                     self.remember(&media);
@@ -1378,6 +1400,7 @@ impl Meta {
             } else if let Some(tenrai) = self.tenrai.as_ref().filter(|_| !patient) {
                 match self.ask_tenrai(tenrai.media(*id)).await {
                     Ok(media) => {
+                        let media = self.with_kept_schedule(media);
                         self.remember(&media);
                         rung = TENRAI;
                         assembled.push(media);
@@ -1537,7 +1560,10 @@ impl Meta {
                 .ask_tenrai(self.find_on_tenrai(tenrai, term, filter, page, per_page))
                 .await
             {
-                Ok(found) => {
+                Ok(mut found) => {
+                    let items = std::mem::take(&mut found.page.items);
+                    found.page.items =
+                        items.into_iter().map(|media| self.with_kept_schedule(media)).collect();
                     self.note_tenrai(None);
                     self.fell(TENRAI, &primary);
                     self.remember_page(&found.page);
@@ -1938,6 +1964,39 @@ mod tests {
             cached.episode_thumbnails().get(&1).map(String::as_str),
             Some("https://img.example/ep/900005/1b.jpg"),
         );
+    }
+
+    /// E21: Tenrai's answer has no schedule. Taken while AniList is down, it carries the one
+    /// AniList last gave, in what it answers and in the cache, so an episode not out yet stays
+    /// ruled out and the next look still has it.
+    #[test]
+    fn a_fallback_answer_keeps_the_last_schedule_anilist_gave() {
+        let meta = meta();
+        let now = kaeri_store::now();
+        let title = |fields: serde_json::Value| -> Media {
+            let mut wire =
+                serde_json::json!({ "id": 900_007, "status": "RELEASING", "episodes": 12 });
+            wire.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+            serde_json::from_value(wire).unwrap()
+        };
+        let next = |episode: u32, at: i64| serde_json::json!({ "episode": episode, "airingAt": at, "timeUntilAiring": at - now });
+        meta.remember(&title(serde_json::json!({
+            "nextAiringEpisode": next(6, now + 86_400),
+            "aired": [{ "episode": 5, "airingAt": now - 518_400 }],
+        })));
+
+        let answered = meta.with_kept_schedule(title(serde_json::json!({})));
+        assert_eq!(answered.next_airing_episode.map(|next| next.episode), Some(6));
+        assert_eq!(answered.air_times().get(&5), Some(&(now - 518_400)));
+        meta.remember(&answered);
+        let [cached] = meta.cached(&[AnilistId::new(900_007)]).try_into().unwrap();
+        assert_eq!(cached.next_airing_episode.map(|next| next.episode), Some(6));
+
+        // An answer with a schedule of its own keeps it.
+        let moved = title(serde_json::json!({ "nextAiringEpisode": next(7, now + 3_600) }));
+        let answered = meta.with_kept_schedule(moved);
+        assert_eq!(answered.next_airing_episode.map(|next| next.episode), Some(7));
+        assert!(answered.aired.is_empty());
     }
 
     #[test]

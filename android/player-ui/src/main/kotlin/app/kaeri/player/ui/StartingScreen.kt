@@ -129,8 +129,8 @@ private val COMPACT_UNDER = 300.dp
  */
 @Composable
 internal fun StartingLayer(model: PlayerModel, rect: VideoRect, art: Boolean, onChooseSource: () -> Unit) {
-    // A switch of source holds the picture as it loads: no starting screen over it.
-    val up = model.isPresented && (model.starting != null || !model.hasPicture && !model.holding || model.failure != null)
+    // A switch of source holds the picture as it loads, and a roll its last frame: no starting screen over them.
+    val up = model.isPresented && model.startingUp
     val content = rememberStartingShown(model, up)
     val reduced = rememberSystemReducedMotion()
     val shown by animateFloatAsState(if (up || content) 1f else 0f, if (reduced) snap() else Motion.fadeIn(), label = "starting") // i18n-skip

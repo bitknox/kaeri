@@ -4,6 +4,7 @@ package app.kaeri.store.room
 
 import app.kaeri.engine.model.RoomConnection
 import app.kaeri.engine.model.RoomEpisode
+import app.kaeri.engine.model.RoomEpisodeInfo
 import app.kaeri.engine.model.RoomView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -71,6 +72,14 @@ class RoomWordsTest {
         link = "https://kaeri.app/r#v1.room-a",
         playing = playing,
     )
+
+    @Test
+    fun aRoomWithNoEpisodeYetHasNoTitleNotAMemberName() {
+        val joining = view(false).copy(name = "Ren", roomEpisode = null)
+        assertEquals("", RoomWords.show(joining))
+        val watching = joining.copy(roomEpisode = RoomEpisodeInfo(900001u, "9", "Natsukaze Relay", null, null, null))
+        assertEquals("Natsukaze Relay", RoomWords.show(watching))
+    }
 
     @Test
     fun theLineIsHeardWhenTheEpisodeChanges() {

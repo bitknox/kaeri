@@ -383,6 +383,14 @@ fn home_world_asked() -> bool {
     std::env::var(HOME_WORLD_VAR).is_ok_and(|v| v == "1")
 }
 
+/// The environment variable that gives Stardust Wayfarer (900001) the long made-up English title
+/// [`LONG_SHOW`] when a scene starts, for the rooms' and players' long-title shots. Unset or
+/// anything but `1`, the title is as it was.
+pub const LONG_SHOW_VAR: &str = "KAERI_FIXTURES_LONG_SHOW";
+
+/// The long title [`LONG_SHOW_VAR`] gives Stardust Wayfarer: 58 characters, all made up.
+pub const LONG_SHOW: &str = "Stardust Wayfarer and the Lanterns of the Far Northern Sea";
+
 /// The environment variable that stops the engine's clock at a moment, in seconds since the Unix
 /// epoch, when a scene starts: for recording the apps' scenes, which must come out the same on
 /// every run, whatever the day. The recorder sets it; the apps' Fixtures builds do not.
@@ -720,6 +728,10 @@ impl FfiEngine {
             // Eight more titles in the browse, for a grid of fourteen, only when asked for.
             if std::env::var("KAERI_FIXTURES_CATALOGUE").is_ok_and(|v| v == "1") {
                 server.add_catalogue(fixtures::catalogue_titles());
+            }
+            // Stardust Wayfarer under a long title, in place of its own, only when asked for.
+            if std::env::var(LONG_SHOW_VAR).is_ok_and(|v| v == "1") {
+                server.add_titles(fixtures::retitled(FINISHED, LONG_SHOW));
             }
             match scene {
                 FfiScene::Slow => {

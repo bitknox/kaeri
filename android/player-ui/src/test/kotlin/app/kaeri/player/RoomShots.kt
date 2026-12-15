@@ -613,4 +613,49 @@ class RoomShots {
         panel = { m -> InvitedPanel("Natsukaze Relay", "Episode 9 · The Long Leg", m) },
         yourName = named,
     )
+
+    // A long show at any font scale (F105) and the bar's room glyph in every state (F111).
+    private val longTitle = "The Paper Balloon Lighthouse Keeper and the Letters of the Seven Winds"
+    private fun longView(waiting: List<PausedFor> = emptyList(), playing: Boolean = true) =
+        view(waiting, playing = playing).copy(roomEpisode = RoomEpisodeInfo(900001u, "9", longTitle, "The Long Leg", null, null))
+
+    @Test
+    fun b061_header_long() = shoot("b061-header-long", longView(), three)
+
+    @Test
+    fun b061_header() = shoot("b061-header", view(), three)
+
+    private fun bar(name: String, v: RoomView, members: List<RoomMember>) {
+        val store = AppStore(scope, clock = { 0L }, artworkWithoutEngine = FixtureArt::bytes)
+        compose.runOnUiThread { store.room.show(v, members) }
+        val art = FixtureArt.bytes("${FixtureArt.HOST}banner/900001.jpg")!!
+        val still = android.graphics.BitmapFactory.decodeByteArray(art, 0, art.size).asImageBitmap()
+        compose.setContent {
+            KaeriTheme {
+                CompositionLocalProvider(LocalAppStore provides store, LocalRoomClock provides RoomClock({ now }, ticks = false)) {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.fillMaxSize().background(app.kaeri.design.ObiSilk.Ground).padding(start = 12.dp, end = 12.dp, bottom = 96.dp),
+                        contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+                    ) {
+                        RoomBar(store.room, pos, still = { m -> Image(still, null, m, contentScale = ContentScale.Crop) })
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("${roborazziSystemPropertyOutputDirectory()}/$name.png")
+    }
+
+    @Test
+    fun b061_bar_playing() = bar("b061-bar-playing", view(), three)
+
+    @Test
+    fun b061_bar_paused() = bar("b061-bar-paused", view(waitRen(6), playing = false), listOf(ada(), mika(), ren(MemberState.LOADING, 6)))
+
+    @Test
+    fun b061_bar_playing_long() = bar("b061-bar-playing-long", longView(), three)
+
+    @Test
+    fun b061_bar_paused_long() = bar("b061-bar-paused-long", longView(waitRen(6), playing = false), listOf(ada(), mika(), ren(MemberState.LOADING, 6)))
 }

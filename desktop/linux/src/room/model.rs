@@ -46,6 +46,10 @@ pub struct RoomView {
     pub members: Vec<RoomMember>,
     pub playing: bool,
     pub paused_by: Option<String>,
+    /// Who moved the paused room to its place since it paused, when not who paused it (E10).
+    pub moved_by: Option<String>,
+    /// You moved the paused room to its place (E10).
+    pub moved_by_you: bool,
     /// The room's position in seconds, at `position_at_ms`.
     pub position: f64,
     pub position_at_ms: i64,
@@ -94,6 +98,8 @@ impl RoomView {
             } else {
                 view.paused_by.clone()
             },
+            moved_by: view.moved_by.clone(),
+            moved_by_you: view.moved_by_you,
             position: view.position.unwrap_or(0.0),
             position_at_ms: view.position_at_ms,
             waiting: view.waiting.clone(),

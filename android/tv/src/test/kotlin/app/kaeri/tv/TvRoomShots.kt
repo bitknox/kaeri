@@ -178,6 +178,15 @@ class TvRoomShots {
     @Test
     fun rail() = shoot("rail", view(), members(MemberState.BEHIND, behind = 4f), start = TvRoomMode.Rail)
 
+    /** A long show under the video (F105): two lines, the episode and the clock on the last. */
+    @Test
+    fun rail_long_show() = shoot(
+        "rail-long-show",
+        view().copy(roomEpisode = RoomEpisodeInfo(900001u, "9", "The Paper Balloon Lighthouse Keeper and the Letters of the Seven Winds", "The Long Leg", null, null)),
+        members(),
+        start = TvRoomMode.Rail,
+    )
+
     @Test
     fun rail_twenty_seconds() = shoot("rail-twenty-seconds", view(waitRen(20), canCarryOn = true, playing = false), members(MemberState.LOADING, 20), start = TvRoomMode.Rail)
 

@@ -327,7 +327,7 @@ public final class RoomModel {
                 return RoomStatus(title: RoomCopy.notStarted, detail: RoomCopy.playStartsIt, action: nil, waits: false)
             }
             if view.canCarryOn {
-                return RoomStatus(title: RoomCopy.stillLoading(waiting), detail: RoomCopy.waited(secs), action: .start(waiting), waits: true)
+                return RoomStatus(title: Self.still(view, waiting), detail: RoomCopy.waited(secs), action: .start(waiting), waits: true)
             }
             return RoomStatus(
                 title: RoomCopy.startingWhen(waiting), detail: RoomCopy.loading(secs), action: nil, waits: true)
@@ -338,10 +338,10 @@ public final class RoomModel {
         }
         if !waiting.isEmpty {
             if view.canCarryOn {
-                return RoomStatus(title: RoomCopy.stillLoading(waiting), detail: RoomCopy.waited(secs), action: .carryOn(waiting), waits: true)
+                return RoomStatus(title: Self.still(view, waiting), detail: RoomCopy.waited(secs), action: .carryOn(waiting), waits: true)
             }
-            // One person waited for says what they're doing; more than one are loading.
-            let detail = Self.reason(view.waiting.count == 1 ? view.waiting[0].reason : .loading, secs)
+            // The people waited for say what they're doing when they share it; else they're loading.
+            let detail = Self.reason(Self.sharedReason(view) ?? .loading, secs)
             return RoomStatus(title: RoomCopy.pausedFor(waiting), detail: detail, action: nil, waits: true)
         }
         if let carried = view.carriedOn, !carried.past.isEmpty {
@@ -350,8 +350,11 @@ public final class RoomModel {
                 action: nil, waits: false)
         }
         if !view.playing, view.pausedBy != nil || view.pausedByYou {
+            // Moved while paused by someone other than whoever paused it: that person is named.
+            let at = Self.clock(view.position ?? 0)
+            let detail = view.movedByYou ? RoomCopy.movedTo(by: nil, at) : view.movedBy.map { RoomCopy.movedTo(by: $0, at) } ?? RoomCopy.at(at)
             return RoomStatus(
-                title: RoomCopy.paused(by: view.pausedByYou ? nil : view.pausedBy), detail: RoomCopy.at(Self.clock(view.position ?? 0)),
+                title: RoomCopy.paused(by: view.pausedByYou ? nil : view.pausedBy), detail: detail,
                 action: nil, waits: false)
         }
         // A relay down is said only when nothing else is: the room works on one of three.
@@ -364,12 +367,31 @@ public final class RoomModel {
             action: nil, waits: false)
     }
 
-    /// Why the room waits, with how long: "Loading · 4 s".
+    /// Why the room waits, with how long: "Loading · 4 s". Reconnecting has no count.
     private static func reason(_ reason: WaitReason, _ secs: Int) -> String {
         switch reason {
         case .buffering: RoomCopy.buffering(secs)
         case .seeking: RoomCopy.seeking(secs)
-        default: RoomCopy.loading(secs)
+        case .loading: RoomCopy.loading(secs)
+        case .reconnecting: RoomCopy.reconnecting
+        }
+    }
+
+    /// The reason everyone the room waits for shares (others than you), if they share one.
+    private static func sharedReason(_ view: RoomView) -> WaitReason? {
+        let others = view.waiting.filter { !$0.you }
+        guard let first = others.first, others.allSatisfy({ $0.reason == first.reason }) else { return nil }
+        return first.reason
+    }
+
+    /// The first line at the wait's cap: still seeking, buffering or reconnecting when everyone
+    /// waited for is, else still loading.
+    private static func still(_ view: RoomView, _ names: [String]) -> String {
+        switch sharedReason(view) {
+        case .seeking: RoomCopy.stillSeeking(names)
+        case .buffering: RoomCopy.stillBuffering(names)
+        case .reconnecting: RoomCopy.stillReconnecting(names)
+        case .loading, nil: RoomCopy.stillLoading(names)
         }
     }
 
@@ -426,6 +448,15 @@ public final class RoomModel {
         case .otherEpisode, .choosing, .playerClosed, .reconnecting:
             return RoomFaceLook(ring: .none, dim: 0.5, pauseBadge: false, error: false)
         }
+    }
+
+    /// A face on the folded bar (the room board's bar). Folding closes your player, so the others
+    /// see you as Player closed; on your own bar you are still with the room, so your face takes
+    /// the room's ring at full strength: haze while the room is paused, water otherwise.
+    public func barLook(_ member: RoomMember, now: Int64) -> RoomFaceLook {
+        guard member.you, member.state == .playerClosed else { return look(member, now: now) }
+        let paused = members.contains { !$0.you && $0.state == .paused }
+        return RoomFaceLook(ring: paused ? .paused : .with, dim: 1, pauseBadge: false, error: false)
     }
 
     /// Whether the member is with the room: watching (or ready before play).
@@ -690,10 +721,19 @@ public final class RoomModel {
     /// Asks the engine for the name: Settings and the invite screen opening.
     public func loadName() { send(.room(.loadName)) }
 
+    /// What opened the name editor: VoiceOver focus goes back to it when the editor closes (the
+    /// room name board's focus order).
+    public enum NameOpener: Sendable {
+        case more, you, seenAs, invited
+    }
+
+    public private(set) var nameOpener: NameOpener?
+
     /// Opens the editor on the name as it is.
-    public func editName() {
+    public func editName(from opener: NameOpener? = nil) {
         if name == nil { loadName() }
         nameDraft = name?.chosen ?? ""
+        nameOpener = opener
         naming = true
     }
 

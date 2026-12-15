@@ -1097,6 +1097,7 @@ mod tests {
             ui: PlayerUi::Alert {
                 text: "Already at the first episode".into(),
                 kind: NoticeKind::Info,
+                from_room: false,
             },
         });
     }

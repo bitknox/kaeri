@@ -22718,6 +22718,18 @@
     "by": "agent",
     "at": "2026-12-05"
   },
+  "room-chat-paused-for-reconnecting": {
+    "source": "e71be826a7a5",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-11"
+  },
+  "room-chat-picked-up": {
+    "source": "f6f8cd150324",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-11"
+  },
   "room-chat-seen-as": {
     "source": "be25802b53ac",
     "state": "draft",
@@ -22735,6 +22747,12 @@
     "state": "draft",
     "by": "agent",
     "at": "2026-12-05"
+  },
+  "room-chat-you-picked-up": {
+    "source": "f1ae879f9422",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-11"
   },
   "room-guest-name": {
     "source": "e18c9f83ecd4",
@@ -22759,6 +22777,24 @@
     "state": "draft",
     "by": "agent",
     "at": "2026-12-05"
+  },
+  "room-line-moved-to": {
+    "source": "ae0482b6e59d",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-11"
+  },
+  "room-line-still-reconnecting": {
+    "source": "98737d5ac90a",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-11"
+  },
+  "room-line-you-moved-to": {
+    "source": "c063a05d2d21",
+    "state": "draft",
+    "by": "agent",
+    "at": "2026-12-11"
   },
   "room-member-kind-android-phone": {
     "source": "2513218f549f",

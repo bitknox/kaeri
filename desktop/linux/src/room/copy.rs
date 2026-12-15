@@ -48,6 +48,14 @@ pub fn line_you_paused() -> String {
 pub fn line_paused_at(at: &str) -> String {
     t::room_line_paused_at(at)
 }
+/// "Ren moved it to 25:00": the paused room's place, moved since by someone else (E10).
+pub fn line_moved_to(by: &str, at: &str) -> String {
+    t::room_line_moved_to(by, at)
+}
+/// "You moved it to 25:00" (E10).
+pub fn line_you_moved_to(at: &str) -> String {
+    t::room_line_you_moved_to(at)
+}
 pub fn line_paused_for(names: &str) -> String {
     t::room_line_paused_for(names)
 }
@@ -57,6 +65,7 @@ pub fn line_why(reason: WaitReason, secs: i64) -> String {
         WaitReason::Buffering => t::room_state_buffering(secs),
         WaitReason::Loading => t::room_state_loading(secs),
         WaitReason::Seeking => t::room_state_seeking(secs),
+        WaitReason::Reconnecting => t::room_state_reconnecting(),
     }
 }
 pub fn line_still_loading(names: &str, count: usize) -> String {
@@ -67,6 +76,9 @@ pub fn line_still_seeking(names: &str, count: usize) -> String {
 }
 pub fn line_still_buffering(names: &str, count: usize) -> String {
     t::room_line_still_buffering(names, n(count))
+}
+pub fn line_still_reconnecting(names: &str, count: usize) -> String {
+    t::room_line_still_reconnecting(names, n(count))
 }
 pub fn line_waited(secs: i64) -> String {
     t::room_line_waited(secs)

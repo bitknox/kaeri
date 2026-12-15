@@ -1041,7 +1041,7 @@ async fn at_a_party(
         let asked = |calls: &[Call]| {
             calls.contains(&Call::Set { property: "pause", value: json!(true) })
                 && calls.contains(&Call::Seek { seconds: 42.0, absolute: true })
-                && calls.iter().any(|c| matches!(c, Call::Overlay(Overlay::Toast { text, .. }) if text == "Mika paused"))
+                && calls.iter().any(|c| matches!(c, Call::Overlay(Overlay::Toast { text, from_room: true, .. }) if text == "Mika paused"))
         };
         for _ in 0..200 {
             if asked(&rig.opener.calls()) {

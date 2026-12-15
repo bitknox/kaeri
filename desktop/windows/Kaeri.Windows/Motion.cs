@@ -109,6 +109,14 @@ static class Motion
     }
 
     /// <summary>
+    /// One half of a crossfade with what lies under it, such as a held frame going over the video:
+    /// the standard token on the standard curve, whether or not animation effects are on.
+    /// <paramref name="done"/> runs when it ends, unless another fade took it over.
+    /// </summary>
+    public static void CrossfadeAway(UIElement element, Action? done = null) =>
+        Fade(element, element.Opacity, 0, Standard, Curve.Spring, done);
+
+    /// <summary>
     /// One line changing in place on the fade-in token: the new one comes as the old one goes, both
     /// on screen together, whether or not animation effects are on. <paramref name="done"/> runs
     /// when the old one has gone, unless another fade took it over.

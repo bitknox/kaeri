@@ -146,6 +146,10 @@ enum Close {
 /// press, so a full queue is a phone that is not reading, and it misses the link.
 const PUSHED: usize = 4;
 
+/// How long a session that ended on an error reads on for what the phone sent before it hung
+/// up: a hung-up phone's reader ends at once, so this bounds only a phone that went silent.
+const LAST_WORDS: Duration = Duration::from_secs(1);
+
 /// How long a link sent with no paired phone connected waits for one, in seconds.
 pub const LINK_HOLD: u64 = 120;
 
@@ -465,6 +469,36 @@ impl Session<'_> {
         &mut self,
         writer: &mut W,
         messages: &mut mpsc::Receiver<Incoming>,
+        close: watch::Receiver<Option<Close>>,
+        pushed: &mut mpsc::Receiver<ServerMessage>,
+    ) -> Result<(), Error> {
+        let ended = self.follow(writer, messages, close, pushed).await;
+        if ended.is_err() {
+            self.read_the_rest(messages).await;
+        }
+        ended
+    }
+
+    /// A session ended by a failed write or a silent phone: what the phone sent before it hung
+    /// up is read still, for an Unpair. A phone's Forget sends one and hangs up at once, and a
+    /// TV writing it its state just then failed that write with the Unpair unread, and kept the
+    /// phone (gh, `a_phone_finds_pairs_plays_and_forgets_a_tv`). Anything else is dropped.
+    async fn read_the_rest(&self, messages: &mut mpsc::Receiver<Incoming>) {
+        let until = Instant::now() + LAST_WORDS;
+        while let Ok(Some(message)) = tokio::time::timeout_at(until, messages.recv()).await {
+            if let Incoming::Message(ClientMessage::Unpair) = message {
+                if let Err(e) = self.shared.trust.remove(&self.phone) {
+                    debug!(error = %e, "an unpair as the phone hung up was not kept");
+                }
+                return;
+            }
+        }
+    }
+
+    async fn follow<W: AsyncWrite + Unpin>(
+        &mut self,
+        writer: &mut W,
+        messages: &mut mpsc::Receiver<Incoming>,
         mut close: watch::Receiver<Option<Close>>,
         pushed: &mut mpsc::Receiver<ServerMessage>,
     ) -> Result<(), Error> {
@@ -669,4 +703,103 @@ enum Next {
     Continue,
     NowPaired,
     Close,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io,
+        pin::Pin,
+        task::{Context, Poll},
+    };
+
+    use super::*;
+
+    struct Quiet;
+
+    impl CommandSink for Quiet {
+        fn engine(&self, _: Command) {}
+        fn front(&self, _: FrontIntent) {}
+    }
+
+    /// A phone's connection that takes the Welcome, then hangs up: the TV's next write fails.
+    /// The phone's Unpair, sent just before it hung up, reaches the TV as that write is made.
+    struct HungUp {
+        flushed: bool,
+        unpair: Option<mpsc::Sender<Incoming>>,
+    }
+
+    impl AsyncWrite for HungUp {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            if !self.flushed {
+                return Poll::Ready(Ok(buf.len()));
+            }
+            if let Some(phone) = self.unpair.take() {
+                assert!(phone.try_send(Incoming::Message(ClientMessage::Unpair)).is_ok());
+            }
+            Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            self.flushed = true;
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    /// Session (061-room's gh round 2, `a_phone_finds_pairs_plays_and_forgets_a_tv`): a phone's
+    /// Forget sends Unpair and hangs up at once. A TV that was writing the phone its state just
+    /// then failed that write and ended the session with the Unpair unread, so it kept the
+    /// phone for good. What the phone sent before it hung up is still heard.
+    #[tokio::test]
+    async fn an_unpair_heard_as_the_phone_hangs_up_is_kept() {
+        let identity = Identity::generate().unwrap();
+        let phone = Identity::generate().unwrap().fingerprint();
+        let trust = Arc::new(crate::trust::MemoryTrust::new());
+        let device = PairedDevice {
+            fingerprint: phone,
+            name: "Phone".into(),
+            paired_at: 1,
+            last_seen: None,
+        };
+        assert!(trust.add(device).unwrap());
+        let acceptor = TlsAcceptor::from(tls::server_config(&identity).unwrap());
+        let (state, _) = watch::channel(RemoteState::default());
+        let tv = identity.fingerprint();
+        let shared = Arc::new(Shared {
+            identity,
+            options: ServerOptions::default(),
+            acceptor,
+            trust: Arc::clone(&trust) as Arc<dyn TrustStore>,
+            sink: Arc::new(Quiet),
+            folder: Mutex::new(StateFolder::new()),
+            state,
+            code: Mutex::new(None),
+            sessions: Mutex::new(HashMap::new()),
+            next_session: AtomicU64::new(1),
+            held_link: Mutex::new(None),
+        });
+        let (id, close, mut pushed) = shared.register(phone).unwrap();
+        let (incoming, mut messages) = mpsc::channel(16);
+        let mut writer = HungUp { flushed: false, unpair: Some(incoming) };
+        let binding = Binding { phone, tv, exporter: [0; 32] };
+        let mut session = Session {
+            id,
+            phone,
+            name: "Phone".into(),
+            binding,
+            shared: &shared,
+            pending: None,
+        };
+        let ended = session.run(&mut writer, &mut messages, close, &mut pushed).await;
+        assert!(ended.is_err(), "the state write fails");
+        assert!(trust.get(&phone).is_none(), "the TV forgot the phone");
+    }
 }

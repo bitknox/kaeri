@@ -50,4 +50,15 @@ class RoomPausedLineTest {
         assertEquals(c.pausedBy("Mika"), line.title)
         assertEquals(c.at("1:02:05"), line.detail)
     }
+
+    /** 0.6.1 E10: moved while paused by someone other than whoever paused it, the place is theirs. */
+    @Test
+    fun aPlaceMovedWhilePausedNamesWhoMovedIt() {
+        val byRen = paused(1500.0, byYou = false).copy(movedBy = "Ren")
+        val line = RoomWords.line(c, byRen, listOf(you, mika), 3_000, 1500.0)
+        assertEquals(c.pausedBy("Mika"), line.title)
+        assertEquals(c.movedTo("Ren", "25:00"), line.detail)
+        val byYou = paused(1500.0, byYou = false).copy(movedByYou = true)
+        assertEquals(c.movedTo(null, "25:00"), RoomWords.line(c, byYou, listOf(you, mika), 3_000, 1500.0).detail)
+    }
 }

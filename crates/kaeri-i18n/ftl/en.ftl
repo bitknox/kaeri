@@ -11895,6 +11895,13 @@ room-line-still-buffering =
        *[other] { $names } are still buffering
     }
 
+# First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+room-line-still-reconnecting =
+    { $count ->
+        [one] { $names } is still reconnecting
+       *[other] { $names } are still reconnecting
+    }
+
 # Second line once the room has waited as long as it will.
 room-line-waited = The room has waited { $seconds } s
 
@@ -11912,6 +11919,12 @@ room-line-you-paused = You paused
 
 # Second line while the room is paused: the place it paused at.
 room-line-paused-at = at { $at }
+
+# Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+room-line-moved-to = { $name } moved it to { $at }
+
+# Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.
+room-line-you-moved-to = You moved it to { $at }
 
 # Second line while one of the room's relays is not answering.
 room-line-relays-down =
@@ -12435,6 +12448,12 @@ room-chat-started = { $name } started the room · Episode { $episode }
 # Chat line: you started the room.
 room-chat-you-started = You started the room · Episode { $episode }
 
+# Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".
+room-chat-picked-up = { $name } picked the room up again · Episode { $episode }
+
+# Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
+room-chat-you-picked-up = You picked the room up again · Episode { $episode }
+
 # Chat line: someone paused, at a place in the episode.
 room-chat-paused = { $name } paused at { $at }
 
@@ -12594,6 +12613,9 @@ room-chat-jumped = { $name } jumped from { $from } to { $to }
 # Chat line: the room waits for people catching up after a jump.
 room-chat-paused-for-seeking = Paused for { $names } · catching up
 
+# Chat line: the room waits for people who stopped answering (their device may be offline).
+room-chat-paused-for-reconnecting = Paused for { $names } · reconnecting
+
 # Chat line: this device's player was moved to stay with the room.
 room-chat-corrected = Moved to stay with the room
 
@@ -12737,6 +12759,20 @@ room-name-empty = Left empty, others see { $device }.
 
 # Character counter under the field: "20 / 24".
 room-name-count = { $count } / { $max }
+
+# Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count ("24 / 24"). Not an error.
+room-name-count-spoken =
+    { $max ->
+        [one] { $count } of { $max } character
+       *[other] { $count } of { $max } characters
+    }
+
+# Said by the screen reader when a pasted name is cut to fit the limit. Not an error.
+room-name-cut =
+    { $max ->
+        [one] Shortened to { $max } character.
+       *[other] Shortened to { $max } characters.
+    }
 
 # Menu item on your own row or face in a room, and in the room's More menu on phones.
 room-name-change = Change your name…

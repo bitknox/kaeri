@@ -397,6 +397,25 @@ public sealed partial class MainWindow
                 RoomNameUi.Save(ctx, "Ada");
                 break;
             // Someone else renames: their row and face crossfade, and the chat says "Ren is now Ada".
+            // F119 and U1: Mika and Ren already at their Up next point and Ada's player 20 s from the
+            // end, so the room counts for everyone over the last frame and moves on to the next
+            // episode in the same player. The fake settles on the clock while it runs.
+            case "room-upnext-end":
+                await Task.Run(() =>
+                {
+                    fake.MemberReachesUpNext("Mika");
+                    fake.MemberReachesUpNext("Ren");
+                });
+                Player.ShotNearEnd(20);
+                _ = Task.Run(async () =>
+                {
+                    while (fakeRoom == fake)
+                    {
+                        fake.Tick();
+                        await Task.Delay(250);
+                    }
+                });
+                break;
             case "room-name-others":
                 await Task.Delay(2000);
                 await Task.Run(() => fake.MemberRenames("Ren", "Ada"));

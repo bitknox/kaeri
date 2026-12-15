@@ -27,9 +27,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -44,6 +47,24 @@ private fun stroke(disc: Dp): Dp = when {
 }
 
 private fun gap(disc: Dp): Dp = if (disc >= 48.dp) 3.dp else 2.dp
+
+/** A face's letter is 0.42 of its disc at the standard text size, and fits up to 0.6 of it. */
+const val LETTER_SHARE = 0.42f
+const val LETTER_FITS = 0.6f
+
+/** The +N count is 0.36 of its disc at the standard text size, and fits up to half of it (two digits). */
+const val COUNT_SHARE = 0.36f
+const val COUNT_FITS = 0.5f
+
+/**
+ * A face's text size (F105): [share] of the [disc] in sp, so it grows with the font scale like any
+ * text, until it reaches [fits] of the disc. From there it stays that size, so a letter never leaves
+ * its ring however large the text is set.
+ */
+fun faceTextSize(disc: Dp, share: Float, fits: Float, density: Density): TextUnit = with(density) {
+    val grown = (disc.value * share).sp
+    if (grown.toDp() <= disc * fits) grown else (disc * fits).toSp()
+}
 
 /** The whole face's size for an initials disc of [disc]: the disc, the gap and the ring. */
 fun faceSize(disc: Dp): Dp = disc + (stroke(disc) + gap(disc)) * 2
@@ -100,7 +121,8 @@ fun RoomFace(
             NameFade(initial, contentAlignment = Alignment.Center) { letter ->
                 Text(
                     letter,
-                    style = TextStyle(fontSize = (disc.value * 0.42f).sp, fontWeight = FontWeight.SemiBold, color = ObiSilk.Silk),
+                    // Grows with the font scale until it fills what the disc fits, so it never leaves its ring (F105).
+                    style = TextStyle(fontSize = faceTextSize(disc, LETTER_SHARE, LETTER_FITS, LocalDensity.current), fontWeight = FontWeight.SemiBold, color = ObiSilk.Silk),
                     maxLines = 1,
                 )
             }
@@ -132,7 +154,7 @@ fun MoreFace(label: String, disc: Dp, modifier: Modifier = Modifier) {
             Modifier.offset(inset, inset).size(disc).clip(CircleShape).background(ObiSilk.Raised).border(1.dp, ObiSilk.Rule, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, style = TextStyle(fontSize = (disc.value * 0.36f).sp, fontWeight = FontWeight.SemiBold, color = ObiSilk.Haze), maxLines = 1)
+            Text(label, style = TextStyle(fontSize = faceTextSize(disc, COUNT_SHARE, COUNT_FITS, LocalDensity.current), fontWeight = FontWeight.SemiBold, color = ObiSilk.Haze), maxLines = 1)
         }
     }
 }

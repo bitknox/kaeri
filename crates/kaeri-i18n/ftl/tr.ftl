@@ -10870,6 +10870,19 @@ notif-chapter-hidden = Yeni bölüm
 # Notification, new chapter: the action that opens the reader on the chapter.
 notif-chapter-read = Oku
 
+# First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+room-line-still-reconnecting =
+    { $count ->
+        [one] { $names } hâlâ yeniden bağlanıyor
+       *[other] { $names } hâlâ yeniden bağlanıyor
+    }
+
+# Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+room-line-moved-to = { $name } odayı { $at } noktasına aldı
+
+# Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.
+room-line-you-moved-to = Odayı { $at } noktasına aldın
+
 # State word, and the room's second line for your own player: was behind the room, now less than a second off and catching up. Stands in for "Behind · 0 s".
 room-state-catching-up = Yetişiyor
 
@@ -10897,6 +10910,15 @@ room-guest-name = Misafir
 
 # Accessibility label of the room's bar over the tabs on a phone, read as one item: the show and everyone else in the room by name, as in "Stardust Wayfarer, watching together with Ren and Mika".
 room-bar-label = { $show }, { $names } ile birlikte izliyorsun
+
+# Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".
+room-chat-picked-up = { $name } odayı yeniden açtı · { $episode }. bölüm
+
+# Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
+room-chat-you-picked-up = Odayı yeniden açtın · { $episode }. bölüm
+
+# Chat line: the room waits for people who stopped answering (their device may be offline).
+room-chat-paused-for-reconnecting = { $names } için duraklatıldı · yeniden bağlanıyor
 
 # Chat line: someone in the room changed their name. Their earlier lines keep the old one.
 room-chat-name-changed = { $old } artık { $name }

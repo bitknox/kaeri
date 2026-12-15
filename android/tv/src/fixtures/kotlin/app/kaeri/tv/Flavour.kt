@@ -22,6 +22,7 @@
 //             sources: episode 7 plays and the panel opens on Sources once its picture is up,
 //             for the sourcesloading scene's sources answering one by one
 //   room      the room on the testing engine's fake room (FfiRoomScene, as watching or wait-loading)
+//   longshow  1: Stardust Wayfarer goes by a 58-character made-up title, for long-title shots
 
 package app.kaeri.tv
 
@@ -58,6 +59,8 @@ internal object Flavour {
         val scene = named?.let(FixtureScene::named) ?: FixtureScene.WATCHING
         if (named != null && FixtureScene.named(named) == null) Log.w(TvApp.TAG, "no scene named $named")
         if (intent.getStringExtra("world") == "1") android.system.Os.setenv("KAERI_FIXTURES_HOME_WORLD", "1", true)
+        // longshow=1: Stardust Wayfarer goes by a 58-character made-up title, for long-title shots.
+        if (intent.getStringExtra("longshow") == "1") android.system.Os.setenv("KAERI_FIXTURES_LONG_SHOW", "1", true)
         fixtureMedia = intent.getStringExtra("media") ?: File(context.cacheDir, EPISODE).path
         // stillat=<seconds>: a still shot. The engine's still clock goes on before the scene starts, so
         // its made-up waits run on it: held at the moment for a scene's shot, or at nought for a

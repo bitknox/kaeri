@@ -219,7 +219,7 @@ private fun YourRoom(view: RoomView, c: RoomCopy, onLeave: () -> Unit) {
             }
             Column(Modifier.weight(1f)) {
                 Text(Strings.roomPlaceYours(context), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(entry?.showTitle ?: episode?.title ?: view.name, style = ShowTitle.row, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(entry?.showTitle ?: RoomWords.show(view), style = ShowTitle.row, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Haze(line.title + " · " + line.detail, maxLines = 2) // i18n-skip: a separator
             }
         }

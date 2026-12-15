@@ -1,3 +1,10 @@
+room-line-still-reconnecting = { $count ->
+    [one] { $names } si sta ancora riconnettendo
+    [many] { $names } si stanno ancora riconnettendo
+   *[other] { $names } si stanno ancora riconnettendo
+ }
+room-line-moved-to = { $name } ha spostato la stanza a { $at }
+room-line-you-moved-to = Hai spostato la stanza a { $at }
 room-state-catching-up = In recupero
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone
@@ -10,6 +17,9 @@ room-member-kind-windows = PC Windows
 room-member-kind-terminal = Computer
 room-guest-name = Ospite
 room-bar-label = { $show }, guardi insieme a { $names }
+room-chat-picked-up = { $name } ha ripreso la stanza · Episodio { $episode }
+room-chat-you-picked-up = Hai ripreso la stanza · Episodio { $episode }
+room-chat-paused-for-reconnecting = In pausa per { $names } · riconnessione
 room-chat-name-changed = { $old } ora è { $name }
 room-chat-you-name-changed = Ora sei { $name }
 room-name-title = Il tuo nome nelle stanze

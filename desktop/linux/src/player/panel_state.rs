@@ -245,6 +245,26 @@ impl VersionSwitch {
 /// Whether the release playing still plays once the engine says a switch landed on `to`: a
 /// release names itself, and a stream of the release's own source keeps it. The other version,
 /// or a stream of another source the engine moved to, lets it go.
+/// What a source switch does with the picture on screen (the video drawn through mpv's render
+/// API, which a copy of the widget finds empty): it is copied as it draws while the other
+/// source is found, held over the video from the load, which lets the picture go, and the
+/// copy let go once the switch lands or fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwitchFrame {
+    Copy,
+    Hold,
+    LetGo,
+}
+
+pub fn switch_frame(state: &kaeri_model::playback::SourceSwitch) -> SwitchFrame {
+    use kaeri_model::playback::SourceSwitch;
+    match state {
+        SourceSwitch::Finding { .. } => SwitchFrame::Copy,
+        SourceSwitch::Loading { .. } => SwitchFrame::Hold,
+        SourceSwitch::Landed { .. } | SourceSwitch::Failed { .. } => SwitchFrame::LetGo,
+    }
+}
+
 pub fn keeps_release(to: &SwitchTo, playing: Option<&SourceCandidate>) -> bool {
     to.translation.is_none()
         && to.stream.is_some()
@@ -683,6 +703,31 @@ mod tests {
         assert!(!keeps_release(&version, Some(&release)), "the other version");
         let source = SwitchTo { stream: None, ..stream("index") };
         assert!(!keeps_release(&source, Some(&release)), "the source's own pick");
+    }
+
+    /// The switch's picture: copied as it draws while the other source is found (the load
+    /// lets it go), held from the load, and the copy let go once it lands or fails.
+    #[test]
+    fn a_switch_copies_the_picture_while_finding_and_holds_it_from_the_load() {
+        use kaeri_model::playback::SourceSwitch;
+        let to = SwitchTo { provider_id: "index".into(), ..SwitchTo::default() };
+        let at = 15.5;
+        assert_eq!(switch_frame(&SourceSwitch::Finding { to: to.clone() }), SwitchFrame::Copy);
+        assert_eq!(
+            switch_frame(&SourceSwitch::Loading { to: to.clone(), at }),
+            SwitchFrame::Hold
+        );
+        assert_eq!(
+            switch_frame(&SourceSwitch::Landed { to: to.clone(), at }),
+            SwitchFrame::LetGo
+        );
+        let failed = SourceSwitch::Failed {
+            to,
+            at,
+            text: Msg::PlayerPanelDubFailed { episode: "7".into() },
+            reason: None,
+        };
+        assert_eq!(switch_frame(&failed), SwitchFrame::LetGo);
     }
 
     #[test]

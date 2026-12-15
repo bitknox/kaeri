@@ -1050,6 +1050,17 @@ pub async fn play(
                     && !exited
                     && !run.in_party
                     && run.next.is_some();
+                // In a party the window is kept for the party's Up next when it will move
+                // everyone on from this episode (F119): the party plays its next episode in it.
+                // Nothing is found or started here for it; the party's own play takes it.
+                let party_keeps = complete
+                    && !exited
+                    && !stopped
+                    && !quit
+                    && run.in_party
+                    && settings.party.moving_on().is_some_and(|m| {
+                        m.from == (context.anilist_id, context.episode.clone())
+                    });
                 // Stopping the player or closing its window asks to leave the party, which only
                 // the terminal does; an episode that ended, or failed, stays in it, for the next
                 // to play with the room.
@@ -1061,7 +1072,12 @@ pub async fn play(
                 }
                 let next = run.next.as_ref().filter(|_| rolls_on);
                 if let Some(player) = player.take() {
-                    if let Some(next) = next {
+                    if party_keeps {
+                        // The party's count runs over the last frame, with the party's Up next
+                        // in the player: nothing is being found yet, so no starting screen
+                        // until the party's play of the next episode is staged.
+                        slot.park_for_party(player);
+                    } else if let Some(next) = next {
                         let card = companion::Status::loading(
                             format!("Up next · {}", next.label()),
                             Some("Finding sources…".into()),

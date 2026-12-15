@@ -1,3 +1,8 @@
+room-line-still-reconnecting = { $count ->
+   *[other] { $names } masih menyambung ulang
+ }
+room-line-moved-to = { $name } memindahkan ruang ke { $at }
+room-line-you-moved-to = Kamu memindahkan ruang ke { $at }
 room-state-catching-up = Mengejar
 room-member-kind-mac = Mac
 room-member-kind-iphone = iPhone
@@ -10,6 +15,9 @@ room-member-kind-windows = PC Windows
 room-member-kind-terminal = Komputer
 room-guest-name = Tamu
 room-bar-label = { $show }, menonton bersama { $names }
+room-chat-picked-up = { $name } membuka ruang lagi · Episode { $episode }
+room-chat-you-picked-up = Kamu membuka ruang lagi · Episode { $episode }
+room-chat-paused-for-reconnecting = Dijeda untuk { $names } · menyambung ulang
 room-chat-name-changed = { $old } sekarang { $name }
 room-chat-you-name-changed = Sekarang kamu { $name }
 room-name-title = Namamu di ruang

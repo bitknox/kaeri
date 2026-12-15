@@ -239,6 +239,79 @@ fn a_goodbye_from_a_later_launch_says_left_once_and_never_joined() {
     assert_eq!(room.word(room.member("s").unwrap(), 200_000), Word::Left);
 }
 
+/// R1r (0.6.1, E14): two members went silent for good, Linux a moment before Juniper. A device
+/// in the room all along and a newcomer that only knew them from a sync answer's roster said
+/// "left" for them in opposite orders: the newcomer dated both from the answer, so both went
+/// Left in the same settle, in member-id order. Every device says them in the order they went
+/// silent, however often it settles, and as soon.
+#[test]
+fn members_gone_silent_go_left_in_one_order_on_every_device() {
+    let hb = |mid: &str| body(mid, Message::Heartbeat, watching(None));
+    // Ada, in the room all along: Linux ("l") last heard at 9.7 s, Juniper ("j") at 10 s.
+    let mut ada = room(&["l", "j"]);
+    start(&mut ada, 0);
+    ada.hear(hb("l"), 9_700);
+    ada.hear(hb("j"), 10_000);
+    // Nia joins at 60 s and learns of both only from Ada's answer.
+    let mut nia = Room::new("n", "Nia", "pn", 60_000);
+    nia.asking_at("q", 60_000);
+    let answer = ada.sync_answer("q", 60_000);
+    nia.hear(body("a", answer, watching(None)), 60_000);
+    assert!(nia.member("l").is_some() && nia.member("j").is_some(), "both in Nia's roster");
+
+    // Ada settles once a second; Nia's settle comes late, once both are long gone.
+    let mut ada_said = Vec::new();
+    for now in (60_000..=400_000).step_by(1_000) {
+        ada.settle(now);
+        ada_said.extend(ada.take_expired());
+    }
+    nia.hear(hb("a"), 399_000);
+    nia.settle(400_000);
+    let nia_said = nia.take_expired();
+    assert_eq!(ada_said, ["l", "j"], "Ada: in the order they went silent");
+    assert_eq!(nia_said, ada_said, "Nia says them as Ada does");
+
+    // And as soon: Nia reads both Left by 191 s, as Ada does, not 3 minutes after her join.
+    let mut nia = Room::new("n", "Nia", "pn", 60_000);
+    nia.asking_at("q", 60_000);
+    nia.hear(body("a", ada_answer_before_they_left(), watching(None)), 60_000);
+    nia.settle(191_000);
+    assert_eq!(nia.take_expired(), ["l", "j"], "both Left by 191 s, as at Ada's");
+}
+
+/// Ada's answer at 60 s, with Linux last heard at 9.7 s and Juniper at 10 s.
+fn ada_answer_before_they_left() -> Message {
+    let mut ada = room(&["l", "j"]);
+    start(&mut ada, 0);
+    ada.hear(body("l", Message::Heartbeat, watching(None)), 9_700);
+    ada.hear(body("j", Message::Heartbeat, watching(None)), 10_000);
+    ada.sync_answer("q", 60_000)
+}
+
+/// An answer from a peer before 0.6.1 says nothing of when it last heard each member: the
+/// newcomer dates them from the answer, as before.
+#[test]
+fn a_roster_entry_with_no_last_heard_is_dated_from_the_answer() {
+    let mut answer = ada_answer_before_they_left();
+    if let Message::SyncAns { roster, .. } = &mut answer {
+        let mut json = serde_json::to_value(&*roster).unwrap();
+        for entry in json.as_array_mut().unwrap() {
+            entry.as_object_mut().unwrap().remove("heard_ms_ago");
+        }
+        *roster = serde_json::from_value(json).unwrap();
+    }
+    let mut nia = Room::new("n", "Nia", "pn", 60_000);
+    nia.asking_at("q", 60_000);
+    nia.hear(body("a", answer, watching(None)), 60_000);
+    nia.hear(body("a", Message::Heartbeat, watching(None)), 200_000);
+    nia.settle(239_000);
+    assert!(nia.take_expired().is_empty(), "heard as of the answer: not Left before 240 s");
+    nia.settle(241_000);
+    let mut gone = nia.take_expired();
+    gone.sort();
+    assert_eq!(gone, ["j", "l"]);
+}
+
 #[test]
 fn dont_wait_and_other_states_leave_the_wait() {
     for st in [
@@ -254,6 +327,145 @@ fn dont_wait_and_other_states_leave_the_wait() {
         status(&mut room, "r", st.clone(), 0);
         assert!(room.waited(0).is_empty(), "{st:?}");
     }
+}
+
+/// 0.6.1 E13: a member the room waits for and hasn't heard for 15 s reads Reconnecting, and is
+/// still waited for, its reason Reconnecting; heard again, it is back to its own word.
+#[test]
+fn a_waited_member_unheard_for_fifteen_seconds_reads_reconnecting() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    status(&mut room, "r", watching(Some(wseq)), 0);
+    room.settle(3_000);
+    let seek = room
+        .write(
+            5_000,
+            5_000,
+            |h| {
+                h.pos = 600.0;
+                h.cause = Cause::Seek;
+            },
+            None,
+        )
+        .expect("the seek");
+    room.set_status(watching(Some(seek.wseq)), 5_000);
+    let r = |room: &Room| room.member("r").unwrap().clone();
+    // Last heard at 0: at 14 s the room waits for it seeking; past 15 s, reconnecting.
+    assert_eq!(room.waited(14_000)[0].reason, Reason::Seeking);
+    assert_ne!(room.word(&r(&room), 14_000), Word::Reconnecting);
+    assert_eq!(room.waited(15_500)[0].reason, Reason::Reconnecting);
+    assert_eq!(room.word(&r(&room), 15_500), Word::Reconnecting);
+    // Heard again (not yet ready): back to seeking.
+    status(&mut room, "r", watching(None), 16_000);
+    assert_eq!(room.waited(16_500)[0].reason, Reason::Seeking);
+    assert_ne!(room.word(&r(&room), 16_500), Word::Reconnecting);
+}
+
+/// 0.6.1 E12: a member frozen through a wait and carried past still says Watching, but not
+/// ready for that wait: it is still coming (Loading, counted from the carry-on, named in the
+/// carry-on line) until its status says it caught up.
+#[test]
+fn a_member_carried_past_without_a_live_word_is_still_coming() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    status(&mut room, "r", watching(Some(wseq)), 0);
+    room.settle(3_000);
+    let seek = room
+        .write(
+            5_000,
+            5_000,
+            |h| {
+                h.pos = 600.0;
+                h.cause = Cause::Seek;
+            },
+            None,
+        )
+        .expect("the seek");
+    // Heard lately (a heartbeat), but not ready for the seek's wait.
+    status(&mut room, "r", watching(Some(wseq)), 24_000);
+    room.write(
+        25_000,
+        25_000,
+        |h| {
+            h.play = true;
+            h.cause = Cause::CarryOn;
+            h.carry.push("r".into());
+        },
+        None,
+    );
+    let r = |room: &Room| room.member("r").unwrap().clone();
+    assert_eq!(room.word(&r(&room), 26_000), Word::Loading);
+    assert_eq!(room.coming_since(&r(&room)), Some(25_000));
+    assert_eq!(room.carried_past(26_000).len(), 1);
+    // Heard just before the carry-on: Loading between heartbeats, which come every 15 s once
+    // carried past (and from 0.6.0 devices).
+    assert_eq!(room.word(&r(&room), 39_500), Word::Loading);
+    status(&mut room, "r", watching(Some(seek.wseq)), 27_000);
+    assert_eq!(room.word(&r(&room), 27_000), Word::Watching);
+    assert!(room.carried_past(27_000).is_empty());
+}
+
+/// 0.6.1 E13: someone the room waited for and couldn't hear read Reconnecting; carried past,
+/// they stay Reconnecting, not Loading, until they're heard again.
+#[test]
+fn a_member_unheard_when_the_room_carried_on_stays_reconnecting_until_heard() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    status(&mut room, "r", watching(Some(wseq)), 0);
+    room.settle(3_000);
+    room.write(
+        5_000,
+        5_000,
+        |h| {
+            h.pos = 600.0;
+            h.cause = Cause::Seek;
+        },
+        None,
+    )
+    .expect("the seek");
+    let r = |room: &Room| room.member("r").unwrap().clone();
+    // Last heard at 0: by 16 s the wait reads Reconnecting.
+    assert_eq!(room.word(&r(&room), 16_000), Word::Reconnecting);
+    room.write(
+        25_000,
+        25_000,
+        |h| {
+            h.play = true;
+            h.cause = Cause::CarryOn;
+            h.carry.push("r".into());
+        },
+        None,
+    );
+    assert_eq!(room.word(&r(&room), 26_000), Word::Reconnecting);
+    assert_eq!(room.carried_past(26_000).len(), 1, "still named as coming");
+    // Heard again (a heartbeat), not yet caught up: Loading.
+    status(&mut room, "r", watching(Some(wseq)), 30_000);
+    assert_eq!(room.word(&r(&room), 30_000), Word::Loading);
+}
+
+/// 0.6.1 E11: right after the room moves on, a member still on the last episode is on its way
+/// (its next status is a relay hop behind): Loading, and On episode once the grace is up.
+#[test]
+fn a_member_on_the_last_episode_reads_loading_through_a_roll() {
+    let mut room = room(&["r"]);
+    let wseq = start(&mut room, 0);
+    status(&mut room, "r", watching(Some(wseq)), 0);
+    room.settle(3_000);
+    room.write(
+        10_000,
+        10_000,
+        |h| {
+            h.cause = Cause::MoveOn;
+            h.pos = 0.0;
+            h.play = true;
+        },
+        Some(Ep(4242, "10".into())),
+    );
+    let word = |room: &Room, now| room.word(room.member("r").unwrap(), now);
+    assert_eq!(word(&room, 10_500), Word::Loading);
+    assert!(room.on_the_way(room.member("r").unwrap(), 10_500));
+    assert_eq!(room.rolled_at(), Some(10_000));
+    assert_eq!(word(&room, 10_000 + ROLL_GRACE_MS), Word::OtherEpisode);
 }
 
 #[test]
@@ -768,7 +980,9 @@ fn a_sync_answer_never_rebinds_a_member_heard_here() {
                 idsig: String::new(),
                 st: Status::default(),
                 joined_ms_ago: 0,
+                heard_ms_ago: None,
                 gone: false,
+                kd: String::new(),
             });
         }
     }

@@ -29,6 +29,18 @@ public class RoomNameTests
         Assert.Equal("20 / 24", RoomNaming.Count(new string('a', 19) + "👋🏽", 24));
     }
 
+    /// <summary>0.6.1 name board: the count is said in words, from 20 characters as it shows, and a cut paste says so.</summary>
+    [Fact]
+    public void TheCountAndACutPasteAreSaidInWords()
+    {
+        Assert.Null(RoomNaming.CountSpoken(new string('a', 19), 24));
+        Assert.Equal("20 of 24 characters", RoomNaming.CountSpoken(new string('a', 20), 24));
+        Assert.Equal("24 of 24 characters", RoomNaming.CountSpoken(new string('a', 24), 24));
+        Assert.Equal("Shortened to 24 characters.", RoomNaming.Cut(new string('a', 30), new string('a', 24), 24));
+        Assert.Null(RoomNaming.Cut("  Ada  ", "Ada", 24));
+        Assert.Null(RoomNaming.Cut(new string('a', 24), new string('a', 24), 24));
+    }
+
     [Fact]
     public void CleaningKeepsWhatTheEngineKeeps()
     {

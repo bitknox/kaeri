@@ -8495,6 +8495,24 @@
   <data name="NotifChapterRead" xml:space="preserve">
     <value>Читать</value>
   </data>
+  <data name="RoomLineStillReconnecting_one" xml:space="preserve">
+    <value>Переподключение ({count}): {names}</value>
+  </data>
+  <data name="RoomLineStillReconnecting_few" xml:space="preserve">
+    <value>Переподключение ({count}): {names}</value>
+  </data>
+  <data name="RoomLineStillReconnecting_many" xml:space="preserve">
+    <value>Переподключение ({count}): {names}</value>
+  </data>
+  <data name="RoomLineStillReconnecting_other" xml:space="preserve">
+    <value>Переподключение ({count}): {names}</value>
+  </data>
+  <data name="RoomLineMovedTo" xml:space="preserve">
+    <value>{name}: комната перемотана на {at}</value>
+  </data>
+  <data name="RoomLineYouMovedTo" xml:space="preserve">
+    <value>Вы перемотали комнату на {at}</value>
+  </data>
   <data name="RoomStateCatchingUp" xml:space="preserve">
     <value>Догоняет</value>
   </data>
@@ -8530,6 +8548,15 @@
   </data>
   <data name="RoomBarLabel" xml:space="preserve">
     <value>{show}, вы смотрите вместе с {names}</value>
+  </data>
+  <data name="RoomChatPickedUp" xml:space="preserve">
+    <value>{name}: комната снова открыта · Эпизод {episode}</value>
+  </data>
+  <data name="RoomChatYouPickedUp" xml:space="preserve">
+    <value>Вы снова открыли комнату · Эпизод {episode}</value>
+  </data>
+  <data name="RoomChatPausedForReconnecting" xml:space="preserve">
+    <value>Пауза: ждём {names} · переподключение</value>
   </data>
   <data name="RoomChatNameChanged" xml:space="preserve">
     <value>{old} теперь {name}</value>

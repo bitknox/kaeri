@@ -347,6 +347,22 @@ pub enum RoomKind {
 }
 
 impl RoomKind {
+    /// Its word on the wire, the same in every language: a room tells a member relaunched
+    /// afresh from someone else with its name by it (0.6.1 E17).
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Mac => "mac",
+            Self::Iphone => "iphone",
+            Self::Ipad => "ipad",
+            Self::AndroidPhone => "android-phone",
+            Self::AndroidTablet => "android-tablet",
+            Self::AndroidTv => "android-tv",
+            Self::Linux => "linux",
+            Self::Windows => "windows",
+            Self::Terminal => "terminal",
+        }
+    }
+
     /// The catalogue's word for it, in the language the engine speaks.
     pub fn name(self) -> String {
         use kaeri_i18n::t;

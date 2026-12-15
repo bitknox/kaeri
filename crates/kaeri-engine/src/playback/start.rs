@@ -1391,7 +1391,7 @@ fn fill_episodes(
                 if !told {
                     let _ = tx.send(Event::Episodes { id, rows: rows.clone(), failed: None });
                 }
-                let next = following(&rows, &episode);
+                let next = following(&rows, &episode, crate::now_epoch());
                 let _ =
                     controls.send(kaeri_model::command::PlayerCommand::Episodes { rows, next });
             }
@@ -1401,10 +1401,14 @@ fn fill_episodes(
     });
 }
 
-/// The episode after `episode` in a list, when the list has it.
-fn following(rows: &[EpisodeRow], episode: &str) -> Option<String> {
+/// The episode after `episode` in a list, when the list has it and it is out at `now`: Up
+/// next never rolls on past the newest episode the schedule has out, for a source that lists
+/// the next one before it airs.
+fn following(rows: &[EpisodeRow], episode: &str, now: i64) -> Option<String> {
     let next = episode.trim().parse::<u32>().ok()?.checked_add(1)?.to_string();
-    rows.iter().any(|row| row.number == next && !row.unsourced).then_some(next)
+    rows.iter()
+        .any(|row| row.number == next && !row.unsourced && !row.not_out(now))
+        .then_some(next)
 }
 
 #[cfg(test)]
@@ -1471,9 +1475,16 @@ mod tests {
                 followed: Vec::new(),
             })
             .collect();
-        assert_eq!(following(&rows, "1").as_deref(), Some("2"));
-        assert_eq!(following(&rows, "3"), None, "a finale has no next");
-        assert_eq!(following(&rows, "OVA"), None);
+        let now = 1_000_000;
+        assert_eq!(following(&rows, "1", now).as_deref(), Some("2"));
+        assert_eq!(following(&rows, "3", now), None, "a finale has no next");
+        assert_eq!(following(&rows, "OVA", now), None);
+
+        // E21: listed before it airs, the next episode is not offered until its time is past.
+        let mut rows = rows;
+        rows[2].airs_at = Some(now + 60);
+        assert_eq!(following(&rows, "2", now), None, "3 airs in a minute");
+        assert_eq!(following(&rows, "2", now + 60).as_deref(), Some("3"));
     }
 
     #[test]

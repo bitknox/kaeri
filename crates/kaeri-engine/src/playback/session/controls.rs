@@ -41,6 +41,7 @@ impl Run<'_> {
                         .overlay(Overlay::Toast {
                             text: refusal.english(),
                             level: companion::Level::Info,
+                            from_room: false,
                         })
                         .await;
                 }
@@ -228,7 +229,11 @@ pub(super) async fn apply_command(link: &dyn PlayerLink, command: PlayerCommand)
             let _ = link.toggle_fullscreen().await;
         }
         PlayerCommand::Alert(text) => {
-            let _ = link.overlay(Overlay::Toast { text, level: companion::Level::Alert }).await;
+            let _ = link.overlay(Overlay::Toast {
+                    text,
+                    level: companion::Level::Alert,
+                    from_room: false,
+                }).await;
         }
         // Detaching is purely a UI move — mpv is untouched, which is the whole point.
         PlayerCommand::Detach => {}

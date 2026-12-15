@@ -100,6 +100,12 @@ val reportedProperties = listOf(
     "demuxer-cache-state", "frame-drop-count", "seeking", "hwdec-current", "cache-buffering-state",
 )
 
+/**
+ * What the player observes: the engine's properties, the end of a file kept open, and the file's
+ * frame rate, which paces the copies of its last frame.
+ */
+val observedProperties = reportedProperties + "eof-reached" + "container-fps"
+
 /** The report for one of mpv's events, when the engine reads it: a property, a file loaded or ended. */
 fun reportOf(event: MpvEvent): PlayerReport? = when (event.id) {
     MpvNative.Event.PROPERTY_CHANGE ->

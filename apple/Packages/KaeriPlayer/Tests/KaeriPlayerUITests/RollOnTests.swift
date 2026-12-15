@@ -1,5 +1,7 @@
-// Rolling on to the next episode: the ground alone for 600 ms, so a warmed episode goes from the
-// ground straight to its picture, and a starting screen that does show stays its 0.6 s.
+// Rolling on to the next episode: the last frame stays over the video until the next episode's
+// first frame and crossfades into it, never through black or the ground (U1). With no picture up
+// to hold, the ground alone for 600 ms, so a warmed episode goes from the ground straight to its
+// picture, and a starting screen that does show stays its 0.6 s.
 
 import KaeriKit
 import KaeriPlayer
@@ -10,13 +12,15 @@ import Testing
 
 @MainActor
 struct RollOnTests {
-    /// Episode 7 playing, with Up next for 8.
-    func playing(_ rig: Rig) async throws {
+    /// Episode 7 playing, with Up next for 8; `pictured: false` for one whose picture never came.
+    func playing(_ rig: Rig, pictured: Bool = true) async throws {
         rig.model.apply(.playbackStaged(id: 900_001, title: "Stardust Wayfarer", episode: "7", episodeTitle: nil, speed: 1))
         #expect(!rig.model.startingQuiet, "a start of its own shows the starting screen at once")
         try await rig.opened(1)
-        rig.mpv.emit(.playbackRestart)
-        try await until("the picture") { rig.model.hasPicture }
+        if pictured {
+            rig.mpv.emit(.playbackRestart)
+            try await until("the picture") { rig.model.hasPicture }
+        }
         rig.ui(1, .upNext(next: NextEpisode(number: "8", title: nil, thumbnail: nil), auto: true, endingAt: 42, countdown: 10, stillWatchingAfter: 3))
     }
 
@@ -67,7 +71,7 @@ struct RollOnTests {
 
     @Test func aWarmedRollOnGoesFromTheGroundStraightToThePicture() async throws {
         let rig = Rig()
-        try await playing(rig)
+        try await playing(rig, pictured: false)
         rig.model.playNext()
         try await nextLoads(rig)
         #expect(rig.model.startingQuiet, "the ground alone")
@@ -83,7 +87,7 @@ struct RollOnTests {
 
     @Test func aSlowRollOnShowsTheStartingScreenAt600msAndHoldsIt() async throws {
         let rig = Rig()
-        try await playing(rig)
+        try await playing(rig, pictured: false)
         // The engine rolled on by itself at the end.
         rig.model.apply(.playbackEnded(watched: true, ending: .complete(next: "8"), rollingOn: true))
         try await nextLoads(rig)
@@ -103,7 +107,7 @@ struct RollOnTests {
 
     @Test func aStartingScreenUpLongEnoughIsNotHeld() async throws {
         let rig = Rig()
-        try await playing(rig)
+        try await playing(rig, pictured: false)
         rig.model.playNext()
         try await nextLoads(rig)
         try await afterTurns("the quiet's wait") { rig.time.sleeping(PlayerTiming.rollOnQuiet) }
@@ -116,7 +120,7 @@ struct RollOnTests {
 
     @Test func aStartAfterTheRollOnLapsedShowsAtOnce() async throws {
         let rig = Rig()
-        try await playing(rig)
+        try await playing(rig, pictured: false)
         rig.model.playNext()
         // Nothing came of it; much later the viewer picks an episode.
         rig.step(.seconds(30))
@@ -124,5 +128,75 @@ struct RollOnTests {
         #expect(!rig.model.startingQuiet)
         try await firstFrame(rig)
         #expect(!rig.model.startingHeld)
+    }
+
+    // MARK: The last frame held (U1)
+
+    /// Play now at the end of the count: the last frame stays up through the stop and the load,
+    /// with no starting screen and no ground, and goes when the next episode's first frame is up.
+    @Test func aRollOnHoldsTheLastFrameUntilTheNextFirstFrame() async throws {
+        let rig = Rig()
+        try await playing(rig)
+        rig.model.playNext()
+        try await nextLoads(rig)
+        #expect(rig.model.rollHeld, "held from the stop")
+        #expect(rig.model.pictureHeld)
+        #expect(!rig.model.startingQuiet && !rig.model.startingHeld, "no ground, no starting screen")
+        try await until("the frame taken") { rig.model.heldPicture != nil }
+        #expect(rig.model.heldPicture?.roll == true, "it crossfades on standard")
+
+        try await firstFrame(rig)
+        #expect(!rig.model.rollHeld, "the next picture is up under it")
+        #expect(!rig.model.startingHeld, "no starting screen after it either")
+        #expect(rig.model.heldPicture != nil, "kept a moment for the crossfade")
+        try await until("the held frame dropped") { rig.model.heldPicture == nil }
+    }
+
+    /// The engine's own roll at the end (a room's move on comes the same way): held the same.
+    @Test func theEnginesOwnRollOnHoldsTheLastFrameToo() async throws {
+        let rig = Rig()
+        try await playing(rig)
+        rig.model.apply(.playbackEnded(watched: true, ending: .complete(next: "8"), rollingOn: true))
+        try await nextLoads(rig)
+        #expect(rig.model.rollHeld)
+        try await firstFrame(rig)
+        #expect(!rig.model.rollHeld)
+    }
+
+    /// A next episode slow to come keeps the frame, with the loading line over it from a second.
+    @Test func aSlowRollOnShowsTheLoadingLineOverTheFrame() async throws {
+        let rig = Rig()
+        try await playing(rig)
+        rig.model.playNext()
+        try await nextLoads(rig)
+        rig.step(.milliseconds(900))
+        #expect(!rig.model.showsBufferingLine)
+        rig.step(.milliseconds(200))
+        #expect(rig.model.showsBufferingLine, "the line from a second")
+        #expect(rig.model.rollHeld, "still the frame, not the starting screen")
+        try await firstFrame(rig)
+        #expect(!rig.model.showsBufferingLine)
+    }
+
+    /// A next episode that fails before its first frame: the frame goes at once, for the
+    /// player's own error to show as it always does.
+    @Test func aFailedRollOnLetsTheFrameGoAtOnce() async throws {
+        let rig = Rig()
+        try await playing(rig)
+        rig.model.playNext()
+        try await nextLoads(rig)
+        try await until("the frame taken") { rig.model.heldPicture != nil }
+        rig.model.apply(.playbackEnded(watched: false, ending: .failed, rollingOn: false))
+        #expect(!rig.model.rollHeld)
+        #expect(rig.model.heldPicture == nil, "no crossfade")
+    }
+
+    /// Only a roll holds: an episode picked without one starts as before.
+    @Test func aLoadWithoutARollOnHoldsNothing() async throws {
+        let rig = Rig()
+        try await playing(rig)
+        try await nextLoads(rig)
+        #expect(!rig.model.rollHeld)
+        #expect(rig.model.heldPicture == nil)
     }
 }

@@ -262,11 +262,14 @@ public struct RowLoading: Equatable, Sendable {
     }
 }
 
-/// The picture on screen just before a switch loads, held over the video until the new stream's
-/// first frame, then crossfaded away: libmpv clears its picture on `loadfile`.
+/// The picture on screen just before a switch loads, or a roll-on stops the last episode, held
+/// over the video until the new stream's first frame, then crossfaded away: libmpv clears its
+/// picture on `loadfile` and `stop`.
 public struct HeldPicture: Equatable, @unchecked Sendable {
     public let image: CGImage
     let serial: Int
+    /// A roll-on's last frame, which crossfades into the next episode on `standard`.
+    var roll = false
 
     public static func == (lhs: HeldPicture, rhs: HeldPicture) -> Bool { lhs.serial == rhs.serial }
 }

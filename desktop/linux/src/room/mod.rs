@@ -27,6 +27,7 @@ use kaeri_model::{
 };
 
 pub mod banner;
+pub mod bar;
 pub mod column;
 pub mod copy;
 pub mod dialogs;
@@ -274,7 +275,7 @@ impl Room {
             }
             Act::Move(take) => self.send(RoomCommand::MoveRoom { take: take.clone() }),
             Act::CopyLink => {
-                if let Some(link) = self.view.borrow().as_ref().and_then(|v| v.link.clone()) {
+                if let Some(link) = self.share_link() {
                     self.widget.display().clipboard().set_text(&link);
                 }
             }
@@ -533,6 +534,13 @@ impl Room {
     /// The room's invite link, for the session driver.
     #[cfg(feature = "fixtures")]
     pub fn link(&self) -> Option<String> {
+        self.share_link()
+    }
+
+    /// The invite link to share: the newest engine view's, read now. The engine rebuilds the
+    /// invite with every view (a title that landed late, a new invite), so no drawn copy of it
+    /// is shared (F107).
+    fn share_link(&self) -> Option<String> {
         self.engine_view.borrow().as_ref().and_then(|v| v.link.clone())
     }
 
@@ -895,6 +903,25 @@ mod tests {
     }
 
     const INVITE: &str = "kaeri://room#k";
+
+    /// L5 (F107): the engine rebuilds the invite with every view, so the link shared is the
+    /// newest view's, read when shared, never the one drawn last, nor a look's over the room.
+    #[test]
+    fn the_link_shared_is_the_newest_views() {
+        run(|| {
+            let (room, _, _window) = room();
+            let with_link = |link: &str| EngineView { link: Some(link.into()), ..joined() };
+            room.heard(&Event::RoomJoined(with_link("https://kaeri.app/r#v1.first")));
+            assert_eq!(room.share_link().as_deref(), Some("https://kaeri.app/r#v1.first"));
+            room.heard(&Event::RoomState(with_link("https://kaeri.app/r#v1.titled")));
+            assert_eq!(room.share_link().as_deref(), Some("https://kaeri.app/r#v1.titled"));
+            // An invite looked at over the room: the room's own link is still the one shared.
+            room.peek(INVITE);
+            room.heard(&Event::RoomGlimpse(empty_look()));
+            room.heard(&Event::RoomState(with_link("https://kaeri.app/r#v1.newest")));
+            assert_eq!(room.share_link().as_deref(), Some("https://kaeri.app/r#v1.newest"));
+        });
+    }
 
     fn joined() -> EngineView {
         EngineView { room_id: "r1".into(), ..EngineView::default() }

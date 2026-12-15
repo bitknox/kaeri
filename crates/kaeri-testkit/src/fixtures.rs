@@ -114,6 +114,14 @@ pub(crate) fn wire(id: AnilistId) -> Option<&'static Value> {
     WIRE.iter().find(|m| m["id"].as_u64() == Some(u64::from(id.get())))
 }
 
+/// `id` as AniList's single-title query answers it, with its English title as `english`: for a
+/// scene whose shots need a long title. `None` for an id not in the set.
+pub fn retitled(id: AnilistId, english: &str) -> Option<Value> {
+    let mut title = wire(id)?.clone();
+    title["title"]["english"] = Value::from(english);
+    Some(title)
+}
+
 /// One title as a list query answers it: the detail-only fields left out.
 pub(crate) fn listed_wire(id: AnilistId) -> Option<Value> {
     Some(listed_form(wire(id)?))
@@ -890,5 +898,16 @@ mod tests {
                 assert!(ALL.contains(&recommended.id), "{id} recommends {}", recommended.id);
             }
         }
+    }
+
+    #[test]
+    fn retitled_changes_only_the_english_title() {
+        let long = retitled(FINISHED, "A Long Made-Up Title for the Shots")
+            .expect("900001 is a fixture");
+        let own = wire(FINISHED).expect("900001 is a fixture");
+        assert_eq!(long["title"]["english"], "A Long Made-Up Title for the Shots");
+        assert_eq!(long["title"]["romaji"], own["title"]["romaji"]);
+        assert_eq!(long["episodes"], own["episodes"]);
+        assert!(retitled(AnilistId::new(1), "None").is_none());
     }
 }

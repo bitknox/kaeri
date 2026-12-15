@@ -169,7 +169,8 @@ struct FeedPane: View {
                     }
                 }
             }
-            SettingsRow(title: L.opdsPort, note: portNote(feed)) {
+            // The field speaks for the row, its note as its hint: a combined row hid the field.
+            SettingsRow(title: L.opdsPort, note: portNote(feed), contains: true) {
                 TextField(L.opdsPort, text: $port, prompt: Text(verbatim: "8484")) // i18n-skip
                     .textFieldStyle(.plain)
                     .font(.mac(12, design: .monospaced))
@@ -186,6 +187,7 @@ struct FeedPane: View {
                     .onSubmit { savePort() }
                     .onChange(of: portFocused) { _, focused in if !focused { savePort() } }
                     .accessibilityLabel(L.opdsPort)
+                    .accessibilityHint(portNote(feed))
             }
         }
         SettingsGroup(title: L.opdsShares) {

@@ -33,6 +33,17 @@ public static class RoomNaming
         return n >= CountFrom ? RoomWords.NameCount(n, max) : null;
     }
 
+    /// <summary>The count as a screen reader says it, "24 of 24 characters", whenever <see cref="Count"/> shows.</summary>
+    public static string? CountSpoken(string text, uint max)
+    {
+        var n = Length(text);
+        return n >= CountFrom ? RoomWords.NameCountSpoken(n, max) : null;
+    }
+
+    /// <summary>A paste cut to fit: what is said, "Shortened to 24 characters.", or null when cleaning cut nothing for length.</summary>
+    public static string? Cut(string typed, string clean, uint max) =>
+        Length(typed) > max && Length(clean) >= max ? RoomWords.NameCut(max) : null;
+
     /// <summary>The field's text as the engine cleans it, for the field to clamp as people type or paste.</summary>
     public static string Clean(string text) => Kaeri.Engine.Ffi.KaeriFfiMethods.RoomNameClean(text);
 

@@ -103,13 +103,23 @@ sealed class RoomColumn : Grid
         foreach (var h in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
             RowDefinitions.Add(new RowDefinition { Height = h });
 
-        // The header: the room's name, then Invite, Details and Leave, always in view.
-        var head = new Grid { Height = 52, ColumnSpacing = 6 };
+        // The header: the room's name, then Invite, Details and Leave, always in view. The name
+        // wraps with no limit at any text size (0.6.1 boards): a short one stays centred on the
+        // buttons, a long one grows the header down from the buttons' top.
+        var head = new Grid { MinHeight = 52, ColumnSpacing = 6 };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        headTitle = new TextBlock { Text = RoomWords.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        headTitle = new TextBlock
+        {
+            Text = RoomWords.Title,
+            FontSize = 14,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.WrapWholeWords,
+            Margin = new Thickness(0, 10, 0, 10),
+        };
         AutomationProperties.SetHeadingLevel(headTitle, AutomationHeadingLevel.Level2);
         head.Children.Add(headTitle);
         inviteButton = HeadIcon("", RoomWords.Invite, 1, () => InviteClicked?.Invoke());
@@ -121,7 +131,8 @@ sealed class RoomColumn : Grid
             Content = RoomWords.Leave,
             Height = 32,
             Padding = new Thickness(12, 0, 12, 0),
-            VerticalAlignment = VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 10, 0, 0),
         };
         leaveButton.Click += (_, _) => LeaveClicked?.Invoke();
         Grid.SetColumn(leaveButton, 3);
@@ -247,7 +258,9 @@ sealed class RoomColumn : Grid
             Height = 32,
             Padding = new Thickness(0),
             Content = new FontIcon { Glyph = glyph, FontSize = 16 },
-            VerticalAlignment = VerticalAlignment.Center,
+            // Centred on the header's first 52 px, where a wrapped name starts.
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 10, 0, 0),
         };
         ToolTipService.SetToolTip(button, name);
         AutomationProperties.SetName(button, name);

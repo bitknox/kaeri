@@ -270,6 +270,31 @@ struct RoomLeftTests {
         #expect(room.status(now: 2_000).detail == RoomCopy.areWaiting(["Mika"], 2))
     }
 
+    @Test func yourFaceOnTheFoldedBarIsWithTheRoom() {
+        // The room board's bar: folding closes your player, which the others see; your own bar
+        // still shows you with the room, and the others as they are.
+        let room = RoomModel()
+        let you = RoomMember(id: "m-ada", name: "Ada", you: true, state: .playerClosed, sinceMs: 0)
+        let ren = RoomMember(id: "m-ren", name: "Ren", you: false, state: .playerClosed, sinceMs: 0)
+        room.apply(.roomMembers([you, RoomMember(id: "m-mika", name: "Mika", you: false, state: .watching), ren]))
+        #expect(room.barLook(you, now: 0) == RoomFaceLook(ring: .with, dim: 1, pauseBadge: false, error: false))
+        #expect(room.barLook(ren, now: 0) == room.look(ren, now: 0), "only your own face")
+        #expect(room.look(you, now: 0).dim == 0.5, "the room's list keeps Player closed")
+        room.apply(.roomMembers([you, RoomMember(id: "m-mika", name: "Mika", you: false, state: .paused)]))
+        #expect(room.barLook(you, now: 0).ring == .paused)
+    }
+
+    @Test func theEditorKeepsWhatOpenedItForFocusToGoBack() {
+        // The room name board: closing the editor puts focus back on what opened it.
+        let room = RoomModel()
+        room.editName(from: .more)
+        #expect(room.naming && room.nameOpener == .more)
+        room.cancelName()
+        #expect(!room.naming && room.nameOpener == .more, "still known as the editor closes")
+        room.editName()
+        #expect(room.nameOpener == nil)
+    }
+
     @Test func someoneWhoLeftNoLongerCountsWhileTheirRowShows() {
         // F95: the engine keeps a Left member for a few seconds, for the dimmed row; the header's
         // count drops at once.

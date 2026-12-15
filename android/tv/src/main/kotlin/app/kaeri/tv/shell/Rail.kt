@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalContext
+import app.kaeri.i18n.Strings
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -68,6 +72,8 @@ fun NavigationDrawerScope.Rail(
     modifier: Modifier = Modifier,
     /** The private mode badge at the rail's foot was selected: it asks whether to turn it off. */
     onPrivate: () -> Unit = {},
+    /** A room is up: Watch together carries a water dot while it isn't current, the way back from anywhere. */
+    inRoom: Boolean = false,
 ) {
     val open = hasFocus
     Column(
@@ -90,6 +96,7 @@ fun NavigationDrawerScope.Rail(
                 destination = destination,
                 current = destination == current,
                 open = open,
+                inRoom = inRoom && destination == Destination.Together,
                 onClick = { onSelect(destination) },
                 modifier = Modifier.focusRequester(focus.requesters.getValue(destination)),
             )
@@ -103,9 +110,13 @@ fun NavigationDrawerScope.Rail(
 /**
  * One item: an icon in a pill, with its label while the rail is open. The current destination is
  * amber-light on the ground, or the amber container when open; focused, silk with a ground label.
+ * [inRoom] puts an 8 dp water dot at the icon's top end, ringed in the item's container, and says
+ * "Your room" as its state, unless the item is current.
  */
 @Composable
-private fun RailItem(destination: Destination, current: Boolean, open: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun RailItem(destination: Destination, current: Boolean, open: Boolean, onClick: () -> Unit, modifier: Modifier, inRoom: Boolean = false) {
+    val context = LocalContext.current
+    val dot = inRoom && !current
     var focused by remember { mutableStateOf(false) }
     val idle = when {
         current && open -> ObiSilk.AmberContainer
@@ -125,6 +136,7 @@ private fun RailItem(destination: Destination, current: Boolean, open: Boolean, 
             .semantics {
                 role = Role.Tab
                 selected = current
+                if (dot) stateDescription = Strings.roomPlaceYours(context)
             },
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         colors = ClickableSurfaceDefaults.colors(
@@ -140,6 +152,18 @@ private fun RailItem(destination: Destination, current: Boolean, open: Boolean, 
         Row(Modifier.heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(24.dp)) {
                 Icon(destination.icon, contentDescription = if (open) null else stringResource(destination.label), modifier = Modifier.size(24.dp))
+                if (dot) {
+                    // 8 dp at the pill's top end (9 dp in from its corner), ringed 2 dp in what's behind it.
+                    val ring = when {
+                        focused -> ObiSilk.Silk
+                        open -> ObiSilk.Raised
+                        else -> ObiSilk.Ground
+                    }
+                    Box(
+                        Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp).size(12.dp)
+                            .background(ring, CircleShape).padding(2.dp).background(ObiSilk.Water, CircleShape),
+                    )
+                }
             }
             if (open) {
                 Spacer(Modifier.width(16.dp))

@@ -38,10 +38,11 @@ sealed class RoomNameBox : Grid
     /// <summary>The text changed, after cleaning.</summary>
     public event Action? Changed;
 
-    public RoomNameBox(double width)
+    /// <param name="label">The field's name for a screen reader: Settings' says what it is, "Your name in rooms"; the room's dialog, titled so, says Name.</param>
+    public RoomNameBox(double width, string? label = null)
     {
         Width = width;
-        AutomationProperties.SetName(Box, RoomWords.NameField);
+        AutomationProperties.SetName(Box, label ?? RoomWords.NameField);
         AutomationProperties.SetFullDescription(Box, RoomWords.NameLine);
         // Narrator reads the help text after the label; the description alone it may skip.
         AutomationProperties.SetHelpText(Box, RoomWords.NameLine);
@@ -107,6 +108,9 @@ sealed class RoomNameBox : Grid
             Box.Text = clean;
             Box.SelectionStart = Math.Min(at, clean.Length);
             cleaning = false;
+            // A paste cut to fit says so.
+            if (RoomNaming.Cut(text, clean, max) is { } cut)
+                Say(cut, "room-name-cut");
         }
         ShowCount();
         Changed?.Invoke();
@@ -117,12 +121,18 @@ sealed class RoomNameBox : Grid
         var shown = RoomNaming.Count(Box.Text, max);
         count.Text = shown ?? "";
         count.Visibility = shown is null ? Visibility.Collapsed : Visibility.Visible;
+        // Read as words, "24 of 24 characters", not "24 slash 24".
+        var spoken = RoomNaming.CountSpoken(Box.Text, max);
+        AutomationProperties.SetName(count, spoken ?? "");
         Box.Padding = new Thickness(10, 5, shown is null ? 10 : 22 + shown.Length * 7, 6);
         // Said once at the limit.
         var full = RoomNaming.Length(Box.Text) >= max;
-        if (full && !toldFull && shown is not null)
-            FrameworkElementAutomationPeer.FromElement(Box)?.RaiseNotificationEvent(
-                AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantMostRecent, shown, "room-name-count");
+        if (full && !toldFull && spoken is not null)
+            Say(spoken, "room-name-count");
         toldFull = full;
     }
+
+    void Say(string text, string id) =>
+        FrameworkElementAutomationPeer.FromElement(Box)?.RaiseNotificationEvent(
+            AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantMostRecent, text, id);
 }

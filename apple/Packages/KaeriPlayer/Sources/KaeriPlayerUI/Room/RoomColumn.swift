@@ -2,6 +2,7 @@
 // glass sidebar inset 8. The room's line on top, the people under it, then the chat. Invite and
 // Details open from the header; Leave always asks (the room board, v5).
 
+import CoreText
 import KaeriDesign
 import KaeriKit
 import KaeriStore
@@ -24,6 +25,8 @@ struct RoomColumn: View {
     static let width: CGFloat = 336
     /// The column's own ground, under the conversation's top fade too.
     static let ground = Color(rgb: 0x1C2034)
+    /// What the chat keeps with an iPad's keyboard up: three lines under its top fade.
+    private static let threeLines = RoomConversation.threeLines(size: 13, gap: 7, top: 12, fade: 14, bottom: 10)
 
     var body: some View {
         RoomClock { now in
@@ -52,8 +55,14 @@ struct RoomColumn: View {
                     .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, height in talkHeight = height }
                     .modifier(RoomTopFade(ground: RoomColumn.ground, height: 14))
                     .defaultScrollAnchor(.bottom)
+                    // The newest line stays in view as an iPad's keyboard shortens the chat; with it
+                    // down, someone reading older lines stays where they are as new ones come (the
+                    // Mac too).
+                    .defaultScrollAnchor(keyboardUp ? .bottom : nil, for: .sizeChanges)
                     .scrollIndicators(.never)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    // With an iPad's keyboard up the chat keeps three whole lines; the room's line
+                    // and the people scroll in what is left (F72).
+                    .frame(minHeight: keyboardUp ? Self.threeLines : 0, maxHeight: .infinity, alignment: .bottom)
                     // Hide chat in rooms: no field; the room's own lines still say what it does.
                     if !room.chatOff { field }
                 }
@@ -453,6 +462,15 @@ struct RoomConversation: View {
     @State private var unsentWasShown = false
     /// The slots the last pass showed: the lines new at the end of this one rise together.
     @State private var shownIds: [ConversationSlot.ID] = []
+
+    /// The height that shows a conversation's three newest lines whole with the keyboard up
+    /// (F72), its top fade over the gap above them: a one-line row stands as tall as its font's
+    /// line (`lineHeight` spaces only a wrapped line's rows), the tallest row a chat line.
+    static func threeLines(size: CGFloat, gap: CGFloat, top: CGFloat, fade: CGFloat, bottom: CGFloat) -> CGFloat {
+        let font = CTFontCreateUIFontForLanguage(.system, size, nil)
+        let row = font.map { (CTFontGetAscent($0) + CTFontGetDescent($0) + CTFontGetLeading($0)).rounded(.up) } ?? size * 1.2
+        return 3 * row + 2 * gap + max(top, fade) + bottom
+    }
 
     var body: some View {
         let shown = room.showsNameHint

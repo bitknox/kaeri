@@ -106,6 +106,12 @@ impl Field {
     }
 }
 
+/// The counter's words: as shown ("24 / 24"), and as a screen reader says them ("24 of 24
+/// characters").
+fn counter_words(n: usize, max: usize) -> (String, String) {
+    (t::room_name_count(n as i64, max as i64), t::room_name_count_spoken(n as i64, max as i64))
+}
+
 /// The field's live rules on `text`: cleaned and clamped as people type or paste (a key past
 /// the limit beeps), and `counter` from 20 characters, Silk at the limit and announced once
 /// as it gets there. `changed` hears the text after each change.
@@ -117,7 +123,9 @@ fn clamp(text: &gtk::Text, max: usize, counter: &gtk::Label, changed: impl Fn(&s
             let typed = text.text();
             let n = count(&typed);
             counter.set_visible(n >= COUNT_FROM);
-            counter.set_label(&t::room_name_count(n as i64, max as i64));
+            let (shown, spoken) = counter_words(n, max);
+            counter.set_label(&shown);
+            counter.update_property(&[gtk::accessible::Property::Label(&spoken)]);
             if n >= max {
                 counter.remove_css_class("haze");
             } else {
@@ -125,7 +133,7 @@ fn clamp(text: &gtk::Text, max: usize, counter: &gtk::Label, changed: impl Fn(&s
             }
             let full = n >= max;
             if full && !at_limit.get() {
-                text.announce(&counter.label(), gtk::AccessibleAnnouncementPriority::Medium);
+                text.announce(&spoken, gtk::AccessibleAnnouncementPriority::Medium);
             }
             at_limit.set(full);
             changed(&typed);
@@ -139,6 +147,13 @@ fn clamp(text: &gtk::Text, max: usize, counter: &gtk::Label, changed: impl Fn(&s
             // What fits stays; setting it comes back here once, clean.
             if count(&typed) > max {
                 text.error_bell();
+                // A paste cut to fit is said in words, once (board B3).
+                if count(&typed) > count(&cleaned) + 1 {
+                    text.announce(
+                        &t::room_name_cut(max as i64),
+                        gtk::AccessibleAnnouncementPriority::Medium,
+                    );
+                }
             }
             text.set_text(&cleaned);
             text.set_position(-1);
@@ -162,7 +177,11 @@ pub fn settings_row(ctx: &Rc<crate::window::Ctx>) -> adw::EntryRow {
     counter.set_visible(false);
     row.add_suffix(&counter);
     if let Some(text) = &text {
-        text.update_property(&[gtk::accessible::Property::Description(&t::room_name_line())]);
+        // Labelled as the row reads, Your name in rooms (board B3).
+        text.update_property(&[
+            gtk::accessible::Property::Label(&t::room_name_title()),
+            gtk::accessible::Property::Description(&t::room_name_line()),
+        ]);
         clamp(text, kaeri_room::name::MAX, &counter, |_| {});
     }
     // The engine's word: the name chosen in the row, the device's kind as its placeholder.
@@ -268,6 +287,34 @@ mod tests {
         // e + combining acute, and a flag of two regional indicators.
         assert_eq!(count("e\u{301}"), 1);
         assert_eq!(count("\u{1F1EF}\u{1F1F5}"), 1);
+    }
+
+    /// Board B3: the counter reads "24 / 24" and is named "24 of 24 characters" for a screen
+    /// reader, shown from 20 characters; the Settings field is labelled Your name in rooms.
+    #[test]
+    fn the_counter_is_named_in_words_and_shows_from_twenty() {
+        assert_eq!(
+            counter_words(24, 24),
+            ("24 / 24".to_owned(), "24 of 24 characters".to_owned())
+        );
+        crate::gtk_test::run(|| {
+            let field = Field::new(&RoomNameView {
+                device: "Linux computer".into(),
+                max: 24,
+                ..RoomNameView::default()
+            });
+            field.set(&"a".repeat(19));
+            assert!(!field.counter.is_visible(), "19: no count");
+            field.set(&"a".repeat(20));
+            assert!(field.counter.is_visible(), "20: the count");
+            assert!(
+                gtk::test_accessible_has_property(
+                    &field.counter,
+                    gtk::AccessibleProperty::Label
+                ),
+                "the counter has a spoken name"
+            );
+        });
     }
 
     #[test]

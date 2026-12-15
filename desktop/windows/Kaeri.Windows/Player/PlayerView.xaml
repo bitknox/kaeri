@@ -56,6 +56,18 @@
       <Image x:Name="HeldPicture" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"
              AutomationProperties.AccessibilityView="Raw" />
 
+      <!-- A roll-on's loading line along the held frame's top edge, from 1 s while the next
+           episode is slow to come: the starting screen's 2 px line, without the screen. -->
+      <Grid x:Name="RollLine" Height="2" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"
+            SizeChanged="OnRollLineSized" AutomationProperties.AccessibilityView="Raw">
+        <Rectangle Fill="{ThemeResource SilkBrush}" Opacity="0.14" />
+        <Rectangle x:Name="RollStretch" Fill="{ThemeResource AmberBrush}" HorizontalAlignment="Left">
+          <Rectangle.RenderTransform>
+            <TranslateTransform x:Name="RollShift" />
+          </Rectangle.RenderTransform>
+        </Rectangle>
+      </Grid>
+
       <!-- The controls on a 35% dim of the ground, collapsed when they fade so nothing sits
            over the video. -->
       <Grid x:Name="Chrome" Background="{ThemeResource PlayerScrimBrush}">

@@ -28,7 +28,7 @@ use tokio::sync::mpsc;
 
 use crate::{
     outbox::Outbox,
-    playback::seat::{SeatCue, SeatMessage, SeatReport},
+    playback::seat::{MovingOn, SeatCue, SeatMessage, SeatReport},
     room_chat::Chat,
     services::Services,
     state::EngineState,
@@ -74,8 +74,10 @@ enum Control {
     UpNextPoint(Ep),
     /// The app went to the background or came back.
     Phase(kaeri_model::command::AppState),
-    /// The network path changed: open the sockets again.
-    Network,
+    /// The network path changed: open the sockets again. `offline`: to no network at all.
+    Network {
+        offline: bool,
+    },
     /// This device's name changed in Settings: `name` is the one to go by now, the device's
     /// kind when `chosen` is false.
     Rename {
@@ -387,6 +389,18 @@ fn message_kind(m: &Message) -> String {
     said.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default().to_owned()
 }
 
+/// Who wrote a body, for the session log: the member's name once known here, else the start of
+/// their member id, which later lines name; a look as one, never a member (R1r, E15/E16: both
+/// read "Someone").
+fn log_from(name: Option<&str>, mid: &str, look: bool) -> String {
+    let id: String = mid.chars().take(8).collect();
+    match name {
+        _ if look => format!("look:{id}"),
+        Some(name) => named(name),
+        None => format!("mid:{id}"),
+    }
+}
+
 /// A built-in relay list as Settings shows it. Testing builds (the apps' Fixtures, shots) show
 /// made-up hosts, never real ones, unless the cross-device session asked for the real ones.
 fn shown(list: &[&str; 3]) -> Vec<String> {
@@ -690,9 +704,9 @@ pub fn app_phase(phase: kaeri_model::command::AppState, engine: &EngineState) {
 }
 
 /// The network path changed: the room's sockets open again at once.
-pub fn network_changed(engine: &EngineState) {
+pub fn network_changed(engine: &EngineState, offline: bool) {
     if let Some(running) = going(engine) {
-        let _ = running.control.send(Control::Network);
+        let _ = running.control.send(Control::Network { offline });
     }
 }
 
@@ -770,6 +784,12 @@ enum Start {
 /// F25c): relays can hand a late pause and its play over in two deliveries, and the player was
 /// told to pause, then to play. Within it, they go to the player once, where the room ends.
 const LATE_COALESCE_MS: u64 = 300;
+
+/// After this device refreshes its relays (back in the app, a network path change), how long
+/// their reopening reads as nothing: a pool closes every socket at once and opens them again
+/// within half a second (0.6.1 A4, E22: the room read Reconnecting and "2 of 3 relays aren't
+/// answering" for a reopen it made itself). Still down after it, it is an outage.
+const REFRESH_GRACE_MS: i64 = 3_000;
 
 /// Back on a relay after an outage, how long what is heard is held to be taken in the order it
 /// was written (session F54): the relays' stored events, newest first, and the answers to this
@@ -936,10 +956,13 @@ fn begin(
         tx: tx.clone(),
         hidden: engine.config.effective().room.hide_chat,
         name_chosen,
+        kind: engine.room_kind.map(crate::options::RoomKind::word),
         spares: spares(engine),
         held: held.clone(),
         place: place.clone(),
         looks: engine.room_looks.clone(),
+        party: services.party.clone(),
+        slot: services.slot.clone(),
     };
     let episodes = Episodes::default();
     // A new room started from the episode this device plays: the room waits for that player's
@@ -971,8 +994,62 @@ struct Env {
     place: Place,
     /// Whether the person set this device's name; else the room knows it by its kind.
     name_chosen: bool,
+    /// This device's kind's word on the wire, when the app said it ([`crate::options::RoomKind`]).
+    kind: Option<&'static str>,
     /// This device's own looks, whose words a join hears as its own (session F96).
     looks: OwnLooks,
+    /// Where playbacks find the room, and the window a playback keeps for the room's Up next.
+    party: crate::playback::seat::PartyHub,
+    slot: crate::playback::slot::PlayerSlot,
+}
+
+/// The player window kept for the room's Up next (F119), as the room's task sees it: a
+/// playback of the room's episode that plays to its end keeps its window while the room's Up
+/// next will move everyone on, and the room's move on plays the next episode in it. A window
+/// kept for a move on the room no longer makes closes at once, not after the two minutes a
+/// kept window waits at most; so does one the room leaves behind.
+struct KeptForUpNext {
+    party: crate::playback::seat::PartyHub,
+    slot: crate::playback::slot::PlayerSlot,
+    /// Where the room's Up next will take everyone, as last said.
+    said: Option<MovingOn>,
+    /// The episode the room moved on to, whose play takes the kept window.
+    moved_to: Option<(AnilistId, String)>,
+}
+
+impl KeptForUpNext {
+    fn new(
+        party: crate::playback::seat::PartyHub,
+        slot: crate::playback::slot::PlayerSlot,
+    ) -> Self {
+        Self { party, slot, said: None, moved_to: None }
+    }
+
+    /// Say where the room's Up next will take everyone now, from the room's episode `ep`.
+    fn say(&mut self, now: Option<MovingOn>, ep: Option<(AnilistId, String)>) {
+        if now == self.said {
+            return;
+        }
+        let was = std::mem::replace(&mut self.said, now.clone());
+        self.party.set_moving_on(now);
+        // Moved on to the episode the window was kept for: the room's play of it takes it.
+        if was.is_some_and(|was| ep.as_ref() == Some(&was.to)) {
+            self.moved_to = ep;
+            return;
+        }
+        if self.moved_to.is_some() && self.moved_to != ep {
+            self.moved_to = None;
+        }
+        if self.moved_to.is_none() {
+            self.slot.release_party();
+        }
+    }
+}
+
+impl Drop for KeptForUpNext {
+    fn drop(&mut self) {
+        self.slot.release_party();
+    }
 }
 
 /// Look into a room without anyone seeing: an invite's, or a recent room's (`room_id`).
@@ -1057,11 +1134,17 @@ async fn info(meta: &Meta, ep: &Ep, fallback: Option<&str>) -> RoomEpisodeInfo {
             .as_ref()
             .map(|m| m.title.display().to_owned())
             .or_else(|| fallback.map(str::to_owned))
-            .unwrap_or_else(|| format!("Title {id}")),
+            .unwrap_or_else(|| stand_in_title(id)),
         name: None,
         banner_url: media.as_ref().and_then(|m| m.banner_image.clone()),
         cover_url: media.as_ref().and_then(|m| m.cover_image.best().map(str::to_owned)),
     }
+}
+
+/// The card's words for a title no lookup or invite named. Never passed on in an invite: the
+/// invitee would show it in place of its own lookup's fallback (session F107).
+fn stand_in_title(id: AnilistId) -> String {
+    format!("Title {id}") // i18n-skip: a stand-in id, shown only until a lookup lands
 }
 
 fn ep_of(e: &RoomEpisode) -> Ep {
@@ -1129,6 +1212,7 @@ fn member_of(
         {
             Reason::Buffering => Word::Buffering,
             Reason::Loading | Reason::Seeking => Word::Loading,
+            Reason::Reconnecting => Word::Reconnecting,
         },
         (word, _) => word,
     };
@@ -1146,7 +1230,18 @@ fn member_of(
         you: m.mid == room.me(),
         state: word_state(word),
         // A waited member's row counts from the wait's start, as the room's line does.
-        since_ms: Some(waited.as_ref().map_or_else(|| m.since(), |w| w.since)),
+        // One on its way after a roll counts from the roll (0.6.1 E11); one carried past with
+        // no live word of its own, from the carry-on (E12).
+        since_ms: Some(waited.as_ref().map_or_else(
+            || {
+                room.on_the_way(m, now)
+                    .then(|| room.rolled_at())
+                    .flatten()
+                    .or_else(|| room.coming_since(m))
+                    .unwrap_or_else(|| m.since())
+            },
+            |w| w.since,
+        )),
         behind_s: behind,
         episode: (word == Word::OtherEpisode)
             .then(|| m.status.ep.as_ref().map(episode_of))
@@ -1163,6 +1258,7 @@ fn reason(reason: Reason) -> WaitReason {
         Reason::Loading => WaitReason::Loading,
         Reason::Seeking => WaitReason::Seeking,
         Reason::Buffering => WaitReason::Buffering,
+        Reason::Reconnecting => WaitReason::Reconnecting,
     }
 }
 
@@ -1227,7 +1323,15 @@ struct Task {
     /// The room's episode, with its words.
     infos: HashMap<Ep, RoomEpisodeInfo>,
     pending_infos: Vec<tokio::sync::oneshot::Receiver<RoomEpisodeInfo>>,
+    /// The relays as shown: as heard, except that one down only for this device's own refresh
+    /// still reads as it did ([`REFRESH_GRACE_MS`]).
     relays: Vec<RelayHealth>,
+    /// The relays as heard.
+    relays_heard: Vec<RelayHealth>,
+    /// When this device last refreshed its relays ([`Task::reopen`]).
+    refreshed_at: Option<i64>,
+    /// None up since a refresh, within its grace: not taken for an outage yet.
+    refresh_down: bool,
     connection: RoomConnection,
     last_sent: i64,
     /// What the player was last told, paused or not, and whether its samples caught up.
@@ -1330,8 +1434,13 @@ struct Task {
     replays: Vec<kaeri_room::wire::Body>,
     /// The room's episode and the next, for the engine's plays.
     episodes: Episodes,
+    /// The window kept for the room's Up next.
+    kept: KeptForUpNext,
     /// What recent rooms last kept of this room: its id, episode, title and who was there.
     remembered: Option<(String, Ep, String, Vec<String>)>,
+    /// This device is writing a rejoined room's start again on its kept episode, alone: the
+    /// line says it picked the room up, not that it started one.
+    picking_up: bool,
 }
 
 impl Task {
@@ -1350,6 +1459,12 @@ impl Task {
 
     fn name_of(&self, mid: &str) -> String {
         self.room.member(mid).map_or_else(|| "Someone".to_owned(), |m| named(&m.name))
+    }
+
+    /// Who wrote `body`, for the session log.
+    fn log_from(&self, body: &Body) -> String {
+        let look = matches!(body.m, Message::SyncReq { peek: true, .. });
+        log_from(self.room.member(&body.mid).map(|m| m.name.as_str()), &body.mid, look)
     }
 
     fn who(&self, mid: &str) -> String {
@@ -1611,6 +1726,9 @@ impl Task {
                     .then_some(RoomMessageKind::Seeked { by, from, to: new.pos })
             }
             Cause::SkipOpening => Some(RoomMessageKind::SkippedOpening { by }),
+            Cause::Episode if old.is_none() && self.picking_up => {
+                Some(RoomMessageKind::PickedUp { by, episode: new.ep.1.clone() })
+            }
             Cause::Episode if old.is_none() => {
                 Some(RoomMessageKind::Started { by, episode: new.ep.1.clone() })
             }
@@ -1692,7 +1810,11 @@ impl Task {
                 } else {
                     RoomStartKind::Start
                 };
-                self.chat.new_episode();
+                // The roll's line went out with the last episode's marks (E20): the column
+                // hears again without them, or their ticks stay on the next one's timeline.
+                if self.chat.new_episode() {
+                    self.say(Event::RoomChat(self.chat.conversation()));
+                }
                 self.status.ue = false;
                 self.no_source = false;
                 self.say(Event::RoomStarted {
@@ -1915,6 +2037,11 @@ impl Task {
         let now = self.now();
         let room = &self.room;
         let head = room.playhead();
+        // Paused, the place was last moved by a seek or a skip of someone who didn't pause it.
+        let mover = head
+            .filter(|h| !h.play && matches!(h.cause, Cause::Seek | Cause::SkipOpening))
+            .map(|h| &h.by)
+            .filter(|by| head.and_then(wire::Playhead::pauser) != Some(*by));
         let waited = room.waited(now);
         let waiting: Vec<PausedFor> = waited
             .iter()
@@ -1966,10 +2093,12 @@ impl Task {
             // An invite made with no name set carries none: "You're invited", not "Mac invited
             // you".
             by: self.env.name_chosen.then(|| self.name.clone()),
+            // Rebuilt with every view, so the title comes in once its lookup lands (F107); a
+            // stand-in from a failed one is no title.
             title: head
                 .and_then(|h| self.infos.get(&h.ep))
-                .map(|i| i.title.clone())
-                .filter(|t| !t.is_empty()),
+                .filter(|i| !i.title.is_empty() && i.title != stand_in_title(i.id))
+                .map(|i| i.title.clone()),
             episode: head.map(|h| h.ep.1.clone()),
         };
         RoomView {
@@ -1998,11 +2127,14 @@ impl Task {
             playing: room.playing(),
             before_play: room.before_play(),
             starts_at_ms: room.starts_at(),
-            // Kept through a seek or a new episode while paused (session F68).
+            // Kept through a seek or a new episode while paused (session F68); the place goes to
+            // whoever moved it (E10).
             paused_by: head.and_then(wire::Playhead::pauser).map(|by| self.name_of(by)),
             paused_by_you: head
                 .and_then(wire::Playhead::pauser)
                 .is_some_and(|by| *by == self.me),
+            moved_by: mover.filter(|by| **by != self.me).map(|by| self.name_of(by)),
+            moved_by_you: mover.is_some_and(|by| *by == self.me),
             position: room.position(now),
             position_at_ms: now,
             wait_shown_at_ms: oldest.map(|at| at + kaeri_room::room::WAIT_SHOWN_AFTER),
@@ -2137,10 +2269,21 @@ impl Task {
         }
     }
 
-    /// The room's episode and its next, for [`play_in_room`] on the engine's side.
-    fn publish_episodes(&self) {
+    /// The room's episode and its next, for [`play_in_room`] on the engine's side, and where
+    /// its Up next will take everyone, for the playback's window (see [`KeptForUpNext`]).
+    fn publish_episodes(&mut self) {
         let now = self.room.playhead().map(|h| (h.ep.clone(), h.next.clone()));
         *self.episodes.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = now;
+        let head = self.room.playhead();
+        let ep = head.map(|h| (AnilistId::new(h.ep.0), h.ep.1.clone()));
+        let moving_on = head
+            .filter(|h| !matches!(h.up, Up::Cancelled))
+            .and_then(|h| Some((h, h.next.as_ref()?)))
+            .map(|(h, next)| MovingOn {
+                from: (AnilistId::new(h.ep.0), h.ep.1.clone()),
+                to: (AnilistId::new(next.0), next.1.clone()),
+            });
+        self.kept.say(moving_on, ep);
     }
 
     fn refresh(&mut self) {
@@ -2354,6 +2497,28 @@ impl Task {
         self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
     }
 
+    /// [`Task::ask_place`] on a return to the app, or after this device's own refresh of its
+    /// relays: nothing went wrong, so its own row keeps reading as it did (0.6.1 A4).
+    fn ask_again(&mut self, now: i64) {
+        self.place_asked = now;
+        self.room.ask_again();
+        self.send(Message::SyncReq { nonce: random_hex(8), peek: false });
+    }
+
+    /// The relays' sockets open again at once (back in the app, a network path change). Their
+    /// reopening reads as nothing for [`REFRESH_GRACE_MS`].
+    fn reopen(&mut self, now: i64) {
+        if session_log() {
+            tracing::info!(target: kaeri_room::SESSION, "relays reopen");
+        }
+        self.refreshed_at = Some(now);
+        let _ = self.link.out.send(Out::Refresh);
+    }
+
+    fn in_refresh(&self, now: i64) -> bool {
+        self.refreshed_at.is_some_and(|at| now - at <= REFRESH_GRACE_MS)
+    }
+
     /// The catch-up after an outage is over: what was held goes in, in the order it was written,
     /// and the player is told only where it ends.
     fn catch_up_done(&mut self) {
@@ -2418,12 +2583,9 @@ impl Task {
                     // The asks it held back, unsure, are answered now and at once: the next in
                     // turn takes this place, not one of its own (F74 review; F88b: in the order,
                     // the answer came up to 400 ms late, and the next could take its own).
-                    let held: Vec<String> = self
-                        .asked_by
-                        .values()
-                        .filter(|(at, _)| now - at <= ASKED_FRESH_MS)
-                        .map(|(_, nonce)| nonce.clone())
-                        .collect();
+                    let held = held_in_turn(&self.asked_by, now, |mid| {
+                        self.room.member(mid).is_some_and(|m| m.status.jn)
+                    });
                     for nonce in held {
                         self.room.answer_now(&nonce, now);
                     }
@@ -2478,7 +2640,32 @@ impl Task {
             }
             keep
         });
+        // A refresh's grace is over: relays still down read as they are, and none up is an
+        // outage, asked through as any other once one is back.
+        if !self.in_refresh(now) {
+            if std::mem::take(&mut self.refresh_down) {
+                self.connection = RoomConnection::Reconnecting { relays_up: 0 };
+            }
+            if self.relays != self.relays_heard {
+                self.relays = self.relays_heard.clone();
+            }
+        }
         self.refresh();
+    }
+
+    /// The relays as shown at `now`: as heard, except that within a refresh's grace one heard
+    /// down that read healthy still reads so.
+    fn relays_shown(&self, now: i64) -> Vec<RelayHealth> {
+        if !self.in_refresh(now) {
+            return self.relays_heard.clone();
+        }
+        self.relays_heard
+            .iter()
+            .map(|r| {
+                let was = self.relays.iter().find(|o| o.url == r.url && o.healthy);
+                if r.healthy { r.clone() } else { was.cloned().unwrap_or_else(|| r.clone()) }
+            })
+            .collect()
     }
 
     fn on_heard(&mut self, heard: Heard) {
@@ -2514,7 +2701,7 @@ impl Task {
                         target: kaeri_room::SESSION,
                         "dropped {} from={} t={} why=retired key",
                         message_kind(&body.m),
-                        self.name_of(&body.mid),
+                        self.log_from(&body),
                         body.t,
                     );
                 }
@@ -2562,7 +2749,7 @@ impl Task {
                         target: kaeri_room::SESSION,
                         "heard {} from={} t={} late_ms={} st={:?}",
                         message_kind(&body.m),
-                        self.name_of(&body.mid),
+                        self.log_from(&body),
                         body.t,
                         now - body.t,
                         body.st.s,
@@ -2611,7 +2798,7 @@ impl Task {
                         tracing::info!(
                             target: kaeri_room::SESSION,
                             "dropped Heartbeat from={} t={} why=late late_ms={late}",
-                            self.name_of(&body.mid),
+                            self.log_from(&body),
                             body.t,
                         );
                     }
@@ -2628,7 +2815,7 @@ impl Task {
                 }
                 let mover = matches!(body.m, Message::Leave).then(|| body.mid.clone());
                 let before = session_log().then(|| self.room.relays().to_vec());
-                let from = session_log().then(|| self.name_of(&body.mid));
+                let from = session_log().then(|| self.log_from(&body));
                 // A seek heard is said from where the room had played to, not from its last
                 // playhead's place: "jumped from 10:05" for a seek from 10:31, 26 s after the
                 // room resumed at 10:05.
@@ -2690,30 +2877,45 @@ impl Task {
                 // (session F67).
                 let was_down = self.ever_up
                     && matches!(self.connection, RoomConnection::Reconnecting { .. });
-                self.ever_up |= relays_up > 0;
                 let now = self.now();
+                // None up for this device's own refresh is no outage within its grace: the room
+                // doesn't read Reconnecting for it (0.6.1 A4, E22). See `tick` for after it.
+                let own_refresh = self.ever_up && !was_down && self.in_refresh(now);
+                self.ever_up |= relays_up > 0;
                 if relays_up == 0 {
                     self.down_since.get_or_insert(now);
                 } else if let Some(since) = self.down_since.take() {
                     // What was kept for a relay leaves now: its echo is due from now (F77b).
                     self.room.writes_left(now, since);
                 }
-                if was_down && relays_up > 0 && self.joined {
+                let reopened = relays_up > 0 && std::mem::take(&mut self.refresh_down);
+                if relays_up == 0 && own_refresh {
+                    self.refresh_down = true;
+                }
+                if (was_down || reopened) && relays_up > 0 && self.joined {
                     // What was said meanwhile comes now, newest first: held, and taken in the
                     // order it was written (see `catch_up_done`).
                     let until = self.now() + CATCH_UP_MS;
                     self.catch_up.get_or_insert((until, Vec::new()));
                     self.send(Message::Status);
                     let now = self.now();
-                    self.ask_place(now);
+                    if was_down {
+                        self.ask_place(now);
+                    } else if self.refreshed_at.is_some_and(|at| self.place_asked < at) {
+                        // A return asked already, as the refresh began; its ask went out on
+                        // the reopened sockets.
+                        self.ask_again(now);
+                    }
                 }
-                self.connection = if relays_up == 0 {
-                    RoomConnection::Reconnecting { relays_up: 0 }
-                } else if self.joined {
-                    RoomConnection::Connected
-                } else {
-                    RoomConnection::Joining
-                };
+                if !self.refresh_down {
+                    self.connection = if relays_up == 0 {
+                        RoomConnection::Reconnecting { relays_up: 0 }
+                    } else if self.joined {
+                        RoomConnection::Connected
+                    } else {
+                        RoomConnection::Joining
+                    };
+                }
             }
             Heard::Relays(list) => {
                 // A bit per room relay that works here, and the round trip, in every status.
@@ -2725,9 +2927,9 @@ impl Task {
                     .fold(0u8, |bits, (i, _)| bits | (1 << i));
                 let rtt = list.iter().filter_map(|r| r.rtt_ms).min().unwrap_or(0);
                 if session_log()
-                    && (self.relays.len() != list.len()
+                    && (self.relays_heard.len() != list.len()
                         || self
-                            .relays
+                            .relays_heard
                             .iter()
                             .zip(&list)
                             .any(|(was, now)| was.url != now.url || was.healthy != now.healthy))
@@ -2751,10 +2953,12 @@ impl Task {
                 }
                 self.status.ok = ok;
                 self.status.rtt = rtt.min(u32::from(u16::MAX)) as u16;
-                self.relays = list
+                self.relays_heard = list
                     .into_iter()
                     .map(|r| RelayHealth { url: r.url, healthy: r.healthy, rtt_ms: r.rtt_ms })
                     .collect();
+                let now = self.now();
+                self.relays = self.relays_shown(now);
             }
             Heard::Flushed => self.say(Event::RoomFlushed),
             Heard::Backdate { mid, ms } => self.room.backdate(&mid, ms),
@@ -3071,13 +3275,30 @@ impl Task {
                     }
                     Sampled::Pressed(true) => {
                         self.last_pause_at = Some(self.now());
+                        // The room rests where the viewer stopped the player, not where the room
+                        // had played on to by the time the press came (session F108, R1r: the
+                        // iPad rested 0.27 s short of its own room's pause, the others moved
+                        // there). Everyone else is moved to it as to any pause; the pauser's
+                        // frame stays put. A player far from the room (behind, still loading) is
+                        // not where the room is: the room keeps its own place, and the player
+                        // goes there.
+                        let room_at = self.room.position(now);
+                        let near = room_at
+                            .is_none_or(|r| (position - r).abs() <= kaeri_room::drift::LANDED);
                         self.write(
                             |h| {
                                 h.play = false;
                                 h.cause = Cause::Pause;
+                                if near {
+                                    h.pos = position;
+                                }
                             },
                             None,
                         );
+                        if !near && let Some(at) = room_at {
+                            self.drift.cued_seek(at, now);
+                            self.cue(SeatCue::Seek { to: at, cue: None });
+                        }
                     }
                     Sampled::Pressed(false) => self.play(),
                 }
@@ -3183,10 +3404,10 @@ impl Task {
                     Status { bg: false, hb: 15, rejoin: before.s.player_open(), ..before };
                 self.status_at = now;
                 self.room.set_status(self.status.clone(), now);
-                let _ = self.link.out.send(Out::Refresh);
+                self.reopen(now);
                 if self.joined {
                     self.send(Message::Status);
-                    self.ask_place(now);
+                    self.ask_again(now);
                 }
                 // A RoomStarted said while the app couldn't act on it is said again, as soon as
                 // the player reports still being on another episode (F77b).
@@ -3291,8 +3512,15 @@ impl Task {
         // desktop keys within 1 s of a resume was dropped, and the seat read Player closed).
         let owed = last && seeked;
         if !asked && settling && !owed {
+            // A player settling lands near the room (Linux's 2.25 to 2.58 s): a seek further
+            // from the room's place than a jump is the viewer's, made in the moment after the
+            // write (session F121: a scrub let go as the room's seek reached the player).
+            let far = |to: f64| {
+                room.is_some_and(|(at, _)| (to - at).abs() > kaeri_room::drift::JUMP_THRESHOLD)
+            };
             acts.retain(|act| {
-                let settling = matches!(act, kaeri_room::drift::Act::ViewerSeek(_));
+                let settling =
+                    matches!(act, kaeri_room::drift::Act::ViewerSeek(to) if !far(*to));
                 if settling && session_log() {
                     tracing::info!(target: kaeri_room::SESSION, "dropped ViewerSeek why=settling pos={position:.3}");
                 }
@@ -3758,6 +3986,7 @@ impl Task {
         self.link = link;
         self.target = target;
         self.room = Room::new(&self.me, &self.name, &self.session, now);
+        self.room.set_my_kind(self.env.kind.unwrap_or_default());
         self.room.set_relays(self.target.relays.clone(), 0);
         self.room.set_status(self.status.clone(), now);
         self.chat = Chat::new(self.env.hidden);
@@ -3913,6 +4142,7 @@ impl Task {
             && let Some(ep) = self.target.kept.clone()
         {
             let next = next_of(&ep);
+            self.picking_up = true;
             self.write(
                 |h| {
                     h.cause = Cause::Episode;
@@ -3921,6 +4151,7 @@ impl Task {
                 },
                 Some(ep),
             );
+            self.picking_up = false;
         }
         false
     }
@@ -3946,6 +4177,18 @@ impl Task {
     fn answer_due(&mut self) {
         let now = self.now();
         for nonce in self.room.answers_due(now) {
+            // Which ask each answer is for, in the order they go (session F98): by member id.
+            if session_log() {
+                let asker =
+                    self.asked_by.iter().find(|(_, (_, n))| *n == nonce).map(|(m, _)| m);
+                tracing::info!(
+                    target: kaeri_room::SESSION,
+                    "answer to={} jn={} nonce={}",
+                    asker.map_or("-", |m| m.get(..8).unwrap_or(m)),
+                    asker.and_then(|m| self.room.member(m)).is_some_and(|m| m.status.jn),
+                    nonce.get(..8).unwrap_or(&nonce),
+                );
+            }
             let answer = self.room.sync_answer(&nonce, now);
             self.send(answer);
         }
@@ -3977,7 +4220,17 @@ impl Task {
         let name = self.name.clone();
         let idpk = self.identity.pubkey();
         let idsig = self.identity.prove(&self.session, &self.link.room_id);
-        self.send(Message::Hello { name, app: APP.into(), caps: Vec::new(), idpk, idsig });
+        let caps = self.caps();
+        self.send(Message::Hello { name, app: APP.into(), caps, idpk, idsig });
+    }
+
+    /// What this device's Hello says of it besides its name: its kind (0.6.1 E17).
+    fn caps(&self) -> Vec<String> {
+        self.env
+            .kind
+            .map(|k| format!("{}{k}", kaeri_room::wire::CAP_KIND))
+            .into_iter()
+            .collect()
     }
 
     fn hello(&mut self) {
@@ -3989,7 +4242,8 @@ impl Task {
         let idpk = self.identity.pubkey();
         let idsig = self.identity.prove(&self.session, &self.link.room_id);
         self.room.set_my_proof(&idpk, &idsig);
-        self.send(Message::Hello { name, app: APP.into(), caps: Vec::new(), idpk, idsig });
+        let caps = self.caps();
+        self.send(Message::Hello { name, app: APP.into(), caps, idpk, idsig });
     }
 
     /// This device is the room's first member.
@@ -4052,6 +4306,24 @@ impl Task {
     }
 }
 
+/// The fresh asks held back while unsure, in the turns' order (session F98): members before
+/// joiners, then by member id, as [`Task::all_unsure`] orders the turns. Answered in a hash
+/// map's order, a later joiner's answer could go before the next in turn's and leave it to take
+/// a place of its own.
+fn held_in_turn(
+    asked_by: &HashMap<Mid, (i64, String)>,
+    now: i64,
+    joiner: impl Fn(&Mid) -> bool,
+) -> Vec<String> {
+    let mut held: Vec<(bool, &Mid, &String)> = asked_by
+        .iter()
+        .filter(|(_, (at, _))| now - at <= ASKED_FRESH_MS)
+        .map(|(mid, (_, nonce))| (joiner(mid), mid, nonce))
+        .collect();
+    held.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    held.into_iter().map(|(_, _, nonce)| nonce.clone()).collect()
+}
+
 use kaeri_room::wire::Playhead;
 
 fn from_wire(reaction: wire::Reaction) -> Reaction {
@@ -4096,6 +4368,8 @@ pub(crate) fn words(kind: &RoomMessageKind) -> String {
     match kind {
         K::Started { by, episode } if *by == you => t::room_chat_you_started(episode),
         K::Started { by, episode } => t::room_chat_started(by, episode),
+        K::PickedUp { by, episode } if *by == you => t::room_chat_you_picked_up(episode),
+        K::PickedUp { by, episode } => t::room_chat_picked_up(by, episode),
         K::Joined { name } => t::room_chat_joined(name),
         K::Left { name } => t::room_chat_left(name),
         K::Paused { by, at } if *by == you => t::room_chat_you_paused(&clock(*at)),
@@ -4115,6 +4389,7 @@ pub(crate) fn words(kind: &RoomMessageKind) -> String {
                 WaitReason::Loading => t::room_chat_paused_for_loading(&names),
                 WaitReason::Seeking => t::room_chat_paused_for_seeking(&names),
                 WaitReason::Buffering => t::room_chat_paused_for_buffering(&names),
+                WaitReason::Reconnecting => t::room_chat_paused_for_reconnecting(&names),
             }
         }
         K::CarriedOn { by, past } => t::room_chat_carried_on(by, &and(past)),
@@ -4162,6 +4437,7 @@ async fn run(
     let me = identity.mid();
     let session = link.session.pubkey();
     let hidden = env.hidden;
+    let kept = KeptForUpNext::new(env.party.clone(), env.slot.clone());
     let mut task = Task {
         env,
         name: name.clone(),
@@ -4194,6 +4470,9 @@ async fn run(
         infos: HashMap::new(),
         pending_infos: Vec::new(),
         relays: Vec::new(),
+        relays_heard: Vec::new(),
+        refreshed_at: None,
+        refresh_down: false,
         connection: RoomConnection::Joining,
         last_sent: now,
         pause: PlayerPause::default(),
@@ -4224,6 +4503,7 @@ async fn run(
         joined: false,
         rehello_at: None,
         unanswered_since: None,
+        picking_up: false,
         came_t: None,
         replaced: false,
         synced: false,
@@ -4238,8 +4518,10 @@ async fn run(
         alive_stamped: 0,
         replays: Vec::new(),
         episodes,
+        kept,
         remembered: None,
     };
+    task.room.set_my_kind(task.env.kind.unwrap_or_default());
     task.room.set_relays(task.target.relays.clone(), 0);
     // A playback going takes its seat first: starting from the player keeps it. The player of
     // the episode a new room starts from is waited for (a slow device's player can be busy a
@@ -4338,8 +4620,15 @@ async fn run(
                     let _ = done.send(());
                     return;
                 }
-                Some(Control::Network) => {
-                    let _ = task.link.out.send(Out::Refresh);
+                Some(Control::Network { offline }) => {
+                    if offline {
+                        // Gone: no grace, the sockets closing are the outage.
+                        task.refreshed_at = None;
+                        let _ = task.link.out.send(Out::Refresh);
+                    } else {
+                        let now = task.now();
+                        task.reopen(now);
+                    }
                 }
                 Some(Control::Rename { name, chosen }) => {
                     task.rename(&name, chosen);
@@ -4514,6 +4803,54 @@ enum Sampled {
     Pressed(bool),
     /// Send the player its told state again.
     Again(bool),
+}
+
+#[cfg(test)]
+mod held_asks_tests {
+    use std::collections::HashMap;
+
+    use super::{ASKED_FRESH_MS, held_in_turn};
+
+    /// Session F98: the asks a device held while unsure are answered in the turns' order,
+    /// members before joiners and then by member id, never in a hash map's order.
+    #[test]
+    fn held_asks_are_answered_in_the_turns_order() {
+        let now = 100_000;
+        let mut asked_by = HashMap::new();
+        let mids = ["m07", "j02", "m01", "j09", "m04", "j05", "m10", "j03"];
+        for (i, mid) in mids.iter().enumerate() {
+            asked_by.insert((*mid).to_owned(), (now - 1_000 - i as i64, format!("n-{mid}")));
+        }
+        // Too old to say its device is still unsure: not answered.
+        asked_by.insert("m00".to_owned(), (now - ASKED_FRESH_MS - 1, "n-m00".to_owned()));
+        let held = held_in_turn(&asked_by, now, |mid| mid.starts_with('j'));
+        assert_eq!(
+            held,
+            ["n-m01", "n-m04", "n-m07", "n-m10", "n-j02", "n-j03", "n-j05", "n-j09"],
+            "answered in the turns' order"
+        );
+    }
+}
+
+#[cfg(test)]
+mod log_from_tests {
+    use super::log_from;
+
+    /// R1r (0.6.1, E15/E16): the session log read "from=Someone" for a look, and for a member
+    /// before their name came. It names a member once known, and says the member id until then;
+    /// a look, a member of no one's, is said to be one.
+    #[test]
+    fn the_session_log_names_who_wrote_by_name_member_id_or_as_a_look() {
+        assert_eq!(log_from(Some("Juniper"), "4f2a9c01d3e5b7a8", false), "Juniper");
+        assert_eq!(log_from(None, "4f2a9c01d3e5b7a8", false), "mid:4f2a9c01");
+        assert_eq!(log_from(None, "77c0ffee12345678", true), "look:77c0ffee");
+        assert_eq!(log_from(None, "ab", false), "mid:ab", "a short id whole");
+        assert_eq!(
+            log_from(None, "ééééééééé", false),
+            "mid:éééééééé",
+            "never cut mid-character"
+        );
+    }
 }
 
 #[cfg(test)]

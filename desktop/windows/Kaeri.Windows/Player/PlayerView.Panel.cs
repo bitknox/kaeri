@@ -1692,23 +1692,8 @@ public sealed partial class PlayerView
     /// <summary>The picture on screen as a switch began loading, copied off the UI thread.</summary>
     internal void TookSnapshot(FfiSnapshot shot)
     {
-        if (shot.Width == 0 || shot.Height == 0)
+        if (shot.Width == 0 || shot.Height == 0 || Bitmap(shot) is not { } bitmap)
             return;
-        var bitmap = new WriteableBitmap((int)shot.Width, (int)shot.Height);
-        using (var stream = bitmap.PixelBuffer.AsStream())
-        {
-            var row = (int)shot.Width * 4;
-            if (shot.Stride == row)
-            {
-                stream.Write(shot.Pixels, 0, Math.Min(shot.Pixels.Length, row * (int)shot.Height));
-            }
-            else
-            {
-                for (var y = 0; y < shot.Height; y++)
-                    stream.Write(shot.Pixels, y * (int)shot.Stride, row);
-            }
-        }
-        bitmap.Invalidate();
         if (panel.Holding)
             ShowHeld(bitmap);
         else
@@ -1729,6 +1714,9 @@ public sealed partial class PlayerView
     void ReleaseHeld()
     {
         heldPending = null;
+        // A roll-on's last frame is its own to let go (LetRollGo).
+        if (rollHeld)
+            return;
         if (HeldPicture.Visibility != Visibility.Visible)
             return;
         Motion.FadeOutThen(HeldPicture, () =>

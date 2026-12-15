@@ -11189,6 +11189,11 @@ public enum L {
         Self.format("room-line-still-buffering", fallback: "%1$@ are still buffering", names, count)
     }
 
+    /// First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for.
+    public static func roomLineStillReconnecting(names: String, count: Int) -> String {
+        Self.format("room-line-still-reconnecting", fallback: "%1$@ are still reconnecting", names, count)
+    }
+
     /// Second line once the room has waited as long as it will.
     public static func roomLineWaited(seconds: Int) -> String {
         Self.format("room-line-waited", fallback: "The room has waited %1$lld s", seconds)
@@ -11215,6 +11220,16 @@ public enum L {
     /// Second line while the room is paused: the place it paused at.
     public static func roomLinePausedAt(at: String) -> String {
         Self.format("room-line-paused-at", fallback: "at %1$@", at)
+    }
+
+    /// Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room.
+    public static func roomLineMovedTo(name: String, at: String) -> String {
+        Self.format("room-line-moved-to", fallback: "%1$@ moved it to %2$@", name, at)
+    }
+
+    /// Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room.
+    public static func roomLineYouMovedTo(at: String) -> String {
+        Self.format("room-line-you-moved-to", fallback: "You moved it to %1$@", at)
     }
 
     /// Second line while one of the room's relays is not answering.
@@ -11813,6 +11828,16 @@ public enum L {
         Self.format("room-chat-you-started", fallback: "You started the room · Episode %1$@", episode)
     }
 
+    /// Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room".
+    public static func roomChatPickedUp(name: String, episode: String) -> String {
+        Self.format("room-chat-picked-up", fallback: "%1$@ picked the room up again · Episode %2$@", name, episode)
+    }
+
+    /// Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room".
+    public static func roomChatYouPickedUp(episode: String) -> String {
+        Self.format("room-chat-you-picked-up", fallback: "You picked the room up again · Episode %1$@", episode)
+    }
+
     /// Chat line: someone paused, at a place in the episode.
     public static func roomChatPaused(name: String, at: String) -> String {
         Self.format("room-chat-paused", fallback: "%1$@ paused at %2$@", name, at)
@@ -12024,6 +12049,11 @@ public enum L {
         Self.format("room-chat-paused-for-seeking", fallback: "Paused for %1$@ · catching up", names)
     }
 
+    /// Chat line: the room waits for people who stopped answering (their device may be offline).
+    public static func roomChatPausedForReconnecting(names: String) -> String {
+        Self.format("room-chat-paused-for-reconnecting", fallback: "Paused for %1$@ · reconnecting", names)
+    }
+
     /// Chat line: this device's player was moved to stay with the room.
     public static var roomChatCorrected: String { string("room-chat-corrected", fallback: "Moved to stay with the room") }
 
@@ -12218,6 +12248,16 @@ public enum L {
     /// Character counter under the field: "20 / 24".
     public static func roomNameCount(count: Int, max: Int) -> String {
         Self.format("room-name-count", fallback: "%1$@ / %2$@", String(count), String(max))
+    }
+
+    /// Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count ("24 / 24"). Not an error.
+    public static func roomNameCountSpoken(count: Int, max: Int) -> String {
+        Self.format("room-name-count-spoken", fallback: "%1$@ of %2$lld characters", String(count), max)
+    }
+
+    /// Said by the screen reader when a pasted name is cut to fit the limit. Not an error.
+    public static func roomNameCut(max: Int) -> String {
+        Self.format("room-name-cut", fallback: "Shortened to %1$lld characters.", max)
     }
 
     /// Menu item on your own row or face in a room, and in the room's More menu on phones.

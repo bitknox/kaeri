@@ -395,6 +395,7 @@ struct PhoneGeneralPage: View {
 struct PhonePlaybackPage: View {
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmClearSkips = false
 
     var body: some View {
@@ -450,18 +451,29 @@ struct PhonePlaybackPage: View {
             } footer: {
                 Text(L.settingsPictureInPictureOnLeaveIos)
             }
-            // Your name in rooms: its own section, the privacy line as its footer.
+            // Your name in rooms: its own section, the privacy line as its footer, and what empty
+            // means after it while no name is set. The field is the row's one stop: it says the
+            // title, and both lines in its hint. At accessibility sizes it goes under its title,
+            // full width (the room name board).
             Section {
-                HStack(spacing: 16) {
-                    Text(RoomCopy.nameTitle).layoutPriority(1)
-                    RoomNameSettingField(phone: true)
+                let stacked = typeSize.isAccessibilitySize
+                let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 16))
+                layout {
+                    Text(RoomCopy.nameTitle)
+                        .layoutPriority(1)
+                        .fixedSize(horizontal: false, vertical: stacked)
+                        .accessibilityHidden(true)
+                    RoomNameSettingField(phone: true, leading: stacked)
                 }
                 .listRowBackground(Palette.raised)
                 .id("roomName")
             } header: {
                 PhoneSectionHeader(L.roomSettingsGroup)
             } footer: {
-                Text(RoomCopy.nameLine)
+                let named = !(store.room.name?.chosen ?? "").isEmpty
+                Text(named ? RoomCopy.nameLine : RoomCopy.nameLine + " " + RoomCopy.nameEmpty(store.room.deviceWord))
+                    .accessibilityHidden(true)
             }
             Section {
                 Toggle(isOn: Binding(

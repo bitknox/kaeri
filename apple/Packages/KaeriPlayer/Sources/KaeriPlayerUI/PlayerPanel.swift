@@ -231,8 +231,9 @@ extension View {
 
 // MARK: The held picture
 
-/// The picture on screen when a switch began to load, over the video until the new release's
-/// first frame, then crossfaded away as the new picture comes up under it.
+/// The picture on screen when a switch began to load, or the last episode's frame through a
+/// roll-on, over the video until the new picture's first frame, then crossfaded away as the new
+/// picture comes up under it. Reduce Motion keeps it: it is a crossfade, nothing moves.
 struct HeldPictureView: View {
     let model: PlayerModel
 
@@ -242,8 +243,9 @@ struct HeldPictureView: View {
                 Image(decorative: held.image, scale: 1)
                     .resizable()
                     .scaledToFit()
-                    .opacity(model.holding ? 1 : 0)
-                    .animation(.fadeIn, value: model.holding)
+                    .opacity(model.pictureHeld ? 1 : 0)
+                    // A roll-on's frame into the next episode on standard; a switch as before.
+                    .animation(held.roll ? .standard : .fadeIn, value: model.pictureHeld)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

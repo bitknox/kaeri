@@ -179,8 +179,10 @@ pub enum PlayerUi {
     /// Where the seek bar's previews are read from instead of the stream, when that differs: a
     /// torrent's, which reads only what has downloaded.
     Thumbnails { url: Option<String> },
-    /// A message on the video.
-    Alert { text: String, kind: NoticeKind },
+    /// A message on the video. `from_room` is true for what a watch party said (a member's act
+    /// or words), false for the player's own, so a room line never takes the place of an alert
+    /// of the player's.
+    Alert { text: String, kind: NoticeKind, from_room: bool },
 }
 
 /// What Stats for nerds says of the playback, worded by the engine from mpv's figures, so every

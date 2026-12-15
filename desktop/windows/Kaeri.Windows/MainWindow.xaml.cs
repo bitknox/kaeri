@@ -247,6 +247,25 @@ public sealed partial class MainWindow : Window
                     ui.TryEnqueue(() => Player.TookSnapshot(frame));
                 return false;
             }
+            // A roll-on with its picture up (0.6.1 U1): the last frame is copied before the roll's
+            // stop or load reaches mpv, to hold until the next episode's first frame.
+            if (e is Event.PlaybackEnded { RollingOn: true })
+                Player.ArmRollFromEngine();
+            if (e is Event.PlayerOps rolling && player is { } rollingIn)
+            {
+                if (Player.TakeRollFrame(rolling.Ops))
+                {
+                    var copy = Task.Run(rollingIn.Snapshot);
+                    var frame = copy.Wait(PanelState.HoldWait) ? copy.Result : null;
+                    ui.TryEnqueue(() => Player.TookRollFrame(frame));
+#if KAERI_TESTING
+                    // --roll-delay: a next episode slow to come, its load held back here.
+                    if (int.TryParse(Environment.GetEnvironmentVariable("KAERI_ROLL_DELAY_MS"), out var slow) && slow is > 0 and < 20_000)
+                        Thread.Sleep(slow);
+#endif
+                }
+                Player.RollLoaded(rolling.Ops);
+            }
             if (e is not Event.PlayerOps ops)
                 return false;
             Player.NoteLoad(ops.PlaybackValue, ops.Ops);

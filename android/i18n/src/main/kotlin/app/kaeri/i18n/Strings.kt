@@ -12364,6 +12364,10 @@ object Strings {
     fun roomLineStillBuffering(context: Context, names: String, count: Int): String =
         context.resources.getQuantityString(R.plurals.room_line_still_buffering, count, names, count)
 
+    /** First line once the room has waited as long as it will, when everyone it waits for has stopped answering (their device may be offline; their row reads Reconnecting). `count` is how many people it waits for. */
+    fun roomLineStillReconnecting(context: Context, names: String, count: Int): String =
+        context.resources.getQuantityString(R.plurals.room_line_still_reconnecting, count, names, count)
+
     /** Second line once the room has waited as long as it will. */
     fun roomLineWaited(context: Context, seconds: Int): String =
         context.getString(R.string.room_line_waited, seconds)
@@ -12387,6 +12391,14 @@ object Strings {
     /** Second line while the room is paused: the place it paused at. */
     fun roomLinePausedAt(context: Context, at: String): String =
         context.getString(R.string.room_line_paused_at, at)
+
+    /** Second line while the room is paused and someone other than who paused it moved it to a new place since: "Mika paused · Ren moved it to 25:00". "it" is the room. */
+    fun roomLineMovedTo(context: Context, name: String, at: String): String =
+        context.getString(R.string.room_line_moved_to, name, at)
+
+    /** Second line while the room is paused and you moved it to a new place since someone else paused it: "Mika paused · You moved it to 25:00". "it" is the room. */
+    fun roomLineYouMovedTo(context: Context, at: String): String =
+        context.getString(R.string.room_line_you_moved_to, at)
 
     /** Second line while one of the room's relays is not answering. */
     fun roomLineRelaysDown(context: Context, count: Int, total: Int): String =
@@ -13044,6 +13056,14 @@ object Strings {
     fun roomChatYouStarted(context: Context, episode: String): String =
         context.getString(R.string.room_chat_you_started, episode)
 
+    /** Chat line: someone reopened a room from their Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "started the room". */
+    fun roomChatPickedUp(context: Context, name: String, episode: String): String =
+        context.getString(R.string.room_chat_picked_up, name, episode)
+
+    /** Chat line: you reopened a room from your Recent rooms list when nobody else was in it, and it starts again on the episode it was on. Said instead of "You started the room". */
+    fun roomChatYouPickedUp(context: Context, episode: String): String =
+        context.getString(R.string.room_chat_you_picked_up, episode)
+
     /** Chat line: someone paused, at a place in the episode. */
     fun roomChatPaused(context: Context, name: String, at: String): String =
         context.getString(R.string.room_chat_paused, name, at)
@@ -13256,6 +13276,10 @@ object Strings {
     fun roomChatPausedForSeeking(context: Context, names: String): String =
         context.getString(R.string.room_chat_paused_for_seeking, names)
 
+    /** Chat line: the room waits for people who stopped answering (their device may be offline). */
+    fun roomChatPausedForReconnecting(context: Context, names: String): String =
+        context.getString(R.string.room_chat_paused_for_reconnecting, names)
+
     /** Chat line: this device's player was moved to stay with the room. */
     fun roomChatCorrected(context: Context): String =
         context.getString(R.string.room_chat_corrected)
@@ -13431,6 +13455,14 @@ object Strings {
     /** Character counter under the field: "20 / 24". */
     fun roomNameCount(context: Context, count: Int, max: Int): String =
         context.getString(R.string.room_name_count, count, max)
+
+    /** Said by the screen reader, once, when the name reaches its limit; the screen keeps room-name-count ("24 / 24"). Not an error. */
+    fun roomNameCountSpoken(context: Context, count: Int, max: Int): String =
+        context.resources.getQuantityString(R.plurals.room_name_count_spoken, max, count, max)
+
+    /** Said by the screen reader when a pasted name is cut to fit the limit. Not an error. */
+    fun roomNameCut(context: Context, max: Int): String =
+        context.resources.getQuantityString(R.plurals.room_name_cut, max, max)
 
     /** Menu item on your own row or face in a room, and in the room's More menu on phones. */
     fun roomNameChange(context: Context): String =
